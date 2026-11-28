@@ -255,8 +255,8 @@ export async function pesquisarSI5GlobalPorNome(
 }
 
 // Motor Duplo de Consulta de Produtos (Dual-API Engine):
-// 1º PRIORIDADE PRINCIPAL (API 1): Bluesoft Cosmos (https://api.cosmos.bluesoft.com.br) - Header: X-Cosmos-Token: 2Vu6HJqH8130Bk_YhL8Osg
-// 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit (https://produtos.bomjawakit.com.br/api/v1) - Header: X-API-Key: sk_VZvKYX-ldCakrfALLxpzKPvmRUoawNN7hewD678CvGU
+// 1º PRIORIDADE PRINCIPAL (API 1): Bluesoft Cosmos (https://api.cosmos.bluesoft.com.br) - Header: X-Cosmos-Token (via env)
+// 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit (https://produtos.bomjawakit.com.br/api/v1) - Header: X-API-Key (via env)
 // A Bluesoft Cosmos roda PRIMEIRO em todas as consultas. Caso atinja o limite diário (429) ou não tenha o produto, a BomJawaKit entra em ação automaticamente.
 
 export const COSMOS_BLUESOFT_API_BASE = 'https://api.cosmos.bluesoft.com.br';
@@ -467,7 +467,7 @@ export function normalizarProdutoBomJawaKit(item: BomJawaKitProdutoRaw): Produto
 
 /**
  * 1º PRIORIDADE: Consulta na API Oficial Bluesoft Cosmos (https://api.cosmos.bluesoft.com.br/gtins/{gtin}.json)
- * Autenticação via X-Cosmos-Token: 2Vu6HJqH8130Bk_YhL8Osg
+ * Autenticação via X-Cosmos-Token (configurado no servidor)
  */
 export async function consultarProdutoCosmosBluesoftPorCodigo(
   barcode: string
@@ -623,7 +623,7 @@ export async function consultarApenasBomJawaKitPorCodigo(
 
 /**
  * Consulta Inteligente em Conjunto:
- * 1º Roda PRIMEIRO a API Bluesoft Cosmos (Token: 2Vu6HJqH8130Bk_YhL8Osg).
+ * 1º Roda PRIMEIRO a API Bluesoft Cosmos.
  * 2º Caso a Bluesoft Cosmos exceda o limite (429) ou não tenha o produto, aciona automaticamente a API BomJawaKit.
  * 3º Se encontrar na Bluesoft Cosmos mas faltar categoria/NCM/foto, complementa com a BomJawaKit.
  */

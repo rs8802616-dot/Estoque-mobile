@@ -116,7 +116,7 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
         `Olá! Seguem os dados de acesso atualizados da loja *${loja.nome}*:\n\n` +
         `🔗 *Link Oficial da Loja:* ${links.admin}\n` +
         `👤 *Login:* ${loja.nome} (ou CNPJ ${loja.cnpj})\n` +
-        `🔑 *Nova Senha:* ${sLimpa}`;
+        `🔑 *Nova Senha:* definida com segurança no painel (solicite pessoalmente caso não tenha anotado).`;
 
       setMensagemWhatsAppPronta(msgWpp);
       setNovaSenha('');

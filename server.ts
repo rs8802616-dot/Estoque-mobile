@@ -426,7 +426,7 @@ async function startServer() {
 
     const cosmosToken = (customToken && customToken.trim()) || process.env.COSMOS_TOKEN || COSMOS_BLUESOFT_DEFAULT_TOKEN;
 
-    // 1. Consulta via API REST Oficial Bluesoft Cosmos (X-Cosmos-Token: 2Vu6HJqH8130Bk_YhL8Osg)
+    // 1. Consulta via API REST Oficial Bluesoft Cosmos (X-Cosmos-Token via env)
     try {
       const apiCtrl = new AbortController();
       const apiTimeout = setTimeout(() => apiCtrl.abort(), 5000);

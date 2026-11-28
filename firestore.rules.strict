@@ -126,18 +126,54 @@ service cloud.firestore {
 
     function isMaster() {
       return isSignedIn() && (
-        request.auth.token.get('role', '') == 'master' ||
+        request.auth.token.get('role', '') in ['master', 'dona_app'] ||
         request.auth.token.get('is_master', false) == true
       );
     }
 
+    function isDonaApp() {
+      return isMaster();
+    }
+
     function belongsToLoja(lojaId) {
       return isSignedIn() && (
-        isMaster() ||
+        isDonaApp() ||
         (
           request.auth.token.get('lojaId', '') is string &&
           request.auth.token.get('lojaId', '') != '' &&
           request.auth.token.get('lojaId', '') == lojaId
+        )
+      );
+    }
+
+    function isAdminLoja(lojaId) {
+      return isDonaApp() || (
+        belongsToLoja(lojaId) &&
+        request.auth.token.get('role', '') in ['admin_loja', 'admin']
+      );
+    }
+
+    function isGerenteOuAdminLoja(lojaId) {
+      return isDonaApp() || (
+        belongsToLoja(lojaId) &&
+        request.auth.token.get('role', '') in ['admin_loja', 'admin', 'gerente']
+      );
+    }
+
+    function isOwnSessaoAtiva(userKey, data) {
+      return isSignedIn() && (
+        isDonaApp() ||
+        (
+          ('lojaId' in data) && data.lojaId is string && belongsToLoja(data.lojaId) &&
+          (
+            isAdminLoja(data.lojaId) ||
+            userKey == ('operador_' + data.lojaId + '_' + request.auth.token.get('operadorId', '')) ||
+            (
+              ('operadorId' in data) &&
+              data.operadorId is string &&
+              data.operadorId == request.auth.token.get('operadorId', '')
+            )
+          )
         )
       );
     }
@@ -543,35 +579,35 @@ service cloud.firestore {
 
     // 2. Supermercados (Dados sensíveis da loja isolados; vitrine pública fica em lojas_publico)
     match /lojas_publico/{lojaId} {
-      allow read: if true;
-      allow create, update: if belongsToLoja(lojaId)
+      allow get, list: if true;
+      allow create, update: if isAdminLoja(lojaId)
         && isValidLojaPublico(request.resource.data);
-      allow delete: if belongsToLoja(lojaId);
+      allow delete: if isAdminLoja(lojaId);
     }
 
     match /supermercados/{lojaId} {
-      allow read: if belongsToLoja(lojaId);
-      allow create: if isMaster()
+      allow read: if isAdminLoja(lojaId);
+      allow create: if isDonaApp()
         && isValidSupermercado(request.resource.data);
-      allow update: if belongsToLoja(lojaId)
+      allow update: if isAdminLoja(lojaId)
         && isValidSupermercado(request.resource.data)
         && (!('id' in resource.data) || !('id' in request.resource.data) || request.resource.data.id == resource.data.id)
-        && (isMaster() || !('status' in resource.data) || resource.data.status == null || request.resource.data.get('status', '') == resource.data.status);
-      allow delete: if isMaster();
+        && (isDonaApp() || !('status' in resource.data) || resource.data.status == null || request.resource.data.get('status', '') == resource.data.status);
+      allow delete: if isDonaApp();
     }
 
-    // 3. Catálogo Global (Leitura pública para consulta; escrita apenas autenticados não-anônimos)
+    // 3. Catálogo Global (Leitura pública para consulta; escrita autenticada; exclusão apenas dona_app)
     match /produtos_catalogo/{codigoBarra} {
       allow read: if true;
       allow create, update: if isSignedIn()
         && isValidProdutoCatalogo(request.resource.data);
-      allow delete: if isSignedIn();
+      allow delete: if isDonaApp();
     }
     match /catalogo_global/{codigoBarra} {
       allow read: if true;
       allow create, update: if isSignedIn()
         && isValidProdutoCatalogo(request.resource.data);
-      allow delete: if isSignedIn();
+      allow delete: if isDonaApp();
     }
 
     // 4. Estoque por Supermercado (Leitura pública para vitrine Delivery; escrita isolada por lojaId)
@@ -598,16 +634,15 @@ service cloud.firestore {
       allow delete: if isMaster();
     }
 
-    // 6. Operadores de Caixa (Estritamente isolado por lojaId)
+    // 6. Operadores de Caixa (RBAC admin_loja / dona_app para leitura e escrita)
     match /operadores/{opId} {
-      allow read: if isMaster() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidOperador(request.resource.data)
-        && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
+      allow read: if isAdminLoja(resource.data.lojaId);
+      allow create: if isAdminLoja(request.resource.data.lojaId)
+        && isValidOperador(request.resource.data);
+      allow update: if isAdminLoja(request.resource.data.lojaId)
         && isValidOperador(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
-      allow delete: if isMaster() || belongsToLoja(resource.data.lojaId);
+      allow delete: if isAdminLoja(resource.data.lojaId);
     }
 
     // 7. Clientes Devedores / Fiado (Dados sensíveis — estritamente isolado por lojaId)
@@ -624,10 +659,18 @@ service cloud.firestore {
 
     // 8. Sessões Ativas & Sessões de Caixa
     match /sessoes_ativas/{userKey} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn()
-        && isValidSessaoAtiva(request.resource.data);
-      allow delete: if isSignedIn();
+      allow read: if isDonaApp()
+        || (resource == null && isSignedIn() && (
+          userKey == ('admin_loja_' + request.auth.token.get('lojaId', '')) ||
+          userKey == ('operador_' + request.auth.token.get('lojaId', '') + '_' + request.auth.token.get('operadorId', ''))
+        ))
+        || (resource != null && isOwnSessaoAtiva(userKey, resource.data));
+      allow create: if isValidSessaoAtiva(request.resource.data)
+        && isOwnSessaoAtiva(userKey, request.resource.data);
+      allow update: if isValidSessaoAtiva(request.resource.data)
+        && isOwnSessaoAtiva(userKey, resource.data)
+        && isOwnSessaoAtiva(userKey, request.resource.data);
+      allow delete: if resource != null && isOwnSessaoAtiva(userKey, resource.data);
     }
     match /sessoes_caixa/{sessaoId} {
       allow read: if isMaster() || belongsToLoja(resource.data.lojaId);
@@ -659,10 +702,11 @@ service cloud.firestore {
 
     // 11. Pedidos de Delivery & Configuração Delivery
     match /config_delivery/{lojaId} {
-      allow read: if true;
-      allow create, update: if belongsToLoja(lojaId)
+      allow get: if true;
+      allow list: if isDonaApp() || belongsToLoja(lojaId);
+      allow create, update: if isGerenteOuAdminLoja(lojaId)
         && isValidConfigDelivery(request.resource.data);
-      allow delete: if belongsToLoja(lojaId);
+      allow delete: if isAdminLoja(lojaId);
     }
 
     match /pedidos_delivery/{pedidoId} {

@@ -666,12 +666,14 @@ export default async function handler(req, res) {
 
   const body = req.body || {};
   const acao = String(body.acao || '').trim();
-  const masterSecret = String(
-    process.env.MASTER_PORTAL_TOKEN || process.env.VITE_MASTER_PORTAL_TOKEN || ''
-  ).trim();
-  const hmacSecret = String(
-    process.env.SENHA_PEPPER || masterSecret || 'estoque_master_hmac_v1'
-  );
+  const masterSecret = String(process.env.MASTER_PORTAL_TOKEN || '').trim();
+  const hmacSecret = String(process.env.SENHA_PEPPER || masterSecret || '').trim();
+  if (!hmacSecret && acao !== 'logout_sessao') {
+    return res.status(500).json({
+      configurado: false,
+      erro: 'Segredo HMAC do servidor não configurado (SENHA_PEPPER / MASTER_PORTAL_TOKEN).',
+    });
+  }
 
   if (acao === 'logout_sessao') {
     definirCookieHttpOnly(req, res, 'em_usuario_auth', '', 0);
@@ -998,6 +1000,13 @@ export default async function handler(req, res) {
 
     const cookies = parseCookies(req);
     const sessaoPainel = verificarCookieAssinado(cookies.em_painel_sessao, hmacSecret);
+    if (body.painelToken && (!sessaoPainel || sessaoPainel.type !== 'painel')) {
+      return res.status(403).json({
+        configurado: true,
+        autenticado: false,
+        erro: 'Sessão de painel ausente ou expirada. Recarregue o link oficial da loja.',
+      });
+    }
     if (sessaoPainel?.type === 'painel') {
       if (String(sessaoPainel.lojaId || '') !== lojaId) {
         return res.status(403).json({

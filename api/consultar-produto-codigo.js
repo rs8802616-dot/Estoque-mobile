@@ -1,15 +1,15 @@
 // Vercel Serverless Function: /api/consultar-produto-codigo
 // Roda em Node.js na Vercel (sem restrição de CORS do navegador)
 // Ordem de Prioridade:
-// 1º PRIORIDADE PRINCIPAL (API 1): Bluesoft Cosmos (https://api.cosmos.bluesoft.com.br/gtins/{ean}.json) - X-Cosmos-Token: 2Vu6HJqH8130Bk_YhL8Osg
-// 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit (https://produtos.bomjawakit.com.br/api/v1) - X-API-Key
+// 1º PRIORIDADE PRINCIPAL (API 1): Bluesoft Cosmos (https://api.cosmos.bluesoft.com.br/gtins/{ean}.json) - X-Cosmos-Token via env
+// 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit (https://produtos.bomjawakit.com.br/api/v1) - X-API-Key via env
 
 const COSMOS_API_BASE = 'https://api.cosmos.bluesoft.com.br';
-const COSMOS_TOKEN = '2Vu6HJqH8130Bk_YhL8Osg';
+const COSMOS_TOKEN = String(process.env.COSMOS_TOKEN || '').trim();
 const COSMOS_CDN = 'https://cdn-cosmos.bluesoft.com.br/products';
 
 const BOMJAWAKIT_API_BASE = 'https://produtos.bomjawakit.com.br';
-const BOMJAWAKIT_API_KEY = 'sk_VZvKYX-ldCakrfALLxpzKPvmRUoawNN7hewD678CvGU';
+const BOMJAWAKIT_API_KEY = String(process.env.BOMJAWAKIT_API_KEY || '').trim();
 const BOMJAWAKIT_R2_CDN = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
 
 async function consultarCosmosApi(ean, customToken) {

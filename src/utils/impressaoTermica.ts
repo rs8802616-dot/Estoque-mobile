@@ -69,7 +69,7 @@ export function imprimirCupomTermico(
     <html lang="pt-BR">
     <head>
       <meta charset="utf-8">
-      <title>${titulo}</title>
+      <title>${esc(titulo)}</title>
       <style>
         @page {
           size: ${larguraPage} auto;
@@ -184,12 +184,12 @@ export function imprimirComandaPedidoDelivery(
 
   container.innerHTML = `
     <div class="cupom-header" style="text-align: center; margin-bottom: 6px;">
-      <h3 style="font-weight: 900; font-size: 13px; text-transform: uppercase; margin: 0 0 2px 0;">${loja?.nome || 'COMANDA DE ENTREGA'}</h3>
-      ${loja?.cnpj ? `<p style="font-size: 10px; margin: 0;">CNPJ: ${loja.cnpj}</p>` : ''}
-      ${loja?.telefone ? `<p style="font-size: 10px; margin: 0;">Tel: ${loja.telefone}</p>` : ''}
+      <h3 style="font-weight: 900; font-size: 13px; text-transform: uppercase; margin: 0 0 2px 0;">${esc(loja?.nome || 'COMANDA DE ENTREGA')}</h3>
+      ${loja?.cnpj ? `<p style="font-size: 10px; margin: 0;">CNPJ: ${esc(loja.cnpj)}</p>` : ''}
+      ${loja?.telefone ? `<p style="font-size: 10px; margin: 0;">Tel: ${esc(loja.telefone)}</p>` : ''}
       <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
-      <p style="font-weight: 900; font-size: 12px; margin: 2px 0;">PEDIDO #${pedido.numeroPedido || (pedido.id ? pedido.id.slice(-4).toUpperCase() : '0000')}</p>
-      <p style="font-size: 10px; margin: 0;">${pedido.data || ''} - ${pedido.hora || ''}</p>
+      <p style="font-weight: 900; font-size: 12px; margin: 2px 0;">PEDIDO #${esc(pedido.numeroPedido || (pedido.id ? pedido.id.slice(-4).toUpperCase() : '0000'))}</p>
+      <p style="font-size: 10px; margin: 0;">${esc(pedido.data || '')} - ${esc(pedido.hora || '')}</p>
       <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
     </div>
 
@@ -249,13 +249,13 @@ export function imprimirComandaPedidoDelivery(
         <span>TOTAL:</span>
         <span>${formatarMoeda(pedido.valorTotal)}</span>
       </div>
-      <p style="margin-top: 4px;"><strong>Pagamento:</strong> ${String(pedido.formaPagamento || 'N/A').toUpperCase()}</p>
+      <p style="margin-top: 4px;"><strong>Pagamento:</strong> ${esc(String(pedido.formaPagamento || 'N/A').toUpperCase())}</p>
       ${pedido.trocoPara ? `<p style="margin: 1px 0;"><strong>Troco para:</strong> ${formatarMoeda(pedido.trocoPara)}</p>` : ''}
       ${
         pedido.codigoEntregaPin
           ? `
         <div style="margin-top: 6px; padding: 4px; border: 1.5px solid #000; text-align: center; font-weight: 900; font-size: 13px;">
-          PIN DE ENTREGA: ${pedido.codigoEntregaPin}
+          PIN DE ENTREGA: ${esc(pedido.codigoEntregaPin)}
         </div>
       `
           : ''

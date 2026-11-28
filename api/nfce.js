@@ -357,15 +357,9 @@ export default async function handler(req, res) {
     const body = req.body || {};
     const { acao = 'emitir', ambiente = 'homologacao', tokenFocusNfe } = body;
     const lojaIdBody = String(body.lojaId || '').trim();
-    const temTokenCorpo = Boolean(String(tokenFocusNfe || '').trim());
-
-    const exigirAuth =
-      Boolean(serviceAccount) ||
-      process.env.EXIGIR_AUTH_API === 'true' ||
-      !temTokenCorpo;
 
     let claims = null;
-    if (exigirAuth) {
+    {
       const authHeaderReq = String(req.headers.authorization || '');
       let motivoFalhaToken = 'token ausente na requisição';
 
@@ -381,30 +375,28 @@ export default async function handler(req, res) {
 
       // Fallback seguro: aceita cookie HttpOnly assinado da sessão autenticada (/api/auth)
       if (!claims) {
-        const masterSecret = String(
-          process.env.MASTER_PORTAL_TOKEN || process.env.VITE_MASTER_PORTAL_TOKEN || ''
-        ).trim();
-        const hmacSecret = String(
-          process.env.SENHA_PEPPER || masterSecret || 'estoque_master_hmac_v1'
-        );
-        const cookies = parseCookies(req);
-        const dadosCookie = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
-        if (dadosCookie) {
-          const isMasterCookie =
-            dadosCookie.is_master === true || dadosCookie.role === 'master';
-          const lojaIdCookie =
-            typeof dadosCookie.lojaId === 'string' && dadosCookie.lojaId.trim()
-              ? dadosCookie.lojaId.trim()
-              : null;
-          if (isMasterCookie || lojaIdCookie) {
-            claims = {
-              uid: String(dadosCookie.uid),
-              isMaster: isMasterCookie,
-              lojaId: lojaIdCookie,
-              role: String(dadosCookie.role || ''),
-            };
-          } else {
-            motivoFalhaToken = 'sessão de servidor sem vínculo com loja';
+        const masterSecret = String(process.env.MASTER_PORTAL_TOKEN || '').trim();
+        const hmacSecret = String(process.env.SENHA_PEPPER || masterSecret || '').trim();
+        if (hmacSecret) {
+          const cookies = parseCookies(req);
+          const dadosCookie = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
+          if (dadosCookie) {
+            const isMasterCookie =
+              dadosCookie.is_master === true || dadosCookie.role === 'master';
+            const lojaIdCookie =
+              typeof dadosCookie.lojaId === 'string' && dadosCookie.lojaId.trim()
+                ? dadosCookie.lojaId.trim()
+                : null;
+            if (isMasterCookie || lojaIdCookie) {
+              claims = {
+                uid: String(dadosCookie.uid),
+                isMaster: isMasterCookie,
+                lojaId: lojaIdCookie,
+                role: String(dadosCookie.role || ''),
+              };
+            } else {
+              motivoFalhaToken = 'sessão de servidor sem vínculo com loja';
+            }
           }
         }
       }
@@ -413,6 +405,14 @@ export default async function handler(req, res) {
         return res.status(401).json({
           sucesso: false,
           erro: `Sessão fiscal expirada ou não autenticada (${motivoFalhaToken}). Clique em "Sair da Conta / Trocar Usuário" para refazer o login e tente novamente.`,
+        });
+      }
+
+      const roleNorm = String(claims.role || '').toLowerCase();
+      if (roleNorm === 'garcom' || roleNorm === 'cozinha') {
+        return res.status(403).json({
+          sucesso: false,
+          erro: 'Seu perfil operacional não possui permissão para operar NFC-e.',
         });
       }
 
@@ -457,14 +457,10 @@ export default async function handler(req, res) {
 
     let token = '';
     if (acao === 'testar_conexao') {
-      token =
-        String(tokenFocusNfe || '').trim() ||
-        tokenDoFirestore ||
-        (claims ? String(process.env.FOCUS_NFE_TOKEN || '').trim() : '');
+      token = String(tokenFocusNfe || '').trim() || tokenDoFirestore;
     } else {
       token =
         tokenDoFirestore ||
-        (claims ? String(process.env.FOCUS_NFE_TOKEN || '').trim() : '') ||
         (!serviceAccount ? String(tokenFocusNfe || '').trim() : '');
     }
 

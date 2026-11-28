@@ -4,11 +4,11 @@
 // 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit API (https://produtos.bomjawakit.com.br/api/v1/produtos)
 
 const COSMOS_API_BASE = 'https://api.cosmos.bluesoft.com.br';
-const COSMOS_TOKEN = '2Vu6HJqH8130Bk_YhL8Osg';
+const COSMOS_TOKEN = String(process.env.COSMOS_TOKEN || '').trim();
 const COSMOS_CDN = 'https://cdn-cosmos.bluesoft.com.br/products';
 
 const BOMJAWAKIT_API_BASE = 'https://produtos.bomjawakit.com.br';
-const BOMJAWAKIT_API_KEY = 'sk_VZvKYX-ldCakrfALLxpzKPvmRUoawNN7hewD678CvGU';
+const BOMJAWAKIT_API_KEY = String(process.env.BOMJAWAKIT_API_KEY || '').trim();
 const BOMJAWAKIT_R2_CDN = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
 
 export default async function handler(req, res) {

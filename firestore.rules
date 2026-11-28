@@ -3,39 +3,168 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // =========================================================================
-    // FUNÇÕES AUXILIARES DE SEGURANÇA E VALIDAÇÃO (Princípio do Menor Privilégio)
+    // Assumed Data Model
+    // =========================================================================
+    //
+    // Collection: usuarios_master / config_sistema
+    // Document ID: {docId}
+    // Access: Blocked completely on Client SDK (Server/Admin SDK only)
+    //
+    // Collection: lojas_publico
+    // Document ID: {lojaId}
+    // Fields: id, nome, slug, telefone, cidade, endereco, status, taxa_entrega,
+    //         taxas_bairro (list <= 200), permissoesLoja (map <= 64).
+    //         Credential/token/fiscal fields & cnpj are FORBIDDEN.
+    //
+    // Collection: supermercados
+    // Document ID: {lojaId}
+    // Fields: id (immutable), nome, slug, marca, logo_url, cnpj, senha/hashes,
+    //         tokens, endereco, cidade, telefone, status ('ativo' | 'bloqueado'),
+    //         permissoesLoja, taxas_bairro, limites, configFiscal.
+    //
+    // Collection: produtos_catalogo / catalogo_global
+    // Document ID: {codigoBarra}
+    // Fields: codigo, nome, marca, categoria, unidade_medida, imagem, foto,
+    //         foto_url, descricao, fiscal fields, prices >= 0.
+    //
+    // Collection: estoque
+    // Document ID: {itemId}
+    // Fields: lojaId (required, immutable), nome (required), preco_venda >= 0,
+    //         quantidade >= 0, optional metadata & fiscal fields.
+    //
+    // Collection: vendas
+    // Document ID: {vendaId}
+    // Fields: lojaId (required, immutable), valorTotal >= 0 (required),
+    //         itens (list <= 500, required), optional payment/nfce/estorno fields.
+    //
+    // Collection: operadores
+    // Document ID: {opId}
+    // Fields: lojaId (required, immutable), nome, cargo, cpfOuUsuario,
+    //         pinSenha/hashes, permissoes, ativo, dataCadastro.
+    //
+    // Collection: clientes_devedores
+    // Document ID: {clienteId}
+    // Fields: lojaId (required, immutable), nome (required), cpfOuCnpj,
+    //         telefone, endereco, observacoes, limiteFiado >= 0,
+    //         saldoDevedorTotal >= 0, compras <= 2000, pagamentos <= 2000, ativo.
+    //
+    // Collection: sessoes_ativas
+    // Document ID: {userKey}
+    // Fields: userKey, sessaoToken, tipo, usuarioNome, lojaId, operadorId,
+    //         dataLogin, dispositivoInfo.
+    //
+    // Collection: sessoes_caixa
+    // Document ID: {sessaoId}
+    // Fields: lojaId (required, immutable), status ('aberto' | 'fechado'),
+    //         valorInicialSuprimento >= 0, expected/informed/difference numbers.
+    //
+    // Collection: movimentacoes_caixa
+    // Document ID: {movId}
+    // Fields: lojaId (required, immutable), tipo, valor >= 0, descricao,
+    //         sessaoId, operadorId, operadorNome, timestamp/dataHora.
+    //
+    // Collection: logs_auditoria (append-only)
+    // Document ID: {logId}
+    // Fields: lojaId (required), id, operadorId, operadorNome, acao, detalhes,
+    //         dataHora, createdAt, timestamp.
+    //
+    // Collection: termos_concordancia (create-once)
+    // Document ID: {termoId}
+    // Fields: aceitou (true), id, idContaLogin, usuarioId, usuarioNome, perfil,
+    //         lojaId, lojaNome, dataAceite, horaAceite, timestamp, versaoTermo.
+    //
+    // Collection: config_delivery
+    // Document ID: {lojaId}
+    // Fields: ativo, extensaoContratada, raioMaximoKm >= 0, taxaEntregaFixa >= 0,
+    //         valorMinimoPedido >= 0, payment flags, schedule/pix/contact fields.
+    //
+    // Collection: pedidos_delivery
+    // Document ID: {pedidoId}
+    // Fields: lojaId (required, immutable), valorTotal >= 0 (required),
+    //         cliente (map), enderecoEntrega (map), itens (list <= 200), status.
+    //
+    // Collection: comandas_locais / comandas
+    // Document ID: {comandaId}
+    // Fields: lojaId (required, immutable), numeroComanda, nomeCliente,
+    //         mesaOuReferencia, telefone, status, itens <= 300, pagamentos <= 100.
+    //
     // =========================================================================
 
-    // Verifica se o usuário realizou autenticação via Firebase Auth
+    // =========================================================================
+    // FUNÇÕES AUXILIARES DE SEGURANÇA E RBAC (Princípio do Menor Privilégio)
+    // =========================================================================
+
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null
+        && (!('firebase' in request.auth.token)
+          || request.auth.token.firebase == null
+          || request.auth.token.firebase.get('sign_in_provider', '') != 'anonymous');
     }
 
-    // Verifica se o usuário autenticado possui perfil Master / Administrador do Sistema
-    function isMaster() {
+    function isDonaApp() {
       return isSignedIn() && (
-        request.auth.token.role == 'master' ||
-        request.auth.token.admin == true ||
-        request.auth.token.email == 'musuario688@gmail.com' ||
-        (request.auth.token.keys().hasAll(['is_master']) && request.auth.token.is_master == true)
+        request.auth.token.get('role', '') in ['master', 'dona_app'] ||
+        request.auth.token.get('is_master', false) == true ||
+        request.auth.token.get('admin', false) == true ||
+        request.auth.token.get('email', '') == 'musuario688@gmail.com'
       );
     }
 
-    // Retorna o lojaId associado ao token do usuário ou permissão direta
-    function getUserLojaId() {
-      return request.auth.token.lojaId != null ? request.auth.token.lojaId : null;
-    }
-
-    // Verifica se o usuário autenticado pertence à loja especificada
     function belongsToLoja(lojaId) {
       return isSignedIn() && (
-        isMaster() ||
+        isDonaApp() ||
         request.auth.uid == lojaId ||
-        (request.auth.token.lojaId != null && request.auth.token.lojaId == lojaId)
+        (
+          request.auth.token.get('lojaId', '') is string &&
+          request.auth.token.get('lojaId', '') != '' &&
+          request.auth.token.get('lojaId', '') == lojaId
+        )
       );
     }
 
-    // Funções utilitárias de validação de integridade e tipo
+    function isAdminLoja(lojaId) {
+      return isDonaApp() || (
+        belongsToLoja(lojaId) &&
+        request.auth.token.get('role', '') in ['admin_loja', 'admin']
+      );
+    }
+
+    function isGerenteOuAdminLoja(lojaId) {
+      return isDonaApp() || (
+        belongsToLoja(lojaId) &&
+        request.auth.token.get('role', '') in ['admin_loja', 'admin', 'gerente']
+      );
+    }
+
+    function canUpdateLojaScoped(data, prevData) {
+      return belongsToLoja(data.lojaId) && (
+        isDonaApp() ||
+        (belongsToLoja(prevData.lojaId) && data.lojaId == prevData.lojaId)
+      );
+    }
+
+    function isOwnSessaoAtiva(userKey, data) {
+      return isSignedIn() && (
+        isDonaApp() ||
+        (
+          ('lojaId' in data) && data.lojaId is string && belongsToLoja(data.lojaId) &&
+          (
+            isAdminLoja(data.lojaId) ||
+            userKey == ('operador_' + data.lojaId + '_' + request.auth.token.get('operadorId', '')) ||
+            (
+              ('operadorId' in data) &&
+              data.operadorId is string &&
+              data.operadorId == request.auth.token.get('operadorId', '')
+            )
+          )
+        )
+      );
+    }
+
+    // =========================================================================
+    // FUNÇÕES UTILITÁRIAS DE VALIDAÇÃO DE TIPO E TAMANHO
+    // =========================================================================
+
     function isNonEmptyString(val, maxLen) {
       return val is string && val.size() > 0 && val.size() <= maxLen;
     }
@@ -44,50 +173,401 @@ service cloud.firestore {
       return val is number && val >= 0;
     }
 
-    // Validação estrita para itens de estoque
-    function isValidEstoqueItem(data) {
-      return data.keys().hasAll(['lojaId', 'nome', 'preco_venda', 'quantidade']) &&
-        isNonEmptyString(data.lojaId, 128) &&
-        isNonEmptyString(data.nome, 250) &&
-        isValidNumber(data.preco_venda) &&
-        isValidNumber(data.quantidade);
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
     }
 
-    // Validação estrita para registros de venda
-    function isValidVenda(data) {
-      return data.keys().hasAll(['lojaId', 'valorTotal', 'status', 'itens']) &&
-        isNonEmptyString(data.lojaId, 128) &&
-        isValidNumber(data.valorTotal) &&
-        isNonEmptyString(data.status, 50) &&
-        data.itens is list &&
-        data.itens.size() <= 500;
+    function isOptionalNonNegNumber(data, field) {
+      return !(field in data) || data[field] == null || isValidNumber(data[field]);
     }
 
-    // Validação de produtos de catálogo
+    function isOptionalNumber(data, field) {
+      return !(field in data) || data[field] == null || data[field] is number;
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isOptionalMap(data, field, maxKeys) {
+      return !(field in data) || data[field] == null || (data[field] is map && data[field].size() <= maxKeys);
+    }
+
+    function isOptionalList(data, field, maxSize) {
+      return !(field in data) || data[field] == null || (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    // =========================================================================
+    // VALIDADORES DE DOMÍNIO (Aplicados em create e update)
+    // =========================================================================
+
+    function isValidLojaPublico(data) {
+      return !data.keys().hasAny([
+          'senha', 'senhaAdmin', 'senhaHash', 'senhaSalt', 'senhaAlgo',
+          'senhaHashPbkdf2', 'senhaSaltPbkdf2', 'senhaPbkdf2RefSalt',
+          'token_admin', 'token_caixa', 'token_garcom', 'token_cozinha',
+          'configFiscal', 'cnpj'
+        ])
+        && isOptionalString(data, 'id', 128)
+        && (!('nome' in data) || isNonEmptyString(data.nome, 200))
+        && isOptionalString(data, 'slug', 200)
+        && isOptionalString(data, 'telefone', 40)
+        && isOptionalString(data, 'cidade', 120)
+        && isOptionalString(data, 'endereco', 300)
+        && isOptionalString(data, 'status', 32)
+        && isOptionalNonNegNumber(data, 'taxa_entrega')
+        && isOptionalList(data, 'taxas_bairro', 200)
+        && isOptionalMap(data, 'permissoesLoja', 64);
+    }
+
+    function isValidSupermercado(data) {
+      return isOptionalString(data, 'id', 128)
+        && (!('nome' in data) || isNonEmptyString(data.nome, 200))
+        && isOptionalString(data, 'slug', 200)
+        && isOptionalString(data, 'marca', 150)
+        && isOptionalString(data, 'logo_url', 600000)
+        && isOptionalString(data, 'cnpj', 32)
+        && isOptionalString(data, 'senha', 256)
+        && isOptionalString(data, 'senhaAdmin', 256)
+        && isOptionalString(data, 'senhaHash', 256)
+        && isOptionalString(data, 'senhaSalt', 256)
+        && isOptionalString(data, 'senhaAlgo', 32)
+        && isOptionalString(data, 'senhaHashPbkdf2', 256)
+        && isOptionalString(data, 'senhaSaltPbkdf2', 256)
+        && isOptionalString(data, 'senhaPbkdf2RefSalt', 256)
+        && isOptionalBool(data, 'senha_revogada')
+        && isOptionalString(data, 'endereco', 300)
+        && isOptionalString(data, 'cidade', 120)
+        && isOptionalString(data, 'telefone', 40)
+        && (!('status' in data) || data.status == null || data.status in ['ativo', 'bloqueado'])
+        && isOptionalString(data, 'motivoBloqueio', 500)
+        && isOptionalString(data, 'dataCadastro', 64)
+        && isOptionalMap(data, 'permissoesLoja', 64)
+        && isOptionalNonNegNumber(data, 'limiteCaixas')
+        && isOptionalNonNegNumber(data, 'limiteSupervisores')
+        && isOptionalNonNegNumber(data, 'taxa_entrega')
+        && isOptionalString(data, 'tempo_estimado_entrega', 64)
+        && isOptionalList(data, 'taxas_bairro', 200)
+        && isOptionalString(data, 'token_admin', 128)
+        && isOptionalString(data, 'token_garcom', 128)
+        && isOptionalString(data, 'token_cozinha', 128)
+        && isOptionalString(data, 'token_caixa', 128)
+        && isOptionalMap(data, 'configFiscal', 64);
+    }
+
     function isValidProdutoCatalogo(data) {
-      return data.keys().hasAll(['codigo', 'nome']) &&
-        isNonEmptyString(data.codigo, 64) &&
-        isNonEmptyString(data.nome, 250);
+      return (!('codigo' in data) || isNonEmptyString(data.codigo, 64))
+        && (!('nome' in data) || isNonEmptyString(data.nome, 300))
+        && isOptionalString(data, 'marca', 150)
+        && isOptionalString(data, 'categoria', 150)
+        && isOptionalString(data, 'unidade_medida', 40)
+        && isOptionalString(data, 'imagem', 600000)
+        && isOptionalString(data, 'foto', 600000)
+        && isOptionalString(data, 'foto_url', 2000)
+        && isOptionalString(data, 'descricao', 1500)
+        && isOptionalString(data, 'ncm', 32)
+        && isOptionalString(data, 'cfop', 32)
+        && isOptionalString(data, 'csosn', 32)
+        && isOptionalString(data, 'cest', 32)
+        && isOptionalString(data, 'origem_fiscal', 32)
+        && isOptionalNonNegNumber(data, 'preco')
+        && isOptionalNonNegNumber(data, 'preco_custo')
+        && isOptionalNonNegNumber(data, 'preco_venda')
+        && isOptionalString(data, 'origem', 100)
+        && isOptionalString(data, 'buscaImagem', 500);
     }
 
-    // Validação de operador de caixa
+    function isValidEstoqueItem(data) {
+      return data.keys().hasAll(['lojaId', 'nome', 'preco_venda', 'quantidade'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isNonEmptyString(data.nome, 250)
+        && isValidNumber(data.preco_venda)
+        && isValidNumber(data.quantidade)
+        && isOptionalString(data, 'codigo', 100)
+        && isOptionalString(data, 'codigo_barras', 100)
+        && isOptionalString(data, 'marca', 150)
+        && isOptionalString(data, 'categoria', 150)
+        && isOptionalString(data, 'descricao', 1500)
+        && isOptionalString(data, 'lote', 100)
+        && isOptionalString(data, 'validade', 40)
+        && isOptionalNonNegNumber(data, 'preco_custo')
+        && isOptionalString(data, 'foto', 600000)
+        && isOptionalString(data, 'tipoCadastro', 32)
+        && isOptionalBool(data, 'estoqueIlimitado')
+        && isOptionalBool(data, 'exclusivoLoja')
+        && isOptionalString(data, 'ncm', 32)
+        && isOptionalString(data, 'cfop', 32)
+        && isOptionalString(data, 'csosn', 32)
+        && isOptionalString(data, 'cest', 32)
+        && isOptionalString(data, 'unidade_medida', 32)
+        && isOptionalString(data, 'origem_fiscal', 32);
+    }
+
+    function isValidVenda(data) {
+      return data.keys().hasAll(['lojaId', 'valorTotal', 'itens'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isValidNumber(data.valorTotal)
+        && data.itens is list
+        && data.itens.size() <= 500
+        && isOptionalString(data, 'id', 128)
+        && (!('numeroVenda' in data) || data.numeroVenda == null || data.numeroVenda is number || (data.numeroVenda is string && data.numeroVenda.size() <= 64))
+        && isOptionalString(data, 'data', 40)
+        && isOptionalString(data, 'hora', 20)
+        && isOptionalNonNegNumber(data, 'timestamp')
+        && isOptionalString(data, 'operadorId', 128)
+        && isOptionalString(data, 'operadorNome', 150)
+        && isOptionalNonNegNumber(data, 'total')
+        && isOptionalNonNegNumber(data, 'subtotal')
+        && isOptionalNonNegNumber(data, 'desconto')
+        && isOptionalNonNegNumber(data, 'acrescimo')
+        && isOptionalString(data, 'formaPagamento', 50)
+        && isOptionalNonNegNumber(data, 'valorRecebido')
+        && isOptionalNonNegNumber(data, 'valorPago')
+        && isOptionalNonNegNumber(data, 'troco')
+        && isOptionalString(data, 'status', 50)
+        && isOptionalString(data, 'dataEstorno', 64)
+        && isOptionalString(data, 'operadorEstornoNome', 150)
+        && isOptionalString(data, 'motivoEstorno', 500)
+        && isOptionalString(data, 'clienteFiadoId', 128)
+        && isOptionalString(data, 'clienteFiadoNome', 150)
+        && isOptionalString(data, 'origem', 32)
+        && isOptionalNonNegNumber(data, 'taxaEntrega')
+        && isOptionalString(data, 'pedidoDeliveryId', 128)
+        && isOptionalString(data, 'cpfNaNota', 32)
+        && isOptionalMap(data, 'nfce', 32);
+    }
+
     function isValidOperador(data) {
-      return data.keys().hasAll(['lojaId', 'nome']) &&
-        isNonEmptyString(data.lojaId, 128) &&
-        isNonEmptyString(data.nome, 150);
+      return data.keys().hasAll(['lojaId'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isOptionalString(data, 'id', 128)
+        && (!('nome' in data) || data.nome == null || isNonEmptyString(data.nome, 150))
+        && isOptionalString(data, 'cargo', 80)
+        && isOptionalString(data, 'cpfOuUsuario', 100)
+        && isOptionalString(data, 'pinSenha', 200)
+        && isOptionalString(data, 'senhaHash', 256)
+        && isOptionalString(data, 'senhaSalt', 256)
+        && isOptionalString(data, 'senhaAlgo', 32)
+        && isOptionalString(data, 'senhaHashPbkdf2', 256)
+        && isOptionalString(data, 'senhaSaltPbkdf2', 256)
+        && isOptionalString(data, 'senhaPbkdf2RefSalt', 256)
+        && isOptionalMap(data, 'permissoes', 64)
+        && isOptionalBool(data, 'ativo')
+        && isOptionalString(data, 'dataCadastro', 64);
     }
 
-    // Validação de cliente devedor (caderneta fiado)
     function isValidClienteDevedor(data) {
-      return data.keys().hasAll(['lojaId', 'nome']) &&
-        isNonEmptyString(data.lojaId, 128) &&
-        isNonEmptyString(data.nome, 150);
+      return data.keys().hasAll(['lojaId', 'nome'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isNonEmptyString(data.nome, 150)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'cpfOuCnpj', 32)
+        && isOptionalString(data, 'telefone', 40)
+        && isOptionalString(data, 'endereco', 300)
+        && isOptionalString(data, 'observacoes', 1000)
+        && isOptionalNonNegNumber(data, 'limiteFiado')
+        && isOptionalString(data, 'dataCadastro', 64)
+        && isOptionalNonNegNumber(data, 'saldoDevedorTotal')
+        && isOptionalList(data, 'compras', 2000)
+        && isOptionalList(data, 'pagamentos', 2000)
+        && isOptionalBool(data, 'ativo');
+    }
+
+    function isValidSessaoAtiva(data) {
+      return isOptionalString(data, 'userKey', 200)
+        && isOptionalString(data, 'sessaoToken', 200)
+        && isOptionalString(data, 'tipo', 50)
+        && isOptionalString(data, 'usuarioNome', 150)
+        && isOptionalString(data, 'lojaId', 128)
+        && isOptionalString(data, 'operadorId', 128)
+        && isOptionalString(data, 'dataLogin', 64)
+        && isOptionalString(data, 'dispositivoInfo', 250);
+    }
+
+    function isValidSessaoCaixa(data) {
+      return data.keys().hasAll(['lojaId'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'operadorId', 128)
+        && isOptionalString(data, 'operadorNome', 150)
+        && isOptionalString(data, 'dataAbertura', 40)
+        && isOptionalString(data, 'horaAbertura', 20)
+        && isOptionalNonNegNumber(data, 'timestampAbertura')
+        && (!('status' in data) || data.status == null || data.status in ['aberto', 'fechado'])
+        && isOptionalNonNegNumber(data, 'valorInicialSuprimento')
+        && isOptionalString(data, 'dataFechamento', 40)
+        && isOptionalString(data, 'horaFechamento', 20)
+        && isOptionalNonNegNumber(data, 'timestampFechamento')
+        && isOptionalNonNegNumber(data, 'valorDinheiroInformado')
+        && isOptionalNonNegNumber(data, 'valorCartaoInformado')
+        && isOptionalNonNegNumber(data, 'valorPixInformado')
+        && isOptionalNonNegNumber(data, 'valorTotalInformado')
+        && isOptionalNumber(data, 'valorDinheiroEsperado')
+        && isOptionalNumber(data, 'valorCartaoEsperado')
+        && isOptionalNumber(data, 'valorPixEsperado')
+        && isOptionalNumber(data, 'valorFiadoEsperado')
+        && isOptionalNonNegNumber(data, 'valorTotalVendasTurno')
+        && isOptionalNumber(data, 'valorTotalEsperadoGeral')
+        && isOptionalNumber(data, 'diferencaDinheiro')
+        && isOptionalNumber(data, 'diferencaCartao')
+        && isOptionalNumber(data, 'diferencaPix')
+        && isOptionalNumber(data, 'diferencaTotalGeral')
+        && isOptionalString(data, 'observacoesFechamento', 1000);
+    }
+
+    function isValidMovimentacaoCaixa(data) {
+      return data.keys().hasAll(['lojaId'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'sessaoId', 128)
+        && isOptionalString(data, 'tipo', 50)
+        && isOptionalNonNegNumber(data, 'valor')
+        && isOptionalString(data, 'descricao', 500)
+        && isOptionalString(data, 'operadorId', 128)
+        && isOptionalString(data, 'operadorNome', 150)
+        && isOptionalString(data, 'dataHora', 64)
+        && isOptionalNonNegNumber(data, 'timestamp');
+    }
+
+    function isValidLogAuditoria(data) {
+      return data.keys().hasAll(['lojaId'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'operadorId', 128)
+        && isOptionalString(data, 'operadorNome', 150)
+        && isOptionalString(data, 'acao', 250)
+        && isOptionalString(data, 'detalhes', 2000)
+        && isOptionalString(data, 'dataHora', 64)
+        && isOptionalString(data, 'createdAt', 64)
+        && isOptionalNonNegNumber(data, 'timestamp');
+    }
+
+    function isValidTermoConcordancia(data) {
+      return isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'idContaLogin', 200)
+        && isOptionalString(data, 'usuarioId', 128)
+        && isOptionalString(data, 'usuarioNome', 150)
+        && isOptionalString(data, 'perfil', 80)
+        && isOptionalString(data, 'lojaId', 128)
+        && isOptionalString(data, 'lojaNome', 200)
+        && isOptionalString(data, 'dataAceite', 40)
+        && isOptionalString(data, 'horaAceite', 20)
+        && isOptionalNonNegNumber(data, 'timestamp')
+        && isOptionalString(data, 'versaoTermo', 64)
+        && isOptionalString(data, 'atualizadoEm', 64)
+        && (!('aceitou' in data) || data.aceitou == true);
+    }
+
+    function isValidConfigDelivery(data) {
+      return isOptionalBool(data, 'ativo')
+        && isOptionalBool(data, 'extensaoContratada')
+        && isOptionalNonNegNumber(data, 'raioMaximoKm')
+        && isOptionalNonNegNumber(data, 'taxaEntregaFixa')
+        && isOptionalNonNegNumber(data, 'taxaPorKm')
+        && isOptionalNonNegNumber(data, 'tempoMinimoMinutos')
+        && isOptionalNonNegNumber(data, 'tempoMaximoMinutos')
+        && isOptionalNonNegNumber(data, 'valorMinimoPedido')
+        && isOptionalNonNegNumber(data, 'pedidoMinimo')
+        && isOptionalNonNegNumber(data, 'tempoMedioMinutos')
+        && isOptionalBool(data, 'aceitaPix')
+        && isOptionalBool(data, 'aceitaCartaoEntrega')
+        && isOptionalBool(data, 'aceitaDinheiro')
+        && isOptionalString(data, 'horarioAbertura', 20)
+        && isOptionalString(data, 'horarioFechamento', 20)
+        && isOptionalString(data, 'mensagemBoasVindas', 1000)
+        && isOptionalString(data, 'chavePix', 200)
+        && isOptionalString(data, 'telefoneContatoLoja', 40)
+        && isOptionalNonNegNumber(data, 'repeticoesAlerta')
+        && isOptionalBool(data, 'aceitarAutomatico')
+        && isOptionalBool(data, 'imprimirAutomatico')
+        && isOptionalString(data, 'larguraImpressao', 16)
+        && isOptionalMap(data, 'enderecoLoja', 16);
+    }
+
+    function isValidPedidoDelivery(data) {
+      return data.keys().hasAll(['lojaId', 'valorTotal', 'itens'])
+        && data.keys().hasOnly([
+          'id', 'numeroPedido', 'lojaId', 'data', 'hora', 'timestamp', 'cliente',
+          'enderecoEntrega', 'itens', 'subtotal', 'taxaEntrega', 'valorTotal',
+          'formaPagamento', 'trocoPara', 'status', 'tipo_pedido', 'mesaNumero',
+          'atendenteNome', 'observacao', 'codigoEntregaPin', 'pinTamanho',
+          'tentativasPinEntrega', 'pinBloqueado', 'motivoCancelamento',
+          'dataFinalizacao', 'horaFinalizacao', 'entregadorNome', 'motoboyToken',
+          'motoboyTokenExpiraEm', 'chegouAoEndereco', 'entregueEmTimestamp'
+        ])
+        && isNonEmptyString(data.lojaId, 128)
+        && isValidNumber(data.valorTotal)
+        && data.itens is list
+        && data.itens.size() > 0
+        && data.itens.size() <= 200
+        && isOptionalString(data, 'id', 128)
+        && (!('numeroPedido' in data) || data.numeroPedido == null || data.numeroPedido is number || (data.numeroPedido is string && data.numeroPedido.size() <= 64))
+        && isOptionalString(data, 'data', 40)
+        && isOptionalString(data, 'hora', 20)
+        && isOptionalNonNegNumber(data, 'timestamp')
+        && (!('cliente' in data) || data.cliente == null || (
+          data.cliente is map && data.cliente.size() <= 16
+          && isOptionalString(data.cliente, 'nome', 150)
+          && isOptionalString(data.cliente, 'telefone', 40)
+          && isOptionalString(data.cliente, 'cpf', 32)
+          && isOptionalBool(data.cliente, 'maior18AnosConfirmado')
+        ))
+        && (!('enderecoEntrega' in data) || data.enderecoEntrega == null || (
+          data.enderecoEntrega is map && data.enderecoEntrega.size() <= 16
+          && isOptionalString(data.enderecoEntrega, 'logradouro', 250)
+          && isOptionalString(data.enderecoEntrega, 'numero', 40)
+          && isOptionalString(data.enderecoEntrega, 'complemento', 150)
+          && isOptionalString(data.enderecoEntrega, 'bairro', 120)
+          && isOptionalString(data.enderecoEntrega, 'cidade', 120)
+          && isOptionalString(data.enderecoEntrega, 'referencia', 250)
+          && isOptionalString(data.enderecoEntrega, 'cep', 20)
+        ))
+        && isOptionalNonNegNumber(data, 'subtotal')
+        && isOptionalNonNegNumber(data, 'taxaEntrega')
+        && isOptionalString(data, 'formaPagamento', 50)
+        && isOptionalNonNegNumber(data, 'trocoPara')
+        && (!('status' in data) || data.status == null || data.status in ['pendente', 'em_separacao', 'pronto', 'saiu_para_entrega', 'entregue', 'cancelado'])
+        && isOptionalString(data, 'tipo_pedido', 32)
+        && isOptionalString(data, 'mesaNumero', 32)
+        && isOptionalString(data, 'atendenteNome', 150)
+        && isOptionalString(data, 'observacao', 1000)
+        && isOptionalString(data, 'codigoEntregaPin', 16)
+        && isOptionalNonNegNumber(data, 'pinTamanho')
+        && isOptionalNonNegNumber(data, 'tentativasPinEntrega')
+        && isOptionalBool(data, 'pinBloqueado')
+        && isOptionalString(data, 'motivoCancelamento', 500)
+        && isOptionalString(data, 'dataFinalizacao', 40)
+        && isOptionalString(data, 'horaFinalizacao', 20)
+        && isOptionalString(data, 'entregadorNome', 150)
+        && isOptionalString(data, 'motoboyToken', 128)
+        && isOptionalNonNegNumber(data, 'motoboyTokenExpiraEm')
+        && isOptionalBool(data, 'chegouAoEndereco')
+        && isOptionalNonNegNumber(data, 'entregueEmTimestamp');
+    }
+
+    function isValidComandaLocal(data) {
+      return data.keys().hasAll(['lojaId'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalNonNegNumber(data, 'numeroComanda')
+        && isOptionalString(data, 'nomeCliente', 150)
+        && isOptionalString(data, 'mesaOuReferencia', 100)
+        && isOptionalString(data, 'telefone', 40)
+        && (!('status' in data) || data.status == null || data.status in ['aberta', 'fechada', 'cancelada'])
+        && isOptionalList(data, 'itens', 300)
+        && isOptionalList(data, 'pagamentos', 100)
+        && isOptionalNonNegNumber(data, 'qtdPessoasDivisao')
+        && isOptionalNonNegNumber(data, 'valorTotal')
+        && isOptionalNonNegNumber(data, 'valorPago')
+        && isOptionalString(data, 'abertaEm', 64)
+        && isOptionalString(data, 'fechadaEm', 64)
+        && isOptionalString(data, 'operadorAbertura', 150)
+        && isOptionalString(data, 'vendaIdGerada', 128);
     }
 
     // =========================================================================
     // 1. CREDENCIAIS MASTER E CONFIGURAÇÕES SENSÍVEIS (BLOQUEIO TOTAL NO CLIENTE)
     // =========================================================================
-    // NUNCA acessível via Client SDK. Apenas backend/Admin SDK com privilégios de servidor.
     match /usuarios_master/{docId} {
       allow read, write: if false;
     }
@@ -97,91 +577,209 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // 2. SUPERMERCADOS CADASTRADOS
+    // 2. VITRINE PÚBLICA E SUPERMERCADOS CADASTRADOS
     // =========================================================================
+    match /lojas_publico/{lojaId} {
+      allow get, list: if true;
+      allow create, update: if isAdminLoja(lojaId)
+        && isValidLojaPublico(request.resource.data);
+      allow delete: if isAdminLoja(lojaId);
+    }
+
     match /supermercados/{lojaId} {
-      allow read, write: if true;
+      allow read: if isAdminLoja(lojaId);
+      allow create: if isDonaApp()
+        && isValidSupermercado(request.resource.data);
+      allow update: if isAdminLoja(lojaId)
+        && isValidSupermercado(request.resource.data)
+        && (!('id' in resource.data) || !('id' in request.resource.data) || request.resource.data.id == resource.data.id)
+        && (isDonaApp() || !('status' in resource.data) || resource.data.status == null || request.resource.data.get('status', '') == resource.data.status);
+      allow delete: if isDonaApp();
     }
 
     // =========================================================================
     // 3. CATÁLOGO GLOBAL DE PRODUTOS E CÓDIGOS DE BARRAS
     // =========================================================================
     match /produtos_catalogo/{codigoBarra} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && isValidProdutoCatalogo(request.resource.data);
+      allow delete: if isDonaApp();
     }
 
     match /catalogo_global/{codigoBarra} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create, update: if isSignedIn()
+        && isValidProdutoCatalogo(request.resource.data);
+      allow delete: if isDonaApp();
     }
 
     // =========================================================================
     // 4. ESTOQUE POR SUPERMERCADO
     // =========================================================================
     match /estoque/{itemId} {
-      allow read, write: if true;
+      allow read: if true;
+      allow create: if isSignedIn()
+        && isValidEstoqueItem(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidEstoqueItem(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isDonaApp() || belongsToLoja(resource.data.lojaId);
     }
 
     // =========================================================================
-    // 5. VENDAS POR SUPERMERCADO
+    // 5. VENDAS POR SUPERMERCADO (ISOLADO POR LOJA)
     // =========================================================================
     match /vendas/{vendaId} {
-      allow read, write: if true;
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidVenda(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidVenda(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isDonaApp();
     }
 
     // =========================================================================
-    // 6. OPERADORES E EQUIPE DE CAIXA POR SUPERMERCADO
+    // 6. OPERADORES E EQUIPE DE CAIXA (RBAC ADMIN_LOJA / DONA_APP)
     // =========================================================================
     match /operadores/{opId} {
-      allow read, write: if true;
+      allow read: if isAdminLoja(resource.data.lojaId);
+      allow create: if isAdminLoja(request.resource.data.lojaId)
+        && isValidOperador(request.resource.data);
+      allow update: if isAdminLoja(request.resource.data.lojaId)
+        && isValidOperador(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isAdminLoja(resource.data.lojaId);
     }
 
     // =========================================================================
     // 7. CLIENTES DEVEDORES (CADERNETA FIADO) POR SUPERMERCADO
     // =========================================================================
     match /clientes_devedores/{clienteId} {
-      allow read, write: if true;
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidClienteDevedor(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidClienteDevedor(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }
 
     // =========================================================================
-    // 8. SESSÕES ATIVAS POR USUÁRIO (CONTROLE DE LOGIN ÚNICO)
+    // 8. SESSÕES ATIVAS POR USUÁRIO (RESTRITO AO PRÓPRIO USUÁRIO / LOJA)
     // =========================================================================
     match /sessoes_ativas/{userKey} {
-      allow read, write: if true;
+      allow read: if isDonaApp()
+        || (resource == null && isSignedIn() && (
+          userKey == ('admin_loja_' + request.auth.token.get('lojaId', '')) ||
+          userKey == ('operador_' + request.auth.token.get('lojaId', '') + '_' + request.auth.token.get('operadorId', ''))
+        ))
+        || (resource != null && isOwnSessaoAtiva(userKey, resource.data));
+      allow create: if isValidSessaoAtiva(request.resource.data)
+        && isOwnSessaoAtiva(userKey, request.resource.data);
+      allow update: if isValidSessaoAtiva(request.resource.data)
+        && isOwnSessaoAtiva(userKey, resource.data)
+        && isOwnSessaoAtiva(userKey, request.resource.data);
+      allow delete: if resource != null && isOwnSessaoAtiva(userKey, resource.data);
     }
 
     // =========================================================================
-    // 9. SESSÕES DE CAIXA E TURNOS
+    // 9. SESSÕES E MOVIMENTAÇÕES DE CAIXA
     // =========================================================================
     match /sessoes_caixa/{sessaoId} {
-      allow read, write: if true;
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidSessaoCaixa(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidSessaoCaixa(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isDonaApp();
+    }
+
+    match /movimentacoes_caixa/{movId} {
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidMovimentacaoCaixa(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidMovimentacaoCaixa(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isDonaApp();
     }
 
     // =========================================================================
-    // 10. LOGS DE AUDITORIA DO SISTEMA
+    // 10. LOGS DE AUDITORIA DO SISTEMA (APPEND-ONLY)
     // =========================================================================
     match /logs_auditoria/{logId} {
-      allow read, write: if true;
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidLogAuditoria(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update, delete: if false;
     }
 
     // =========================================================================
-    // 11. TERMOS DE CONCORDÂNCIA E SIGILO DO USUÁRIO
+    // 11. TERMOS DE CONCORDÂNCIA E SIGILO DO USUÁRIO (CREATE-ONCE)
     // =========================================================================
     match /termos_concordancia/{termoId} {
-      allow read, write: if true;
+      allow read: if isDonaApp()
+        || (resource != null && 'lojaId' in resource.data && belongsToLoja(resource.data.lojaId));
+      allow create: if isSignedIn()
+        && isValidTermoConcordancia(request.resource.data)
+        && (!('lojaId' in request.resource.data) || request.resource.data.lojaId == null || belongsToLoja(request.resource.data.lojaId));
+      allow update, delete: if false;
     }
 
     // =========================================================================
-    // 12. PEDIDOS DE DELIVERY & ATENDEJÁ
+    // 12. CONFIGURAÇÃO E PEDIDOS DE DELIVERY & ATENDEJÁ
     // =========================================================================
+    match /config_delivery/{lojaId} {
+      allow get: if true;
+      allow list: if isDonaApp() || belongsToLoja(lojaId);
+      allow create, update: if isGerenteOuAdminLoja(lojaId)
+        && isValidConfigDelivery(request.resource.data);
+      allow delete: if isAdminLoja(lojaId);
+    }
+
     match /pedidos_delivery/{pedidoId} {
-      allow read, write: if true;
+      allow get: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow list: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isValidPedidoDelivery(request.resource.data)
+        && (belongsToLoja(request.resource.data.lojaId) || !('status' in request.resource.data) || request.resource.data.status == 'pendente');
+      allow update: if isSignedIn()
+        && isValidPedidoDelivery(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isDonaApp();
     }
 
     // =========================================================================
     // 13. COMANDAS / MESAS DE CONSUMO LOCAL
     // =========================================================================
     match /comandas_locais/{comandaId} {
-      allow read, write: if true;
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidComandaLocal(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidComandaLocal(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
+    }
+
+    match /comandas/{comandaId} {
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidComandaLocal(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidComandaLocal(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }
 
     // =========================================================================

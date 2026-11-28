@@ -15,6 +15,13 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Método não permitido' });
   }
 
+  const authHeader = String(req.headers.authorization || '');
+  const cookieHeader = String(req.headers.cookie || '');
+  const temCookieSessao = /(?:^|;\s*)em_usuario_auth=/.test(cookieHeader);
+  if (process.env.EXIGIR_AUTH_API === 'true' && !authHeader.startsWith('Bearer ') && !temCookieSessao) {
+    return res.status(401).json({ error: 'Sessão autenticada obrigatória para usar OCR IA.' });
+  }
+
   try {
     const { image } = req.body || {};
     if (!image || typeof image !== 'string') {
