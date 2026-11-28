@@ -568,6 +568,7 @@ export interface ConfiguracaoDelivery {
   aceitaDinheiro?: boolean;
   horarioAbertura?: string;
   horarioFechamento?: string;
+  aberturaForcadaAte?: number;
   mensagemBoasVindas?: string;
   chavePix?: string; // Chave PIX da loja para pagamento
   telefoneContatoLoja?: string;
@@ -649,6 +650,7 @@ export interface PedidoDelivery {
   motoboyToken?: string;
   motoboyTokenExpiraEm?: number;
   chegouAoEndereco?: boolean;
+  chegouAoEnderecoTimestamp?: number;
   entregueEmTimestamp?: number;
 }
 

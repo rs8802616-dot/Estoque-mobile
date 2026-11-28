@@ -28,6 +28,7 @@ interface MotoboyDeliveryViewProps {
   pedido: PedidoDelivery;
   loja?: Supermercado | null;
   onAtualizarStatus?: (pedidoId: string, novoStatus: StatusPedidoDelivery) => void;
+  onChegueiAoEndereco?: (pedido: PedidoDelivery) => void | Promise<void>;
   onConfirmarEntregaPin?: (
     pedidoId: string,
     pin: string
@@ -38,6 +39,7 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
   pedido,
   loja,
   onAtualizarStatus,
+  onChegueiAoEndereco,
   onConfirmarEntregaPin,
 }) => {
   const [copiouEndereco, setCopiouEndereco] = useState(false);
@@ -56,15 +58,14 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
   const EXPIRACAO_MS = EXPIRACAO_MINUTOS * 60 * 1000;
 
   const [entregueTimestamp, setEntregueTimestamp] = useState<number | null>(() => {
+    if (pedido.status !== 'entregue') return null;
     if (pedido.entregueEmTimestamp) return pedido.entregueEmTimestamp;
-    if (typeof window !== 'undefined') {
-      const salvo = localStorage.getItem(`motoboy_entregue_ts_${pedido.numeroPedido}`);
+    if (typeof window !== 'undefined' && pedido.id) {
+      const salvo = localStorage.getItem(`motoboy_entregue_ts_${pedido.id}`);
       if (salvo) return Number(salvo);
-      if (pedido.status === 'entregue') {
-        const agora = Date.now();
-        localStorage.setItem(`motoboy_entregue_ts_${pedido.numeroPedido}`, String(agora));
-        return agora;
-      }
+      const agora = Date.now();
+      localStorage.setItem(`motoboy_entregue_ts_${pedido.id}`, String(agora));
+      return agora;
     }
     return null;
   });
@@ -91,9 +92,13 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
     return () => clearInterval(timer);
   }, [entregueTimestamp]);
 
-  const end = pedido.enderecoEntrega;
-  const enderecoCompleto = `${end.logradouro}, ${end.numero}${end.complemento ? ' ' + end.complemento : ''}, ${end.bairro}, ${end.cidade || ''}`;
-  const telefoneLimpo = (pedido.cliente.telefone || '').replace(/\D/g, '');
+  const end = pedido.enderecoEntrega || ({} as PedidoDelivery['enderecoEntrega']);
+  const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}${end?.cidade ? `, ${end.cidade}` : ''}`;
+  const telefoneLimpo = (pedido.cliente?.telefone || '').replace(/\D/g, '');
+  const telefoneComDdi =
+    telefoneLimpo.length >= 10 && telefoneLimpo.length <= 11 && !telefoneLimpo.startsWith('55')
+      ? `55${telefoneLimpo}`
+      : telefoneLimpo;
 
   const handleCopiarEndereco = () => {
     navigator.clipboard.writeText(enderecoCompleto);
@@ -103,12 +108,13 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
 
   const handleAbrirGoogleMaps = () => {
     const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(enderecoCompleto)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   const handleAbrirWhatsApp = () => {
-    const texto = `Olá ${pedido.cliente.nome}, aqui é o entregador da loja ${loja?.nome || ''}! Estou a caminho do seu endereço com o seu pedido #${pedido.numeroPedido}.`;
-    window.open(`https://wa.me/55${telefoneLimpo}?text=${encodeURIComponent(texto)}`, '_blank');
+    if (!telefoneComDdi) return;
+    const texto = `Olá ${pedido.cliente?.nome || 'Cliente'}, aqui é o entregador da loja ${loja?.nome || ''}! Estou a caminho do seu endereço com o seu pedido #${pedido.numeroPedido}.`;
+    window.open(`https://wa.me/${telefoneComDdi}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleLigarCliente = () => {
@@ -117,10 +123,13 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
 
   const handleChegueiAoEndereco = () => {
     setChegouNoLocal(true);
+    if (onChegueiAoEndereco) {
+      Promise.resolve(onChegueiAoEndereco(pedido)).catch(() => {});
+    }
   };
 
   const handleConfirmarEntregaClick = () => {
-    if (pedido.status === 'entregue' || entregaSucesso) return;
+    if (pedido.status === 'entregue' || pedido.status === 'cancelado' || entregaSucesso) return;
     setModalPinAberto(true);
     setPinDigitado('');
     setErroPin('');
@@ -135,13 +144,17 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
     tocarSomEntregaFinalizadaMotoboy();
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(`motoboy_entregue_ts_${pedido.numeroPedido}`, String(agora));
+        if (pedido.id) {
+          localStorage.setItem(`motoboy_entregue_ts_${pedido.id}`, String(agora));
+        }
         const salvoPedido = localStorage.getItem(`motoboy_pedido_${pedido.numeroPedido}`);
         if (salvoPedido) {
           const p = JSON.parse(salvoPedido);
-          p.status = 'entregue';
-          p.entregueEmTimestamp = agora;
-          localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(p));
+          if (!p.id || p.id === pedido.id) {
+            p.status = 'entregue';
+            p.entregueEmTimestamp = agora;
+            localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(p));
+          }
         }
       } catch {}
     }
@@ -179,8 +192,30 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
     }
   };
 
+  const isCancelado = pedido.status === 'cancelado';
   const isEntregue = pedido.status === 'entregue' || entregaSucesso;
-  const isExpirado = Boolean(entregueTimestamp && tempoRestanteSegundos <= 0);
+  const isExpirado = Boolean(isEntregue && entregueTimestamp && tempoRestanteSegundos <= 0);
+
+  if (isCancelado) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
+        <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-red-200 shadow-xl space-y-4">
+          <div className="w-16 h-16 rounded-full bg-red-100 text-red-600 mx-auto flex items-center justify-center border-2 border-red-200">
+            <X className="w-8 h-8" />
+          </div>
+          <h2 className="text-xl font-black text-slate-900">Pedido Cancelado</h2>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            O pedido <strong>#{pedido.numeroPedido}</strong> foi cancelado pelo estabelecimento. Não realize a entrega e retorne os itens à loja se necessário.
+          </p>
+          {pedido.motivoCancelamento && (
+            <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-[11px] text-red-700 font-semibold">
+              Motivo: {pedido.motivoCancelamento}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // Formatação do tempo restante mm:ss
   const minRestantes = Math.floor(tempoRestanteSegundos / 60);

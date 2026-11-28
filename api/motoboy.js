@@ -315,6 +315,15 @@ export default async function handler(req, res) {
         });
       }
 
+      if (pedido.status === 'cancelado') {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          cancelado: true,
+          erro: 'Este pedido foi cancelado pelo estabelecimento. Não realize a entrega.',
+        });
+      }
+
       if (pedido.motoboyTokenExpiraEm && Date.now() > Number(pedido.motoboyTokenExpiraEm)) {
         return res.status(403).json({
           configurado: true,
@@ -409,11 +418,37 @@ export default async function handler(req, res) {
         });
       }
 
+      if (pedido.status === 'cancelado') {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          cancelado: true,
+          erro: 'Este pedido foi cancelado pelo estabelecimento. Não realize a entrega.',
+        });
+      }
+
       if (pedido.motoboyTokenExpiraEm && Date.now() > Number(pedido.motoboyTokenExpiraEm)) {
         return res.status(403).json({
           configurado: true,
           sucesso: false,
           erro: 'Link de entrega expirado.',
+        });
+      }
+
+      if (pedido.status === 'cancelado') {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          cancelado: true,
+          erro: 'Este pedido foi cancelado pela loja e não pode ser entregue.',
+        });
+      }
+
+      if (pedido.status === 'pendente') {
+        return res.status(409).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Este pedido ainda está aguardando aceite da loja.',
         });
       }
 
@@ -487,6 +522,78 @@ export default async function handler(req, res) {
         configurado: true,
         sucesso: true,
         pedido: sanitizarPedidoParaMotoboy(pedidoAtualizado),
+      });
+    }
+
+    if (acao === 'chegou_endereco') {
+      const pedidoId = String(body.pedidoId || '').trim();
+      const numeroPedido = String(body.numeroPedido || '').trim();
+      const motoboyToken = String(body.motoboyToken || '').trim();
+
+      if ((!pedidoId && !numeroPedido) || !motoboyToken) {
+        return res.status(400).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Informe os dados do pedido e o token.',
+        });
+      }
+
+      let pedido = null;
+      if (pedidoId) {
+        pedido = await lerDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          `pedidos_delivery/${encodeURIComponent(pedidoId)}`
+        );
+      }
+      if (!pedido) {
+        const lista = await consultarColecaoPorCampoAdmin(
+          projectId,
+          accessToken,
+          'pedidos_delivery',
+          'motoboyToken',
+          motoboyToken
+        );
+        pedido = lista[0] || null;
+      }
+
+      if (
+        !pedido ||
+        !pedido.motoboyToken ||
+        !compararTempoConstante(motoboyToken, String(pedido.motoboyToken))
+      ) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Token de entrega inválido.',
+        });
+      }
+
+      if (pedido.status === 'cancelado') {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          cancelado: true,
+          erro: 'Este pedido foi cancelado pelo estabelecimento.',
+        });
+      }
+
+      const pedidoDocId = String(pedido._docId || pedido.id || pedidoId);
+      const agoraTs = Date.now();
+      await gravarDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `pedidos_delivery/${encodeURIComponent(pedidoDocId)}`,
+        {
+          chegouAoEndereco: true,
+          chegouAoEnderecoTimestamp: agoraTs,
+        }
+      );
+
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        chegouAoEnderecoTimestamp: agoraTs,
       });
     }
 

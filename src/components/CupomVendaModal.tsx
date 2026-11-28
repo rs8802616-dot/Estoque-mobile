@@ -27,6 +27,7 @@ interface CupomVendaModalProps {
   loja: Supermercado | null;
   onEmitirNfce?: (venda: Venda, cpfNaNota?: string) => Promise<void> | void;
   onConsultarNfce?: (venda: Venda) => Promise<void> | void;
+  onCancelarNfce?: (venda: Venda, justificativa: string) => Promise<void> | void;
 }
 
 export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
@@ -36,10 +37,13 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
   loja,
   onEmitirNfce,
   onConsultarNfce,
+  onCancelarNfce,
 }) => {
   const [larguraBobina, setLarguraBobina] = useState<'80mm' | '58mm'>('80mm');
   const [cpfInput, setCpfInput] = useState<string>('');
   const [processandoFiscal, setProcessandoFiscal] = useState<boolean>(false);
+  const [exibirCancelarNfce, setExibirCancelarNfce] = useState<boolean>(false);
+  const [justificativaCancelamento, setJustificativaCancelamento] = useState<string>('');
 
   useVoltarHierarquico(visivel && Boolean(venda), onFechar);
 
@@ -996,6 +1000,128 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                           </a>
                         )}
                       </div>
+
+                      {onCancelarNfce && (
+                        <div style={{ marginTop: '4px' }}>
+                          {!exibirCancelarNfce ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExibirCancelarNfce(true);
+                                setJustificativaCancelamento('');
+                              }}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '5px',
+                                padding: '6px 10px',
+                                borderRadius: '8px',
+                                border: '1px solid #fca5a5',
+                                background: '#fef2f2',
+                                color: '#b91c1c',
+                                fontWeight: 700,
+                                fontSize: '0.72rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Ban size={13} />
+                              <span>Cancelar NFC-e na SEFAZ</span>
+                            </button>
+                          ) : (
+                            <div
+                              style={{
+                                padding: '8px',
+                                borderRadius: '8px',
+                                background: '#fef2f2',
+                                border: '1px solid #fecaca',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '6px',
+                              }}
+                            >
+                              <input
+                                type="text"
+                                value={justificativaCancelamento}
+                                onChange={(e) => setJustificativaCancelamento(e.target.value)}
+                                placeholder="Justificativa SEFAZ (mínimo 15 caracteres)..."
+                                style={{
+                                  width: '100%',
+                                  padding: '7px 9px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #fca5a5',
+                                  fontSize: '0.75rem',
+                                }}
+                              />
+                              <div style={{ display: 'flex', gap: '6px' }}>
+                                <button
+                                  type="button"
+                                  disabled={processandoFiscal || justificativaCancelamento.trim().length < 15}
+                                  onClick={async () => {
+                                    setProcessandoFiscal(true);
+                                    try {
+                                      await onCancelarNfce(venda, justificativaCancelamento.trim());
+                                      setExibirCancelarNfce(false);
+                                    } finally {
+                                      setProcessandoFiscal(false);
+                                    }
+                                  }}
+                                  style={{
+                                    flex: 1,
+                                    padding: '7px 10px',
+                                    borderRadius: '6px',
+                                    border: 'none',
+                                    background:
+                                      justificativaCancelamento.trim().length < 15 ? '#fca5a5' : '#dc2626',
+                                    color: '#ffffff',
+                                    fontWeight: 700,
+                                    fontSize: '0.73rem',
+                                    cursor:
+                                      justificativaCancelamento.trim().length < 15 ? 'not-allowed' : 'pointer',
+                                  }}
+                                >
+                                  {processandoFiscal ? 'Cancelando...' : 'Confirmar Cancelamento'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExibirCancelarNfce(false)}
+                                  style={{
+                                    padding: '7px 10px',
+                                    borderRadius: '6px',
+                                    border: '1px solid #cbd5e1',
+                                    background: '#ffffff',
+                                    color: '#475569',
+                                    fontWeight: 600,
+                                    fontSize: '0.73rem',
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  Voltar
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : venda.nfce?.status === 'cancelado' ? (
+                    <div
+                      style={{
+                        fontSize: '0.78rem',
+                        color: '#991b1b',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '4px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}>
+                        <Ban size={15} />
+                        <span>NFC-e Cancelada na SEFAZ</span>
+                      </div>
+                      {venda.nfce.mensagemSefaz && (
+                        <span style={{ fontSize: '0.72rem', color: '#7f1d1d' }}>
+                          {venda.nfce.mensagemSefaz}
+                        </span>
+                      )}
                     </div>
                   ) : venda.nfce?.status === 'processando_autorizacao' ? (
                     <div
@@ -1003,45 +1129,67 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                         fontSize: '0.78rem',
                         color: '#1e40af',
                         display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
+                        flexDirection: 'column',
                         gap: '8px',
-                        flexWrap: 'wrap',
                       }}
                     >
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                        <Clock size={15} />
-                        <span>Processando autorização na SEFAZ...</span>
-                      </span>
-                      {onConsultarNfce && (
-                        <button
-                          type="button"
-                          disabled={processandoFiscal}
-                          onClick={async () => {
-                            setProcessandoFiscal(true);
-                            try {
-                              await onConsultarNfce(venda);
-                            } finally {
-                              setProcessandoFiscal(false);
-                            }
-                          }}
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                          <Clock size={15} />
+                          <span>Processando autorização na SEFAZ...</span>
+                        </span>
+                        {onConsultarNfce && (
+                          <button
+                            type="button"
+                            disabled={processandoFiscal}
+                            onClick={async () => {
+                              setProcessandoFiscal(true);
+                              try {
+                                await onConsultarNfce(venda);
+                              } finally {
+                                setProcessandoFiscal(false);
+                              }
+                            }}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '5px',
+                              padding: '7px 11px',
+                              borderRadius: '8px',
+                              border: '1px solid #3b82f6',
+                              background: '#ffffff',
+                              color: '#1d4ed8',
+                              fontWeight: 700,
+                              fontSize: '0.74rem',
+                              cursor: processandoFiscal ? 'wait' : 'pointer',
+                            }}
+                          >
+                            <RefreshCw size={13} />
+                            <span>{processandoFiscal ? 'Consultando...' : 'Atualizar Status'}</span>
+                          </button>
+                        )}
+                      </div>
+                      {venda.nfce?.mensagemSefaz && (
+                        <div
                           style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '5px',
-                            padding: '7px 11px',
-                            borderRadius: '8px',
-                            border: '1px solid #3b82f6',
-                            background: '#ffffff',
-                            color: '#1d4ed8',
-                            fontWeight: 700,
-                            fontSize: '0.74rem',
-                            cursor: processandoFiscal ? 'wait' : 'pointer',
+                            fontSize: '0.72rem',
+                            color: '#b91c1c',
+                            background: '#fef2f2',
+                            border: '1px solid #fecaca',
+                            borderRadius: '6px',
+                            padding: '6px 8px',
                           }}
                         >
-                          <RefreshCw size={13} />
-                          <span>{processandoFiscal ? 'Consultando...' : 'Atualizar Status'}</span>
-                        </button>
+                          {venda.nfce.mensagemSefaz}
+                        </div>
                       )}
                     </div>
                   ) : (

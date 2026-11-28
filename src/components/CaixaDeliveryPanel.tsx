@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
 import {
   Bike,
@@ -79,59 +79,83 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
     setTimeout(() => setCopiedDeliveryLink(false), 2500);
   };
 
-  // Obter ou gerar token único de 16 caracteres para o motoboy
-  const obterOuGerarTokenMotoboy = (pedido: PedidoDelivery): string => {
-    if (pedido.motoboyToken) return pedido.motoboyToken;
-    const token = 'mto_' + Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 6);
-    pedido.motoboyToken = token;
-    salvarPedidoDeliveryFirestore(pedido).catch(() => {});
+  const gerarTokenSeguroLocal = (): string => {
+    try {
+      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        const bytes = new Uint8Array(12);
+        window.crypto.getRandomValues(bytes);
+        return 'mto_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch {}
+    return 'mto_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
+  };
+
+  // Obter ou gerar token único criptográfico para o motoboy (somente sob ação, nunca no render)
+  const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
+    if (pedido.motoboyToken && (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())) {
+      return pedido.motoboyToken;
+    }
+    const token = gerarTokenSeguroLocal();
+    const pedidoComToken: PedidoDelivery = {
+      ...pedido,
+      motoboyToken: token,
+      motoboyTokenExpiraEm: Date.now() + 12 * 60 * 60 * 1000,
+    };
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
+    try {
+      await salvarPedidoDeliveryFirestore(pedidoComToken);
+    } catch {}
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
+        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedidoComToken));
       } catch {}
     }
     return token;
   };
 
-  // Gerador de URL exclusiva do Motoboy (?motoboy=1&pedido=209&token=...)
-  const gerarUrlMotoboy = (pedido: PedidoDelivery): string => {
-    const token = obterOuGerarTokenMotoboy(pedido);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
-      } catch {}
+  useEffect(() => {
+    if (pedidoLinkMotoboy && !pedidoLinkMotoboy.motoboyToken) {
+      void obterOuGerarTokenMotoboy(pedidoLinkMotoboy);
     }
-    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+  }, [pedidoLinkMotoboy?.id, pedidoLinkMotoboy?.motoboyToken]);
+
+  const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {
+    return pedido.motoboyToken
+      ? `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${pedido.motoboyToken}`
+      : 'Gerando link seguro...';
   };
 
-  const handleCopiarLinkMotoboy = (pedido: PedidoDelivery) => {
-    const url = gerarUrlMotoboy(pedido);
+  const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const url = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
     navigator.clipboard.writeText(url);
     setCopiouLinkMotoboy(true);
     setTimeout(() => setCopiouLinkMotoboy(false), 2500);
   };
 
-  const handleEnviarWhatsAppMotoboyModal = (pedido: PedidoDelivery) => {
-    const link = gerarUrlMotoboy(pedido);
+  const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
     const end = pedido.enderecoEntrega;
-    const enderecoCompleto = `${end.logradouro}, ${end.numero}${end.complemento ? ' ' + end.complemento : ''}, ${end.bairro}`;
+    const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
     const texto = `🛵 *ENTREGA DE PEDIDO #${pedido.numeroPedido}*\n\n` +
-      `👤 *Cliente:* ${pedido.cliente.nome}\n` +
-      `📱 *WhatsApp:* ${pedido.cliente.telefone}\n` +
+      `👤 *Cliente:* ${pedido.cliente?.nome || 'Cliente'}\n` +
+      `📱 *WhatsApp:* ${pedido.cliente?.telefone || '-'}\n` +
       `📍 *Endereço:* ${enderecoCompleto}\n` +
-      (end.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
+      (end?.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
       `💰 *Total a Cobrar:* ${formatCurrency(pedido.valorTotal)}\n` +
-      `💳 *Forma de Pgto:* ${pedido.formaPagamento.toUpperCase()}\n` +
+      `💳 *Forma de Pgto:* ${(pedido.formaPagamento || '').toUpperCase()}\n` +
       (pedido.trocoPara ? `💵 *Troco para:* ${formatCurrency(pedido.trocoPara)}\n` : '') +
       `\n📲 *ABRA O LINK DE ENTREGA COM GPS E DADOS COMPLETOS:*\n${link}`;
 
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const handleVisualizarTelaMotoboy = (pedido: PedidoDelivery) => {
-    const link = gerarUrlMotoboy(pedido);
-    window.open(link, '_blank');
+  const handleVisualizarTelaMotoboy = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    window.open(link, '_blank', 'noopener,noreferrer');
   };
 
   // Despacho no WhatsApp do motoboy com link de rota do Google Maps e Painel Exclusivo
@@ -454,20 +478,22 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           filteredOrders.map((order) => {
             const isNovo = order.status === 'pendente';
             const isPreparo = order.status === 'em_separacao';
+            const isPronto = order.status === 'pronto';
             const isACaminho = order.status === 'saiu_para_entrega';
             const isEntregue = order.status === 'entregue';
             const isCancelado = order.status === 'cancelado';
-            const isDelivery = order.tipo_pedido !== 'retirada';
+            const isRetiradaOuMesa = order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa';
+            const isDelivery = !isRetiradaOuMesa;
 
             // Formatação de data e verificação se é anterior ou hoje
             const partesData = (order.data || '').split('-');
             const dataFormatada = partesData.length === 3 ? `${partesData[2]}/${partesData[1]}/${partesData[0]}` : order.data;
             const isAnterior = order.data && order.data < hojeFormatado;
 
-            const enderecoCompleto = `${order.enderecoEntrega.logradouro}, ${order.enderecoEntrega.numero}${
-              order.enderecoEntrega.complemento ? ' ' + order.enderecoEntrega.complemento : ''
+            const enderecoCompleto = `${order.enderecoEntrega?.logradouro || ''}, ${order.enderecoEntrega?.numero || 'S/N'}${
+              order.enderecoEntrega?.complemento ? ' ' + order.enderecoEntrega.complemento : ''
             }`;
-            const bairroTexto = order.enderecoEntrega.bairro ? `(Bairro: ${order.enderecoEntrega.bairro})` : '';
+            const bairroTexto = order.enderecoEntrega?.bairro ? `(Bairro: ${order.enderecoEntrega.bairro})` : '';
 
             // Borda colorida idêntica à imagem
             const borderCardClass = isCancelado
@@ -493,7 +519,13 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                     </span>
                     <span className="bg-[#047857] text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
                       <Bike className="w-3 h-3" />
-                      <span>{isDelivery ? 'DELIVERY' : 'RETIRADA'}</span>
+                      <span>
+                        {order.tipo_pedido === 'mesa'
+                          ? `MESA ${order.mesaNumero || ''}`.trim()
+                          : order.tipo_pedido === 'retirada'
+                          ? 'RETIRADA'
+                          : 'DELIVERY'}
+                      </span>
                     </span>
                   </div>
 
@@ -525,6 +557,11 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                         <span>EM PREPARO</span>
                       </span>
                     )}
+                    {isPronto && (
+                      <span className="bg-teal-600 text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
+                        ✓ PRONTO
+                      </span>
+                    )}
                     {isACaminho && (
                       <span className="bg-[#047857] text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
                         <Bike className="w-3 h-3" />
@@ -548,17 +585,17 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                 <div className="space-y-0.5 text-xs text-stone-700">
                   <div className="font-extrabold text-sm text-stone-900 flex items-center gap-1.5">
                     <User className="w-3.5 h-3.5 text-stone-700 shrink-0" />
-                    <span className="truncate">{order.cliente.nome || 'Cliente'}</span>
+                    <span className="truncate">{order.cliente?.nome || 'Cliente'}</span>
                   </div>
 
-                  {order.cliente.telefone && (
+                  {order.cliente?.telefone && (
                     <div className="text-[11px] pt-0.5">
                       <button
                         type="button"
                         onClick={() =>
                           setClienteContatoModal({
-                            nome: order.cliente.nome || 'Cliente',
-                            telefone: order.cliente.telefone,
+                            nome: order.cliente?.nome || 'Cliente',
+                            telefone: order.cliente?.telefone || '',
                             numeroPedido: order.numeroPedido,
                           })
                         }
@@ -566,7 +603,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                         title="Clique para ligar ou enviar WhatsApp para o cliente"
                       >
                         <Phone className="w-3 h-3 text-stone-400 shrink-0" />
-                        <span>{order.cliente.telefone}</span>
+                        <span>{order.cliente?.telefone}</span>
                       </button>
                     </div>
                   )}
@@ -582,7 +619,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
                   <div className="font-semibold text-stone-800 flex items-center gap-1.5 pt-0.5">
                     <span>💰</span>
-                    <span>Pgto: <strong className="uppercase">{order.formaPagamento}</strong></span>
+                    <span>Pgto: <strong className="uppercase">{order.formaPagamento || '-'}</strong></span>
                     {order.trocoPara && order.formaPagamento === 'dinheiro' && (
                       <span className="text-amber-700 text-[11px] font-bold">
                         (Troco p/ R$ {order.trocoPara.toFixed(2)})
@@ -671,8 +708,8 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
                   {/* Linha 2: Botões de Ação que ocupam 100% da largura sem nunca saltar fora do card */}
                   <div className="flex items-center gap-1.5 w-full">
-                    {/* Botão Azul PDV: Link Motoboy (Aparece somente após o pedido ser aceito) */}
-                    {order.status !== 'pendente' && order.status !== 'entregue' && order.status !== 'cancelado' && (
+                    {/* Botão Azul PDV: Link Motoboy (Aparece somente para delivery após o pedido ser aceito) */}
+                    {isDelivery && order.status !== 'pendente' && order.status !== 'entregue' && order.status !== 'cancelado' && (
                       <button
                         type="button"
                         onClick={() => setPedidoLinkMotoboy(order)}
@@ -709,15 +746,21 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                         <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
                         <span>Aceitar Pedido</span>
                       </button>
-                    ) : isPreparo ? (
+                    ) : isPreparo || isPronto ? (
                       <button
                         type="button"
                         onClick={() => onAtualizarStatus(order.id, isDelivery ? 'saiu_para_entrega' : 'entregue')}
                         className="flex-1 py-2 px-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition cursor-pointer active:scale-95 min-w-0"
-                        title={isDelivery ? 'Despachar entrega para o motoboy' : 'Finalizar retirada'}
+                        title={isDelivery ? 'Despachar entrega para o motoboy' : 'Finalizar retirada/mesa'}
                       >
                         <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
-                        <span className="truncate">{isDelivery ? 'Despachar' : 'Finalizar Retirada'}</span>
+                        <span className="truncate">
+                          {isDelivery
+                            ? 'Despachar'
+                            : order.tipo_pedido === 'mesa'
+                            ? 'Concluir Mesa'
+                            : 'Finalizar Retirada'}
+                        </span>
                       </button>
                     ) : isEntregue ? (
                       <div className="w-full text-center py-1.5 text-xs font-bold text-emerald-800 bg-emerald-100 rounded-xl">
@@ -1028,7 +1071,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                 </li>
                 <li className="flex items-start gap-1.5 text-emerald-700 font-semibold pt-0.5">
                   <span>🛡️</span>
-                  <span>Expira 3 minutos após confirmada a entrega (proteção LGPD)</span>
+                  <span>Expira 5 minutos após confirmada a entrega (proteção LGPD)</span>
                 </li>
               </ul>
             </div>
@@ -1042,7 +1085,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                 <input
                   type="text"
                   readOnly
-                  value={gerarUrlMotoboy(pedidoLinkMotoboy)}
+                  value={montarUrlMotoboySomenteLeitura(pedidoLinkMotoboy)}
                   className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-700 select-all focus:outline-none"
                 />
                 <button

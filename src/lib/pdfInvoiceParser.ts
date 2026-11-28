@@ -112,19 +112,29 @@ export interface NotaFiscalExtraida {
 export function parseTextoNotaFiscal(textoCompleto: string): NotaFiscalExtraida {
   const texto = textoCompleto.replace(/\r\n/g, '\n');
 
-  // 1. Chave de acesso (50 dígitos para NFS-e ou 44 dígitos para NF-e)
+  // 1. Chave de acesso (50 dígitos para NFS-e ou 44 dígitos para NF-e, com ou sem espaços)
   const chave50Match = texto.match(/(\d{50})/);
+  const chave44EspacadaMatch = texto.match(/((?:\d{4}[\s.-]*){11})/);
+  const chave44Limpa = chave44EspacadaMatch
+    ? chave44EspacadaMatch[1].replace(/\D/g, '')
+    : '';
   const chave44Match = texto.match(/(?:CHAVE DE ACESSO(?: DA NFS-e)?\s*[:\s]*)?(\d{44})/i) || texto.match(/(\d{44})/);
-  const chaveAcesso = chave50Match ? chave50Match[1] : (chave44Match ? chave44Match[1] : '');
+  const chaveAcesso = chave50Match
+    ? chave50Match[1]
+    : chave44Match
+    ? chave44Match[1]
+    : chave44Limpa.length === 44
+    ? chave44Limpa
+    : '';
 
   const infoDecodificada = chaveAcesso ? decodificarChaveNotaFiscal(chaveAcesso) : null;
 
-  // 2. Número da Nota
+  // 2. Número da Nota (sem fallback '1' para não validar PDF aleatório)
   const numNFSMatch = texto.match(/N[ÚU]MERO DA NFS-e\s*[:\s]*(\d+)/i) || texto.match(/N[°º]\s*NFS-e\s*[\/:]\s*(\d+)/i);
-  const numNFEMatch = texto.match(/N[º°]\s*([\d\.]+)/i);
+  const numNFEMatch = texto.match(/N[º°]\s*([\d\.]{2,})/i);
   const numeroNF = numNFSMatch
     ? numNFSMatch[1]
-    : (infoDecodificada?.numeroNF || (numNFEMatch ? numNFEMatch[1].replace(/\D/g, '') : '1'));
+    : infoDecodificada?.numeroNF || (numNFEMatch ? numNFEMatch[1].replace(/\D/g, '') : '');
 
   // 3. Série
   const serieMatch = texto.match(/S[ÉE]RIE(?: DA DPS)?\s*[:\s]*(\d+)/i);
@@ -170,11 +180,12 @@ export function parseTextoNotaFiscal(textoCompleto: string): NotaFiscalExtraida 
                   texto.match(/UF\s*[:\s]*([A-Z]{2})/i);
   const fornecedorUF = ufMatch ? ufMatch[1] : (infoDecodificada?.uf || 'BR');
 
-  // 8. Valor Total da Nota
-  const valorMatch = texto.match(/VALOR DA OPERA[ÇC][ÃA]O\s*(?:\/\s*SERVIÇO)?\s*R\$\s*([\d\.,]+)/i) ||
-                     texto.match(/VALOR L[ÍI]QUIDO DA NFS-e\s*R\$\s*([\d\.,]+)/i) ||
-                     texto.match(/VALOR TOTAL DA NOTA\s*R\$\s*([\d\.,]+)/i) ||
-                     texto.match(/VALOR TOTAL DOS PRODUTOS\s*R\$\s*([\d\.,]+)/i);
+  // 8. Valor Total da Nota (aceita valores de DANFE com ou sem "R$" literal)
+  const valorMatch =
+    texto.match(/VALOR DA OPERA[ÇC][ÃA]O\s*(?:\/\s*SERVIÇO)?\s*[:\s]*(?:R\$\s*)?([\d\.]+,\d{2})/i) ||
+    texto.match(/VALOR L[ÍI]QUIDO DA NFS-e\s*[:\s]*(?:R\$\s*)?([\d\.]+,\d{2})/i) ||
+    texto.match(/VALOR TOTAL DA NOTA\s*[:\s]*(?:R\$\s*)?([\d\.]+,\d{2})/i) ||
+    texto.match(/VALOR TOTAL DOS PRODUTOS\s*[:\s]*(?:R\$\s*)?([\d\.]+,\d{2})/i);
   const valorTotalNF = valorMatch
     ? parseFloat(valorMatch[1].replace(/\./g, '').replace(',', '.'))
     : 0;
@@ -196,6 +207,31 @@ export function parseTextoNotaFiscal(textoCompleto: string): NotaFiscalExtraida 
       vUnCom: valorTotalNF > 0 ? valorTotalNF : 0,
       vProd: valorTotalNF > 0 ? valorTotalNF : 0,
     });
+  } else {
+    // Tentativa de extrair linhas tabulares de DANFE NF-e (código, descrição, NCM 8 dígitos, unidade, qtd, vUnit, vTotal)
+    const regexLinhaDanfe =
+      /([A-Za-z0-9\-_.]{1,20})\s+([A-Za-z0-9À-ú\s\-\/\.\(\),]{4,80}?)\s+(\d{8})\s+(?:\d{3,4}\s+)?(?:\d{4}\s+)?([A-Z]{2,4})\s+([\d\.]+,\d{2,4})\s+([\d\.]+,\d{2,4})\s+([\d\.]+,\d{2})/g;
+    let m: RegExpExecArray | null;
+    while ((m = regexLinhaDanfe.exec(texto)) !== null) {
+      const parseBr = (s: string) => parseFloat(s.replace(/\./g, '').replace(',', '.')) || 0;
+      const qCom = parseBr(m[5]) || 1;
+      const vUnCom = parseBr(m[6]);
+      const vProd = parseBr(m[7]) || Number((qCom * vUnCom).toFixed(2));
+      const cProd = m[1].trim();
+      const xProd = m[2].trim();
+      if (xProd && vProd > 0) {
+        itens.push({
+          cProd,
+          cEAN: /^\d{8,14}$/.test(cProd) ? cProd : '',
+          xProd,
+          ncm: m[3],
+          uCom: m[4],
+          qCom,
+          vUnCom,
+          vProd,
+        });
+      }
+    }
   }
 
   return {

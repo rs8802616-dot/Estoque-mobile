@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { CardapioClienteDeliveryModal } from './CardapioClienteDeliveryModal';
 import { UnrecognizedLinkView } from './UnrecognizedLinkView';
+import { DEFAULT_CONFIG_DELIVERY } from '../utils/deliveryHorarios';
 
 export interface CustomerDeliveryViewProps {
   lojaSlug: string;
@@ -21,28 +22,6 @@ export interface CustomerDeliveryViewProps {
   onTrocarParaFuncionario?: () => void;
   carregando?: boolean;
 }
-
-const DEFAULT_CONFIG_DELIVERY: ConfiguracaoDelivery = {
-  ativo: true,
-  raioMaximoKm: 7,
-  taxaEntregaFixa: 5.0,
-  valorMinimoPedido: 15.0,
-  pedidoMinimo: 15.0,
-  tempoMinimoMinutos: 25,
-  tempoMaximoMinutos: 45,
-  tempoMedioMinutos: 35,
-  aceitaPix: true,
-  chavePix: '',
-  aceitaCartaoEntrega: true,
-  aceitaDinheiro: true,
-  horarioAbertura: '08:00',
-  horarioFechamento: '23:59',
-  mensagemBoasVindas: 'Peça direto pelo nosso catálogo online e receba rapidinho em casa!',
-  repeticoesAlerta: 3,
-  aceitarAutomatico: false,
-  imprimirAutomatico: false,
-  larguraImpressao: '80mm',
-};
 
 export const CustomerDeliveryView: React.FC<CustomerDeliveryViewProps> = ({
   lojaSlug,

@@ -65,6 +65,10 @@ interface EntradaNotaFiscalModalProps {
       quantidadeEntrada: number;
       precoCusto: number;
       precoVenda: number;
+      ncm?: string;
+      uCom?: string;
+      lote?: string;
+      validade?: string;
       produtoExistente?: ItemEstoque;
     }[],
     dadosNF: {
@@ -291,6 +295,20 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
         const qCom = parseFloat(getTagTexto(prod, 'qCom')) || 1;
         const vUnCom = parseFloat(getTagTexto(prod, 'vUnCom')) || 0;
         const vProd = parseFloat(getTagTexto(prod, 'vProd')) || (qCom * vUnCom);
+        const vDesc = parseFloat(getTagTexto(prod, 'vDesc')) || 0;
+        const vFrete = parseFloat(getTagTexto(prod, 'vFrete')) || 0;
+        const vSeg = parseFloat(getTagTexto(prod, 'vSeg')) || 0;
+        const vOutro = parseFloat(getTagTexto(prod, 'vOutro')) || 0;
+        const imposto = getElementsLocal(det, 'imposto')[0];
+        const vIPI = parseFloat(getTagTexto(imposto, 'vIPI')) || 0;
+        const vICMSST = parseFloat(getTagTexto(imposto, 'vICMSST')) || 0;
+        const vFCPST = parseFloat(getTagTexto(imposto, 'vFCPST')) || 0;
+        const custoTotalLiquido = Math.max(0, vProd - vDesc + vFrete + vSeg + vOutro + vIPI + vICMSST + vFCPST);
+        const custoUnitarioReal = qCom > 0 ? Number((custoTotalLiquido / qCom).toFixed(4)) : vUnCom;
+
+        const rastro = getElementsLocal(prod, 'rastro')[0];
+        const loteXml = getTagTexto(rastro, 'nLote');
+        const validadeXml = getTagTexto(rastro, 'dVal').slice(0, 10);
 
         const limparGtin = (raw: string) =>
           raw && raw !== 'SEM GTIN' && raw !== 'SEM_GTIN' && /^\d+$/.test(raw) ? raw : '';
@@ -300,7 +318,8 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           const codE = String(e.codigo || '').trim();
           const codB = String(e.codigo_barras || '').trim();
           if (cEANLimpo && (codE === cEANLimpo || codB === cEANLimpo)) return true;
-          if (codE === cProd) return true;
+          // Evita colisão de cProd genérico curto ('1', '001') quando o item veio SEM GTIN
+          if (!cEANLimpo && cProd.length >= 4 && codE === cProd) return true;
           return false;
         });
 
@@ -308,7 +327,10 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           ? Number((((produtoExistente.preco_venda - produtoExistente.preco_custo) / produtoExistente.preco_custo) * 100).toFixed(1))
           : margemPadraoGlobal;
 
-        const precoVendaSugerido = Number((vUnCom * (1 + margem / 100)).toFixed(2));
+        const precoVendaSugerido =
+          produtoExistente && produtoExistente.preco_venda > 0 && (custoUnitarioReal <= 0 || !produtoExistente.preco_custo)
+            ? produtoExistente.preco_venda
+            : Number((custoUnitarioReal * (1 + margem / 100)).toFixed(2));
 
         return {
           id: `item_nfe_${index}_${cProd}`,
@@ -321,10 +343,12 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           qCom,
           vUnCom,
           vProd,
+          loteXml: loteXml || undefined,
+          validadeXml: /^\d{4}-\d{2}-\d{2}$/.test(validadeXml) ? validadeXml : undefined,
           produtoExistente,
           selecionado: true,
           quantidadeEntrada: qCom,
-          precoCustoFinal: vUnCom,
+          precoCustoFinal: custoUnitarioReal,
           margemLucroPorcentagem: margem,
           precoVendaSugerido,
         };
@@ -416,6 +440,9 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
 
     setCarregando(false);
     setStatusConsultaChave(null);
+    setErroMsg(
+      'Não foi possível baixar o XML completo automaticamente pela chave. Importe o arquivo XML da nota ou adicione os itens manualmente abaixo.'
+    );
 
     const notaInicial: DadosNotaFiscal = {
       numeroNF: info.numeroNF,
@@ -456,9 +483,14 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
         const textoPDF = await extrairTextoDePDFArrayBuffer(arrayBuffer);
         const notaExtraida = parseTextoNotaFiscal(textoPDF);
 
-        if (!notaExtraida.numeroNF && !notaExtraida.chaveAcesso) {
-          throw new Error('Não foi possível identificar os dados desta nota fiscal no arquivo PDF.');
-        }
+      if (!notaExtraida.numeroNF && !notaExtraida.chaveAcesso) {
+        throw new Error('Não foi possível identificar os dados desta nota fiscal no arquivo PDF.');
+      }
+      if (notaExtraida.itens.length === 0) {
+        setErroMsg(
+          'Cabeçalho da nota identificado, mas este PDF não possui tabela de itens legível. Para importar todos os produtos automaticamente, prefira o arquivo XML da NF-e.'
+        );
+      }
 
         const itensProcessados: ItemNotaProcessado[] = notaExtraida.itens.map((it, idx) => {
           const produtoExistente = estoque.find((e) => {
@@ -516,6 +548,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
         setErroMsg(err?.message || 'Falha ao processar o arquivo PDF da nota fiscal.');
       } finally {
         setCarregando(false);
+        e.target.value = '';
       }
       return;
     }
@@ -575,51 +608,82 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
     setBuscaProdAvulso('');
   };
 
-  // Alterar seleção individual de item
+  // Alterar seleção individual de item (imutável e com validação não-negativa)
   const alternarSelecaoItem = (index: number) => {
     if (!dadosNota) return;
-    const novos = [...dadosNota.itens];
-    novos[index].selecionado = !novos[index].selecionado;
-    setDadosNota({ ...dadosNota, itens: novos });
+    setDadosNota({
+      ...dadosNota,
+      itens: dadosNota.itens.map((it, idx) =>
+        idx === index ? { ...it, selecionado: !it.selecionado } : it
+      ),
+    });
   };
 
   const alterarQtdEntrada = (index: number, val: number) => {
     if (!dadosNota) return;
-    const novos = [...dadosNota.itens];
-    novos[index].quantidadeEntrada = Math.max(0, val);
-    setDadosNota({ ...dadosNota, itens: novos });
+    const qtd = Number.isFinite(val) ? Math.max(0, val) : 0;
+    setDadosNota({
+      ...dadosNota,
+      itens: dadosNota.itens.map((it, idx) =>
+        idx === index ? { ...it, quantidadeEntrada: qtd } : it
+      ),
+    });
   };
 
-  const alterarCustoItem = (index: number, novoCusto: number) => {
+  const alterarCustoItem = (index: number, novoCustoRaw: number) => {
     if (!dadosNota) return;
-    const novos = [...dadosNota.itens];
-    novos[index].precoCustoFinal = novoCusto;
-    novos[index].precoVendaSugerido = Number(
-      (novoCusto * (1 + novos[index].margemLucroPorcentagem / 100)).toFixed(2)
-    );
-    setDadosNota({ ...dadosNota, itens: novos });
+    const novoCusto = Number.isFinite(novoCustoRaw) ? Math.max(0, novoCustoRaw) : 0;
+    setDadosNota({
+      ...dadosNota,
+      itens: dadosNota.itens.map((it, idx) =>
+        idx === index
+          ? {
+              ...it,
+              precoCustoFinal: novoCusto,
+              precoVendaSugerido: Number(
+                (novoCusto * (1 + it.margemLucroPorcentagem / 100)).toFixed(2)
+              ),
+            }
+          : it
+      ),
+    });
   };
 
-  const alterarMargemItem = (index: number, novaMargem: number) => {
+  const alterarMargemItem = (index: number, novaMargemRaw: number) => {
     if (!dadosNota) return;
-    const novos = [...dadosNota.itens];
-    novos[index].margemLucroPorcentagem = novaMargem;
-    novos[index].precoVendaSugerido = Number(
-      (novos[index].precoCustoFinal * (1 + novaMargem / 100)).toFixed(2)
-    );
-    setDadosNota({ ...dadosNota, itens: novos });
+    const novaMargem = Number.isFinite(novaMargemRaw) ? Math.max(0, novaMargemRaw) : 0;
+    setDadosNota({
+      ...dadosNota,
+      itens: dadosNota.itens.map((it, idx) =>
+        idx === index
+          ? {
+              ...it,
+              margemLucroPorcentagem: novaMargem,
+              precoVendaSugerido: Number((it.precoCustoFinal * (1 + novaMargem / 100)).toFixed(2)),
+            }
+          : it
+      ),
+    });
   };
 
-  const alterarPrecoVendaItem = (index: number, novoPreco: number) => {
+  const alterarPrecoVendaItem = (index: number, novoPrecoRaw: number) => {
     if (!dadosNota) return;
-    const novos = [...dadosNota.itens];
-    novos[index].precoVendaSugerido = novoPreco;
-    if (novos[index].precoCustoFinal > 0) {
-      novos[index].margemLucroPorcentagem = Number(
-        (((novoPreco - novos[index].precoCustoFinal) / novos[index].precoCustoFinal) * 100).toFixed(1)
-      );
-    }
-    setDadosNota({ ...dadosNota, itens: novos });
+    const novoPreco = Number.isFinite(novoPrecoRaw) ? Math.max(0, novoPrecoRaw) : 0;
+    setDadosNota({
+      ...dadosNota,
+      itens: dadosNota.itens.map((it, idx) => {
+        if (idx !== index) return it;
+        const margem =
+          it.precoCustoFinal > 0
+            ? Number((((novoPreco - it.precoCustoFinal) / it.precoCustoFinal) * 100).toFixed(1))
+            : it.margemLucroPorcentagem;
+        return {
+          ...it,
+          precoVendaSugerido: novoPreco,
+          margemLucroPorcentagem: margem,
+        };
+      }),
+    });
   };
 
   const aplicarMargemGlobal = (margem: number) => {
@@ -635,14 +699,16 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
     setDadosNota({ ...dadosNota, itens: novos });
   };
 
-  // Confirmar entrada no estoque
+  // Confirmar entrada no estoque (protegido contra duplo clique)
+  const [confirmandoEntrada, setConfirmandoEntrada] = useState(false);
   const handleConfirmar = async () => {
-    if (!dadosNota) return;
+    if (!dadosNota || confirmandoEntrada) return;
 
     const itensParaEntrada = dadosNota.itens
       .filter((it) => it.selecionado && it.quantidadeEntrada > 0)
       .map((it) => {
         const codigoFinal = it.cEAN || it.cProd;
+        const itAny = it as unknown as Record<string, unknown>;
         return {
           codigo: codigoFinal,
           codigo_barras: it.cEAN || undefined,
@@ -652,6 +718,8 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           precoVenda: it.precoVendaSugerido,
           ncm: it.ncm,
           uCom: it.uCom,
+          lote: (itAny.loteXml as string) || undefined,
+          validade: (itAny.validadeXml as string) || undefined,
           produtoExistente: it.produtoExistente,
         };
       });
@@ -669,24 +737,29 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       else novos++;
     });
 
-    const resultado = await onConfirmarEntradaEstoque(itensParaEntrada, {
-      numeroNF: dadosNota.numeroNF,
-      fornecedorNome: dadosNota.fornecedorNome,
-      chaveAcesso: dadosNota.chaveAcesso,
-      dataEmissao: dadosNota.dataEmissao,
-      valorTotal: dadosNota.valorTotalNF,
-    });
+    setConfirmandoEntrada(true);
+    try {
+      const resultado = await onConfirmarEntradaEstoque(itensParaEntrada, {
+        numeroNF: dadosNota.numeroNF,
+        fornecedorNome: dadosNota.fornecedorNome,
+        chaveAcesso: dadosNota.chaveAcesso,
+        dataEmissao: dadosNota.dataEmissao,
+        valorTotal: dadosNota.valorTotalNF,
+      });
 
-    if (resultado === false) {
-      return;
+      if (resultado === false) {
+        return;
+      }
+
+      setResumoSucesso({
+        atualizados,
+        novos,
+        totalItens: itensParaEntrada.length,
+      });
+      setEtapa('sucesso');
+    } finally {
+      setConfirmandoEntrada(false);
     }
-
-    setResumoSucesso({
-      atualizados,
-      novos,
-      totalItens: itensParaEntrada.length,
-    });
-    setEtapa('sucesso');
   };
 
   const resetarModal = () => {
@@ -1246,7 +1319,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  disabled={dadosNota.itens.filter((i) => i.selecionado).length === 0}
+                  disabled={confirmandoEntrada || dadosNota.itens.filter((i) => i.selecionado).length === 0}
                   onClick={handleConfirmar}
                   style={{
                     padding: '9px 18px',

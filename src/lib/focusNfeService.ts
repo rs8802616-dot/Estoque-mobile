@@ -145,14 +145,16 @@ export async function emitirNfceVenda(
     const prodEstoque = estoqueLoja.find(
       (p) => p.codigo === item.codigo || p.codigo_barras === item.codigo
     );
+    const itemAny = item as unknown as Record<string, unknown>;
     return {
       ...item,
-      ncm: prodEstoque?.ncm || cfg.ncmPadrao || '21069090',
-      cfop: prodEstoque?.cfop || cfg.cfopPadrao || '5102',
-      csosn: prodEstoque?.csosn || cfg.csosnPadrao || '102',
-      cest: prodEstoque?.cest || undefined,
-      unidade_medida: prodEstoque?.unidade_medida || cfg.unidadePadrao || 'UN',
-      origem_fiscal: prodEstoque?.origem_fiscal || '0',
+      ncm: prodEstoque?.ncm || (itemAny.ncm as string) || cfg.ncmPadrao || '21069090',
+      cfop: prodEstoque?.cfop || (itemAny.cfop as string) || cfg.cfopPadrao || '5102',
+      csosn: prodEstoque?.csosn || (itemAny.csosn as string) || cfg.csosnPadrao || '102',
+      cest: prodEstoque?.cest || (itemAny.cest as string) || undefined,
+      unidade_medida:
+        prodEstoque?.unidade_medida || (itemAny.unidade_medida as string) || cfg.unidadePadrao || 'UN',
+      origem_fiscal: prodEstoque?.origem_fiscal || (itemAny.origem_fiscal as string) || '0',
     };
   });
 
@@ -177,6 +179,9 @@ export async function emitirNfceVenda(
       bairro: cfg.bairro || '',
       municipio: cfg.municipio || loja.cidade || '',
       uf: cfg.uf || '',
+      codigoMunicipioIbge: cfg.codigoMunicipioIbge || '',
+      serieNfce: cfg.serieNfce || 1,
+      idCsc: cfg.idCsc || '',
     },
     padroes: {
       ncmPadrao: cfg.ncmPadrao || '21069090',

@@ -7,7 +7,10 @@ import {
   ItemPedidoDelivery,
   TaxaBairro,
 } from '../types';
-import { verificarStatusFuncionamentoDelivery } from '../utils/deliveryHorarios';
+import {
+  DEFAULT_CONFIG_DELIVERY,
+  verificarStatusFuncionamentoDelivery,
+} from '../utils/deliveryHorarios';
 import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { subscribePedidoIndividual } from '../lib/firestoreSync';
@@ -70,7 +73,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   onFechar,
   estoque = [],
   loja,
-  configDelivery,
+  configDelivery: configDeliveryProp,
   onCriarPedido,
   pedidosExistentes = [],
   onTrocarParaFuncionario,
@@ -79,6 +82,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   obterNomeProduto,
   carregando = false,
 }) => {
+  const configDelivery = configDeliveryProp ?? DEFAULT_CONFIG_DELIVERY;
   // Etapa atual: 'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'
   const [etapa, setEtapa] = useState<'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'>('vitrine');
 
@@ -87,35 +91,59 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   // Pedido ativo em acompanhamento
   const [pedidoAtivoRastreio, setPedidoAtivoRastreio] = useState<PedidoDelivery | null>(null);
+  const [pedidosLocaisSync, setPedidosLocaisSync] = useState<PedidoDelivery[]>([]);
 
   // Sincroniza o pedido em acompanhamento em tempo real diretamente do Firestore (1 única leitura de documento!)
-  // Garante que o cliente veja o motoboy saindo para entrega e a conclusão do pedido sem baixar pedidos da loja inteira
+  // Garante que o cliente veja alterações de status, itens, valorTotal e atualize o localStorage sem baixar toda a loja
   useEffect(() => {
     if (!pedidoAtivoRastreio?.id) return;
     const unsub = subscribePedidoIndividual(pedidoAtivoRastreio.id, (atualizado) => {
-      if (
-        atualizado &&
-        (atualizado.status !== pedidoAtivoRastreio.status ||
-          atualizado.motivoCancelamento !== pedidoAtivoRastreio.motivoCancelamento ||
-          atualizado.entregueEmTimestamp !== pedidoAtivoRastreio.entregueEmTimestamp)
-      ) {
-        setPedidoAtivoRastreio(atualizado);
+      if (!atualizado) return;
+      setPedidoAtivoRastreio((prev) => {
+        if (
+          prev &&
+          prev.id === atualizado.id &&
+          prev.status === atualizado.status &&
+          prev.motivoCancelamento === atualizado.motivoCancelamento &&
+          prev.entregueEmTimestamp === atualizado.entregueEmTimestamp &&
+          prev.valorTotal === atualizado.valorTotal &&
+          (prev.itens?.length || 0) === (atualizado.itens?.length || 0)
+        ) {
+          return prev;
+        }
+        return atualizado;
+      });
+      if (typeof window !== 'undefined' && loja?.id) {
+        try {
+          const chave = `pedidos_delivery_${loja.id}`;
+          const salvos = localStorage.getItem(chave);
+          const lista: PedidoDelivery[] = salvos ? JSON.parse(salvos) : [];
+          if (Array.isArray(lista)) {
+            const existe = lista.some((p) => p?.id === atualizado.id);
+            const novaLista = existe
+              ? lista.map((p) => (p?.id === atualizado.id ? atualizado : p))
+              : [atualizado, ...lista];
+            localStorage.setItem(chave, JSON.stringify(novaLista));
+            setPedidosLocaisSync(novaLista);
+          }
+        } catch {}
       }
     });
     return () => unsub();
-  }, [pedidoAtivoRastreio?.id]);
+  }, [pedidoAtivoRastreio?.id, loja?.id]);
 
   // Busca e categoria
   const [busca, setBusca] = useState('');
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string>('todos');
 
-  // Lista de bairros disponíveis para cálculo de taxa (AtendeJá)
+  // Lista de bairros disponíveis para cálculo de taxa
+  const temTaxasPorBairro = Boolean(loja?.taxas_bairro && loja.taxas_bairro.length > 0);
   const listaBairros = useMemo(() => {
-    if (loja?.taxas_bairro && loja.taxas_bairro.length > 0) {
-      return loja.taxas_bairro;
+    if (temTaxasPorBairro) {
+      return loja!.taxas_bairro!;
     }
     return BAIRROS_PADRAO;
-  }, [loja]);
+  }, [loja, temTaxasPorBairro]);
 
   // Bairro Selecionado (ID ou Nome)
   const [bairroSelecionadoId, setBairroSelecionadoId] = useState<string>(() => {
@@ -180,21 +208,27 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   // Calcula a taxa de entrega baseada no bairro selecionado e tipo de pedido
   const taxaEntregaCalculada = useMemo(() => {
     if (tipoPedido === 'retirada') return 0;
-    const temTaxasPorBairro = Boolean(loja?.taxas_bairro && loja.taxas_bairro.length > 0);
-    if (!temTaxasPorBairro && typeof configDelivery?.taxaEntregaFixa === 'number') {
-      return Number(configDelivery.taxaEntregaFixa) || 0;
+    if (!temTaxasPorBairro) {
+      return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 5.0) || 0;
     }
-    const bairroEncontrado = listaBairros.find(
-      (b) =>
-        b.id === bairroSelecionadoId ||
-        (b.nome || b.bairro || '').toLowerCase() === (endereco.bairro || '').toLowerCase()
+    const porId = listaBairros.find((b) => b.id === bairroSelecionadoId);
+    if (porId) return Number(porId.taxa ?? porId.valor) || 0;
+    const porNome = listaBairros.find(
+      (b) => (b.nome || b.bairro || '').trim().toLowerCase() === (endereco.bairro || '').trim().toLowerCase()
     );
-    if (bairroEncontrado) return Number(bairroEncontrado.taxa ?? bairroEncontrado.valor) || 0;
-    return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 6.00) || 0;
-  }, [tipoPedido, listaBairros, bairroSelecionadoId, endereco.bairro, configDelivery, loja]);
+    if (porNome) return Number(porNome.taxa ?? porNome.valor) || 0;
+    return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 6.0) || 0;
+  }, [tipoPedido, temTaxasPorBairro, listaBairros, bairroSelecionadoId, endereco.bairro, configDelivery, loja]);
 
-  // Se o endereço já tiver bairro salvo, sincroniza o dropdown com o ID correto sem sobrescrever o bairro
+  // Se o endereço já tiver bairro salvo, sincroniza o dropdown com o ID correto sem sobrescrever "Outro Bairro"
   useEffect(() => {
+    if (!temTaxasPorBairro) return;
+    const selecionadoObj = listaBairros.find((b) => b.id === bairroSelecionadoId);
+    const selecionadoEhOutro = Boolean(
+      (selecionadoObj?.nome || selecionadoObj?.bairro || '').toLowerCase().includes('outro')
+    );
+    if (selecionadoEhOutro) return;
+
     if (endereco.bairro && listaBairros.length > 0) {
       const match = listaBairros.find(
         (b) =>
@@ -208,11 +242,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       const primeiroBairro = listaBairros[0];
       setBairroSelecionadoId(primeiroBairro.id || 'b1');
       const nomePrimeiro = primeiroBairro.nome || primeiroBairro.bairro || '';
-      if (nomePrimeiro) {
+      if (nomePrimeiro && !nomePrimeiro.toLowerCase().includes('outro')) {
         setEndereco((prev: any) => (prev.bairro ? prev : { ...prev, bairro: nomePrimeiro }));
       }
     }
-  }, [endereco.bairro, listaBairros]);
+  }, [temTaxasPorBairro, endereco.bairro, listaBairros, bairroSelecionadoId]);
 
   // Altera o bairro selecionado e atualiza o endereço com segurança
   const handleAlterarBairro = (novoId: string) => {
@@ -222,7 +256,15 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     } catch {}
     const bairroObj = listaBairros.find((b) => b.id === novoId);
     const nomeBairro = bairroObj?.nome || bairroObj?.bairro || '';
-    if (nomeBairro && !nomeBairro.includes('Outro')) {
+    if (nomeBairro.toLowerCase().includes('outro')) {
+      setEndereco((prev: any) => {
+        const atualizado = { ...prev, bairro: '' };
+        try {
+          localStorage.setItem('delivery_cliente_endereco', JSON.stringify(atualizado));
+        } catch {}
+        return atualizado;
+      });
+    } else if (nomeBairro) {
       setEndereco((prev: any) => {
         const atualizado = { ...prev, bairro: nomeBairro };
         try {
@@ -346,8 +388,12 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           if (salvos) {
             const parsed = JSON.parse(salvos);
             if (Array.isArray(parsed)) {
+              const limiteRecenteMs = Date.now() - 2 * 60 * 60 * 1000;
               parsed.forEach((p: PedidoDelivery) => {
-                if (p && p.id && !mapaPed.has(p.id)) mapaPed.set(p.id, p);
+                // Só considera reservas locais recentes (últimas 2h) para evitar estoque preso de pedidos antigos
+                if (p && p.id && !mapaPed.has(p.id) && (p.timestamp || 0) >= limiteRecenteMs) {
+                  mapaPed.set(p.id, p);
+                }
               });
             }
           }
@@ -528,37 +574,43 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     return produtosDisponiveis.slice(0, limiteVisivelCliente);
   }, [produtosDisponiveis, limiteVisivelCliente]);
 
+  // Chave única no carrinho (evita colisão quando produto interno não possui código)
+  const obterChaveItemCarrinho = (item: Pick<ItemEstoque, 'codigo' | 'nome'>): string =>
+    String(item.codigo || '').trim() || `nome:${String(item.nome || '').trim().toLowerCase()}`;
+
   // Adicionar ao carrinho respeitando o estoque disponível somado dos lotes
   const adicionarAoCarrinho = (item: ItemEstoque) => {
     const isIlimitado = Boolean(item.estoqueIlimitado || item.tipoCadastro === 'interno');
     const maxDisponivel = isIlimitado ? 99999 : (Number(item.quantidade) || 0);
     if (maxDisponivel <= 0) return;
 
+    const chave = obterChaveItemCarrinho(item);
     setCarrinho((prev) => {
-      const atual = prev[item.codigo]?.qtd || 0;
+      const atual = prev[chave]?.qtd || 0;
       if (!isIlimitado && atual >= maxDisponivel) {
         alert(`⚠️ Quantidade máxima disponível em estoque atingida (${maxDisponivel} un).`);
         return prev;
       }
       return {
         ...prev,
-        [item.codigo]: { item, qtd: atual + 1 },
+        [chave]: { item, qtd: atual + 1 },
       };
     });
   };
 
   // Remover do carrinho
-  const removerDoCarrinho = (codigo: string) => {
+  const removerDoCarrinho = (chaveOuCodigo: string) => {
     setCarrinho((prev) => {
-      const atual = prev[codigo]?.qtd || 0;
+      const chave = prev[chaveOuCodigo] ? chaveOuCodigo : obterChaveItemCarrinho({ codigo: chaveOuCodigo, nome: '' });
+      const atual = prev[chave]?.qtd || 0;
       if (atual <= 1) {
         const copia = { ...prev };
-        delete copia[codigo];
+        delete copia[chave];
         return copia;
       }
       return {
         ...prev,
-        [codigo]: { ...prev[codigo], qtd: atual - 1 },
+        [chave]: { ...prev[chave], qtd: atual - 1 },
       };
     });
   };
@@ -576,15 +628,45 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     setTimeout(() => setPixCopiado(false), 2500);
   };
 
-  // Status de funcionamento do delivery (aberto/fechado por horário e botão)
+  // Status de funcionamento do delivery (reavaliado periodicamente a cada 30s)
+  const [tickHorario, setTickHorario] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTickHorario((t) => t + 1), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
   const statusLoja = useMemo(() => {
     return verificarStatusFuncionamentoDelivery(configDelivery);
-  }, [configDelivery]);
+  }, [configDelivery, tickHorario]);
+
+  // Garante que a forma de pagamento selecionada esteja habilitada nas configurações da loja
+  useEffect(() => {
+    const aceitaPix = configDelivery.aceitaPix !== false;
+    const aceitaCartao = configDelivery.aceitaCartaoEntrega !== false;
+    const aceitaDinheiro = configDelivery.aceitaDinheiro !== false;
+
+    const atualValida =
+      (formaPagamento === 'pix' && aceitaPix) ||
+      ((formaPagamento === 'cartao_credito' || formaPagamento === 'cartao_debito') && aceitaCartao) ||
+      (formaPagamento === 'dinheiro' && aceitaDinheiro);
+
+    if (!atualValida) {
+      if (aceitaPix) setFormaPagamento('pix');
+      else if (aceitaCartao) setFormaPagamento('cartao_credito');
+      else if (aceitaDinheiro) setFormaPagamento('dinheiro');
+    }
+  }, [configDelivery.aceitaPix, configDelivery.aceitaCartaoEntrega, configDelivery.aceitaDinheiro, formaPagamento]);
 
   // Finalizar Pedido
   const handleFinalizarPedido = () => {
-    if (!statusLoja.aberta) {
-      alert(statusLoja.motivo || 'A loja está fechada para delivery no momento!');
+    const statusAgora = verificarStatusFuncionamentoDelivery(configDelivery);
+    if (!statusAgora.aberta) {
+      alert(statusAgora.motivo || 'A loja está fechada para delivery no momento!');
+      return;
+    }
+    if (itensCarrinho.length === 0 || totalItensQtd <= 0) {
+      alert('Sua sacola está vazia. Adicione ao menos 1 produto antes de finalizar.');
+      setEtapa('vitrine');
       return;
     }
     if (!nomeCliente.trim() || !telefoneCliente.trim()) {
@@ -596,8 +678,15 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       return;
     }
     if (subtotalCarrinho < (configDelivery.valorMinimoPedido || 0)) {
-      alert(`O pedido mínimo desta loja é de R$ ${configDelivery.valorMinimoPedido.toFixed(2)}.`);
+      alert(`O pedido mínimo desta loja é de R$ ${(configDelivery.valorMinimoPedido || 0).toFixed(2)}.`);
       return;
+    }
+    if (formaPagamento === 'dinheiro' && trocoPara.trim()) {
+      const trocoNum = Number(trocoPara.replace(',', '.'));
+      if (!Number.isFinite(trocoNum) || trocoNum < valorTotalFinal) {
+        alert(`O valor para troco deve ser maior ou igual ao total do pedido (R$ ${valorTotalFinal.toFixed(2)}).`);
+        return;
+      }
     }
 
     // Validação estrita de estoque em tempo real no momento exato do envio (impede compra dupla da última unidade)
@@ -622,10 +711,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         );
         setCarrinho((prev) => {
           const copia = { ...prev };
+          const chaveItem = obterChaveItemCarrinho(c.item);
           if (saldoDisponivelAgora <= 0) {
-            delete copia[c.item.codigo];
-          } else if (copia[c.item.codigo]) {
-            copia[c.item.codigo] = { ...copia[c.item.codigo], qtd: saldoDisponivelAgora };
+            delete copia[chaveItem];
+          } else if (copia[chaveItem]) {
+            copia[chaveItem] = { ...copia[chaveItem], qtd: saldoDisponivelAgora };
           }
           return copia;
         });
@@ -647,7 +737,14 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       }
       return String(Math.floor(100000 + Math.random() * 900000));
     })();
-    const numeroPedido = Math.floor(100 + Math.random() * 900);
+    const numeroPedido = (() => {
+      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return 10000 + (arr[0] % 90000);
+      }
+      return Math.floor(10000 + Math.random() * 90000);
+    })();
     const agora = new Date();
 
     const itensPedido: ItemPedidoDelivery[] = itensCarrinho.map((c) => ({
@@ -728,9 +825,15 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       `\n🔐 *PIN de Segurança da Entrega:* ${pedido.codigoEntregaPin}\n` +
       `Aguardando confirmação e preparo!`;
 
-    const foneLoja = (loja?.telefone || '5511999999999').replace(/\D/g, '');
-    const url = `https://api.whatsapp.com/send?phone=${foneLoja}&text=${encodeURIComponent(texto)}`;
-    window.open(url, '_blank');
+    const foneBruto = String(configDelivery?.telefoneContatoLoja || loja?.telefone || '').replace(/\D/g, '');
+    const foneLoja =
+      foneBruto.length >= 10 && foneBruto.length <= 11 && !foneBruto.startsWith('55')
+        ? `55${foneBruto}`
+        : foneBruto;
+    const url = foneLoja
+      ? `https://api.whatsapp.com/send?phone=${foneLoja}&text=${encodeURIComponent(texto)}`
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
   // Pedidos anteriores do cliente
@@ -1079,7 +1182,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   </div>
                 ) : (
                   produtosExibicao.map((prod, pIdx) => {
-                    const qtdNoCarrinho = carrinho[prod.codigo]?.qtd || 0;
+                    const qtdNoCarrinho = carrinho[obterChaveItemCarrinho(prod)]?.qtd || 0;
                     const isInternoCard = prod.tipoCadastro === 'interno' || prod.estoqueIlimitado;
                     const esgotado = !isInternoCard && (prod.quantidade || 0) <= 0;
 
@@ -1202,7 +1305,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-0.5 font-black shadow-2xs shrink-0">
                                   <button
                                     type="button"
-                                    onClick={() => removerDoCarrinho(prod.codigo)}
+                                    onClick={() => removerDoCarrinho(obterChaveItemCarrinho(prod))}
                                     className="w-6 h-6 rounded-lg bg-white hover:bg-emerald-100 flex items-center justify-center text-emerald-800 transition cursor-pointer"
                                   >
                                     <Minus className="w-3 h-3" />
@@ -1349,7 +1452,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                       <div className="flex items-center gap-1.5 bg-stone-100 px-2 py-1 rounded-xl shrink-0">
                         <button
                           type="button"
-                          onClick={() => removerDoCarrinho(item.codigo)}
+                          onClick={() => removerDoCarrinho(obterChaveItemCarrinho(item))}
                           className="w-6 h-6 rounded-lg bg-white hover:bg-stone-200 flex items-center justify-center text-stone-700 cursor-pointer shadow-2xs"
                         >
                           <Minus className="w-3.5 h-3.5" />
@@ -1510,27 +1613,41 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-stone-600 block mb-1 font-bold">Bairro (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):</label>
-                        <select
-                          value={bairroSelecionadoId}
-                          onChange={(e) => handleAlterarBairro(e.target.value)}
-                          className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 font-bold focus:outline-none focus:border-emerald-500"
-                        >
-                          {listaBairros.map((b) => (
-                            <option key={b.id} value={b.id}>
-                              {b.nome || b.bairro} (R$ {Number(b.taxa ?? b.valor ?? 0).toFixed(2)})
-                            </option>
-                          ))}
-                        </select>
-                        {((listaBairros.find((b) => b.id === bairroSelecionadoId)?.nome ||
-                          listaBairros.find((b) => b.id === bairroSelecionadoId)?.bairro ||
-                          '').includes('Outro')) && (
+                        <label className="text-stone-600 block mb-1 font-bold">
+                          Bairro (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
+                        </label>
+                        {temTaxasPorBairro ? (
+                          <>
+                            <select
+                              value={bairroSelecionadoId}
+                              onChange={(e) => handleAlterarBairro(e.target.value)}
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 font-bold focus:outline-none focus:border-emerald-500"
+                            >
+                              {listaBairros.map((b) => (
+                                <option key={b.id} value={b.id}>
+                                  {b.nome || b.bairro} (R$ {Number(b.taxa ?? b.valor ?? 0).toFixed(2)})
+                                </option>
+                              ))}
+                            </select>
+                            {((listaBairros.find((b) => b.id === bairroSelecionadoId)?.nome ||
+                              listaBairros.find((b) => b.id === bairroSelecionadoId)?.bairro ||
+                              '').toLowerCase().includes('outro')) && (
+                              <input
+                                type="text"
+                                value={endereco.bairro}
+                                onChange={(e) => setEndereco({ ...endereco, bairro: e.target.value })}
+                                placeholder="Digite o nome do seu bairro"
+                                className="mt-2 w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                              />
+                            )}
+                          </>
+                        ) : (
                           <input
                             type="text"
                             value={endereco.bairro}
                             onChange={(e) => setEndereco({ ...endereco, bairro: e.target.value })}
                             placeholder="Digite o nome do seu bairro"
-                            className="mt-2 w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                            className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
                           />
                         )}
                       </div>
@@ -1584,69 +1701,77 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 <span className="font-bold text-sm text-stone-900 block">Forma de Pagamento:</span>
 
                 <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setFormaPagamento('pix')}
-                    className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
-                      formaPagamento === 'pix'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
-                        : 'bg-stone-50 border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    <span className="text-base">⚡</span>
-                    <div>
-                      <div>PIX</div>
-                      <span className="text-[10px] font-normal text-stone-500">Chave na tela</span>
-                    </div>
-                  </button>
+                  {configDelivery.aceitaPix !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setFormaPagamento('pix')}
+                      className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                        formaPagamento === 'pix'
+                          ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
+                          : 'bg-stone-50 border-stone-200 text-stone-700'
+                      }`}
+                    >
+                      <span className="text-base">⚡</span>
+                      <div>
+                        <div>PIX</div>
+                        <span className="text-[10px] font-normal text-stone-500">Chave na tela</span>
+                      </div>
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => setFormaPagamento('cartao_credito')}
-                    className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
-                      formaPagamento === 'cartao_credito'
-                        ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
-                        : 'bg-stone-50 border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    <span className="text-base">💳</span>
-                    <div>
-                      <div>Cartão Crédito</div>
-                      <span className="text-[10px] font-normal text-stone-500">Na maquininha</span>
-                    </div>
-                  </button>
+                  {configDelivery.aceitaCartaoEntrega !== false && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setFormaPagamento('cartao_credito')}
+                        className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                          formaPagamento === 'cartao_credito'
+                            ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
+                            : 'bg-stone-50 border-stone-200 text-stone-700'
+                        }`}
+                      >
+                        <span className="text-base">💳</span>
+                        <div>
+                          <div>Cartão Crédito</div>
+                          <span className="text-[10px] font-normal text-stone-500">Na maquininha</span>
+                        </div>
+                      </button>
 
-                  <button
-                    type="button"
-                    onClick={() => setFormaPagamento('cartao_debito')}
-                    className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
-                      formaPagamento === 'cartao_debito'
-                        ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
-                        : 'bg-stone-50 border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    <span className="text-base">💳</span>
-                    <div>
-                      <div>Cartão Débito</div>
-                      <span className="text-[10px] font-normal text-stone-500">Na maquininha</span>
-                    </div>
-                  </button>
+                      <button
+                        type="button"
+                        onClick={() => setFormaPagamento('cartao_debito')}
+                        className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                          formaPagamento === 'cartao_debito'
+                            ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
+                            : 'bg-stone-50 border-stone-200 text-stone-700'
+                        }`}
+                      >
+                        <span className="text-base">💳</span>
+                        <div>
+                          <div>Cartão Débito</div>
+                          <span className="text-[10px] font-normal text-stone-500">Na maquininha</span>
+                        </div>
+                      </button>
+                    </>
+                  )}
 
-                  <button
-                    type="button"
-                    onClick={() => setFormaPagamento('dinheiro')}
-                    className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
-                      formaPagamento === 'dinheiro'
-                        ? 'bg-amber-50 border-amber-500 text-amber-800 shadow-xs'
-                        : 'bg-stone-50 border-stone-200 text-stone-700'
-                    }`}
-                  >
-                    <span className="text-base">💵</span>
-                    <div>
-                      <div>Dinheiro</div>
-                      <span className="text-[10px] font-normal text-stone-500">No ato da entrega</span>
-                    </div>
-                  </button>
+                  {configDelivery.aceitaDinheiro !== false && (
+                    <button
+                      type="button"
+                      onClick={() => setFormaPagamento('dinheiro')}
+                      className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                        formaPagamento === 'dinheiro'
+                          ? 'bg-amber-50 border-amber-500 text-amber-800 shadow-xs'
+                          : 'bg-stone-50 border-stone-200 text-stone-700'
+                      }`}
+                    >
+                      <span className="text-base">💵</span>
+                      <div>
+                        <div>Dinheiro</div>
+                        <span className="text-[10px] font-normal text-stone-500">No ato da entrega</span>
+                      </div>
+                    </button>
+                  )}
                 </div>
 
                 {formaPagamento === 'dinheiro' && (
@@ -1879,6 +2004,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             ? 'bg-red-100 text-red-700 border border-red-200'
                             : p.status === 'em_separacao'
                             ? 'bg-amber-100 text-amber-700 border border-amber-200'
+                            : p.status === 'pronto'
+                            ? 'bg-teal-100 text-teal-700 border border-teal-200'
                             : p.status === 'saiu_para_entrega'
                             ? 'bg-purple-100 text-purple-700 border border-purple-200'
                             : 'bg-emerald-100 text-emerald-700 border border-emerald-200'
@@ -1889,6 +2016,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             ? '● Pendente'
                             : p.status === 'em_separacao'
                             ? '🔥 Em Preparo'
+                            : p.status === 'pronto'
+                            ? '📦 Pronto'
                             : p.status === 'saiu_para_entrega'
                             ? '🛵 A Caminho'
                             : '✓ Entregue'}

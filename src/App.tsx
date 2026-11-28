@@ -103,7 +103,7 @@ import {
 } from './types';
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
-import { emitirNfceVenda, consultarNfceVenda } from './lib/focusNfeService';
+import { emitirNfceVenda, consultarNfceVenda, cancelarNfceVenda } from './lib/focusNfeService';
 import {
   autenticarMasterServidor,
   checarSessaoUsuarioServidor,
@@ -113,6 +113,7 @@ import {
   validarPainelLojaServidor,
   buscarPedidoMotoboyServidor,
   confirmarPinEntregaMotoboyServidor,
+  registrarChegadaMotoboyServidor,
   renovarSessaoFirebaseServidor,
   obterUltimoErroFirebaseAuth,
   limparUltimoErroFirebaseAuth,
@@ -136,6 +137,7 @@ import {
 } from './utils/barcodeScanner';
 import { calcularAlertasEstoque } from './utils/alertasEstoque';
 import { calcularDiasParaVencer } from './utils/relatoriosFinanceiros';
+import { DEFAULT_CONFIG_DELIVERY } from './utils/deliveryHorarios';
 import { CarrinhoVendaModal } from './components/CarrinhoVendaModal';
 import { RelatorioVendasModal } from './components/RelatorioVendasModal';
 import { GraficosVendasModal } from './components/GraficosVendasModal';
@@ -598,11 +600,17 @@ export default function App() {
   const [pedidoMotoboyRemoto, setPedidoMotoboyRemoto] = useState<PedidoDelivery | null>(null);
   const [lojaMotoboyRemota, setLojaMotoboyRemota] = useState<Supermercado | null>(null);
   const [buscandoPedidoMotoboy, setBuscandoPedidoMotoboy] = useState<boolean>(false);
+  const [motoboyErroServidor, setMotoboyErroServidor] = useState<{
+    expirado?: boolean;
+    cancelado?: boolean;
+    erro?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!isMotoboyRoute || !motoboyPedidoParam || !motoboyTokenParam) return;
     let ativo = true;
     setBuscandoPedidoMotoboy(true);
+    setMotoboyErroServidor(null);
 
     buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam)
       .then(async (resSrv) => {
@@ -610,6 +618,7 @@ export default function App() {
         if (!resSrv.fallbackLocal) {
           if (resSrv.sucesso && resSrv.pedido) {
             setPedidoMotoboyRemoto(resSrv.pedido);
+            setMotoboyErroServidor(null);
             if (resSrv.loja) {
               setLojaMotoboyRemota(resSrv.loja as Supermercado);
             }
@@ -621,6 +630,11 @@ export default function App() {
             } catch {}
           } else {
             setPedidoMotoboyRemoto(null);
+            setMotoboyErroServidor({
+              expirado: resSrv.expirado,
+              cancelado: resSrv.cancelado,
+              erro: resSrv.erro,
+            });
             try {
               localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
             } catch {}
@@ -2027,12 +2041,12 @@ export default function App() {
     const cfgSalvoImediato = localStorage.getItem(`config_delivery_${supermercadoAtual}`);
     if (cfgSalvoImediato) {
       try {
-        setConfigDelivery(JSON.parse(cfgSalvoImediato));
+        setConfigDelivery({ ...DEFAULT_CONFIG_DELIVERY, ...JSON.parse(cfgSalvoImediato) });
       } catch {
-        setConfigDelivery(null);
+        setConfigDelivery(DEFAULT_CONFIG_DELIVERY);
       }
     } else {
-      setConfigDelivery(null);
+      setConfigDelivery(DEFAULT_CONFIG_DELIVERY);
     }
 
     // Subscribe em tempo real às Configurações de Delivery da loja (horários, status aberto/fechado, taxas)
@@ -2047,13 +2061,24 @@ export default function App() {
     const deveAssinarPrivadosLoja =
       !isModoCliente && (!telaLoginVisivel || Boolean(firebaseAuthUid) || painelFallbackLocal);
     let cargaInicialPedidosConcluida = false;
+    const statusAnterioresPedidos = new Map<string, string>();
+    pedSalvoImediato.forEach((p) => {
+      if (p?.id && p?.status) statusAnterioresPedidos.set(p.id, p.status);
+    });
     const unsubPedidosDelivery = !deveAssinarPrivadosLoja
       ? () => {}
       : subscribePedidosDelivery(supermercadoAtual, (listaPedidos) => {
       if (Array.isArray(listaPedidos)) {
         const novosPedidosPendentesChegados: PedidoDelivery[] = [];
+        let houveEntregaRemota = false;
         listaPedidos.forEach((p) => {
-          if (p && p.id && p.status === 'pendente') {
+          if (!p?.id) return;
+          const statusAnt = statusAnterioresPedidos.get(p.id);
+          if (cargaInicialPedidosConcluida && p.status === 'entregue' && statusAnt && statusAnt !== 'entregue') {
+            houveEntregaRemota = true;
+          }
+          statusAnterioresPedidos.set(p.id, p.status);
+          if (p.status === 'pendente') {
             if (!pedidosPendentesConhecidosRef.current.has(p.id)) {
               pedidosPendentesConhecidosRef.current.add(p.id);
               if (cargaInicialPedidosConcluida) {
@@ -2064,6 +2089,9 @@ export default function App() {
         });
         cargaInicialPedidosConcluida = true;
         setPedidosDelivery(listaPedidos);
+        if (houveEntregaRemota && !isModoCliente) {
+          tocarSomEntregaFinalizadaMotoboy();
+        }
 
         if (novosPedidosPendentesChegados.length > 0 && !isModoCliente) {
           const cfg = configDeliveryRef.current;
@@ -2071,14 +2099,16 @@ export default function App() {
           // Toca o sino com a quantidade de repetições configurada pelo lojista
           tocarAlertaNovoPedidoDelivery(cfg?.repeticoesAlerta ?? 3);
 
-          // 1. Se o aceite automático estiver ativado, move o pedido para 'em_separacao' e abate o estoque
+          // 1. Se o aceite automático estiver ativado, move sequencialmente sem closure stale
           if (cfg?.aceitarAutomatico) {
-            novosPedidosPendentesChegados.forEach((pedRecente) => {
-              try {
-                handleAtualizarStatusPedidoDeliveryRef.current(pedRecente.id, 'em_separacao', undefined, pedRecente);
-              } catch (err) {
-                console.warn('Erro ao aceitar pedido automaticamente:', err);
-              }
+            novosPedidosPendentesChegados.forEach((pedRecente, idx) => {
+              setTimeout(() => {
+                try {
+                  handleAtualizarStatusPedidoDeliveryRef.current(pedRecente.id, 'em_separacao', undefined, pedRecente);
+                } catch (err) {
+                  console.warn('Erro ao aceitar pedido automaticamente:', err);
+                }
+              }, idx * 80);
             });
           }
 
@@ -6614,6 +6644,8 @@ export default function App() {
       precoVenda: number;
       ncm?: string;
       uCom?: string;
+      lote?: string;
+      validade?: string;
       produtoExistente?: ItemEstoque;
     }[],
     dadosNF: {
@@ -6642,54 +6674,86 @@ export default function App() {
     }
 
     let estoqueAtualizado = [...estoque];
+    const hojeIso = obterDataLocalISO();
+    const lotePadraoNF = `NF-${dadosNF.numeroNF || 'ENTRADA'}`;
+    const validadePadraoNF = obterDataLocalISO(new Date(Date.now() + 180 * 24 * 3600 * 1000));
 
     for (const item of itensEntrada) {
       const codItem = String(item.codigo || '').trim();
       const eanItem = String(item.codigo_barras || '').trim();
       const codExistente = String(item.produtoExistente?.codigo || '').trim();
-      const idx = estoqueAtualizado.findIndex(
-        (e) =>
+      const loteEntrada = item.lote || lotePadraoNF;
+      const validadeEntrada = item.validade || validadePadraoNF;
+
+      // Propaga atualização de custo/venda/NCM para os lotes válidos do produto existente (sem misturar estoque novo em lote vencido)
+      const indicesMesmoProduto: number[] = [];
+      let idxMesmoLote = -1;
+      estoqueAtualizado.forEach((e, i) => {
+        const bate =
           (codExistente !== '' && String(e.codigo || '').trim() === codExistente) ||
           String(e.codigo || '').trim() === codItem ||
-          (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem)
-      );
+          (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem);
+        if (bate) {
+          indicesMesmoProduto.push(i);
+          if (
+            String(e.lote || '').trim() === loteEntrada &&
+            (!e.validade || e.validade === validadeEntrada) &&
+            (!e.validade || e.validade >= hojeIso)
+          ) {
+            idxMesmoLote = i;
+          }
+        }
+      });
 
-      if (idx >= 0) {
-        // Atualiza quantidade e custos do produto já existente
-        const antigo = estoqueAtualizado[idx];
-        const novaQtd = (antigo.quantidade || 0) + item.quantidadeEntrada;
-        estoqueAtualizado[idx] = {
+      const baseExistente = indicesMesmoProduto.length > 0 ? estoqueAtualizado[indicesMesmoProduto[0]] : null;
+
+      for (const idxProd of indicesMesmoProduto) {
+        const ant = estoqueAtualizado[idxProd];
+        estoqueAtualizado[idxProd] = {
+          ...ant,
+          preco_custo: item.precoCusto > 0 ? item.precoCusto : ant.preco_custo,
+          preco_venda: item.precoVenda > 0 ? item.precoVenda : ant.preco_venda,
+          ncm: item.ncm || ant.ncm,
+          unidade_medida: item.uCom || ant.unidade_medida,
+        };
+        if (idxProd !== idxMesmoLote) {
+          try {
+            await salvarItemEstoqueFirestore(estoqueAtualizado[idxProd], supermercadoAtual);
+          } catch {}
+        }
+      }
+
+      if (idxMesmoLote >= 0) {
+        const antigo = estoqueAtualizado[idxMesmoLote];
+        estoqueAtualizado[idxMesmoLote] = {
           ...antigo,
-          quantidade: novaQtd,
-          preco_custo: item.precoCusto,
-          preco_venda: item.precoVenda > 0 ? item.precoVenda : antigo.preco_venda,
-          ncm: item.ncm || antigo.ncm,
-          unidade_medida: item.uCom || antigo.unidade_medida,
+          quantidade: Number(((antigo.quantidade || 0) + item.quantidadeEntrada).toFixed(3)),
         };
         try {
-          await salvarItemEstoqueFirestore(estoqueAtualizado[idx], supermercadoAtual);
-        } catch (e) {}
+          await salvarItemEstoqueFirestore(estoqueAtualizado[idxMesmoLote], supermercadoAtual);
+        } catch {}
       } else {
-        // Cadastra novo produto no estoque
-        const novoItem: ItemEstoque = {
+        const novoLote: ItemEstoque = {
           lojaId: supermercadoAtual,
-          codigo: item.codigo,
-          codigo_barras: item.codigo_barras || item.codigo,
-          nome: item.nome,
+          codigo: baseExistente?.codigo || item.codigo,
+          codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || item.codigo,
+          nome: baseExistente?.nome || item.nome,
+          marca: baseExistente?.marca,
+          foto: baseExistente?.foto,
           quantidade: item.quantidadeEntrada,
           preco_custo: item.precoCusto,
-          preco_venda: item.precoVenda,
-          validade: obterDataLocalISO(new Date(Date.now() + 180 * 24 * 3600 * 1000)), // +6 meses padrão
-          lote: `NF-${dadosNF.numeroNF || 'ENTRADA'}`,
-          categoria: 'Geral',
-          tipoCadastro: 'padrao',
-          ncm: item.ncm || undefined,
-          unidade_medida: item.uCom || 'UN',
+          preco_venda: item.precoVenda > 0 ? item.precoVenda : baseExistente?.preco_venda || 0,
+          validade: validadeEntrada,
+          lote: loteEntrada,
+          categoria: baseExistente?.categoria || 'Geral',
+          tipoCadastro: baseExistente?.tipoCadastro || 'padrao',
+          ncm: item.ncm || baseExistente?.ncm || undefined,
+          unidade_medida: item.uCom || baseExistente?.unidade_medida || 'UN',
         };
-        estoqueAtualizado.push(novoItem);
+        estoqueAtualizado.push(novoLote);
         try {
-          await salvarItemEstoqueFirestore(novoItem, supermercadoAtual);
-        } catch (e) {}
+          await salvarItemEstoqueFirestore(novoLote, supermercadoAtual);
+        } catch {}
       }
     }
 
@@ -7354,8 +7418,11 @@ export default function App() {
     safeLocalStorageSet('lista_supermercados_app', JSON.stringify(novaLista));
     try {
       await salvarSupermercadoFirestore(lojaAtualizada);
-    } catch (e) {
+    } catch (e: any) {
       console.warn('Erro ao salvar configFiscal no Firestore:', e);
+      alert(
+        `Configuração salva localmente, mas houve falha ao sincronizar na nuvem: ${e?.message || 'sem conexão/permissão'}.`
+      );
     }
     registrarLogAuditoria(
       'Configuração Fiscal Atualizada',
@@ -7445,6 +7512,34 @@ export default function App() {
       atualizarNfceNaVenda(vendaAlvo, nfceAtualizado);
     } catch (e) {
       console.warn('Erro ao consultar NFC-e:', e);
+    }
+  };
+
+  const handleCancelarNfceParaVenda = async (vendaAlvo: Venda, justificativa: string) => {
+    const lojaAlvo = listaSupermercados.find((l) => l.id === supermercadoAtual);
+    if (!lojaAlvo || !vendaAlvo.nfce?.ref) return;
+
+    const justFinal =
+      justificativa.trim().length >= 15
+        ? justificativa.trim()
+        : `${justificativa.trim() || 'Estorno'} - Cancelamento de venda no PDV`.slice(0, 200);
+
+    try {
+      const res = await cancelarNfceVenda(vendaAlvo.nfce.ref, justFinal, lojaAlvo);
+      if (res.sucesso || res.status === 'cancelado') {
+        atualizarNfceNaVenda(vendaAlvo, {
+          ...vendaAlvo.nfce,
+          status: 'cancelado',
+          mensagemSefaz: res.mensagemSefaz || 'NFC-e cancelada na SEFAZ.',
+        });
+      } else {
+        atualizarNfceNaVenda(vendaAlvo, {
+          ...vendaAlvo.nfce,
+          mensagemSefaz: res.mensagemSefaz || res.erro || 'Não foi possível cancelar a NFC-e na SEFAZ.',
+        });
+      }
+    } catch (e: any) {
+      console.warn('Erro ao cancelar NFC-e:', e);
     }
   };
 
@@ -8107,10 +8202,34 @@ export default function App() {
     setVendas(novasVendas);
     safeLocalStorageSet(`vendas_${supermercadoAtual}`, JSON.stringify(novasVendas));
 
+    // Se houver sessão de caixa aberta, registra movimentação de estorno (sangria/ajuste negativo)
+    if (sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto' && Number(venda.valorTotal || 0) > 0) {
+      const movEstorno: MovimentacaoCaixa = {
+        id: `mov_est_${Date.now()}`,
+        lojaId: supermercadoAtual,
+        sessaoId: sessaoCaixaAtiva.id,
+        tipo: 'sangria',
+        valor: Number(venda.valorTotal) || 0,
+        descricao: `Estorno Venda #${venda.numeroVenda || venda.id} (${motivo || 'Cancelamento'})`,
+        operadorId: opAtivo?.id || operadorAtivoId || 'op_estorno',
+        operadorNome: nomeOperadorEstorno,
+        dataHora: new Date().toISOString(),
+      };
+      const novasMovs = [...movimentacoesCaixa, movEstorno];
+      setMovimentacoesCaixa(novasMovs);
+      safeLocalStorageSet(`movimentacoes_caixa_${supermercadoAtual}`, JSON.stringify(novasMovs));
+    }
+
     salvarVendaFirestore(novasVendas[vendaIndex]).catch(() => {
       adicionarVendaFilaOffline(novasVendas[vendaIndex]);
       setVendasPendentesCount(obterVendasPendentesOffline().length);
     });
+    if (venda.nfce?.status === 'autorizado' && venda.nfce?.ref) {
+      void handleCancelarNfceParaVenda(
+        novasVendas[vendaIndex],
+        motivo || 'Venda estornada no PDV (cancelamento fiscal)'
+      );
+    }
     itensAtualizadosParaSync.forEach((it) => {
       salvarItemEstoqueFirestore(it, supermercadoAtual);
     });
@@ -8218,6 +8337,7 @@ export default function App() {
 
     // Se o pedido está sendo aceito (passando de pendente para em_separacao), valida se há estoque suficiente ANTES de aceitar e baixa em ordem FEFO
     if (pedidoAlvo.status === 'pendente' && novoStatus === 'em_separacao') {
+      const hojeIso = obterDataLocalISO();
       const itensSemEstoque: string[] = [];
       (pedidoAlvo.itens || []).forEach((it) => {
         const codAlvo = String(it.codigo || '').trim();
@@ -8225,11 +8345,15 @@ export default function App() {
         const qtdPedida = Math.max(0, Number(it.quantidade) || 0);
         if (qtdPedida <= 0) return;
 
-        const lotesDoItem = estoque.filter(
-          (e) =>
+        const lotesDoItem = estoque.filter((e) => {
+          const bateIdentificador =
             (codAlvo && String(e.codigo || '').trim() === codAlvo) ||
-            (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo)
-        );
+            (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo);
+          if (!bateIdentificador) return false;
+          const isIlim = Boolean(e.estoqueIlimitado || e.tipoCadastro === 'interno');
+          if (!isIlim && e.validade && e.validade < hojeIso) return false;
+          return true;
+        });
         const isIlimitado = lotesDoItem.some((e) => e.estoqueIlimitado || e.tipoCadastro === 'interno');
         if (isIlimitado) return;
 
@@ -8238,7 +8362,7 @@ export default function App() {
           0
         );
         if (saldoDisponivel < qtdPedida) {
-          itensSemEstoque.push(`• ${it.nome}: pedido solicita ${qtdPedida} un, mas há apenas ${saldoDisponivel} un em estoque.`);
+          itensSemEstoque.push(`• ${it.nome}: pedido solicita ${qtdPedida} un, mas há apenas ${saldoDisponivel} un válidos em estoque.`);
         }
       });
 
@@ -8252,26 +8376,41 @@ export default function App() {
       }
 
       let novoEstoque = [...estoque];
+      const loteRealPorItem = new Map<number, { lote?: string; validade?: string }>();
 
-      pedidoAlvo.itens.forEach((it) => {
+      pedidoAlvo.itens.forEach((it, itemIdx) => {
         const codAlvo = String(it.codigo || '').trim();
+        const nomeAlvo = String(it.nome || '').trim().toLowerCase();
         let qtdRestanteAbater = Number(it.quantidade) || 0;
         if (qtdRestanteAbater <= 0) return;
 
-        // Localiza lotes correspondentes ordenados pela validade mais próxima (FEFO)
+        // Localiza lotes válidos (não vencidos) ordenados pela validade mais próxima (FEFO)
         const indicesLotes = novoEstoque
           .map((e, idx) => ({ e, idx }))
-          .filter(({ e }) => String(e.codigo || '').trim() === codAlvo)
+          .filter(({ e }) => {
+            const bate =
+              (codAlvo && String(e.codigo || '').trim() === codAlvo) ||
+              (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo);
+            if (!bate) return false;
+            const isIlim = Boolean(e.estoqueIlimitado || e.tipoCadastro === 'interno');
+            if (!isIlim && e.validade && e.validade < hojeIso) return false;
+            return true;
+          })
           .sort((a, b) => (a.e.validade || '9999-12-31').localeCompare(b.e.validade || '9999-12-31'));
 
         for (const { e, idx } of indicesLotes) {
           if (qtdRestanteAbater <= 0) break;
           if (e.estoqueIlimitado || e.tipoCadastro === 'interno') {
+            loteRealPorItem.set(itemIdx, { lote: e.lote, validade: e.validade });
             qtdRestanteAbater = 0;
             break;
           }
           const disponivelLote = Math.max(0, Number(e.quantidade) || 0);
           if (disponivelLote <= 0) continue;
+
+          if (!loteRealPorItem.has(itemIdx)) {
+            loteRealPorItem.set(itemIdx, { lote: e.lote, validade: e.validade });
+          }
 
           const abaterDesteLote = Math.min(disponivelLote, qtdRestanteAbater);
           const novoSaldoLote = disponivelLote - abaterDesteLote;
@@ -8301,24 +8440,27 @@ export default function App() {
       const opNome = opAtivo?.nome || 'Operador';
 
       const novaVenda: Venda = {
-        id: `ven_del_${storeId}_${pedidoAlvo.numeroPedido}`,
+        id: `ven_${pedidoAlvo.id}`,
         lojaId: storeId,
         data: obterDataLocalISO(agora),
         hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
         timestamp: agora.getTime(),
         operadorId: opId,
         operadorNome: `${opNome} (Delivery)`,
-        itens: pedidoAlvo.itens.map((it) => ({
-          codigo: it.codigo,
-          nome: it.nome,
-          quantidade: it.quantidade,
-          preco_unitario: it.preco_unitario,
-          preco_custo: it.preco_custo,
-          subtotal: it.subtotal,
-          lote: it.lote,
-          validade: it.validade,
-          foto: it.foto,
-        })),
+        itens: pedidoAlvo.itens.map((it, itemIdx) => {
+          const loteReal = loteRealPorItem.get(itemIdx);
+          return {
+            codigo: it.codigo,
+            nome: it.nome,
+            quantidade: it.quantidade,
+            preco_unitario: it.preco_unitario,
+            preco_custo: it.preco_custo,
+            subtotal: it.subtotal,
+            lote: loteReal?.lote || it.lote,
+            validade: loteReal?.validade || it.validade,
+            foto: it.foto,
+          };
+        }),
         valorTotal: pedidoAlvo.valorTotal,
         formaPagamento: pedidoAlvo.formaPagamento === 'cartao_credito' ? 'cartao_credito' :
                         pedidoAlvo.formaPagamento === 'cartao_debito' ? 'cartao_debito' :
@@ -8607,11 +8749,9 @@ export default function App() {
       if (!resSrv.fallbackLocal) {
         if (resSrv.sucesso) {
           const agoraTs = resSrv.pedido?.entregueEmTimestamp || Date.now();
-          if (numeroRef) {
-            try {
-              localStorage.setItem(`motoboy_entregue_ts_${numeroRef}`, String(agoraTs));
-            } catch {}
-          }
+          try {
+            localStorage.setItem(`motoboy_entregue_ts_${pedidoId}`, String(agoraTs));
+          } catch {}
           if (resSrv.pedido) {
             setPedidoMotoboyRemoto(resSrv.pedido);
             try {
@@ -8637,6 +8777,12 @@ export default function App() {
     }
 
     if (!pedidoAlvo) return { ok: false, erro: 'Pedido não encontrado.' };
+    if (pedidoAlvo.status === 'cancelado') {
+      return { ok: false, erro: 'Este pedido foi cancelado pela loja e não pode ser entregue.' };
+    }
+    if (pedidoAlvo.status === 'pendente') {
+      return { ok: false, erro: 'Este pedido ainda aguarda aceite da loja.' };
+    }
     if (pedidoAlvo.pinBloqueado || (pedidoAlvo.tentativasPinEntrega || 0) >= 5) {
       return { ok: false, erro: 'PIN bloqueado após 5 tentativas incorretas.' };
     }
@@ -8926,6 +9072,32 @@ export default function App() {
       return <UnrecognizedLinkView />;
     }
 
+    if (buscandoPedidoMotoboy) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-sm font-semibold">
+          Carregando dados da entrega...
+        </div>
+      );
+    }
+
+    if (motoboyErroServidor) {
+      if (motoboyErroServidor.expirado || motoboyErroServidor.cancelado) {
+        return (
+          <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
+            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-3">
+              <h2 className="text-lg font-black text-slate-900">
+                {motoboyErroServidor.cancelado ? 'Pedido Cancelado' : 'Link Desativado'}
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {motoboyErroServidor.erro || 'Este link de entrega não está mais ativo.'}
+              </p>
+            </div>
+          </div>
+        );
+      }
+      return <UnrecognizedLinkView />;
+    }
+
     let pedidoMotoboy =
       pedidoMotoboyRemoto ||
       pedidosDelivery.find(
@@ -8942,13 +9114,6 @@ export default function App() {
     }
 
     if (!pedidoMotoboy) {
-      if (buscandoPedidoMotoboy) {
-        return (
-          <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-sm font-semibold">
-            Carregando dados da entrega...
-          </div>
-        );
-      }
       return <UnrecognizedLinkView />;
     }
 
@@ -8962,7 +9127,6 @@ export default function App() {
     const lojaMotoboy =
       lojaMotoboyRemota ||
       listaSupermercados.find((l) => l.id === pedidoMotoboy!.lojaId) ||
-      listaSupermercados[0] ||
       null;
 
     return (
@@ -8970,6 +9134,21 @@ export default function App() {
         pedido={pedidoMotoboy}
         loja={lojaMotoboy}
         onAtualizarStatus={handleAtualizarStatusPedidoDelivery}
+        onChegueiAoEndereco={async (ped) => {
+          const res = await registrarChegadaMotoboyServidor(
+            ped.id,
+            String(ped.numeroPedido),
+            motoboyTokenParam
+          );
+          if (res.fallbackLocal) {
+            const atualizado: PedidoDelivery = {
+              ...ped,
+              chegouAoEndereco: true,
+              chegouAoEnderecoTimestamp: Date.now(),
+            };
+            salvarPedidoDeliveryFirestore(atualizado);
+          }
+        }}
         onConfirmarEntregaPin={handleConfirmarEntregaPin}
       />
     );
@@ -11302,17 +11481,22 @@ export default function App() {
                           loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || listaSupermercados[0] || null}
                           onAtualizarStatus={handleAtualizarStatusPedidoDelivery}
                           onConfirmarEntregaPin={handleConfirmarEntregaPin}
+                          onRemoverItemPedido={handleRemoverItemPedidoDelivery}
                           onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
                           onImprimirComanda={(pedido) => {
                             const vendaReal = vendas.find(
-                              (v) => v.pedidoDeliveryId === pedido.id || v.id === `ven_del_${pedido.numeroPedido}`
+                              (v) =>
+                                v.pedidoDeliveryId === pedido.id ||
+                                v.id === `ven_${pedido.id}` ||
+                                v.id === `ven_del_${pedido.lojaId || supermercadoAtual}_${pedido.numeroPedido}` ||
+                                v.id === `ven_del_${pedido.numeroPedido}`
                             );
                             if (vendaReal) {
                               setVendaCupomVer(vendaReal);
                               return;
                             }
                             const novaVendaSimulada: Venda = {
-                              id: `ven_del_${pedido.numeroPedido}`,
+                              id: `ven_${pedido.id}`,
                               pedidoDeliveryId: pedido.id,
                               numeroVenda: pedido.numeroPedido,
                               data: pedido.data,
@@ -11328,7 +11512,7 @@ export default function App() {
                               })),
                               subtotal: pedido.subtotal,
                               desconto: 0,
-                              acrescimo: pedido.taxaEntrega,
+                              taxaEntrega: pedido.taxaEntrega,
                               valorTotal: pedido.valorTotal,
                               total: pedido.valorTotal,
                               formaPagamento: pedido.formaPagamento === 'pix' ? 'pix' : pedido.formaPagamento === 'dinheiro' ? 'dinheiro' : pedido.formaPagamento === 'cartao_debito' ? 'cartao_debito' : 'cartao_credito',
@@ -15627,10 +15811,27 @@ export default function App() {
         configDelivery={configDelivery}
         onSalvarConfig={handleSalvarConfigDelivery}
         onAtualizarStatusPedido={handleAtualizarStatusPedidoDelivery}
+        onRemoverItemPedido={handleRemoverItemPedidoDelivery}
         onConfirmarEntregaPin={handleConfirmarEntregaPin}
         onAbrirCardapioCliente={() => {
           setModalGestaoDeliveryVisivel(false);
           setModalCardapioClienteVisivel(true);
+        }}
+        onAbrirNfcePedido={(pedido) => {
+          const vendaReal = vendas.find(
+            (v) =>
+              v.pedidoDeliveryId === pedido.id ||
+              v.id === `ven_${pedido.id}` ||
+              v.id === `ven_del_${pedido.lojaId || supermercadoAtual}_${pedido.numeroPedido}` ||
+              v.id === `ven_del_${pedido.numeroPedido}`
+          );
+          if (vendaReal) {
+            setVendaCupomVer(vendaReal);
+            return;
+          }
+          alert(
+            `Aceite o Pedido #${pedido.numeroPedido} primeiro para gerar a venda e emitir a NFC-e com baixa de estoque.`
+          );
         }}
         estoque={estoque}
         lojaAtual={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
@@ -15705,6 +15906,7 @@ export default function App() {
         loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
         onEmitirNfce={handleEmitirNfceParaVenda}
         onConsultarNfce={handleConsultarNfceParaVenda}
+        onCancelarNfce={handleCancelarNfceParaVenda}
       />
 
       {/* MODAL DE CONFIGURAÇÃO FISCAL (NFC-E / FOCUS NFE) */}

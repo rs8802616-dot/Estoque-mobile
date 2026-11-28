@@ -553,6 +553,7 @@ export async function buscarPedidoMotoboyServidor(
   fallbackLocal?: boolean;
   sucesso: boolean;
   expirado?: boolean;
+  cancelado?: boolean;
   pedido?: PedidoDelivery;
   loja?: Partial<Supermercado> | null;
   erro?: string;
@@ -574,6 +575,7 @@ export async function buscarPedidoMotoboyServidor(
         fallbackLocal: false,
         sucesso: false,
         expirado: Boolean(data?.expirado),
+        cancelado: Boolean(data?.cancelado),
         erro: data?.erro || 'Pedido de entrega não encontrado.',
       };
     }
@@ -627,6 +629,33 @@ export async function confirmarPinEntregaMotoboyServidor(
       fallbackLocal: false,
       sucesso: true,
       pedido: data.pedido as PedidoDelivery | undefined,
+    };
+  } catch {
+    return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+export async function registrarChegadaMotoboyServidor(
+  pedidoId: string,
+  numeroPedido: string,
+  motoboyToken: string
+): Promise<{ fallbackLocal?: boolean; sucesso: boolean; erro?: string }> {
+  if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
+  try {
+    const resp = await fetch('/api/motoboy', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'chegou_endereco', pedidoId, numeroPedido, motoboyToken }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false };
+    }
+    return {
+      fallbackLocal: false,
+      sucesso: Boolean(resp.ok && data?.sucesso),
+      erro: data?.erro,
     };
   } catch {
     return { fallbackLocal: true, sucesso: false };

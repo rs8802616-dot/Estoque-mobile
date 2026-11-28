@@ -7,6 +7,7 @@ import {
   onSnapshot,
   query,
   where,
+  orderBy,
   getDocs,
   getDoc,
   getFirestore,
@@ -1246,91 +1247,105 @@ export function subscribePedidosDelivery(
   pedidosListenersPorLoja.get(lojaId)!.add(callback);
 
   const colRef = collection(db, 'pedidos_delivery');
-  // Limita aos 30 pedidos mais recentes/ativos da loja para economizar cota no painel do lojista
-  const q = query(colRef, where('lojaId', '==', lojaId), limit(30));
+  // Limita aos 50 pedidos mais recentes da loja (ordenados do mais novo ao mais antigo)
+  const qOrdenada = query(colRef, where('lojaId', '==', lojaId), orderBy('timestamp', 'desc'), limit(50));
+  const qFallback = query(colRef, where('lojaId', '==', lojaId), limit(50));
 
-  const unsubSnapshot = onSnapshot(
-    q,
-    (snapshot) => {
-      const agora = Date.now();
-      const listaRemota: PedidoDelivery[] = [];
-      snapshot.forEach((docSnap) => {
-        const p = { id: docSnap.id, ...docSnap.data() } as PedidoDelivery;
-        if (p && p.id && p.itens) {
-          listaRemota.push(p);
-        }
-      });
+  let unsubAtual: (() => void) | null = null;
+  let cancelado = false;
 
-      let listaLocal: PedidoDelivery[] = [];
-      try {
-        const salvo = localStorage.getItem(`pedidos_delivery_${lojaId}`);
-        if (salvo) {
-          const parsed = JSON.parse(salvo);
-          if (Array.isArray(parsed)) listaLocal = parsed;
-        }
-      } catch (e) {}
+  const assinarQuery = (qAtual: any, permitirFallbackSemIndice: boolean) => {
+    return onSnapshot(
+      qAtual,
+      (snapshot: any) => {
+        const agora = Date.now();
+        const listaRemota: PedidoDelivery[] = [];
+        snapshot.forEach((docSnap: any) => {
+          const p = { id: docSnap.id, ...docSnap.data() } as PedidoDelivery;
+          if (p && p.id && p.itens) {
+            listaRemota.push(p);
+          }
+        });
 
-      const mapaPedidos = new Map<string, PedidoDelivery>();
+        let listaLocal: PedidoDelivery[] = [];
+        try {
+          const salvo = localStorage.getItem(`pedidos_delivery_${lojaId}`);
+          if (salvo) {
+            const parsed = JSON.parse(salvo);
+            if (Array.isArray(parsed)) listaLocal = parsed;
+          }
+        } catch (e) {}
 
-      // 1. Mantém pedidos locais (ex: criados offline ou seed inicial)
-      listaLocal.forEach((p) => {
-        if (p && p.id) {
-          mapaPedidos.set(p.id, p);
-        }
-      });
+        const mapaPedidos = new Map<string, PedidoDelivery>();
 
-      // 2. Sobrescreve com dados em tempo real da nuvem (Firestore)
-      listaRemota.forEach((remoto) => {
-        const recemSalvo = pedidosRecemSalvosMemoria.get(remoto.id);
-        const base = recemSalvo && agora - recemSalvo.timestamp < 10000 ? recemSalvo.pedido : remoto;
-        mapaPedidos.set(remoto.id, base);
-        if (base.numeroPedido) {
+        // 1. Mantém pedidos locais (ex: criados offline ou seed inicial)
+        listaLocal.forEach((p) => {
+          if (p && p.id) {
+            mapaPedidos.set(p.id, p);
+          }
+        });
+
+        // 2. Sobrescreve com dados em tempo real da nuvem (Firestore)
+        listaRemota.forEach((remoto) => {
+          const recemSalvo = pedidosRecemSalvosMemoria.get(remoto.id);
+          const base = recemSalvo && agora - recemSalvo.timestamp < 10000 ? recemSalvo.pedido : remoto;
+          mapaPedidos.set(remoto.id, base);
+          if (base.numeroPedido) {
+            try {
+              safeLocalStorageSet(`motoboy_pedido_${base.numeroPedido}`, JSON.stringify(base));
+            } catch (e) {}
+          }
+        });
+
+        // 3. Garante que qualquer pedido recém-criado em memória ainda em trânsito esteja na lista
+        pedidosRecemSalvosMemoria.forEach((reg) => {
+          if (reg.lojaId === lojaId && agora - reg.timestamp < 30000 && !mapaPedidos.has(reg.pedido.id)) {
+            mapaPedidos.set(reg.pedido.id, reg.pedido);
+          }
+        });
+
+        const listaFinal = Array.from(mapaPedidos.values()).sort(
+          (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
+        );
+
+        if (listaFinal.length > 0) {
           try {
-            safeLocalStorageSet(`motoboy_pedido_${base.numeroPedido}`, JSON.stringify(base));
+            safeLocalStorageSet(`pedidos_delivery_${lojaId}`, JSON.stringify(listaFinal));
           } catch (e) {}
         }
-      });
 
-      // 3. Garante que qualquer pedido recém-criado em memória ainda em trânsito esteja na lista
-      pedidosRecemSalvosMemoria.forEach((reg) => {
-        if (reg.lojaId === lojaId && agora - reg.timestamp < 30000 && !mapaPedidos.has(reg.pedido.id)) {
-          mapaPedidos.set(reg.pedido.id, reg.pedido);
+        callback(listaFinal);
+      },
+      (err: any) => {
+        if (permitirFallbackSemIndice && err?.code === 'failed-precondition' && !cancelado) {
+          console.warn('[Firestore] Índice composto de pedidos_delivery ausente; ativando fallback temporário.');
+          unsubAtual = assinarQuery(qFallback, false);
+          return;
         }
-      });
-
-      const listaFinal = Array.from(mapaPedidos.values()).sort(
-        (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
-      );
-
-      if (listaFinal.length > 0) {
+        console.error('[Firestore] Erro em subscribePedidosDelivery:', err?.code || err?.message || err);
+        onErro?.(err);
         try {
-          safeLocalStorageSet(`pedidos_delivery_${lojaId}`, JSON.stringify(listaFinal));
+          const salvo = localStorage.getItem(`pedidos_delivery_${lojaId}`);
+          if (salvo) {
+            const parsed = JSON.parse(salvo);
+            if (Array.isArray(parsed)) {
+              callback(parsed.sort((a: PedidoDelivery, b: PedidoDelivery) => (b.timestamp || 0) - (a.timestamp || 0)));
+            }
+          }
         } catch (e) {}
       }
+    );
+  };
 
-      callback(listaFinal);
-    },
-    (err) => {
-      console.error('[Firestore] Erro em subscribePedidosDelivery:', err?.code || err?.message || err);
-      onErro?.(err);
-      try {
-        const salvo = localStorage.getItem(`pedidos_delivery_${lojaId}`);
-        if (salvo) {
-          const parsed = JSON.parse(salvo);
-          if (Array.isArray(parsed)) {
-            callback(parsed.sort((a: PedidoDelivery, b: PedidoDelivery) => (b.timestamp || 0) - (a.timestamp || 0)));
-          }
-        }
-      } catch (e) {}
-    }
-  );
+  unsubAtual = assinarQuery(qOrdenada, true);
 
   return () => {
+    cancelado = true;
     const set = pedidosListenersPorLoja.get(lojaId);
     if (set) {
       set.delete(callback);
     }
-    unsubSnapshot();
+    unsubAtual?.();
   };
 }
 
@@ -1530,7 +1545,11 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
   try {
     const docRef = doc(db, 'config_delivery', cleanLojaId);
     await setDoc(docRef, limparUndefined(config), { merge: true });
+  } catch (err: any) {
+    console.warn('Aviso ao salvar config de delivery no Firestore (mantido localmente):', err);
+  }
 
+  try {
     // Espelha no documento da loja em 'supermercados' para compatibilidade total
     const superRef = doc(db, 'supermercados', cleanLojaId);
     await setDoc(
@@ -1540,9 +1559,9 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
         tempo_estimado_entrega: `${config.tempoMinimoMinutos || 25}-${config.tempoMaximoMinutos || 45} min`,
       }),
       { merge: true }
-    ).catch(() => {});
+    );
   } catch (err: any) {
-    console.warn('Aviso ao salvar config de delivery no Firestore (mantido localmente):', err);
+    console.warn('Aviso ao espelhar config de delivery em supermercados:', err);
   }
 }
 

@@ -13,17 +13,13 @@ import {
 } from 'lucide-react';
 import { ItemEstoque, Supermercado } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
+import { gerarCodigoBarrasReal, gerarSvgCodigoBarrasHtml } from '../utils/barcodeGenerator';
 
 interface EtiquetasModalProps {
   visivel: boolean;
   onFechar: () => void;
   estoque: ItemEstoque[];
   loja: Supermercado | null;
-}
-
-interface SegmentoBarra {
-  x: number;
-  w: number;
 }
 
 function escHtml(v: unknown): string {
@@ -37,37 +33,6 @@ function escHtml(v: unknown): string {
 
 function formatarPrecoEtiqueta(valor: unknown): string {
   return (Number(valor) || 0).toFixed(2).replace('.', ',');
-}
-
-function gerarBarrasSvg(codigo: string): SegmentoBarra[] {
-  const texto = String(codigo || '000000000000').trim() || '000000000000';
-  const barras: SegmentoBarra[] = [
-    { x: 2, w: 1.6 },
-    { x: 5, w: 1.6 },
-  ];
-  let cursor = 9;
-  const maxCursor = 111;
-  let i = 0;
-
-  while (cursor < maxCursor) {
-    const ch = texto.charCodeAt(i % texto.length) + i * 7;
-    const largura = (ch % 3) + 1.1;
-    const espaco = ((ch >> 2) % 3) + 1.2;
-    if (cursor + largura > maxCursor) break;
-    barras.push({ x: Number(cursor.toFixed(1)), w: Number(largura.toFixed(1)) });
-    cursor += largura + espaco;
-    i += 1;
-  }
-
-  barras.push({ x: 113.4, w: 1.6 }, { x: 116.4, w: 1.6 });
-  return barras;
-}
-
-function gerarHtmlBarrasSvg(codigo: string): string {
-  const rects = gerarBarrasSvg(codigo)
-    .map((b) => `<rect x="${b.x}" y="0" width="${b.w}" height="22" fill="#0f172a" />`)
-    .join('');
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 22" preserveAspectRatio="none" style="width:100%;height:20px;display:block;">${rects}</svg>`;
 }
 
 export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
@@ -191,7 +156,7 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
               <span class="etiqueta-valor">${formatarPrecoEtiqueta(item.preco_venda)}</span>
             </div>
             <div class="etiqueta-rodape">
-              ${gerarHtmlBarrasSvg(codigoTexto)}
+              ${gerarSvgCodigoBarrasHtml(codigoTexto, colunasImpressao === 2 ? 32 : 26)}
               <div class="etiqueta-cod">${escHtml(codigoTexto)}</div>
             </div>
           </div>
@@ -1090,7 +1055,7 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
                 >
                   {itensPreview.map(({ key, item }) => {
                     const codigoTexto = item.codigo_barras || item.codigo || '';
-                    const barras = gerarBarrasSvg(codigoTexto);
+                    const gerado = gerarCodigoBarrasReal(codigoTexto);
                     return (
                       <div
                         key={key}
@@ -1201,18 +1166,19 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
 
                         <div style={{ padding: '4px 7px 6px 7px', textAlign: 'center' }}>
                           <svg
-                            viewBox="0 0 120 22"
+                            viewBox={`0 0 ${gerado.totalModulos} 27`}
+                            shapeRendering="crispEdges"
                             preserveAspectRatio="none"
-                            style={{ width: '100%', height: '16px', display: 'block' }}
+                            style={{ width: '100%', height: '20px', display: 'block', background: '#ffffff' }}
                           >
-                            {barras.map((b, bi) => (
+                            {gerado.barras.map((b, bi) => (
                               <rect
                                 key={bi}
                                 x={b.x}
                                 y={0}
                                 width={b.w}
-                                height={22}
-                                fill="#0f172a"
+                                height={b.guard ? 27 : 24}
+                                fill="#000000"
                               />
                             ))}
                           </svg>
@@ -1222,9 +1188,14 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
                               fontSize: '0.62rem',
                               color: '#334155',
                               marginTop: '2px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: '4px',
                             }}
                           >
-                            {codigoTexto}
+                            <span>{gerado.codigoNormalizado}</span>
+                            <span style={{ fontSize: '0.52rem', color: '#64748b' }}>({gerado.formato})</span>
                           </div>
                         </div>
                       </div>

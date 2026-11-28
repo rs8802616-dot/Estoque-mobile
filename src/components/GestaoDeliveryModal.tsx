@@ -15,7 +15,11 @@ import {
   tocarSomEntregaFinalizadaMotoboy,
 } from '../lib/soundUtils';
 import { formatCurrency } from '../utils/formatters';
-import { verificarStatusFuncionamentoDelivery } from '../utils/deliveryHorarios';
+import {
+  DEFAULT_CONFIG_DELIVERY,
+  formatarHoraMinutoLocal,
+  verificarStatusFuncionamentoDelivery,
+} from '../utils/deliveryHorarios';
 import { mascaraTelefone } from '../lib/mascaras';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -66,6 +70,7 @@ interface GestaoDeliveryModalProps {
     pinDigitado: string
   ) => boolean | { ok: boolean; erro?: string } | Promise<boolean | { ok: boolean; erro?: string }>;
   onAbrirCardapioCliente: () => void;
+  onAbrirNfcePedido?: (pedido: PedidoDelivery) => void;
   estoque: ItemEstoque[];
   lojaAtual: Supermercado | null;
 }
@@ -180,15 +185,17 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   visivel,
   onFechar,
   pedidos,
-  configDelivery,
+  configDelivery: configDeliveryProp,
   onSalvarConfig,
   onAtualizarStatusPedido,
   onRemoverItemPedido,
   onConfirmarEntregaPin,
   onAbrirCardapioCliente,
+  onAbrirNfcePedido,
   estoque,
   lojaAtual,
 }) => {
+  const configDelivery = configDeliveryProp ?? DEFAULT_CONFIG_DELIVERY;
   // Filtros e visualização
   const [pedidosFilterStatus, setPedidosFilterStatus] = useState<string>('todos');
   const [pedidosSearch, setPedidosSearch] = useState<string>('');
@@ -389,42 +396,65 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
-  // Obter ou gerar token único mto_... para o link exclusivo do motoboy
-  const obterOuGerarTokenMotoboy = (pedido: PedidoDelivery): string => {
-    if (pedido.motoboyToken) return pedido.motoboyToken;
-    const token =
-      'mto_' +
-      Math.random().toString(36).substring(2, 10) +
-      Math.random().toString(36).substring(2, 6);
-    pedido.motoboyToken = token;
-    salvarPedidoDeliveryFirestore(pedido).catch(() => {});
+  // Obter ou gerar token único criptográfico mto_... para o link exclusivo do motoboy (somente sob ação/clique, nunca no render)
+  const gerarTokenSeguroLocal = (): string => {
+    try {
+      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        const bytes = new Uint8Array(12);
+        window.crypto.getRandomValues(bytes);
+        return 'mto_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch {}
+    return 'mto_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
+  };
+
+  const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
+    if (pedido.motoboyToken && (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())) {
+      return pedido.motoboyToken;
+    }
+    const token = gerarTokenSeguroLocal();
+    const expiraEm = Date.now() + 12 * 60 * 60 * 1000;
+    const pedidoComToken: PedidoDelivery = {
+      ...pedido,
+      motoboyToken: token,
+      motoboyTokenExpiraEm: expiraEm,
+    };
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
+    try {
+      await salvarPedidoDeliveryFirestore(pedidoComToken);
+    } catch {}
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
+        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedidoComToken));
       } catch {}
     }
     return token;
   };
 
-  const gerarUrlMotoboy = (pedido: PedidoDelivery): string => {
-    const token = obterOuGerarTokenMotoboy(pedido);
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
-      } catch {}
-    }
-    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+  const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {
+    const token = pedido.motoboyToken || '';
+    return token
+      ? `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`
+      : 'Gerando link seguro...';
   };
 
-  const handleCopiarLinkMotoboy = (pedido: PedidoDelivery) => {
-    const url = gerarUrlMotoboy(pedido);
+  useEffect(() => {
+    if (pedidoLinkMotoboy && !pedidoLinkMotoboy.motoboyToken) {
+      void obterOuGerarTokenMotoboy(pedidoLinkMotoboy);
+    }
+  }, [pedidoLinkMotoboy?.id, pedidoLinkMotoboy?.motoboyToken]);
+
+  const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const url = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
     navigator.clipboard.writeText(url);
     setCopiouLinkMotoboy(true);
     setTimeout(() => setCopiouLinkMotoboy(false), 2500);
   };
 
-  const handleEnviarWhatsAppMotoboyModal = (pedido: PedidoDelivery) => {
-    const link = gerarUrlMotoboy(pedido);
+  const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
     const end = pedido.enderecoEntrega;
     const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' - ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
     const texto =
@@ -439,15 +469,20 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
       `\n📲 *ABRA O LINK DE ENTREGA COM GPS E DADOS COMPLETOS:*\n${link}`;
 
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
-    window.open(url, '_blank');
+    window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  const handleVisualizarTelaMotoboy = (pedido: PedidoDelivery) => {
-    const link = gerarUrlMotoboy(pedido);
-    window.open(link, '_blank');
+  const handleVisualizarTelaMotoboy = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    window.open(link, '_blank', 'noopener,noreferrer');
   };
 
   const handleDispararNfce = (pedido: PedidoDelivery) => {
+    if (onAbrirNfcePedido) {
+      onAbrirNfcePedido(pedido);
+      return;
+    }
     setToastNfce(`NFC-e do Pedido #${pedido.numeroPedido} pronta para emissão fiscal!`);
     setTimeout(() => setToastNfce(null), 3000);
   };
@@ -514,7 +549,8 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     const StatusIcon = statusMeta.Icon;
     const enderecoTexto = formatarEnderecoResumo(order);
     const itensSemSaldo = isNovo ? calcularItensSemSaldo(order) : [];
-    const mostrarLinkMotoboy = !isNovo && !isEntregue && !isCancelado;
+    const isRetiradaOuMesa = order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa';
+    const mostrarLinkMotoboy = !isRetiradaOuMesa && !isNovo && !isEntregue && !isCancelado;
     const temAcaoPrincipal = isNovo || isPreparo || isPronto || isACaminho;
 
     return (
@@ -768,12 +804,31 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                   )}
                   <button
                     type="button"
-                    onClick={() => onAtualizarStatusPedido(order.id, 'saiu_para_entrega')}
+                    onClick={() =>
+                      onAtualizarStatusPedido(
+                        order.id,
+                        isRetiradaOuMesa ? 'entregue' : 'saiu_para_entrega'
+                      )
+                    }
                     className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer active:scale-[0.99]"
-                    title="Despachar para o motoboy"
+                    title={
+                      isRetiradaOuMesa
+                        ? 'Finalizar retirada/mesa do cliente'
+                        : 'Despachar para o motoboy'
+                    }
                   >
-                    <Bike className="w-3.5 h-3.5 shrink-0" />
-                    <span>Despachar</span>
+                    {isRetiradaOuMesa ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Bike className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>
+                      {order.tipo_pedido === 'mesa'
+                        ? 'Concluir Mesa'
+                        : order.tipo_pedido === 'retirada'
+                        ? 'Entregar Retirada'
+                        : 'Despachar'}
+                    </span>
                   </button>
                 </div>
               )}
@@ -1475,12 +1530,27 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      onAtualizarStatusPedido(order.id, 'saiu_para_entrega')
+                                      onAtualizarStatusPedido(
+                                        order.id,
+                                        order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa'
+                                          ? 'entregue'
+                                          : 'saiu_para_entrega'
+                                      )
                                     }
                                     className="w-[112px] h-8 px-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer shrink-0"
                                   >
-                                    <Bike className="w-3.5 h-3.5" />
-                                    <span>Despachar</span>
+                                    {order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa' ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <Bike className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {order.tipo_pedido === 'mesa'
+                                        ? 'Concluir'
+                                        : order.tipo_pedido === 'retirada'
+                                        ? 'Retirado'
+                                        : 'Despachar'}
+                                    </span>
                                   </button>
                                 ) : isACaminho ? (
                                   <button
@@ -2008,22 +2078,22 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                             setFormConfig((prev) => {
                               if (!estaAberta) {
                                 const agora = new Date();
-                                const hhmm = agora.toLocaleTimeString('pt-BR', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  hour12: false,
-                                });
-                                const foraDoHorario =
-                                  prev.ativo !== false &&
-                                  prev.horarioFechamento &&
-                                  prev.horarioFechamento <= hhmm;
+                                const hhmm = formatarHoraMinutoLocal(agora);
+                                const inicio = prev.horarioAbertura || '08:00';
+                                const fim = prev.horarioFechamento || '23:00';
+                                const dentroJanela =
+                                  inicio <= fim
+                                    ? hhmm >= inicio && hhmm <= fim
+                                    : hhmm >= inicio || hhmm <= fim;
                                 return {
                                   ...prev,
                                   ativo: true,
-                                  ...(foraDoHorario ? { horarioFechamento: '23:59' } : {}),
+                                  aberturaForcadaAte: !dentroJanela
+                                    ? Date.now() + 12 * 60 * 60 * 1000
+                                    : undefined,
                                 };
                               } else {
-                                return { ...prev, ativo: false };
+                                return { ...prev, ativo: false, aberturaForcadaAte: undefined };
                               }
                             });
                           }}
@@ -2591,7 +2661,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                   <input
                     type="text"
                     readOnly
-                    value={gerarUrlMotoboy(pedidoLinkMotoboy)}
+                    value={montarUrlMotoboySomenteLeitura(pedidoLinkMotoboy)}
                     className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-700 select-all focus:outline-none"
                   />
                   <button

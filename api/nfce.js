@@ -533,19 +533,25 @@ export default async function handler(req, res) {
         headers: { Authorization: authHeader },
       });
       const data = await resp.json().catch(() => ({}));
+      const statusConsultado =
+        data.status ||
+        (resp.ok ? 'processando_autorizacao' : resp.status === 422 ? 'erro_autorizacao' : undefined);
 
       return res.status(200).json({
         sucesso: resp.ok,
         ref,
         ambiente,
-        status: data.status || (resp.ok ? 'processando_autorizacao' : 'erro_autorizacao'),
+        status: statusConsultado,
         numero: data.numero ? String(data.numero) : undefined,
         serie: data.serie ? String(data.serie) : undefined,
         chave: data.chave_nfe || undefined,
         danfeUrl: normalizarUrlFocus(baseUrl, data.caminho_danfe),
         xmlUrl: normalizarUrlFocus(baseUrl, data.caminho_xml_nota_fiscal),
         qrcodeUrl: data.qrcode_url || undefined,
-        mensagemSefaz: data.mensagem_sefaz || data.mensagem || undefined,
+        mensagemSefaz:
+          data.mensagem_sefaz ||
+          data.mensagem ||
+          (!resp.ok ? `Erro HTTP ${resp.status} ao consultar NFC-e na Focus NFe.` : undefined),
         raw: data,
       });
     }
@@ -606,13 +612,21 @@ export default async function handler(req, res) {
         });
       }
 
-      const ncmPadrao = limparDigitos(padroes.ncmPadrao || '21069090').padEnd(8, '0').slice(0, 8);
+      const ncmPadrao = (limparDigitos(padroes.ncmPadrao) || '21069090').padEnd(8, '0').slice(0, 8);
       const cfopPadrao = limparDigitos(padroes.cfopPadrao || '5102').slice(0, 4) || '5102';
-      const csosnPadrao = limparDigitos(padroes.csosnPadrao || '102').slice(0, 3) || '102';
+      const regimeEmitente = Number(emitente.regimeTributario || 1);
+      const csosnPadrao =
+        limparDigitos(padroes.csosnPadrao || (regimeEmitente === 3 ? '00' : '102')).slice(0, 3) ||
+        (regimeEmitente === 3 ? '00' : '102');
       const unidadePadrao = String(padroes.unidadePadrao || 'UN').trim().toUpperCase() || 'UN';
 
       const descontoTotal = venda.desconto && Number(venda.desconto) > 0 ? Number(Number(venda.desconto).toFixed(2)) : 0;
-      const taxaEntrega = venda.taxaEntrega && Number(venda.taxaEntrega) > 0 ? Number(Number(venda.taxaEntrega).toFixed(2)) : 0;
+      const taxaEntrega =
+        venda.taxaEntrega && Number(venda.taxaEntrega) > 0
+          ? Number(Number(venda.taxaEntrega).toFixed(2))
+          : venda.acrescimo && Number(venda.acrescimo) > 0
+          ? Number(Number(venda.acrescimo).toFixed(2))
+          : 0;
       const somaBrutaItens = itensVenda.reduce(
         (acc, item) => acc + Number((item.subtotal != null ? item.subtotal : Number(item.quantidade || 1) * Number(item.preco_unitario || 0)).toFixed(2)),
         0
@@ -625,7 +639,8 @@ export default async function handler(req, res) {
         const qtd = Number(item.quantidade || 1);
         const vUnit = Number(item.preco_unitario || 0);
         const vBruto = Number((item.subtotal != null ? item.subtotal : qtd * vUnit).toFixed(2));
-        const ncmItem = limparDigitos(item.ncm || ncmPadrao).padEnd(8, '0').slice(0, 8);
+        const ncmDigitos = limparDigitos(item.ncm);
+        const ncmItem = (ncmDigitos || ncmPadrao).padEnd(8, '0').slice(0, 8);
         const cfopItem = limparDigitos(item.cfop || cfopPadrao).slice(0, 4) || cfopPadrao;
         const csosnItem = limparDigitos(item.csosn || csosnPadrao).slice(0, 3) || csosnPadrao;
         const unItem = String(item.unidade_medida || unidadePadrao).trim().toUpperCase().slice(0, 6) || 'UN';
@@ -645,8 +660,8 @@ export default async function handler(req, res) {
           valor_unitario_tributavel: Number(vUnit.toFixed(4)),
           icms_origem: Number(item.origem_fiscal || 0),
           icms_situacao_tributaria: csosnItem,
-          pis_situacao_tributaria: '07',
-          cofins_situacao_tributaria: '07',
+          pis_situacao_tributaria: regimeEmitente === 3 ? '49' : '07',
+          cofins_situacao_tributaria: regimeEmitente === 3 ? '49' : '07',
         };
 
         if (descontoAplicavel > 0 && somaBrutaItens > 0) {
@@ -712,8 +727,15 @@ export default async function handler(req, res) {
         payloadFocus.cnpj_destinatario = docDest;
       }
 
-      if (descontoTotal > 0) {
-        payloadFocus.valor_desconto = descontoTotal;
+      if (emitente.serieNfce) {
+        payloadFocus.serie = Number(emitente.serieNfce) || 1;
+      }
+      if (emitente.codigoMunicipioIbge) {
+        payloadFocus.codigo_municipio_emitente = limparDigitos(emitente.codigoMunicipioIbge);
+      }
+
+      if (descontoAplicavel > 0) {
+        payloadFocus.valor_desconto = descontoAplicavel;
       }
 
       if (taxaEntrega > 0) {

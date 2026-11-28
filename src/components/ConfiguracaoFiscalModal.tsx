@@ -591,14 +591,25 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                   <div>
                     <label style={labelStyle}>CSOSN / CST Padrão:</label>
                     <select
-                      value={form.csosnPadrao || '500'}
+                      value={form.csosnPadrao || (form.regimeTributario === '3' ? '00' : '500')}
                       onChange={(e) => atualizarCampo('csosnPadrao', e.target.value)}
                       style={inputStyle}
                     >
-                      <option value="102">102 - Tributada Simples Nac.</option>
-                      <option value="500">500 - ICMS Cobrado por ST (Adega)</option>
-                      <option value="400">400 - Não Tributada</option>
-                      <option value="900">900 - Outros</option>
+                      {form.regimeTributario === '3' ? (
+                        <>
+                          <option value="00">00 - Tributada Integralmente (Regime Normal)</option>
+                          <option value="40">40 - Isenta</option>
+                          <option value="60">60 - ICMS Cobrado Anteriormente por ST</option>
+                          <option value="90">90 - Outras</option>
+                        </>
+                      ) : (
+                        <>
+                          <option value="102">102 - Tributada Simples Nac.</option>
+                          <option value="500">500 - ICMS Cobrado por ST (Adega)</option>
+                          <option value="400">400 - Não Tributada</option>
+                          <option value="900">900 - Outros</option>
+                        </>
+                      )}
                     </select>
                   </div>
                   <div>
