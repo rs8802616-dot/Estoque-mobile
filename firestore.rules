@@ -51,7 +51,15 @@ service cloud.firestore {
     // Collection: sessoes_ativas
     // Document ID: {userKey}
     // Fields: userKey, sessaoToken, tipo, usuarioNome, lojaId, operadorId,
-    //         dataLogin, dispositivoInfo.
+    //         dataLogin, dispositivoInfo, lojaNome, cargo, revogada (bool),
+    //         motivoInvalidacao, ultimaAtividade.
+    //
+    // Collection: auditoria_login (create-only from client, read/delete Master only)
+    // Document ID: {logId}
+    // Fields: id (required <= 80), dataHora (required <= 60), timestamp (required number >= 0),
+    //         usuario (required <= 120), portal ('master' | 'loja'), sucesso (bool),
+    //         motivo (required <= 300), optional lojaId (<= 80), lojaNome (<= 120),
+    //         cargo (<= 60), dispositivoInfo (<= 120).
     //
     // Collection: sessoes_caixa
     // Document ID: {sessaoId}
@@ -374,14 +382,44 @@ service cloud.firestore {
     }
 
     function isValidSessaoAtiva(data) {
-      return isOptionalString(data, 'userKey', 200)
+      return data.keys().hasOnly([
+          'userKey', 'sessaoToken', 'tipo', 'usuarioNome', 'lojaId', 'operadorId',
+          'dataLogin', 'dispositivoInfo', 'lojaNome', 'cargo', 'revogada',
+          'motivoInvalidacao', 'ultimaAtividade'
+        ])
+        && isOptionalString(data, 'userKey', 200)
         && isOptionalString(data, 'sessaoToken', 200)
         && isOptionalString(data, 'tipo', 50)
         && isOptionalString(data, 'usuarioNome', 150)
         && isOptionalString(data, 'lojaId', 128)
         && isOptionalString(data, 'operadorId', 128)
         && isOptionalString(data, 'dataLogin', 64)
-        && isOptionalString(data, 'dispositivoInfo', 250);
+        && isOptionalString(data, 'dispositivoInfo', 250)
+        && isOptionalString(data, 'lojaNome', 200)
+        && isOptionalString(data, 'cargo', 80)
+        && isOptionalBool(data, 'revogada')
+        && isOptionalString(data, 'motivoInvalidacao', 300)
+        && isOptionalString(data, 'ultimaAtividade', 64);
+    }
+
+    function isValidAuditoriaLogin(data) {
+      return data.keys().hasAll(['id', 'dataHora', 'timestamp', 'usuario', 'portal', 'sucesso', 'motivo'])
+        && data.keys().hasOnly([
+          'id', 'dataHora', 'timestamp', 'usuario', 'portal', 'sucesso', 'motivo',
+          'lojaId', 'lojaNome', 'cargo', 'dispositivoInfo'
+        ])
+        && isNonEmptyString(data.id, 80)
+        && isNonEmptyString(data.dataHora, 60)
+        && data.timestamp is number
+        && data.timestamp >= 0
+        && data.usuario is string && data.usuario.size() <= 120
+        && data.portal in ['master', 'loja']
+        && data.sucesso is bool
+        && data.motivo is string && data.motivo.size() <= 300
+        && isOptionalString(data, 'lojaId', 80)
+        && isOptionalString(data, 'lojaNome', 120)
+        && isOptionalString(data, 'cargo', 60)
+        && isOptionalString(data, 'dispositivoInfo', 120);
     }
 
     function isValidSessaoCaixa(data) {
@@ -682,9 +720,31 @@ service cloud.firestore {
       allow create: if isValidSessaoAtiva(request.resource.data)
         && isOwnSessaoAtiva(userKey, request.resource.data);
       allow update: if isValidSessaoAtiva(request.resource.data)
-        && isOwnSessaoAtiva(userKey, resource.data)
-        && isOwnSessaoAtiva(userKey, request.resource.data);
-      allow delete: if resource != null && isOwnSessaoAtiva(userKey, resource.data);
+        && (
+          isDonaApp()
+          || (
+            isOwnSessaoAtiva(userKey, resource.data)
+            && isOwnSessaoAtiva(userKey, request.resource.data)
+          )
+          || (
+            isSignedIn()
+            && request.auth.token.get('tipo', '') == 'admin_loja'
+            && request.auth.token.get('lojaId', '') != ''
+            && resource != null
+            && resource.data.lojaId == request.auth.token.get('lojaId', '')
+            && request.resource.data.get('lojaId', '') == resource.data.lojaId
+          )
+        );
+      allow delete: if resource != null && (
+        isDonaApp()
+        || isOwnSessaoAtiva(userKey, resource.data)
+        || (
+          isSignedIn()
+          && request.auth.token.get('tipo', '') == 'admin_loja'
+          && request.auth.token.get('lojaId', '') != ''
+          && resource.data.lojaId == request.auth.token.get('lojaId', '')
+        )
+      );
     }
 
     // =========================================================================
@@ -721,6 +781,12 @@ service cloud.firestore {
         && isValidLogAuditoria(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
       allow update, delete: if false;
+    }
+
+    match /auditoria_login/{logId} {
+      allow read, delete: if isDonaApp();
+      allow update: if false;
+      allow create: if isValidAuditoriaLogin(request.resource.data);
     }
 
     // =========================================================================

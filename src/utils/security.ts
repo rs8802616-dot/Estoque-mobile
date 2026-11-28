@@ -35,6 +35,8 @@ export interface LogAuditoriaLogin {
   usuario: string;
   lojaId?: string;
   lojaNome?: string;
+  cargo?: string;
+  dispositivoInfo?: string;
   portal: 'master' | 'loja';
   sucesso: boolean;
   motivo: string;
@@ -204,19 +206,64 @@ export function obterLogsAuditoriaLogin(): LogAuditoriaLogin[] {
   }
 }
 
+export function mesclarLogsAuditoriaLogin(
+  locais: LogAuditoriaLogin[],
+  remotos: LogAuditoriaLogin[]
+): LogAuditoriaLogin[] {
+  const mapa = new Map<string, LogAuditoriaLogin>();
+  for (const item of [...remotos, ...locais]) {
+    if (item && item.id) {
+      mapa.set(item.id, item);
+    }
+  }
+  return Array.from(mapa.values())
+    .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0))
+    .slice(0, 300);
+}
+
 export function registrarAuditoriaLogin(dados: Omit<LogAuditoriaLogin, 'id' | 'dataHora' | 'timestamp'>): void {
   if (typeof window === 'undefined') return;
   try {
     const agora = new Date();
+    const dispositivoInfo =
+      dados.dispositivoInfo ||
+      (typeof navigator !== 'undefined' ? navigator.userAgent.slice(0, 90) : '');
     const novo: LogAuditoriaLogin = {
       id: `aud_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       dataHora: `${agora.toLocaleDateString('pt-BR')} às ${agora.toLocaleTimeString('pt-BR')}`,
       timestamp: Date.now(),
       ...dados,
+      dispositivoInfo,
     };
     const atuais = obterLogsAuditoriaLogin();
-    const atualizados = [novo, ...atuais].slice(0, 120);
+    const atualizados = [novo, ...atuais].slice(0, 200);
     localStorage.setItem(CHAVE_AUDITORIA_LOGIN, JSON.stringify(atualizados));
+
+    // Sincroniza no Firestore (fire-and-forget) para o Portal Master enxergar tentativas de todas as lojas e aparelhos
+    void (async () => {
+      try {
+        const [{ db }, { doc, setDoc }] = await Promise.all([
+          import('../lib/firebase'),
+          import('firebase/firestore'),
+        ]);
+        const payloadRemoto: Record<string, unknown> = {
+          id: novo.id,
+          dataHora: novo.dataHora,
+          timestamp: novo.timestamp,
+          usuario: String(novo.usuario || '').slice(0, 120),
+          portal: novo.portal === 'master' ? 'master' : 'loja',
+          sucesso: Boolean(novo.sucesso),
+          motivo: String(novo.motivo || '').slice(0, 300),
+        };
+        if (novo.lojaId) payloadRemoto.lojaId = String(novo.lojaId).slice(0, 80);
+        if (novo.lojaNome) payloadRemoto.lojaNome = String(novo.lojaNome).slice(0, 120);
+        if (novo.cargo) payloadRemoto.cargo = String(novo.cargo).slice(0, 60);
+        if (novo.dispositivoInfo) payloadRemoto.dispositivoInfo = String(novo.dispositivoInfo).slice(0, 120);
+        await setDoc(doc(db, 'auditoria_login', novo.id), payloadRemoto);
+      } catch {
+        // Silencioso caso offline ou bloqueado
+      }
+    })();
   } catch {}
 }
 

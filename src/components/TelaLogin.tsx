@@ -17,6 +17,7 @@ import {
   autenticarOperadorServidor,
   redefinirSenhaRevogadaServidor,
 } from '../lib/authClient';
+import { invalidarSessoesLojaPorTrocaSenha } from '../lib/sessionManager';
 
 interface TelaLoginProps {
   visivel: boolean;
@@ -287,6 +288,12 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         setErro(resReset.erro || 'Erro ao salvar a nova senha no servidor.');
         return;
       }
+
+      await invalidarSessoesLojaPorTrocaSenha(
+        lojaAlvo.id,
+        [],
+        'A senha da loja foi redefinida. Todas as sessões anteriores foram encerradas automaticamente por segurança.'
+      );
 
       if (onRedefinirSenhaLojaRevogada) {
         onRedefinirSenhaLojaRevogada(lojaAlvo.id, senhaHash, senhaSalt, !resReset.fallbackLocal);

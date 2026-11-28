@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot, getDoc, deleteDoc } from 'firebase/firestore';
+import { doc, setDoc, onSnapshot, getDoc, deleteDoc, collection } from 'firebase/firestore';
 import { db } from './firebase';
 import { safeLocalStorageSet } from './safeStorage';
 import { SessaoUsuario, SessaoAtivaDoc } from '../types';
@@ -82,15 +82,23 @@ export async function registrarSessaoAtivaNoFirestore(sessao: SessaoUsuario, ses
 
   try {
     const docRef = doc(db, 'sessoes_ativas', userKey);
+    const agoraIso = new Date().toISOString();
     const payload: SessaoAtivaDoc = {
       userKey,
       sessaoToken,
       tipo: sessao.tipo,
       usuarioNome: sessao.operadorNome || sessao.lojaNome || 'Proprietário(a) do App',
-      lojaId: sessao.lojaId,
-      operadorId: sessao.operadorId,
-      dataLogin: new Date().toISOString(),
+      lojaId: sessao.lojaId || '',
+      lojaNome: sessao.lojaNome || '',
+      operadorId: sessao.operadorId || '',
+      cargo:
+        sessao.operadorCargo ||
+        (sessao.tipo === 'dona_app' ? 'Dono / Master' : sessao.tipo === 'admin_loja' ? 'Admin da Loja' : 'Operador'),
+      dataLogin: agoraIso,
+      ultimaAtividade: agoraIso,
       dispositivoInfo: infoAparelho,
+      revogada: false,
+      motivoInvalidacao: '',
     };
 
     await setDoc(docRef, payload);
@@ -119,6 +127,12 @@ export function monitorarSessaoUnicaDispositivo(
           `Você foi desconectado porque esta conta acabou de ser acessada em outro dispositivo (${event.data.dispositivo || 'Outro aparelho'}). Para sua segurança, não é permitido o mesmo usuário conectado em dois aparelhos simultaneamente.`
         );
       }
+    } else if (event.data && event.data.type === 'SESSION_REVOKED') {
+      if (event.data.userKey === userKey) {
+        onDesconectarPorConcorrencia(
+          event.data.motivo || 'Sua senha foi alterada ou sua sessão foi encerrada por segurança. Faça login novamente.'
+        );
+      }
     }
   };
 
@@ -135,10 +149,18 @@ export function monitorarSessaoUnicaDispositivo(
           return;
         }
         const data = snapshot.data() as SessaoAtivaDoc;
+        if (data && data.revogada) {
+          onDesconectarPorConcorrencia(
+            data.motivoInvalidacao ||
+              'Sua senha foi alterada ou sua sessão foi encerrada por segurança. Faça login novamente.'
+          );
+          return;
+        }
         if (data && data.sessaoToken && data.sessaoToken !== sessaoTokenAtual) {
           console.warn(`🛑 Sessão invalidada! Outro aparelho conectou-se à conta [${userKey}]. Token atual: ${sessaoTokenAtual}, Novo token: ${data.sessaoToken}`);
           onDesconectarPorConcorrencia(
-            `Você foi desconectado porque esta conta acabou de ser acessada em outro dispositivo (${data.dispositivoInfo || 'Outro aparelho'}). Para sua segurança, não é permitido o mesmo usuário conectado em dois aparelhos simultaneamente.`
+            data.motivoInvalidacao ||
+              `Você foi desconectado porque esta conta acabou de ser acessada em outro dispositivo (${data.dispositivoInfo || 'Outro aparelho'}). Para sua segurança, não é permitido o mesmo usuário conectado em dois aparelhos simultaneamente.`
           );
         }
       },
@@ -179,5 +201,87 @@ export async function encerrarSessaoAtivaNoFirestore(userKey: string, sessaoToke
     }
   } catch (e) {
     console.warn('Aviso ao encerrar sessão no Firestore:', e);
+  }
+}
+
+// Invalida imediatamente qualquer sessão ativa de uma conta (por troca de senha ou desconexão remota)
+export async function invalidarSessaoPorSeguranca(userKey: string, motivo: string): Promise<void> {
+  if (!userKey) return;
+  const motivoLimpo = (motivo || 'Sua senha foi alterada. Faça login novamente.').slice(0, 280);
+
+  // 1. Notifica abas no mesmo navegador imediatamente
+  if (sessionBroadcastChannel) {
+    try {
+      sessionBroadcastChannel.postMessage({
+        type: 'SESSION_REVOKED',
+        userKey,
+        motivo: motivoLimpo,
+      });
+    } catch {}
+  }
+
+  // 2. Se for a própria sessão atual nesta aba, limpa tokens locais
+  try {
+    const localKey = localStorage.getItem('sessao_ativa_user_key');
+    if (localKey === userKey) {
+      localStorage.removeItem('sessao_ativa_token');
+      localStorage.removeItem('sessao_ativa_user_key');
+    }
+  } catch {}
+
+  // 3. Atualiza documento no Firestore para derrubar outros dispositivos em tempo real via onSnapshot
+  try {
+    const docRef = doc(db, 'sessoes_ativas', userKey);
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      const atual = snap.data() as SessaoAtivaDoc;
+      await setDoc(docRef, {
+        ...atual,
+        sessaoToken: `REVOGADA_${Date.now()}`,
+        revogada: true,
+        motivoInvalidacao: motivoLimpo,
+        ultimaAtividade: new Date().toISOString(),
+      });
+    }
+  } catch (err) {
+    console.warn('Aviso ao invalidar sessão no Firestore:', err);
+  }
+}
+
+export async function invalidarSessoesLojaPorTrocaSenha(
+  lojaId: string,
+  operadoresIds: string[] = [],
+  motivo = 'A senha desta conta foi alterada. Por segurança, sua sessão foi encerrada automaticamente. Faça login novamente com a nova senha.'
+): Promise<void> {
+  if (!lojaId) return;
+  const alvos = [`admin_loja_${lojaId}`, ...operadoresIds.map((opId) => `operador_${lojaId}_${opId}`)];
+  await Promise.all(alvos.map((key) => invalidarSessaoPorSeguranca(key, motivo)));
+}
+
+// Monitora todas as sessões ativas em tempo real (para a Central de Auditoria do Dono/Master)
+export function monitorarTodasSessoesAtivas(onChange: (sessoes: SessaoAtivaDoc[]) => void): () => void {
+  try {
+    const colRef = collection(db, 'sessoes_ativas');
+    return onSnapshot(
+      colRef,
+      (snap) => {
+        const lista: SessaoAtivaDoc[] = [];
+        snap.forEach((docSnap) => {
+          const d = docSnap.data() as SessaoAtivaDoc;
+          if (d && !d.revogada && !String(d.sessaoToken || '').startsWith('REVOGADA_')) {
+            lista.push({ ...d, userKey: d.userKey || docSnap.id });
+          }
+        });
+        lista.sort((a, b) => String(b.dataLogin || '').localeCompare(String(a.dataLogin || '')));
+        onChange(lista);
+      },
+      (err) => {
+        console.warn('Monitoramento global de sessões indisponível:', err);
+        onChange([]);
+      }
+    );
+  } catch {
+    onChange([]);
+    return () => {};
   }
 }

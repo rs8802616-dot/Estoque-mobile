@@ -6,6 +6,7 @@ import {
   validarPoliticaSenha,
   revogarLockoutLoja,
 } from '../utils/security';
+import { invalidarSessoesLojaPorTrocaSenha } from '../lib/sessionManager';
 
 interface GerenciarSenhaLojaModalProps {
   loja: Supermercado | null;
@@ -67,6 +68,11 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
       senha_revogada: true,
     };
     revogarLockoutLoja(loja.id);
+    void invalidarSessoesLojaPorTrocaSenha(
+      loja.id,
+      [],
+      'A senha da sua loja foi revogada pelo administrador. Faça login novamente para cadastrar uma nova senha.'
+    );
     onAtualizarLoja(lojaAtualizada, `🔑 Senha revogada para "${loja.nome}" (redefinição obrigatória ativada)`);
 
     const msgWpp =
@@ -110,6 +116,11 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
         senha_revogada: false,
       };
       revogarLockoutLoja(loja.id);
+      void invalidarSessoesLojaPorTrocaSenha(
+        loja.id,
+        [],
+        'A senha da loja foi alterada. Por segurança, sua sessão foi encerrada automaticamente. Faça login novamente com a nova senha.'
+      );
       onAtualizarLoja(lojaAtualizada, `✍️ Nova senha criptografada (SHA-256 + Salt) definida para "${loja.nome}"`);
 
       const msgWpp =

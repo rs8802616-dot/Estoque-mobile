@@ -120,14 +120,13 @@ import {
 } from './lib/authClient';
 import { UnrecognizedLinkView } from './components/UnrecognizedLinkView';
 import { GerenciarSenhaLojaModal } from './components/GerenciarSenhaLojaModal';
+import { CentralAuditoriaModal } from './components/CentralAuditoriaModal';
 import {
   MIN_CARACTERES_SENHA,
   criarHashComSalt,
   validarPoliticaSenha,
   verificarSenhaComHash,
   sanitizeUserForSession,
-  obterLogsAuditoriaLogin,
-  limparLogsAuditoriaLogin,
   revogarLockoutLoja,
 } from './utils/security';
 import {
@@ -287,6 +286,7 @@ import {
   registrarSessaoAtivaNoFirestore,
   monitorarSessaoUnicaDispositivo,
   encerrarSessaoAtivaNoFirestore,
+  invalidarSessaoPorSeguranca,
 } from './lib/sessionManager';
 
 const LISTA_CATEGORIAS = [
@@ -3793,6 +3793,12 @@ export default function App() {
     setListaOperadores(novaLista);
     localStorage.setItem(`operadores_caixa_${supermercadoAtual}`, JSON.stringify(novaLista));
     salvarOperadorFirestore(novoOp);
+    if (opEditandoId && alterouSenhaOp) {
+      void invalidarSessaoPorSeguranca(
+        `operador_${supermercadoAtual}_${idOp}`,
+        'Sua senha de acesso foi alterada. Por segurança, sua sessão foi encerrada automaticamente. Faça login novamente com a nova senha.'
+      );
+    }
 
     setMsgRegOp(<span style={{ color: 'var(--sucesso)', fontWeight: 700 }}>✅ Funcionário salvo com senha criptografada (SHA-256 + Salt)!</span>);
     setOpEditandoId(null);
@@ -3835,6 +3841,10 @@ export default function App() {
     setListaOperadores(novaLista);
     localStorage.setItem(`operadores_caixa_${supermercadoAtual}`, JSON.stringify(novaLista));
     salvarOperadorFirestore(opAtualizado);
+    void invalidarSessaoPorSeguranca(
+      `operador_${supermercadoAtual}_${opAtualizado.id}`,
+      'Sua senha de acesso foi alterada. Por segurança, sua sessão foi encerrada automaticamente. Faça login novamente com a nova senha.'
+    );
 
     setOperadorAlterandoSenha(null);
     setNovaSenhaOpModal('');
@@ -14972,20 +14982,6 @@ export default function App() {
                     <div className="grupo-input">
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
                         <label className="rotulo-campo" style={{ marginBottom: 0 }}>Código de Barras (EAN / GTIN)</label>
-                        <span
-                          style={{
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            color: '#0369a1',
-                            background: '#e0f2fe',
-                            border: '1px solid #bae6fd',
-                            borderRadius: '999px',
-                            padding: '2px 8px',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          ⚡ Leitor USB/Bluetooth ativo (pode bipar direto)
-                        </span>
                       </div>
                       <div className="modal-cadastro-ean-acoes">
                         <div className="linha-input" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
@@ -16339,137 +16335,12 @@ export default function App() {
         </div>
       )}
 
-      {/* CENTRAL DE AUDITORIA DE TENTATIVAS DE LOGIN (EXCLUSIVO DONO) */}
-      {modalAuditoriaLoginVisivel && (() => {
-        const logsAuditoria = obterLogsAuditoriaLogin();
-        return (
-          <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15, 23, 42, 0.85)',
-              backdropFilter: 'blur(6px)',
-              zIndex: 1000010,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '16px',
-            }}
-          >
-            <div
-              style={{
-                background: '#ffffff',
-                width: '100%',
-                maxWidth: '680px',
-                maxHeight: '85vh',
-                borderRadius: '20px',
-                boxShadow: '0 25px 60px rgba(0,0,0,0.4)',
-                border: '1px solid #cbd5e1',
-                display: 'flex',
-                flexDirection: 'column',
-                overflow: 'hidden',
-              }}
-            >
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-                  padding: '16px 20px',
-                  color: '#ffffff',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800 }}>
-                    🛡️ Central de Auditoria de Tentativas de Login
-                  </h3>
-                  <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
-                    Monitoramento de acessos, falhas de senha e bloqueios anti-invasão
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-                  {logsAuditoria.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        limparLogsAuditoriaLogin();
-                        setModalAuditoriaLoginVisivel(false);
-                        setTimeout(() => setModalAuditoriaLoginVisivel(true), 50);
-                      }}
-                      style={{
-                        background: '#dc2626',
-                        color: '#ffffff',
-                        border: 'none',
-                        padding: '5px 10px',
-                        borderRadius: '8px',
-                        fontSize: '0.72rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      🗑️ Limpar Histórico
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setModalAuditoriaLoginVisivel(false)}
-                    style={{
-                      background: 'rgba(255,255,255,0.15)',
-                      border: 'none',
-                      color: '#ffffff',
-                      width: '30px',
-                      height: '30px',
-                      borderRadius: '50%',
-                      cursor: 'pointer',
-                      fontWeight: 800,
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-              </div>
-              <div style={{ padding: '16px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {logsAuditoria.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '30px', color: '#64748b', fontSize: '0.88rem' }}>
-                    Nenhuma tentativa de login registrada até o momento.
-                  </div>
-                ) : (
-                  logsAuditoria.map((log) => (
-                    <div
-                      key={log.id}
-                      style={{
-                        background: log.sucesso ? '#f0fdf4' : '#fef2f2',
-                        border: `1px solid ${log.sucesso ? '#bbf7d0' : '#fecaca'}`,
-                        borderRadius: '10px',
-                        padding: '10px 12px',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '8px',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: log.sucesso ? '#166534' : '#991b1b' }}>
-                          {log.sucesso ? '✅ Sucesso' : '🚨 Falha'} • Usuário: <code>{log.usuario}</code>
-                          {log.lojaNome ? ` (${log.lojaNome})` : log.portal === 'master' ? ' (Portal Master)' : ''}
-                        </div>
-                        <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '2px' }}>
-                          {log.motivo}
-                        </div>
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: '#64748b', fontFamily: 'monospace', fontWeight: 700 }}>
-                        {log.dataHora}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* CENTRAL DE AUDITORIA DE TENTATIVAS DE LOGIN E SESSÕES ATIVAS (EXCLUSIVO DONO) */}
+      <CentralAuditoriaModal
+        visivel={modalAuditoriaLoginVisivel}
+        onFechar={() => setModalAuditoriaLoginVisivel(false)}
+        listaSupermercados={listaSupermercados}
+      />
 
       {/* ABAS FLUTUANTES COMPACTAS NO CANTO INFERIOR DIREITO (MANTÉM TELAS ABERTAS ATÉ CLICAR NO X) */}
       {!telaLoginVisivel && !isModoCliente && !isMotoboyRoute && !modalCardapioClienteVisivel && !operadorAlterandoSenha && !lojaGerenciandoSenha && !modalCredenciaisDonoVisivel && !modalAuditoriaLoginVisivel && (() => {

@@ -233,9 +233,14 @@ export interface SessaoAtivaDoc {
   tipo: 'dona_app' | 'admin_loja' | 'caixa';
   usuarioNome: string;
   lojaId?: string;
+  lojaNome?: string;
   operadorId?: string;
+  cargo?: string;
   dataLogin: string;
+  ultimaAtividade?: string;
   dispositivoInfo?: string;
+  revogada?: boolean;
+  motivoInvalidacao?: string;
 }
 
 export interface ItemCarrinho {
