@@ -122,12 +122,10 @@ export function adicionarItemFilaOffline(
 
   const fila = obterFilaOfflinePrioritaria();
 
-  // Deduplicação inteligente: evita duplicar vendas ou atualizações do mesmo produto/lote
+  // Deduplicação inteligente: mantém a versão mais recente da venda (ex.: estorno ou NFC-e offline) ou do produto/lote
   let novaFila = [...fila];
   if (tipoOperacao === 'VENDA' && payload?.id) {
-    if (novaFila.some((it) => it.tipoOperacao === 'VENDA' && it.payload?.id === payload.id)) {
-      return novaFila.find((it) => it.tipoOperacao === 'VENDA' && it.payload?.id === payload.id)!;
-    }
+    novaFila = novaFila.filter((it) => !(it.tipoOperacao === 'VENDA' && it.payload?.id === payload.id));
   }
   if (tipoOperacao === 'ESTOQUE_UPDATE' && payload?.codigo && payload?.validade) {
     novaFila = novaFila.filter(
@@ -348,13 +346,18 @@ export async function sincronizarFilaOfflinePrioritaria(): Promise<{
     }
   }
 
-  safeLocalStorageSet(CHAVE_FILA_OFFLINE_PRIORITARIA, JSON.stringify(restantes));
+  const idsProcessados = new Set(fila.map((it) => it.id));
+  const filaAtualizadaPosSync = obterFilaOfflinePrioritaria();
+  const novosEnquantoSincronizava = filaAtualizadaPosSync.filter((it) => !idsProcessados.has(it.id));
+  const filaFinal = [...restantes, ...novosEnquantoSincronizava];
+
+  safeLocalStorageSet(CHAVE_FILA_OFFLINE_PRIORITARIA, JSON.stringify(filaFinal));
   isSincronizando = false;
 
   return {
     sincronizados,
     erros,
-    restantes: restantes.length,
+    restantes: filaFinal.length,
   };
 }
 

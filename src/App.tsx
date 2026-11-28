@@ -3111,7 +3111,7 @@ export default function App() {
     // Sincroniza imediatamente no ConfigDelivery do Firestore para bloquear/liberar o Link do Cliente em tempo real
     try {
       const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
-      const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : configDelivery;
+      const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : { ...DEFAULT_CONFIG_DELIVERY };
       const novaCfg = { ...cfgBase, extensaoContratada: novoStatusDelivery };
       if (idLoja === supermercadoAtual) {
         setConfigDelivery(novaCfg);
@@ -3210,7 +3210,7 @@ export default function App() {
     try {
       const deliveryAtivoPlano = regLojaPermissoes.delivery !== false;
       const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
-      const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : configDelivery;
+      const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : { ...DEFAULT_CONFIG_DELIVERY };
       const novaCfg = { ...cfgBase, extensaoContratada: deliveryAtivoPlano };
       setConfigDelivery(novaCfg);
       safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(novaCfg));
@@ -3705,6 +3705,24 @@ export default function App() {
     const idOp = opEditandoId || 'op_' + Date.now();
     const opExistente = listaOperadores.find((o) => o.id === idOp);
 
+    const normalizarLoginOp = (raw: string) => {
+      const s = String(raw || '').trim().toLowerCase();
+      const dig = s.replace(/\D/g, '');
+      return dig.length >= 11 ? dig : s;
+    };
+    const cpfNormNovo = normalizarLoginOp(cpf);
+    const duplicadoOp = listaOperadores.find(
+      (o) => o.id !== idOp && normalizarLoginOp(o.cpfOuUsuario) === cpfNormNovo
+    );
+    if (duplicadoOp) {
+      setMsgRegOp(
+        <span style={{ color: 'var(--erro)', fontWeight: 700 }}>
+          ⚠️ Já existe outro funcionário cadastrado com este CPF/Login ({duplicadoOp.nome}). Use um identificador único.
+        </span>
+      );
+      return;
+    }
+
     let senhaHashFinal = opExistente?.senhaHash;
     let senhaSaltFinal = opExistente?.senhaSalt;
     const alterouSenhaOp = !opExistente || pin.length > 0 || confirmarPin.length > 0;
@@ -4091,6 +4109,9 @@ export default function App() {
     encerrarSessaoServidor().catch(() => {});
     tentouRenovarAuthRef.current = false;
     setErroSyncRelatorios(null);
+    setCarrinho([]);
+    setSessaoCaixaAtiva(null);
+    setOperadorAtivoId('');
 
     setListaSupermercados([]);
     setEstoque([]);
@@ -4765,6 +4786,9 @@ export default function App() {
     }
   };
 
+  const processarCodigoScaneadoRef = useRef(processarCodigoScaneado);
+  processarCodigoScaneadoRef.current = processarCodigoScaneado;
+
   const iniciarLeitor = async () => {
     setLeitorAtivo(true);
     setLanternaAtiva(false);
@@ -4828,11 +4852,11 @@ export default function App() {
             return;
           }
           ultimoCodigoLidoRef.current = { codigo: cod, timestamp: agora };
-          processarCodigoScaneado(cod);
+          processarCodigoScaneadoRef.current(cod);
         } else {
           if (escaneou) return;
           escaneou = true;
-          processarCodigoScaneado(cod);
+          processarCodigoScaneadoRef.current(cod);
         }
       };
 
@@ -6067,6 +6091,7 @@ export default function App() {
   };
 
   const excluirProduto = async (cod: string, val: string, lote: string) => {
+    if (!verificarPermissaoOuAvisar('estoque', 'excluir_produtos', 'Excluir Produtos')) return;
     const codNorm = String(cod || '').trim();
     const valNorm = String(val || '').trim();
     const loteNorm = String(lote || '').trim();
@@ -6266,7 +6291,10 @@ export default function App() {
       codigoFinal = gerarCodigoInternoAutomatico('ESP');
     }
 
-    const qtdDigitada = isInterno && cadEstoqueIlimitado ? 99999 : (parseInt(String(cadQtd).replace(/\D/g, ''), 10) || 0);
+    const qtdDigitada =
+      isInterno && cadEstoqueIlimitado
+        ? 99999
+        : Math.max(0, parseFloat(String(cadQtd).replace(',', '.').replace(/[^0-9.]/g, '')) || 0);
     const loteDigitado = cadLote.trim();
     const valDigitada = cadVal.trim() || (isInterno ? '2099-12-31' : '');
     const custoDigitado = typeof cadCusto === 'string' ? (parseFloat(cadCusto.replace(',', '.')) || 0) : Number(cadCusto) || 0;
@@ -6589,6 +6617,7 @@ export default function App() {
     qtdPerda: number,
     motivoPerda: string = 'Produto Vencido'
   ) => {
+    if (!verificarPermissaoOuAvisar('estoque', 'baixa_estoque', 'Dar Baixa por Perda')) return;
     const item = estoque.find((p) => p.codigo === codigo && p.validade === validade && p.lote === lote);
     if (!item) return;
 
@@ -7034,9 +7063,12 @@ export default function App() {
       return;
     }
 
-    const qtdNumerica = typeof qtdBaixa === 'number' ? qtdBaixa : (parseInt(qtdBaixa, 10) || 0);
+    const qtdNumerica =
+      typeof qtdBaixa === 'number'
+        ? qtdBaixa
+        : parseFloat(String(qtdBaixa).replace(',', '.')) || 0;
 
-    if (!prodAtual || isNaN(qtdNumerica) || qtdNumerica < 1) {
+    if (!prodAtual || isNaN(qtdNumerica) || qtdNumerica <= 0) {
       setMsgVenda(<span style={{ color: 'var(--erro)' }}>Digite uma quantidade válida!</span>);
       return;
     }
@@ -7045,7 +7077,8 @@ export default function App() {
       (p) => p.codigo === prodAtual.codigo && p.validade === prodAtual.validade && p.lote === prodAtual.lote
     );
 
-    if (!itemEmEstoque || qtdNumerica > itemEmEstoque.quantidade) {
+    const isItemIlimitado = Boolean(itemEmEstoque?.estoqueIlimitado || itemEmEstoque?.tipoCadastro === 'interno');
+    if (!itemEmEstoque || (!isItemIlimitado && qtdNumerica > itemEmEstoque.quantidade)) {
       setMsgVenda(<span style={{ color: 'var(--erro)' }}>Estoque insuficiente!</span>);
       return;
     }
@@ -7834,40 +7867,34 @@ export default function App() {
       ? new Set(pagamentosComanda.map((pg) => pg.formaPagamento))
       : null;
 
-    const vendasGeradas: Venda[] =
-      pagamentosComanda && formasDistintas && formasDistintas.size > 1
-        ? pagamentosComanda.map((pg, idx) => ({
-            id: `ven_${Date.now()}_${idx}`,
-            lojaId: supermercadoAtual,
-            data: dataLocalAgora,
-            hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-            timestamp: agora.getTime(),
-            operadorId: operadorAtivoId || 'admin',
-            operadorNome: nomeOperador,
-            itens: idx === 0 ? itensVendaCmd : [],
-            valorTotal: Number(pg.valor || 0),
-            formaPagamento: pg.formaPagamento,
-            status: 'concluida',
-            origem: 'balcao',
-            cpfNaNota: idx === 0 ? opcoesFiscais?.cpfNaNota : undefined,
-          }))
-        : [
-            {
-              id: 'ven_' + Date.now(),
-              lojaId: supermercadoAtual,
-              data: dataLocalAgora,
-              hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-              timestamp: agora.getTime(),
-              operadorId: operadorAtivoId || 'admin',
-              operadorNome: nomeOperador,
-              itens: itensVendaCmd,
-              valorTotal: comandaQuitada.valorTotal,
-              formaPagamento: formaPagamentoFinal,
-              status: 'concluida',
-              origem: 'balcao',
-              cpfNaNota: opcoesFiscais?.cpfNaNota,
-            },
-          ];
+    const formaPrincipalMista =
+      pagamentosComanda && pagamentosComanda.length > 0
+        ? [...pagamentosComanda].sort((a, b) => (b.valor || 0) - (a.valor || 0))[0].formaPagamento
+        : formaPagamentoFinal;
+
+    const vendaUnicaComanda: Venda = {
+      id: 'ven_' + Date.now(),
+      lojaId: supermercadoAtual,
+      data: dataLocalAgora,
+      hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      timestamp: agora.getTime(),
+      operadorId: operadorAtivoId || 'admin',
+      operadorNome: nomeOperador,
+      itens: itensVendaCmd,
+      valorTotal: comandaQuitada.valorTotal,
+      formaPagamento: formaPrincipalMista,
+      status: 'concluida',
+      origem: 'balcao',
+      cpfNaNota: opcoesFiscais?.cpfNaNota,
+      ...(pagamentosComanda && formasDistintas && formasDistintas.size > 1
+        ? {
+            observacao: `Pagamento misto: ${pagamentosComanda
+              .map((pg) => `${pg.formaPagamento.toUpperCase()} R$ ${Number(pg.valor || 0).toFixed(2)}`)
+              .join(' + ')}`,
+          }
+        : {}),
+    };
+    const vendasGeradas: Venda[] = [vendaUnicaComanda];
 
     const novaVenda = vendasGeradas[0];
     const novasVendas = [...vendasGeradas, ...vendas];
@@ -8178,9 +8205,20 @@ export default function App() {
     if (venda.formaPagamento === 'fiado' && venda.clienteFiadoId) {
       const novosClientes = clientesDevedores.map((c) => {
         if (c.id !== venda.clienteFiadoId) return c;
-        const comprasFiltradas = (c.compras || []).filter(
-          (comp) => comp.vendaId !== venda.id && !(comp.data === venda.data && comp.hora === venda.hora && Math.abs((comp.valorTotal || 0) - (venda.valorTotal || 0)) < 0.01)
-        );
+        let removeuFallback = false;
+        const comprasFiltradas = (c.compras || []).filter((comp) => {
+          if (comp.vendaId) return comp.vendaId !== venda.id;
+          if (
+            !removeuFallback &&
+            comp.data === venda.data &&
+            comp.hora === venda.hora &&
+            Math.abs((comp.valorTotal || 0) - (venda.valorTotal || 0)) < 0.01
+          ) {
+            removeuFallback = true;
+            return false;
+          }
+          return true;
+        });
         const novoSaldo = Number(
           comprasFiltradas.reduce((acc, comp) => acc + Math.max(0, (comp.valorTotal || 0) - (comp.valorPago || 0)), 0).toFixed(2)
         );
@@ -9480,42 +9518,44 @@ export default function App() {
                     </span>
                   )}
                 </button>
-
-                <button
-                  className="btn btn-coluna-delivery"
-                  onClick={() => {
-                    setColunaDeliveryFixaVisivel((prev) => {
-                      const next = !prev;
-                      localStorage.setItem('coluna_delivery_fixa_visivel', String(next));
-                      return next;
-                    });
-                  }}
-                  title="Fixar/Ocultar coluna de Delivery no Caixa (AtendeJá)"
-                  style={{
-                    background: colunaDeliveryFixaVisivel ? '#4338ca' : '#334155',
-                    color: '#ffffff',
-                    fontWeight: 600,
-                    fontSize: '0.82rem',
-                    height: '36px',
-                    padding: '0 12px',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(255, 255, 255, 0.2)',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    flexShrink: 0,
-                  }}
-                >
-                  {colunaDeliveryFixaVisivel ? (
-                    <PanelRightOpen size={16} strokeWidth={2.2} />
-                  ) : (
-                    <PanelRightClose size={16} strokeWidth={2.2} />
-                  )}
-                  <span>{colunaDeliveryFixaVisivel ? 'Painel Aberto' : 'Painel Lateral'}</span>
-                </button>
               </>
+            )}
+
+            {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && (
+              <button
+                className="btn btn-coluna-delivery"
+                onClick={() => {
+                  setColunaDeliveryFixaVisivel((prev) => {
+                    const next = !prev;
+                    localStorage.setItem('coluna_delivery_fixa_visivel', String(next));
+                    return next;
+                  });
+                }}
+                title="Fixar/Ocultar painel lateral (Caixa, Comandas e Delivery)"
+                style={{
+                  background: colunaDeliveryFixaVisivel ? '#4338ca' : '#334155',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  flexShrink: 0,
+                }}
+              >
+                {colunaDeliveryFixaVisivel ? (
+                  <PanelRightOpen size={16} strokeWidth={2.2} />
+                ) : (
+                  <PanelRightClose size={16} strokeWidth={2.2} />
+                )}
+                <span>{colunaDeliveryFixaVisivel ? 'Painel Aberto' : 'Painel Lateral'}</span>
+              </button>
             )}
 
             {(perfilAtivo === 'dona_app' || temPermissaoLoja('ocr_ia') || temPermissaoLoja('caixa') || temPermissaoLoja('estoque')) && (
@@ -15407,7 +15447,9 @@ export default function App() {
                         className="input-modal"
                         value={`${prodAtual.validade}_${prodAtual.lote}`}
                         onChange={(e) => {
-                          const [val, lot] = e.target.value.split('_');
+                          const idxSep = e.target.value.indexOf('_');
+                          const val = idxSep >= 0 ? e.target.value.slice(0, idxSep) : e.target.value;
+                          const lot = idxSep >= 0 ? e.target.value.slice(idxSep + 1) : '';
                           const itemEscolhido = estoque.find(
                             (it) => it.codigo === prodAtual.codigo && it.validade === val && it.lote === (lot || '')
                           );

@@ -110,12 +110,14 @@ export function processarCodigoBarraBalanca(codigoBarra: string, estoque: ItemEs
   const valorCentavos = parseInt(limpo.slice(7, 12), 10);
   const precoTotal = isNaN(valorCentavos) ? 0 : valorCentavos / 100;
 
-  // Procura o produto no estoque cadastrado usando a seleção inteligente de lote
+  // Procura primeiro pelo código de 5 dígitos (padrão principal); só tenta 4 dígitos se o 5º dígito for '0' ou não houver match
   const itemEncontrado =
     localizarMelhorLoteEstoque(codProdutoRaw, estoque) ||
     localizarMelhorLoteEstoque(codProdutoSemZeros, estoque) ||
-    localizarMelhorLoteEstoque(codProduto4, estoque) ||
-    localizarMelhorLoteEstoque(codProduto4SemZeros, estoque);
+    (codProdutoRaw.endsWith('0')
+      ? localizarMelhorLoteEstoque(codProduto4, estoque) ||
+        localizarMelhorLoteEstoque(codProduto4SemZeros, estoque)
+      : null);
 
   if (!itemEncontrado) {
     return {

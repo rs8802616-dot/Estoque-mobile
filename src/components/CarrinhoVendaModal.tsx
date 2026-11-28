@@ -229,7 +229,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
           return;
         }
         ultimoCodigoLidoRef.current = { codigo: cod, timestamp: agora };
-        processarBip(cod);
+        processarBipRef.current(cod);
       };
 
       // 1. ZXing MultiFormatReader com TRY_HARDER
@@ -412,6 +412,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   };
 
   const totalGeral = carrinho.reduce((acc, item) => acc + item.subtotal, 0);
+  const processarBipRef = useRef(processarBip);
+  processarBipRef.current = processarBip;
   const totalItensQtd = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
 
   const handleConfirmar = (e: React.FormEvent) => {
@@ -1238,11 +1240,13 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                           <input
                             type="number"
                             value={item.quantidade}
-                            min="1"
+                            min="0.001"
+                            step="any"
                             max={item.estoqueDisponivel}
                             onChange={(e) => {
-                              const v = parseInt(e.target.value, 10);
-                              if (!isNaN(v)) {
+                              const raw = e.target.value.replace(',', '.');
+                              const v = parseFloat(raw);
+                              if (!isNaN(v) && v > 0) {
                                 onAlterarQuantidade(item.id, v);
                               }
                             }}

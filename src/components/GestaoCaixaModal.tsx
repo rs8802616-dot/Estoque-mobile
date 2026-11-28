@@ -510,20 +510,27 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
                       Nenhuma sangria ou suprimento registrado neste turno.
                     </div>
                   ) : (
-                    movimentacoes.map((m) => (
-                      <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '0.82rem' }}>
-                        <div>
-                          <strong style={{ color: m.tipo === 'sangria' ? '#dc2626' : '#16a34a' }}>
-                            {m.tipo === 'sangria' ? '🔻 SANGRIA' : '🟢 SUPRIMENTO'}
-                          </strong>
-                          <span style={{ color: '#64748b', marginLeft: '6px' }}>({m.descricao})</span>
+                    movimentacoes.map((m) => {
+                      const horaExibicao = m.dataHora.includes('T')
+                        ? new Date(m.dataHora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+                        : m.dataHora.split(' ')[1] || m.dataHora;
+                      const isSangria = m.tipo === 'sangria';
+                      const isVenda = m.tipo === 'venda';
+                      return (
+                        <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', borderBottom: '1px solid #f1f5f9', fontSize: '0.82rem' }}>
+                          <div>
+                            <strong style={{ color: isSangria ? '#dc2626' : isVenda ? '#0284c7' : '#16a34a' }}>
+                              {isSangria ? '🔻 SANGRIA' : isVenda ? '🛒 VENDA' : '🟢 SUPRIMENTO'}
+                            </strong>
+                            <span style={{ color: '#64748b', marginLeft: '6px' }}>({m.descricao})</span>
+                          </div>
+                          <div style={{ whiteSpace: 'nowrap' }}>
+                            <strong>{fmtBRL(m.valor)}</strong>
+                            <span style={{ fontSize: '0.7rem', color: '#94a3b8', marginLeft: '6px' }}>{horaExibicao}</span>
+                          </div>
                         </div>
-                        <div style={{ whiteSpace: 'nowrap' }}>
-                          <strong>{fmtBRL(m.valor)}</strong>
-                          <span style={{ fontSize: '0.7rem', color: '#94a3b8', marginLeft: '6px' }}>{m.dataHora.split(' ')[1]}</span>
-                        </div>
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>

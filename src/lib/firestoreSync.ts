@@ -366,12 +366,12 @@ export function subscribeEstoque(lojaId: string, callback: (itens: ItemEstoque[]
 
         const local = mapaLocal.get(chave) || mapaLocal.get(remoto.codigo);
         const fotoCache = obterFotoCache(remoto.codigo) || '';
-        // Preserva foto e textos pesados já em cache no celular para atualizar apenas a quantidade/preço
-        const fotoFinal = (local?.foto && local.foto.trim()) || (baseRemoto.foto && baseRemoto.foto.trim()) || fotoCache || '';
-        const nomeFinal = (local?.nome && local.nome.trim()) || baseRemoto.nome || '';
-        const descricaoFinal = (local?.descricao && local.descricao.trim()) || baseRemoto.descricao || '';
-        const marcaFinal = (local?.marca && local.marca.trim()) || baseRemoto.marca || '';
-        const categoriaFinal = (local?.categoria && local.categoria.trim()) || baseRemoto.categoria || '';
+        // Prioriza dados remotos (edições de outros terminais) e usa cache local apenas como fallback
+        const fotoFinal = (baseRemoto.foto && baseRemoto.foto.trim()) || (local?.foto && local.foto.trim()) || fotoCache || '';
+        const nomeFinal = (baseRemoto.nome && baseRemoto.nome.trim()) || (local?.nome && local.nome.trim()) || '';
+        const descricaoFinal = (baseRemoto.descricao && baseRemoto.descricao.trim()) || (local?.descricao && local.descricao.trim()) || '';
+        const marcaFinal = (baseRemoto.marca && baseRemoto.marca.trim()) || (local?.marca && local.marca.trim()) || '';
+        const categoriaFinal = (baseRemoto.categoria && baseRemoto.categoria.trim()) || (local?.categoria && local.categoria.trim()) || '';
 
         // Se veio foto base64 no documento remoto e não tínhamos local, assegura cache no IndexedDB
         if (baseRemoto.foto && baseRemoto.foto.startsWith('data:image') && baseRemoto.codigo && !fotoCache) {
@@ -522,19 +522,19 @@ export function subscribeOperadores(lojaId: string, callback: (operadores: Opera
       } catch (e) {}
 
       if (listaRemota.length === 0) {
-        if (listaLocal.length > 0) {
+        if (!snapshot.metadata.fromCache) {
+          safeLocalStorageSet(`operadores_caixa_${lojaId}`, JSON.stringify([]));
+          callback([]);
+        } else if (listaLocal.length > 0) {
           callback(listaLocal);
+        } else {
+          callback([]);
         }
         return;
       }
 
-      const mapaOps = new Map<string, OperadorCaixa>();
-      listaRemota.forEach((op) => mapaOps.set(op.id, op));
-      listaLocal.forEach((op) => {
-        if (!mapaOps.has(op.id)) mapaOps.set(op.id, op);
-      });
-
-      callback(Array.from(mapaOps.values()));
+      safeLocalStorageSet(`operadores_caixa_${lojaId}`, JSON.stringify(listaRemota));
+      callback(listaRemota);
     },
     (_err) => {
       try {
@@ -567,19 +567,19 @@ export function subscribeClientesDevedores(lojaId: string, callback: (clientes: 
       } catch (e) {}
 
       if (listaRemota.length === 0) {
-        if (listaLocal.length > 0) {
+        if (!snapshot.metadata.fromCache) {
+          safeLocalStorageSet(`clientes_devedores_${lojaId}`, JSON.stringify([]));
+          callback([]);
+        } else if (listaLocal.length > 0) {
           callback(listaLocal);
+        } else {
+          callback([]);
         }
         return;
       }
 
-      const mapa = new Map<string, ClienteDevedor>();
-      listaRemota.forEach((c) => mapa.set(c.id, c));
-      listaLocal.forEach((c) => {
-        if (!mapa.has(c.id)) mapa.set(c.id, c);
-      });
-
-      callback(Array.from(mapa.values()));
+      safeLocalStorageSet(`clientes_devedores_${lojaId}`, JSON.stringify(listaRemota));
+      callback(listaRemota);
     },
     (_err) => {
       try {
@@ -880,28 +880,32 @@ export async function excluirItemEstoqueFirestore(codigo: string, validade: stri
 
     // Remove do buffer otimista e marca como recém-excluído para evitar reaparecimento por snapshot atrasado
     const chaveCompleta = gerarChaveItemEstoque(lojaId, cleanCod, cleanVal, cleanLote);
-    const chaveCompletaPadrao = gerarChaveItemEstoque(lojaId, cleanCod, '2099-12-31', cleanLote);
     itensRecemSalvosMemoria.delete(chaveCompleta);
-    itensRecemSalvosMemoria.delete(chaveCompletaPadrao);
     itensRecemExcluidosMemoria.set(chaveCompleta, Date.now());
-    itensRecemExcluidosMemoria.set(chaveCompletaPadrao, Date.now());
+    if (!cleanVal || cleanVal === '2099-12-31') {
+      const chaveCompletaPadrao = gerarChaveItemEstoque(lojaId, cleanCod, '2099-12-31', cleanLote);
+      itensRecemSalvosMemoria.delete(chaveCompletaPadrao);
+      itensRecemExcluidosMemoria.set(chaveCompletaPadrao, Date.now());
+    }
 
     // Tenta apagar docId padrão
     try {
       await deleteDoc(doc(db, 'estoque', docId));
     } catch (e) {}
 
-    // Se validade era vazia ou 2099-12-31, tenta apagar ambas as variações de docId
-    try {
-      const docIdPadrao = `${safeLojaId}_${safeCod}_2099-12-31_${safeLote}`;
-      if (docIdPadrao !== docId) {
-        await deleteDoc(doc(db, 'estoque', docIdPadrao));
-      }
-      const docIdSemVal = `${safeLojaId}_${safeCod}_semval_${safeLote}`;
-      if (docIdSemVal !== docId) {
-        await deleteDoc(doc(db, 'estoque', docIdSemVal));
-      }
-    } catch (e) {}
+    // Somente se validade era vazia ou 2099-12-31, tenta apagar ambas as variações de docId
+    if (!cleanVal || cleanVal === '2099-12-31') {
+      try {
+        const docIdPadrao = `${safeLojaId}_${safeCod}_2099-12-31_${safeLote}`;
+        if (docIdPadrao !== docId) {
+          await deleteDoc(doc(db, 'estoque', docIdPadrao));
+        }
+        const docIdSemVal = `${safeLojaId}_${safeCod}_semval_${safeLote}`;
+        if (docIdSemVal !== docId) {
+          await deleteDoc(doc(db, 'estoque', docIdSemVal));
+        }
+      } catch (e) {}
+    }
 
     // Busca e remove qualquer doc correspondente no Firestore caso o ID tenha sido gerado diferente
     try {

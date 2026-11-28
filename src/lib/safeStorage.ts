@@ -15,16 +15,10 @@ export function limparArmazenamentoLocalCorrompido(): void {
       const k = localStorage.key(i);
       if (!k) continue;
 
-      // Remove caches temporários, logs residuais e estados zumbis do Firestore no localStorage
+      // Remove apenas caches temporários obsoletos (preserva logs_auditoria_* e estados internos do Firestore SDK)
       if (
-        k.startsWith('logs_auditoria_') ||
         k.startsWith('estoque_sync_cache') ||
-        k.startsWith('temp_') ||
-        k.startsWith('firestore_clients_') ||
-        k.startsWith('firestore_targets_') ||
-        k.startsWith('firestore_mutations_') ||
-        k.startsWith('firestore_online_state_') ||
-        k.startsWith('firestore_sequence_number_')
+        k.startsWith('temp_')
       ) {
         chavesParaRemover.push(k);
       }
@@ -63,6 +57,13 @@ export function limparArmazenamentoLocalCorrompido(): void {
                 }
                 if (typeof cp.foto === 'string' && cp.foto.startsWith('data:image')) {
                   cp.foto = '';
+                }
+                if (Array.isArray(cp.itens)) {
+                  cp.itens = cp.itens.map((sub: any) =>
+                    sub && typeof sub === 'object' && typeof sub.foto === 'string' && sub.foto.startsWith('data:image')
+                      ? { ...sub, foto: '' }
+                      : sub
+                  );
                 }
                 return cp;
               }
@@ -104,6 +105,13 @@ function sanitizarValorParaLocalStorage(key: string, value: string): string {
               }
               if (typeof cp.foto === 'string' && cp.foto.startsWith('data:image')) {
                 cp.foto = '';
+              }
+              if (Array.isArray(cp.itens)) {
+                cp.itens = cp.itens.map((sub: any) =>
+                  sub && typeof sub === 'object' && typeof sub.foto === 'string' && sub.foto.startsWith('data:image')
+                    ? { ...sub, foto: '' }
+                    : sub
+                );
               }
               return cp;
             }

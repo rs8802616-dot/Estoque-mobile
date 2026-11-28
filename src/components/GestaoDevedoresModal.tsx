@@ -748,6 +748,17 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
       return;
     }
 
+    if (
+      clienteSelecionado.limiteFiado &&
+      clienteSelecionado.limiteFiado > 0 &&
+      Number(clienteSelecionado.saldoDevedorTotal || 0) + valor > clienteSelecionado.limiteFiado
+    ) {
+      const confirmarExcesso = window.confirm(
+        `⚠️ ATENÇÃO: Esta compra (R$ ${valor.toFixed(2)}) ultrapassa o limite de fiado de ${clienteSelecionado.nome} (R$ ${Number(clienteSelecionado.limiteFiado).toFixed(2)}).\n\nDeseja autorizar mesmo assim?`
+      );
+      if (!confirmarExcesso) return;
+    }
+
     const agora = new Date();
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const dataEscolhida = dataNovaCompra || obterDataLocalISO(agora);
@@ -778,6 +789,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
       operadorNome: operadorAtualNome || 'Administrador do Supermercado',
       status: 'pendente',
       itens: itensFinal,
+      ...(obsNovaCompra.trim() ? { observacao: obsNovaCompra.trim() } : {}),
     };
 
     const novoSaldo = Number(((clienteSelecionado.saldoDevedorTotal || 0) + valor).toFixed(2));

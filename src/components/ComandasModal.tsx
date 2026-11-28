@@ -230,6 +230,13 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const novaQtd = Number((alvo.quantidade + delta).toFixed(3));
     if (novaQtd <= 0) {
       const filtrados = comandaAtiva.itens.filter((i) => i.id !== itemId);
+      const novoTotal = Number(filtrados.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
+      if ((comandaAtiva.valorPago || 0) > novoTotal) {
+        alert(
+          `Não é possível remover este item porque já existem R$ ${(comandaAtiva.valorPago || 0).toFixed(2)} pagos na comanda (ficaria maior que o novo total de R$ ${novoTotal.toFixed(2)}).`
+        );
+        return;
+      }
       onAtualizarComanda(recalcularComanda(comandaAtiva, filtrados));
       return;
     }
@@ -250,6 +257,13 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
         ? { ...i, quantidade: novaQtd, subtotal: Number((novaQtd * i.preco_unitario).toFixed(2)) }
         : i
     );
+    const novoTotal = Number(atualizados.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
+    if ((comandaAtiva.valorPago || 0) > novoTotal) {
+      alert(
+        `Não é possível reduzir este item porque já existem R$ ${(comandaAtiva.valorPago || 0).toFixed(2)} pagos na comanda.`
+      );
+      return;
+    }
     onAtualizarComanda(recalcularComanda(comandaAtiva, atualizados));
   };
 
@@ -309,7 +323,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     };
 
     const novoValorPago = Number(((comandaAtiva.valorPago || 0) + valorAReceber).toFixed(2));
-    const quitouTudo = novoValorPago >= comandaAtiva.valorTotal - 0.01;
+    const quitouTudo = novoValorPago >= Number((comandaAtiva.valorTotal - 0.001).toFixed(2));
 
     const comandaAtualizada: ComandaLocal = {
       ...comandaAtiva,
