@@ -678,6 +678,44 @@ export async function consultarProdutoBomJawaKitPorCodigo(
     return resultadoBomJawa;
   }
 
+  // 3º CONTINGÊNCIA AUTOMÁTICA (Serverless/Backend): EAN Images (4 chaves com rotação) e demais fontes
+  if (typeof window !== 'undefined') {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 7000);
+      const resFallback = await fetch('/api/consultar-produto-codigo', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ean: cleanCode,
+          onlyCosmos: false,
+        }),
+      });
+      clearTimeout(timeout);
+
+      const contentType = resFallback.headers.get('content-type') || '';
+      if (resFallback.ok && contentType.includes('application/json')) {
+        const d = await resFallback.json();
+        if (d && d.nomeProduto && d.nomeProduto !== 'Produto Sem Título' && d.nomeProduto !== 'Produto Cadastrado') {
+          const fallbackProduto: ProdutoNormalizadoBomJawaKit = {
+            ean: cleanCode,
+            nomeProduto: d.nomeProduto,
+            marca: d.marca || '',
+            categoria: d.categoria || '',
+            fotoUrl: d.fotoUrl || '',
+            ncm: d.ncm || '',
+            descricao: d.descricao || '',
+            temImagem: Boolean(d.fotoUrl),
+            fonte: d.fonte || 'EAN Images',
+          };
+          cachePorCodigoMemoria.set(cleanCode, fallbackProduto);
+          return fallbackProduto;
+        }
+      }
+    } catch {}
+  }
+
   return null;
 }
 

@@ -3,6 +3,9 @@
 // Ordem de Prioridade:
 // 1º PRIORIDADE PRINCIPAL (API 1): Bluesoft Cosmos (https://api.cosmos.bluesoft.com.br/gtins/{ean}.json) - X-Cosmos-Token via env
 // 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit (https://produtos.bomjawakit.com.br/api/v1) - X-API-Key via env
+// 3º CONTINGÊNCIA (API 3): EAN Images (https://api.eanimages.com.br/v1) - Bearer rotativo via EANIMAGES_TOKENS
+
+import { consultarEanImagesPorCodigo } from './_eanImages.js';
 
 const COSMOS_API_BASE = 'https://api.cosmos.bluesoft.com.br';
 const COSMOS_TOKEN = String(process.env.COSMOS_TOKEN || '').trim();
@@ -159,6 +162,12 @@ export default async function handler(req, res) {
     const prodBomJawa = await consultarBomJawaKit(ean);
     if (prodBomJawa && prodBomJawa.nomeProduto) {
       return res.status(200).json(prodBomJawa);
+    }
+
+    // 3º CONTINGÊNCIA: EAN Images API (rotação automática das chaves em EANIMAGES_TOKENS)
+    const prodEanImages = await consultarEanImagesPorCodigo(ean);
+    if (prodEanImages && prodEanImages.nomeProduto) {
+      return res.status(200).json(prodEanImages);
     }
 
     return res.status(404).json({ error: 'Produto não encontrado nas APIs' });

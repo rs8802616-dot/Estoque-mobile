@@ -2,6 +2,9 @@
 // Ordem de Prioridade:
 // 1º PRIORIDADE PRINCIPAL (API 1): Bluesoft Cosmos API (https://api.cosmos.bluesoft.com.br/products?query=...)
 // 2º CONTINGÊNCIA / COMPLEMENTO (API 2): BomJawaKit API (https://produtos.bomjawakit.com.br/api/v1/produtos)
+// 3º CONTINGÊNCIA PARA EAN NUMÉRICO (API 3): EAN Images API (rotação em EANIMAGES_TOKENS)
+
+import { consultarEanImagesPorCodigo } from './_eanImages.js';
 
 const COSMOS_API_BASE = 'https://api.cosmos.bluesoft.com.br';
 const COSMOS_TOKEN = String(process.env.COSMOS_TOKEN || '').trim();
@@ -77,7 +80,20 @@ export default async function handler(req, res) {
     } catch {}
 
     if (onlyCosmos) {
-      return res.status(200).json({ produtos: [], total: 0, page, query });
+      // 3º CONTINGÊNCIA PARA EAN NUMÉRICO: EAN Images API
+    if (/^\d{8,14}$/.test(query)) {
+      const prodEanImg = await consultarEanImagesPorCodigo(query).catch(() => null);
+      if (prodEanImg && prodEanImg.nomeProduto) {
+        return res.status(200).json({
+          produtos: [prodEanImg],
+          total: 1,
+          page,
+          query,
+        });
+      }
+    }
+
+    return res.status(200).json({ produtos: [], total: 0, page, query });
     }
 
     // 2º CONTINGÊNCIA AUTOMÁTICA: API BomJawaKit (https://produtos.bomjawakit.com.br/api/v1/produtos)
@@ -132,6 +148,19 @@ export default async function handler(req, res) {
         }
       }
     } catch {}
+
+    // 3º CONTINGÊNCIA PARA EAN NUMÉRICO: EAN Images API
+    if (/^\d{8,14}$/.test(query)) {
+      const prodEanImg = await consultarEanImagesPorCodigo(query).catch(() => null);
+      if (prodEanImg && prodEanImg.nomeProduto) {
+        return res.status(200).json({
+          produtos: [prodEanImg],
+          total: 1,
+          page,
+          query,
+        });
+      }
+    }
 
     return res.status(200).json({ produtos: [], total: 0, page, query });
   } catch (err) {

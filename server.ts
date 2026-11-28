@@ -12,6 +12,7 @@ import {
   COSMOS_BLUESOFT_DEFAULT_TOKEN,
   COSMOS_BLUESOFT_CDN,
 } from "./src/lib/bomJawaKitApi";
+import { consultarEanImagesPorCodigo } from "./api/_eanImages.js";
 
 async function startServer() {
   const app = express();
@@ -784,6 +785,22 @@ async function startServer() {
         }
       }
 
+      if (!onlyCosmos) {
+        // 3º CONTINGÊNCIA AUTOMÁTICA: EAN Images (https://api.eanimages.com.br/v1/products/unlock)
+        const eanImagesDirect = await consultarEanImagesPorCodigo(ean.trim()).catch(() => null);
+        if (eanImagesDirect && eanImagesDirect.nomeProduto) {
+          return res.json({
+            nomeProduto: eanImagesDirect.nomeProduto,
+            marca: eanImagesDirect.marca || "",
+            categoria: eanImagesDirect.categoria || "",
+            fotoUrl: eanImagesDirect.fotoUrl || "",
+            descricao: eanImagesDirect.descricao || "",
+            ncm: eanImagesDirect.ncm || "",
+            fonte: eanImagesDirect.fonte,
+          });
+        }
+      }
+
       if (cpDirect && cpDirect.nomeProduto && cpDirect.nomeProduto.length > 2) {
         nomeProduto = cpDirect.nomeProduto;
         marca = cpDirect.marca || cosmosDirect?.marca || "";
@@ -1064,6 +1081,34 @@ Retorne JSON com: "nomeProduto", "marca", "categoria", "fotoUrl", "descricao".`,
       }
 
       const resultado = await buscarConsultaProdutosLista(query, numPage);
+      if (resultado && Array.isArray(resultado.produtos) && resultado.produtos.length > 0) {
+        return res.json(resultado);
+      }
+
+      const cleanDigits = query.replace(/\D/g, "");
+      if (/^\d{8,14}$/.test(cleanDigits)) {
+        const eanImagesDirect = await consultarEanImagesPorCodigo(cleanDigits).catch(() => null);
+        if (eanImagesDirect && eanImagesDirect.nomeProduto) {
+          return res.json({
+            produtos: [
+              {
+                ean: eanImagesDirect.ean,
+                nomeProduto: eanImagesDirect.nomeProduto,
+                marca: eanImagesDirect.marca,
+                categoria: eanImagesDirect.categoria,
+                fotoUrl: eanImagesDirect.fotoUrl,
+                ncm: eanImagesDirect.ncm,
+                descricao: eanImagesDirect.descricao,
+                fonte: eanImagesDirect.fonte,
+              },
+            ],
+            total: 1,
+            page: numPage,
+            query,
+          });
+        }
+      }
+
       return res.json(resultado);
     } catch (err: any) {
       console.warn("Erro ao buscar produtos externos:", err);
