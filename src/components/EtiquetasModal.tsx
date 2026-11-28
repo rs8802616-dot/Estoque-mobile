@@ -80,8 +80,8 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
     }
     if (!termoBusca) return true;
     return (
-      p.nome.toLowerCase().includes(termoBusca) ||
-      p.codigo.toLowerCase().includes(termoBusca) ||
+      String(p.nome || '').toLowerCase().includes(termoBusca) ||
+      String(p.codigo || '').toLowerCase().includes(termoBusca) ||
       String(p.codigo_barras || '').toLowerCase().includes(termoBusca)
     );
   });

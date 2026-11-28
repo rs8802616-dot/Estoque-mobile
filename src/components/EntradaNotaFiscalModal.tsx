@@ -497,7 +497,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
             const codE = String(e.codigo || '').trim();
             const codB = String(e.codigo_barras || '').trim();
             if (it.cEAN && (codE === it.cEAN || codB === it.cEAN)) return true;
-            if (it.cProd && codE === it.cProd) return true;
+            if (!it.cEAN && it.cProd && it.cProd.length >= 4 && codE === it.cProd) return true;
             return false;
           });
 
@@ -1108,6 +1108,11 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
         {/* ETAPA 2: REVISÃO DE ITENS, DE-PARA E DEFINIÇÃO DE MARGENS */}
         {etapa === 'revisao' && dadosNota && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', flex: 1, overflow: 'hidden' }}>
+            {erroMsg && (
+              <div style={{ background: '#fee2e2', color: '#dc2626', padding: '10px 14px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 600 }}>
+                ⚠️ {erroMsg}
+              </div>
+            )}
             {/* CABEÇALHO RESUMO DA NOTA */}
             <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px', fontSize: '0.8rem' }}>
               <div>

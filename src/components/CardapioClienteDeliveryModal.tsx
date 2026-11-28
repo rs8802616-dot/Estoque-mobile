@@ -836,14 +836,23 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  // Pedidos anteriores do cliente
+  // Pedidos anteriores do cliente (mesclando atualizações em tempo real de pedidosLocaisSync)
   const pedidosDoCliente = useMemo(() => {
-    return pedidosExistentes.filter((p) => {
-      const matchNome = nomeCliente && p.cliente.nome.toLowerCase() === nomeCliente.toLowerCase();
-      const matchFone = telefoneCliente && p.cliente.telefone.replace(/\D/g, '') === telefoneCliente.replace(/\D/g, '');
-      return matchNome || matchFone;
-    }).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  }, [pedidosExistentes, nomeCliente, telefoneCliente]);
+    const mapa = new Map<string, PedidoDelivery>();
+    for (const p of pedidosExistentes) {
+      mapa.set(p.id, p);
+    }
+    for (const p of pedidosLocaisSync) {
+      mapa.set(p.id, p);
+    }
+    return Array.from(mapa.values())
+      .filter((p) => {
+        const matchNome = nomeCliente && p.cliente.nome.toLowerCase() === nomeCliente.toLowerCase();
+        const matchFone = telefoneCliente && p.cliente.telefone.replace(/\D/g, '') === telefoneCliente.replace(/\D/g, '');
+        return matchNome || matchFone;
+      })
+      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  }, [pedidosExistentes, pedidosLocaisSync, nomeCliente, telefoneCliente]);
 
   useVoltarHierarquico(visivel, onFechar);
 

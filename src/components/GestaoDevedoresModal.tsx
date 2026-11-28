@@ -10,6 +10,7 @@ import {
 } from '../lib/barcodeScanner';
 import { tocarBeepCaixa } from '../lib/soundUtils';
 import { obterDataLocalISO } from '../lib/dateUtils';
+import { processarCodigoBarraBalanca } from '../lib/balancaUtils';
 import {
   ClienteDevedor,
   CompraFiado,
@@ -560,7 +561,10 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
     tocarBeepCaixa();
 
     // 1. Procura no estoque local da loja
-    const pEstoque = (estoque || []).find((e) => {
+    const balancaRes = processarCodigoBarraBalanca(cod, estoque || []);
+    const pEstoque = balancaRes.isBalanca && balancaRes.itemEncontrado
+      ? balancaRes.itemEncontrado
+      : (estoque || []).find((e) => {
       const c1 = String(e.codigo || '').trim();
       const c2 = String(e.codigo_barras || '').trim();
       return c1 === cod || c2 === cod;
@@ -569,14 +573,16 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
     // 2. Procura no catálogo global
     const pCat = (catalogoGlobal || []).find((c) => String(c.codigo || '').trim() === cod);
 
+    const codFinal = balancaRes.isBalanca && balancaRes.itemEncontrado ? balancaRes.itemEncontrado.codigo : cod;
+    const qtdAdd = balancaRes.isBalanca && (balancaRes.quantidadeCalculada || 0) > 0 ? Number(balancaRes.quantidadeCalculada) : 1;
     const nome = pEstoque?.nome || pCat?.nome || `Produto Cód. ${cod}`;
     const precoUnitario = pEstoque?.preco_venda || pCat?.preco_venda || pCat?.preco || 0;
 
     setItensNovaCompra((prev) => {
-      const idx = prev.findIndex((it) => it.codigo === cod);
+      const idx = prev.findIndex((it) => it.codigo === codFinal);
       if (idx >= 0) {
         const novo = [...prev];
-        const novaQtd = (novo[idx].quantidade || 1) + 1;
+        const novaQtd = Number(((novo[idx].quantidade || 1) + qtdAdd).toFixed(3));
         novo[idx] = {
           ...novo[idx],
           quantidade: novaQtd,
@@ -590,16 +596,16 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
         return novo;
       } else {
         const novoItem: CompraFiadoItem = {
-          codigo: cod,
+          codigo: codFinal,
           nome,
-          quantidade: 1,
+          quantidade: qtdAdd,
           preco_unitario: precoUnitario,
-          subtotal: precoUnitario,
+          subtotal: Number((qtdAdd * precoUnitario).toFixed(2)),
         };
         setUltimoItemBipado({
           nome,
           preco: precoUnitario,
-          quantidade: 1,
+          quantidade: qtdAdd,
         });
         return [...prev, novoItem];
       }
@@ -829,7 +835,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
     const numLimpo = cliente.telefone.replace(/\D/g, '');
     const numComDDI = numLimpo.startsWith('55') ? numLimpo : `55${numLimpo}`;
 
-    const texto = `Olá *${cliente.nome}*! 👋%0A%0APassando para informar o resumo da sua caderneta na loja *${nomeLoja}*:%0A%0A💰 *Saldo Devedor Atual:* R$ ${cliente.saldoDevedorTotal.toFixed(2).replace('.', ',')}%0A%0AQualquer dúvida sobre os itens ou se desejar realizar o pagamento via PIX, estamos à disposição! Obrigado! 🙏`;
+    const texto = `Olá *${cliente.nome}*! 👋%0A%0APassando para informar o resumo da sua caderneta na loja *${nomeLoja}*:%0A%0A💰 *Saldo Devedor Atual:* R$ ${Number(cliente.saldoDevedorTotal || 0).toFixed(2).replace('.', ',')}%0A%0AQualquer dúvida sobre os itens ou se desejar realizar o pagamento via PIX, estamos à disposição! Obrigado! 🙏`;
 
     window.open(`https://wa.me/${numComDDI}?text=${texto}`, '_blank');
   };
@@ -1535,10 +1541,10 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
 
                             <div style={{ textAlign: 'right' }}>
                               <div style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
-                                Total: R$ {compra.valorTotal.toFixed(2).replace('.', ',')}
+                                Total: R$ {Number(compra.valorTotal || 0).toFixed(2).replace('.', ',')}
                               </div>
                               <div style={{ fontSize: '0.82rem', color: compra.saldoRestante > 0 ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
-                                Resta: R$ {compra.saldoRestante.toFixed(2).replace('.', ',')}
+                                Resta: R$ {Number(compra.saldoRestante || 0).toFixed(2).replace('.', ',')}
                               </div>
                             </div>
                           </div>

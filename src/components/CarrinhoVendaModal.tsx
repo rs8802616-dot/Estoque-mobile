@@ -438,9 +438,10 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
       }
       const cli = clientesDevedores.find((c) => c.id === clienteFiadoId);
       if (cli && cli.limiteFiado && cli.limiteFiado > 0) {
-        if (cli.saldoDevedorTotal + totalGeral > cli.limiteFiado) {
+        const saldoAtualCli = Number(cli.saldoDevedorTotal || 0);
+        if (saldoAtualCli + totalGeral > cli.limiteFiado) {
           const confirma = window.confirm(
-            `⚠️ ATENÇÃO: O total desta compra (R$ ${totalGeral.toFixed(2)}) ultrapassa o limite de fiado do cliente ${cli.nome} (R$ ${cli.limiteFiado.toFixed(2)}).\n\nSaldo atual: R$ ${cli.saldoDevedorTotal.toFixed(2)}\nDeseja continuar mesmo assim?`
+            `⚠️ ATENÇÃO: O total desta compra (R$ ${totalGeral.toFixed(2)}) ultrapassa o limite de fiado do cliente ${cli.nome} (R$ ${Number(cli.limiteFiado || 0).toFixed(2)}).\n\nSaldo atual: R$ ${saldoAtualCli.toFixed(2)}\nDeseja continuar mesmo assim?`
           );
           if (!confirma) return;
         }
@@ -1384,7 +1385,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                     <option value="">-- Selecione o Cliente Devedor --</option>
                     {clientesDevedores.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.nome} {c.cpfOuCnpj ? `(${c.cpfOuCnpj})` : ''} - Saldo Dev: R$ {c.saldoDevedorTotal.toFixed(2)}
+                        {c.nome} {c.cpfOuCnpj ? `(${c.cpfOuCnpj})` : ''} - Saldo Dev: R$ {Number(c.saldoDevedorTotal || 0).toFixed(2)}
                       </option>
                     ))}
                   </select>

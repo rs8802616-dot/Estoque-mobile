@@ -189,12 +189,17 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       (it) => it.codigo === prod.codigo && (it.lote || '') === (prod.lote || '')
     );
 
+    const totalDisponivelItem = estoque
+      .filter((p) => p.codigo === prod.codigo)
+      .reduce((acc, p) => acc + Number(p.quantidade || 0), 0);
+    const ilimitadoProd = prod.estoqueIlimitado || prod.tipoCadastro === 'interno';
+
     const novosItens = [...comandaAtiva.itens];
     if (jaExisteIdx >= 0) {
       const atual = novosItens[jaExisteIdx];
       const novaQtd = atual.quantidade + 1;
-      if (!prod.estoqueIlimitado && prod.tipoCadastro !== 'interno' && novaQtd > (prod.quantidade || 0)) {
-        alert(`Estoque disponível insuficiente para "${prod.nome}" (Máx: ${prod.quantidade}).`);
+      if (!ilimitadoProd && novaQtd > totalDisponivelItem) {
+        alert(`Estoque disponível insuficiente para "${prod.nome}" (Máx: ${totalDisponivelItem}).`);
         return;
       }
       novosItens[jaExisteIdx] = {
@@ -203,6 +208,10 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
         subtotal: Number((novaQtd * atual.preco_unitario).toFixed(2)),
       };
     } else {
+      if (!ilimitadoProd && totalDisponivelItem < 1) {
+        alert(`Estoque disponível insuficiente para "${prod.nome}" (Disponível: ${totalDisponivelItem}).`);
+        return;
+      }
       novosItens.push({
         id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         codigo: prod.codigo,
@@ -241,14 +250,11 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       return;
     }
 
-    const prodEst = estoque.find((p) => p.codigo === alvo.codigo);
-    if (
-      prodEst &&
-      !prodEst.estoqueIlimitado &&
-      prodEst.tipoCadastro !== 'interno' &&
-      novaQtd > (prodEst.quantidade || 0)
-    ) {
-      alert(`Estoque disponível máximo para "${alvo.nome}": ${prodEst.quantidade}`);
+    const lotesAlvo = estoque.filter((p) => p.codigo === alvo.codigo);
+    const temIlimitado = lotesAlvo.some((p) => p.estoqueIlimitado || p.tipoCadastro === 'interno');
+    const totalDisponivelAlvo = lotesAlvo.reduce((acc, p) => acc + Number(p.quantidade || 0), 0);
+    if (lotesAlvo.length > 0 && !temIlimitado && novaQtd > totalDisponivelAlvo) {
+      alert(`Estoque disponível máximo para "${alvo.nome}": ${totalDisponivelAlvo}`);
       return;
     }
 

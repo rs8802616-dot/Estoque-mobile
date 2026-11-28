@@ -43,7 +43,7 @@ export const CentralAuditoriaModal: React.FC<CentralAuditoriaModalProps> = ({
   const [pastaLojaId, setPastaLojaId] = useState<string>('todas');
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatus>('todos');
   const [busca, setBusca] = useState<string>('');
-  const [logsRemotos, setLogsRemotos] = useState<LogAuditoriaLogin[]>([]);
+  const [logsRemotos, setLogsRemotos] = useState<(LogAuditoriaLogin & { _docId?: string })[]>([]);
   const [logsLocais, setLogsLocais] = useState<LogAuditoriaLogin[]>([]);
   const [sessoesAtivas, setSessoesAtivas] = useState<SessaoAtivaDoc[]>([]);
   const [desconectandoKey, setDesconectandoKey] = useState<string | null>(null);
@@ -62,11 +62,11 @@ export const CentralAuditoriaModal: React.FC<CentralAuditoriaModalProps> = ({
       unsubLogs = onSnapshot(
         collection(db, 'auditoria_login'),
         (snap) => {
-          const itens: LogAuditoriaLogin[] = [];
+          const itens: (LogAuditoriaLogin & { _docId?: string })[] = [];
           snap.forEach((docSnap) => {
             const d = docSnap.data() as LogAuditoriaLogin;
             if (d && d.usuario) {
-              itens.push({ ...d, id: d.id || docSnap.id });
+              itens.push({ ...d, id: d.id || docSnap.id, _docId: docSnap.id });
             }
           });
           setLogsRemotos(itens);
@@ -227,9 +227,8 @@ export const CentralAuditoriaModal: React.FC<CentralAuditoriaModalProps> = ({
       limparLogsAuditoriaLogin();
       setLogsLocais([]);
       await Promise.all(
-        logsRemotos.map((l) => deleteDoc(doc(db, 'auditoria_login', l.id)).catch(() => {}))
+        logsRemotos.map((l) => deleteDoc(doc(db, 'auditoria_login', l._docId || l.id)).catch(() => {}))
       );
-      setLogsRemotos([]);
     } finally {
       setLimpando(false);
     }

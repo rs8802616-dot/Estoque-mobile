@@ -2850,7 +2850,10 @@ export default function App() {
     };
 
     setSessaoCaixaAtiva(sessaoFechada);
-    safeLocalStorageSet(`sessao_caixa_${supermercadoAtual}_${operadorAtivoId || 'op_padrao'}`, JSON.stringify(sessaoFechada));
+    safeLocalStorageSet(
+      `sessao_caixa_${supermercadoAtual}_${sessaoCaixaAtiva.operadorId || operadorAtivoId || 'op_padrao'}`,
+      JSON.stringify(sessaoFechada)
+    );
 
     const formataDiff = (diff: number) => {
       if (Math.abs(diff) < 0.01) return 'SEM DIFERENÇA';
@@ -5550,23 +5553,30 @@ export default function App() {
       try {
         const prodSI5 = await consultarSI5GlobalCascata(codLimpo);
         if (buscaCodigoSeqRef.current !== seqAtual) return;
-        if (prodSI5 && prodSI5.nomeProduto) {
+        const prodEncontrado =
+          prodSI5 && prodSI5.nomeProduto
+            ? prodSI5
+            : await consultarProdutoBomJawaKitPorCodigo(codLimpo).catch(() => null);
+        if (buscaCodigoSeqRef.current !== seqAtual) return;
+
+        if (prodEncontrado && prodEncontrado.nomeProduto) {
           aplicarProdutoEncontrado({
-            nome: prodSI5.nomeProduto,
-            marca: prodSI5.marca,
-            categoria: prodSI5.categoria,
-            foto: prodSI5.fotoUrl,
+            nome: prodEncontrado.nomeProduto,
+            marca: prodEncontrado.marca,
+            categoria: prodEncontrado.categoria,
+            foto: prodEncontrado.fotoUrl,
           });
 
           // Salva no cache local do dispositivo para que futuras buscas custem ZERO requisições
           const itemNovoCat: ProdutoCatalogo = {
             codigo: codLimpo,
-            nome: prodSI5.nomeProduto,
-            marca: prodSI5.marca,
-            categoria: prodSI5.categoria,
+            nome: prodEncontrado.nomeProduto,
+            marca: prodEncontrado.marca,
+            categoria: prodEncontrado.categoria,
             unidade_medida: 'un',
-            imagem: prodSI5.fotoUrl,
-            descricao: prodSI5.nomeProduto,
+            imagem: prodEncontrado.fotoUrl,
+            descricao: prodEncontrado.nomeProduto,
+            ncm: prodEncontrado.ncm || undefined,
           };
           setCatalogoGlobal((prev) => {
             if (prev.some((p) => p.codigo === codLimpo)) return prev;
@@ -5580,7 +5590,7 @@ export default function App() {
           return;
         }
       } catch (errApi) {
-        console.warn('Aviso na consulta da API SI5 Global em cascata:', errApi);
+        console.warn('Aviso na consulta das APIs de produto em cascata:', errApi);
       }
 
       if (buscaCodigoSeqRef.current !== seqAtual) return;
@@ -6409,7 +6419,9 @@ export default function App() {
             return pCod === codigoFinal && pVal === (valDigitada || '2099-12-31') && pLote === loteDigitado;
           });
 
+          const itemBasePreservado = (idx !== -1 ? lista[idx] : null) || codigoEditando || null;
           const itemMontado: ItemEstoque = {
+            ...(itemBasePreservado || {}),
             codigo_barras: isInterno ? undefined : codigoFinal,
             codigo: codigoFinal,
             nome: nomeFinal,
@@ -6471,7 +6483,10 @@ export default function App() {
           (p) => p.codigo === codigoFinal && p.validade === valDigitada && p.lote === loteDigitado
         );
 
+        const itemBaseClosure = indexExistenteClosure !== -1 ? estoque[indexExistenteClosure] : null;
         const dadosItemEstoque: ItemEstoque = {
+          ...(itemBaseClosure || {}),
+          lojaId: itemBaseClosure?.lojaId || supermercadoAtual,
           codigo_barras: isInterno ? undefined : codigoFinal,
           codigo: codigoFinal,
           nome: nomeFinal,
@@ -6579,8 +6594,14 @@ export default function App() {
       notificarSincronizacao();
 
       setTimeout(() => {
-        setCodigoEditando(null);
-        setModalCadastroVisivel(false);
+        if (continuarCadastrandoAposSalvar) {
+          resetarCamposCadastro(tipoProdutoCadastro);
+          setMsgCad(null);
+          setTimeout(() => document.getElementById('cad-cod')?.focus(), 100);
+        } else {
+          setCodigoEditando(null);
+          setModalCadastroVisivel(false);
+        }
       }, 700);
     } catch (err: any) {
       console.error('Erro ao salvar produto no estoque:', err);
@@ -6730,8 +6751,8 @@ export default function App() {
       estoqueAtualizado.forEach((e, i) => {
         const bate =
           (codExistente !== '' && String(e.codigo || '').trim() === codExistente) ||
-          String(e.codigo || '').trim() === codItem ||
-          (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem);
+          (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem) ||
+          (!eanItem && codItem.length >= 4 && String(e.codigo || '').trim() === codItem);
         if (bate) {
           indicesMesmoProduto.push(i);
           if (
@@ -6775,7 +6796,7 @@ export default function App() {
         const novoLote: ItemEstoque = {
           lojaId: supermercadoAtual,
           codigo: baseExistente?.codigo || item.codigo,
-          codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || item.codigo,
+          codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || (codItem.length >= 8 ? codItem : undefined),
           nome: baseExistente?.nome || item.nome,
           marca: baseExistente?.marca,
           foto: baseExistente?.foto,
@@ -6858,11 +6879,11 @@ export default function App() {
     const opAtivo = listaOperadores.find((op) => op.id === operadorAtivoId);
     const nomeOperador = opAtivo ? opAtivo.nome : 'Administrador do Supermercado';
 
-    const saldoAnterior = cliente.saldoDevedorTotal;
-    const novoSaldo = Math.max(0, saldoAnterior - valorPagamento);
+    const saldoAnterior = Number(cliente.saldoDevedorTotal || 0);
+    const novoSaldo = Number(Math.max(0, saldoAnterior - valorPagamento).toFixed(2));
 
     // Abater valor do pagamento nas compras pendentes (da mais antiga para a mais recente)
-    let valorRestanteParaAbater = valorPagamento;
+    let valorRestanteParaAbater = Number(valorPagamento.toFixed(2));
     const comprasOrdenadas = [...(cliente.compras || [])].sort((a, b) => a.timestamp - b.timestamp);
 
     const comprasAtualizadas = comprasOrdenadas.map((compra) => {
@@ -6870,18 +6891,18 @@ export default function App() {
         return compra;
       }
 
-      const pendenteNaCompra = compra.saldoRestante;
-      if (valorRestanteParaAbater >= pendenteNaCompra) {
-        valorRestanteParaAbater -= pendenteNaCompra;
+      const pendenteNaCompra = Number(compra.saldoRestante || 0);
+      if (valorRestanteParaAbater >= pendenteNaCompra - 0.001) {
+        valorRestanteParaAbater = Number(Math.max(0, valorRestanteParaAbater - pendenteNaCompra).toFixed(2));
         return {
           ...compra,
-          valorPago: compra.valorTotal,
+          valorPago: Number(compra.valorTotal || 0),
           saldoRestante: 0,
           status: 'quitada' as const,
         };
       } else {
-        const novoValorPago = compra.valorPago + valorRestanteParaAbater;
-        const novoSaldoRestante = compra.valorTotal - novoValorPago;
+        const novoValorPago = Number((Number(compra.valorPago || 0) + valorRestanteParaAbater).toFixed(2));
+        const novoSaldoRestante = Number(Math.max(0, Number(compra.valorTotal || 0) - novoValorPago).toFixed(2));
         valorRestanteParaAbater = 0;
         return {
           ...compra,
@@ -6951,38 +6972,57 @@ export default function App() {
 
     if (novaCompra.itens && novaCompra.itens.length > 0) {
       for (const item of novaCompra.itens) {
-        const idx = novoEstoque.findIndex(
-          (e) => e.codigo === item.codigo || (e.codigo_barras && e.codigo_barras === item.codigo)
-        );
+        const lotesCandidatos = novoEstoque
+          .map((e, index) => ({ item: e, index }))
+          .filter(
+            ({ item: e }) =>
+              e.codigo === item.codigo || (e.codigo_barras && e.codigo_barras === item.codigo)
+          )
+          .sort((a, b) => String(a.item.validade || '9999-12-31').localeCompare(String(b.item.validade || '9999-12-31')));
 
         const precoUnit = item.preco_unitario || 0;
         const subtotal = item.subtotal || precoUnit * (item.quantidade || 1);
 
-        if (idx !== -1) {
-          const itemEstoque = novoEstoque[idx];
+        if (lotesCandidatos.length > 0) {
+          const primeiroLote = lotesCandidatos[0].item;
           itensVendaParaRegistrar.push({
-            codigo: itemEstoque.codigo,
-            nome: itemEstoque.nome || item.nome,
+            codigo: primeiroLote.codigo,
+            nome: primeiroLote.nome || item.nome,
             quantidade: item.quantidade,
             preco_unitario: precoUnit,
-            preco_custo: itemEstoque.preco_custo,
+            preco_custo: primeiroLote.preco_custo,
             subtotal: subtotal,
-            lote: itemEstoque.lote,
-            validade: itemEstoque.validade,
-            foto: itemEstoque.foto,
+            lote: primeiroLote.lote,
+            validade: primeiroLote.validade,
+            foto: primeiroLote.foto,
           });
 
-          if (!itemEstoque.estoqueIlimitado && itemEstoque.tipoCadastro !== 'interno') {
-            const novaQtd = Number(itemEstoque.quantidade) - Number(item.quantidade);
-            if (novaQtd <= 0) {
-              const itemRemovido = novoEstoque[idx];
-              novoEstoque.splice(idx, 1);
+          let qtdRestante = Number(item.quantidade || 0);
+          for (const { item: loteAtual } of lotesCandidatos) {
+            if (qtdRestante <= 0) break;
+            if (loteAtual.estoqueIlimitado || loteAtual.tipoCadastro === 'interno') {
+              qtdRestante = 0;
+              break;
+            }
+            const idxAtual = novoEstoque.findIndex(
+              (e) => e.codigo === loteAtual.codigo && e.validade === loteAtual.validade && e.lote === loteAtual.lote
+            );
+            if (idxAtual === -1) continue;
+            const disponivel = Number(novoEstoque[idxAtual].quantidade || 0);
+            if (disponivel <= qtdRestante) {
+              qtdRestante = Number((qtdRestante - disponivel).toFixed(3));
+              const itemRemovido = novoEstoque[idxAtual];
+              novoEstoque.splice(idxAtual, 1);
               excluirItemEstoqueFirestore(itemRemovido.codigo, itemRemovido.validade, itemRemovido.lote, supermercadoAtual).catch(
                 (err) => console.warn('Aviso ao excluir item no Firestore:', err)
               );
             } else {
-              novoEstoque[idx] = { ...itemEstoque, quantidade: novaQtd };
-              salvarItemEstoqueFirestore(novoEstoque[idx], supermercadoAtual).catch((err) =>
+              novoEstoque[idxAtual] = {
+                ...novoEstoque[idxAtual],
+                quantidade: Number((disponivel - qtdRestante).toFixed(3)),
+              };
+              qtdRestante = 0;
+              salvarItemEstoqueFirestore(novoEstoque[idxAtual], supermercadoAtual).catch((err) =>
                 console.warn('Aviso ao atualizar estoque no Firestore:', err)
               );
             }
@@ -7805,6 +7845,22 @@ export default function App() {
       return;
     }
 
+    // Valida disponibilidade de estoque antes de fechar a comanda
+    for (const itemCmd of comandaQuitada.itens) {
+      if (itemCmd.estoqueIlimitado || itemCmd.tipoCadastro === 'interno') continue;
+      const codAlvo = String(itemCmd.codigo || '').trim();
+      const lotesCod = estoque.filter((e) => String(e.codigo || '').trim() === codAlvo);
+      const temIlimitado = lotesCod.some((e) => e.estoqueIlimitado || e.tipoCadastro === 'interno');
+      if (temIlimitado) continue;
+      const saldoTotal = lotesCod.reduce((acc, e) => acc + Math.max(0, Number(e.quantidade) || 0), 0);
+      if (saldoTotal + 0.0001 < Number(itemCmd.quantidade || 0)) {
+        alert(
+          `⚠️ Estoque insuficiente para fechar a comanda!\n\nProduto: ${itemCmd.nome}\nSolicitado: ${itemCmd.quantidade} | Disponível: ${saldoTotal}`
+        );
+        return;
+      }
+    }
+
     // Baixa FEFO multi-lote no estoque dos itens consumidos na comanda
     let novoEstoque = [...estoque];
     for (const itemCmd of comandaQuitada.itens) {
@@ -7882,29 +7938,55 @@ export default function App() {
         ? [...pagamentosComanda].sort((a, b) => (b.valor || 0) - (a.valor || 0))[0].formaPagamento
         : formaPagamentoFinal;
 
-    const vendaUnicaComanda: Venda = {
-      id: 'ven_' + Date.now(),
-      lojaId: supermercadoAtual,
-      data: dataLocalAgora,
-      hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-      timestamp: agora.getTime(),
-      operadorId: operadorAtivoId || 'admin',
-      operadorNome: nomeOperador,
-      itens: itensVendaCmd,
-      valorTotal: comandaQuitada.valorTotal,
-      formaPagamento: formaPrincipalMista,
-      status: 'concluida',
-      origem: 'balcao',
-      cpfNaNota: opcoesFiscais?.cpfNaNota,
-      ...(pagamentosComanda && formasDistintas && formasDistintas.size > 1
-        ? {
-            observacao: `Pagamento misto: ${pagamentosComanda
-              .map((pg) => `${pg.formaPagamento.toUpperCase()} R$ ${Number(pg.valor || 0).toFixed(2)}`)
-              .join(' + ')}`,
-          }
-        : {}),
-    };
-    const vendasGeradas: Venda[] = [vendaUnicaComanda];
+    const vendasGeradas: Venda[] = [];
+    if (pagamentosComanda && formasDistintas && formasDistintas.size > 1) {
+      const totaisPorForma = new Map<'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito', number>();
+      for (const pg of pagamentosComanda) {
+        totaisPorForma.set(
+          pg.formaPagamento,
+          Number(((totaisPorForma.get(pg.formaPagamento) || 0) + Number(pg.valor || 0)).toFixed(2))
+        );
+      }
+      let idxForma = 0;
+      const baseTs = agora.getTime();
+      for (const [forma, valorForma] of totaisPorForma.entries()) {
+        if (valorForma <= 0) continue;
+        vendasGeradas.push({
+          id: `ven_${baseTs}_${idxForma}`,
+          lojaId: supermercadoAtual,
+          data: dataLocalAgora,
+          hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          timestamp: baseTs + idxForma,
+          operadorId: operadorAtivoId || 'admin',
+          operadorNome: nomeOperador,
+          itens: idxForma === 0 ? itensVendaCmd : [],
+          valorTotal: valorForma,
+          formaPagamento: forma,
+          status: 'concluida',
+          origem: 'balcao',
+          cpfNaNota: idxForma === 0 ? opcoesFiscais?.cpfNaNota : undefined,
+        });
+        idxForma += 1;
+      }
+    }
+
+    if (vendasGeradas.length === 0) {
+      vendasGeradas.push({
+        id: 'ven_' + Date.now(),
+        lojaId: supermercadoAtual,
+        data: dataLocalAgora,
+        hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        timestamp: agora.getTime(),
+        operadorId: operadorAtivoId || 'admin',
+        operadorNome: nomeOperador,
+        itens: itensVendaCmd,
+        valorTotal: comandaQuitada.valorTotal,
+        formaPagamento: formaPrincipalMista,
+        status: 'concluida',
+        origem: 'balcao',
+        cpfNaNota: opcoesFiscais?.cpfNaNota,
+      });
+    }
 
     const novaVenda = vendasGeradas[0];
     const novasVendas = [...vendasGeradas, ...vendas];
@@ -8250,23 +8332,8 @@ export default function App() {
     setVendas(novasVendas);
     safeLocalStorageSet(`vendas_${supermercadoAtual}`, JSON.stringify(novasVendas));
 
-    // Se houver sessão de caixa aberta, registra movimentação de estorno (sangria/ajuste negativo)
-    if (sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto' && Number(venda.valorTotal || 0) > 0) {
-      const movEstorno: MovimentacaoCaixa = {
-        id: `mov_est_${Date.now()}`,
-        lojaId: supermercadoAtual,
-        sessaoId: sessaoCaixaAtiva.id,
-        tipo: 'sangria',
-        valor: Number(venda.valorTotal) || 0,
-        descricao: `Estorno Venda #${venda.numeroVenda || venda.id} (${motivo || 'Cancelamento'})`,
-        operadorId: opAtivo?.id || operadorAtivoId || 'op_estorno',
-        operadorNome: nomeOperadorEstorno,
-        dataHora: new Date().toISOString(),
-      };
-      const novasMovs = [...movimentacoesCaixa, movEstorno];
-      setMovimentacoesCaixa(novasMovs);
-      safeLocalStorageSet(`movimentacoes_caixa_${supermercadoAtual}`, JSON.stringify(novasMovs));
-    }
+    // Vendas marcadas como 'estornada' já são excluídas automaticamente dos cálculos do turno/caixa (status === 'concluida'),
+    // portanto não geram sangria duplicada na gaveta de dinheiro.
 
     salvarVendaFirestore(novasVendas[vendaIndex]).catch(() => {
       adicionarVendaFilaOffline(novasVendas[vendaIndex]);
@@ -8601,7 +8668,7 @@ export default function App() {
     const agoraTs = Date.now();
     if (novoStatus === 'entregue') {
       try {
-        localStorage.setItem(`motoboy_entregue_ts_${pedidoAlvo.numeroPedido}`, String(agoraTs));
+        localStorage.setItem(`motoboy_entregue_ts_${pedidoAlvo.id}`, String(agoraTs));
       } catch {}
     }
 
@@ -8869,7 +8936,7 @@ export default function App() {
     const agora = new Date();
     const agoraTs = agora.getTime();
     try {
-      localStorage.setItem(`motoboy_entregue_ts_${pedidoAlvo.numeroPedido}`, String(agoraTs));
+      localStorage.setItem(`motoboy_entregue_ts_${pedidoAlvo.id}`, String(agoraTs));
     } catch {}
 
     const pedidoAtualizadoParaSync: PedidoDelivery = {
@@ -15567,7 +15634,8 @@ export default function App() {
                     id="qtd-baixa"
                     className="input-modal"
                     style={{ textAlign: 'center', fontWeight: 700, fontSize: '1rem', margin: 0 }}
-                    min="1"
+                    min="0.001"
+                    step="any"
                     max={prodAtual.quantidade}
                     value={qtdBaixa === '' ? '' : qtdBaixa}
                     onFocus={(e) => e.target.select()}
@@ -15577,12 +15645,11 @@ export default function App() {
                         setQtdBaixa('');
                         return;
                       }
-                      const limpo = val.replace(/^0+(?=\d)/, '');
-                      const num = parseInt(limpo, 10);
+                      const num = parseFloat(val.replace(',', '.'));
                       setQtdBaixa(isNaN(num) ? '' : num);
                     }}
                     onBlur={() => {
-                      if (qtdBaixa === '' || Number(qtdBaixa) < 1) {
+                      if (qtdBaixa === '' || Number(qtdBaixa) <= 0) {
                         setQtdBaixa(1);
                       }
                     }}
@@ -15590,7 +15657,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      const atual = typeof qtdBaixa === 'number' ? qtdBaixa : parseInt(qtdBaixa, 10) || 1;
+                      const atual = typeof qtdBaixa === 'number' ? qtdBaixa : parseFloat(String(qtdBaixa).replace(',', '.')) || 1;
                       const ilimitado = prodAtual.tipoCadastro === 'interno' || prodAtual.estoqueIlimitado;
                       const maxQtd = ilimitado ? 9999 : Math.max(1, Number(prodAtual.quantidade) || 1);
                       setQtdBaixa(Math.min(maxQtd, atual + 1));
@@ -15680,7 +15747,7 @@ export default function App() {
                       gap: '5px',
                     }}
                     onClick={() => {
-                      const qtd = typeof qtdBaixa === 'number' ? qtdBaixa : parseInt(qtdBaixa, 10) || 1;
+                      const qtd = typeof qtdBaixa === 'number' ? qtdBaixa : parseFloat(String(qtdBaixa).replace(',', '.')) || 1;
                       adicionarAoCarrinho(prodAtual, qtd);
                       setModalVendaVisivel(false);
                       setModalCarrinhoVisivel(true);

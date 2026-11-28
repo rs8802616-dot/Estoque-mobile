@@ -531,7 +531,8 @@ service cloud.firestore {
           'atendenteNome', 'observacao', 'codigoEntregaPin', 'pinTamanho',
           'tentativasPinEntrega', 'pinBloqueado', 'motivoCancelamento',
           'dataFinalizacao', 'horaFinalizacao', 'entregadorNome', 'motoboyToken',
-          'motoboyTokenExpiraEm', 'chegouAoEndereco', 'entregueEmTimestamp'
+          'motoboyTokenExpiraEm', 'chegouAoEndereco', 'chegouAoEnderecoTimestamp',
+          'entregueEmTimestamp'
         ])
         && isNonEmptyString(data.lojaId, 128)
         && isValidNumber(data.valorTotal)
@@ -580,6 +581,7 @@ service cloud.firestore {
         && isOptionalString(data, 'motoboyToken', 128)
         && isOptionalNonNegNumber(data, 'motoboyTokenExpiraEm')
         && isOptionalBool(data, 'chegouAoEndereco')
+        && isOptionalNonNegNumber(data, 'chegouAoEnderecoTimestamp')
         && isOptionalNonNegNumber(data, 'entregueEmTimestamp');
     }
 
@@ -684,7 +686,7 @@ service cloud.firestore {
     // 6. OPERADORES E EQUIPE DE CAIXA (RBAC ADMIN_LOJA / DONA_APP)
     // =========================================================================
     match /operadores/{opId} {
-      allow read: if isAdminLoja(resource.data.lojaId);
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
       allow create: if isAdminLoja(request.resource.data.lojaId)
         && isValidOperador(request.resource.data);
       allow update: if isAdminLoja(request.resource.data.lojaId)
@@ -728,7 +730,7 @@ service cloud.firestore {
           )
           || (
             isSignedIn()
-            && request.auth.token.get('tipo', '') == 'admin_loja'
+            && request.auth.token.get('role', '') in ['admin_loja', 'admin']
             && request.auth.token.get('lojaId', '') != ''
             && resource != null
             && resource.data.lojaId == request.auth.token.get('lojaId', '')
@@ -740,7 +742,7 @@ service cloud.firestore {
         || isOwnSessaoAtiva(userKey, resource.data)
         || (
           isSignedIn()
-          && request.auth.token.get('tipo', '') == 'admin_loja'
+          && request.auth.token.get('role', '') in ['admin_loja', 'admin']
           && request.auth.token.get('lojaId', '') != ''
           && resource.data.lojaId == request.auth.token.get('lojaId', '')
         )
@@ -794,6 +796,7 @@ service cloud.firestore {
     // =========================================================================
     match /termos_concordancia/{termoId} {
       allow read: if isDonaApp()
+        || (resource == null && isSignedIn())
         || (resource != null && 'lojaId' in resource.data && belongsToLoja(resource.data.lojaId));
       allow create: if isSignedIn()
         && isValidTermoConcordancia(request.resource.data)

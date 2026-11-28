@@ -16,7 +16,11 @@ const BOMJAWAKIT_API_KEY = String(process.env.BOMJAWAKIT_API_KEY || '').trim();
 const BOMJAWAKIT_R2_CDN = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
 
 async function consultarCosmosApi(ean, customToken) {
-  const token = (customToken && customToken.trim()) || process.env.COSMOS_TOKEN || COSMOS_TOKEN;
+  const token =
+    (typeof customToken === 'string' && customToken.trim()) ||
+    process.env.COSMOS_TOKEN ||
+    process.env.COSMOS_BLUESOFT_TOKEN ||
+    COSMOS_TOKEN;
   const cleanEan = String(ean || '').replace(/\D/g, '');
   if (!cleanEan) return null;
 

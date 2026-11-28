@@ -474,6 +474,20 @@ service cloud.firestore {
         && isOptionalString(data, 'observacoesFechamento', 1000);
     }
 
+    function isValidMovimentacaoCaixa(data) {
+      return data.keys().hasAll(['lojaId'])
+        && isNonEmptyString(data.lojaId, 128)
+        && isOptionalString(data, 'id', 128)
+        && isOptionalString(data, 'sessaoId', 128)
+        && isOptionalString(data, 'tipo', 50)
+        && isOptionalNonNegNumber(data, 'valor')
+        && isOptionalString(data, 'descricao', 500)
+        && isOptionalString(data, 'operadorId', 128)
+        && isOptionalString(data, 'operadorNome', 150)
+        && isOptionalString(data, 'dataHora', 64)
+        && isOptionalNonNegNumber(data, 'timestamp');
+    }
+
     function isValidLogAuditoria(data) {
       return data.keys().hasAll(['lojaId'])
         && isNonEmptyString(data.lojaId, 128)
@@ -538,7 +552,8 @@ service cloud.firestore {
           'atendenteNome', 'observacao', 'codigoEntregaPin', 'pinTamanho',
           'tentativasPinEntrega', 'pinBloqueado', 'motivoCancelamento',
           'dataFinalizacao', 'horaFinalizacao', 'entregadorNome', 'motoboyToken',
-          'motoboyTokenExpiraEm', 'chegouAoEndereco', 'entregueEmTimestamp'
+          'motoboyTokenExpiraEm', 'chegouAoEndereco', 'chegouAoEnderecoTimestamp',
+          'entregueEmTimestamp'
         ])
         && isNonEmptyString(data.lojaId, 128)
         && isValidNumber(data.valorTotal)
@@ -585,6 +600,7 @@ service cloud.firestore {
         && isOptionalString(data, 'motoboyToken', 128)
         && isOptionalNonNegNumber(data, 'motoboyTokenExpiraEm')
         && isOptionalBool(data, 'chegouAoEndereco')
+        && isOptionalNonNegNumber(data, 'chegouAoEnderecoTimestamp')
         && isOptionalNonNegNumber(data, 'entregueEmTimestamp');
     }
 
@@ -675,7 +691,7 @@ service cloud.firestore {
 
     // 6. Operadores de Caixa (RBAC admin_loja / dona_app para leitura e escrita)
     match /operadores/{opId} {
-      allow read: if isAdminLoja(resource.data.lojaId);
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
       allow create: if isAdminLoja(request.resource.data.lojaId)
         && isValidOperador(request.resource.data);
       allow update: if isAdminLoja(request.resource.data.lojaId)
@@ -715,7 +731,7 @@ service cloud.firestore {
           )
           || (
             isSignedIn()
-            && request.auth.token.get('tipo', '') == 'admin_loja'
+            && request.auth.token.get('role', '') in ['admin_loja', 'admin']
             && request.auth.token.get('lojaId', '') != ''
             && resource != null
             && resource.data.lojaId == request.auth.token.get('lojaId', '')
@@ -727,7 +743,7 @@ service cloud.firestore {
         || isOwnSessaoAtiva(userKey, resource.data)
         || (
           isSignedIn()
-          && request.auth.token.get('tipo', '') == 'admin_loja'
+          && request.auth.token.get('role', '') in ['admin_loja', 'admin']
           && request.auth.token.get('lojaId', '') != ''
           && resource.data.lojaId == request.auth.token.get('lojaId', '')
         )
@@ -742,6 +758,17 @@ service cloud.firestore {
         && isValidSessaoCaixa(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isMaster();
+    }
+
+    match /movimentacoes_caixa/{movId} {
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidMovimentacaoCaixa(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidMovimentacaoCaixa(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isDonaApp();
     }
 
     // 9. Logs de Auditoria (Append-only por loja autenticada)
@@ -761,7 +788,9 @@ service cloud.firestore {
 
     // 10. Termos de Concordância
     match /termos_concordancia/{termoId} {
-      allow read: if isSignedIn();
+      allow read: if isDonaApp()
+        || (resource == null && isSignedIn())
+        || (resource != null && 'lojaId' in resource.data && belongsToLoja(resource.data.lojaId));
       allow create: if isSignedIn()
         && isValidTermoConcordancia(request.resource.data);
       allow update, delete: if false;
@@ -797,6 +826,17 @@ service cloud.firestore {
         && isValidComandaLocal(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isMaster() || belongsToLoja(resource.data.lojaId);
+    }
+
+    match /comandas/{comandaId} {
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidComandaLocal(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidComandaLocal(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }
 
     // Bloqueio padrão

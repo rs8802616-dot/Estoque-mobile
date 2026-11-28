@@ -729,7 +729,7 @@ async function startServer() {
       };
 
       // 0. PRIORIDADE MÁXIMA: Fila de 4 Chaves em Cascata SI5 Global (400 consultas/dia)
-      const si5Direct = await consultarSI5GlobalCascata(cleanEan).catch(() => null);
+      const si5Direct = !onlyCosmos ? await consultarSI5GlobalCascata(cleanEan).catch(() => null) : null;
       if (si5Direct && si5Direct.nomeProduto) {
         return res.json({
           nomeProduto: si5Direct.nomeProduto,
@@ -769,6 +769,10 @@ async function startServer() {
         }
       }
 
+      if (onlyCosmos) {
+        return res.status(404).json({ error: "Produto não encontrado no Cosmos" });
+      }
+
       if (!onlyCosmos) {
         // 2º CONTINGÊNCIA AUTOMÁTICA: API Oficial BomJawaKit (https://produtos.bomjawakit.com.br/api/v1)
         const bomJawaDirect = await consultarApenasBomJawaKitPorCodigo(ean.trim()).catch(() => null);
@@ -783,6 +787,10 @@ async function startServer() {
             fonte: bomJawaDirect.fonte,
           });
         }
+      }
+
+      if (onlyCosmos) {
+        return res.status(404).json({ error: "Produto não encontrado no Cosmos" });
       }
 
       if (!onlyCosmos) {

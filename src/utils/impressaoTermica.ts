@@ -52,6 +52,7 @@ export function imprimirCupomTermico(
 
   const doc = iframe.contentWindow?.document || iframe.contentDocument;
   if (!doc) {
+    iframe.remove();
     window.print();
     return;
   }

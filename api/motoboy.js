@@ -560,7 +560,8 @@ export default async function handler(req, res) {
       if (
         !pedido ||
         !pedido.motoboyToken ||
-        !compararTempoConstante(motoboyToken, String(pedido.motoboyToken))
+        !compararTempoConstante(motoboyToken, String(pedido.motoboyToken)) ||
+        (numeroPedido && String(pedido.numeroPedido) !== numeroPedido)
       ) {
         return res.status(403).json({
           configurado: true,
@@ -575,6 +576,14 @@ export default async function handler(req, res) {
           sucesso: false,
           cancelado: true,
           erro: 'Este pedido foi cancelado pelo estabelecimento.',
+        });
+      }
+
+      if (pedido.motoboyTokenExpiraEm && Date.now() > Number(pedido.motoboyTokenExpiraEm)) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Token de entrega expirado.',
         });
       }
 

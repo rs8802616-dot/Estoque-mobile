@@ -1118,15 +1118,17 @@ export async function buscarProdutosBomJawaKit(opcoes: OpcoesBuscaBomJawaKit): P
       fonte: 'Catálogo Offline Local (0 requisições gastas)',
     }));
 
-    // Retorna SEMPRE os produtos filtrados do acervo local (mesmo que sejam 0 resultados encontrados para a busca)
-    return {
-      produtos: paginados,
-      total: listaFiltradaOffline.length,
-      page,
-      query: rawQuery,
-      veioDoCache: true,
-      totalEmCache: listaFiltradaOffline.length,
-    };
+    // Retorna do acervo local quando não foi pedida atualização forçada e (há resultados ou busca vazia)
+    if (!opcoes?.forcarAtualizacao && (listaFiltradaOffline.length > 0 || !termoNorm)) {
+      return {
+        produtos: paginados,
+        total: listaFiltradaOffline.length,
+        page,
+        query: rawQuery,
+        veioDoCache: true,
+        totalEmCache: listaFiltradaOffline.length,
+      };
+    }
   }
 
   // 2. Fallback remoto de contingência (somente se o catálogo offline ainda não foi baixado)

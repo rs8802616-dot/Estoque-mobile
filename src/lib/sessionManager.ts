@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot, getDoc, deleteDoc, collection } from 'firebase/firestore';
+import { doc, setDoc, onSnapshot, getDoc, deleteDoc, collection, runTransaction } from 'firebase/firestore';
 import { db } from './firebase';
 import { safeLocalStorageSet } from './safeStorage';
 import { SessaoUsuario, SessaoAtivaDoc } from '../types';
@@ -192,13 +192,15 @@ export async function encerrarSessaoAtivaNoFirestore(userKey: string, sessaoToke
     localStorage.removeItem('sessao_ativa_token');
     localStorage.removeItem('sessao_ativa_user_key');
     const docRef = doc(db, 'sessoes_ativas', userKey);
-    const snap = await getDoc(docRef);
-    if (snap.exists()) {
-      const data = snap.data() as SessaoAtivaDoc;
-      if (data.sessaoToken === sessaoTokenAtual) {
-        await deleteDoc(docRef);
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      if (snap.exists()) {
+        const data = snap.data() as SessaoAtivaDoc;
+        if (data.sessaoToken === sessaoTokenAtual) {
+          tx.delete(docRef);
+        }
       }
-    }
+    });
   } catch (e) {
     console.warn('Aviso ao encerrar sessão no Firestore:', e);
   }
@@ -232,17 +234,19 @@ export async function invalidarSessaoPorSeguranca(userKey: string, motivo: strin
   // 3. Atualiza documento no Firestore para derrubar outros dispositivos em tempo real via onSnapshot
   try {
     const docRef = doc(db, 'sessoes_ativas', userKey);
-    const snap = await getDoc(docRef);
-    if (snap.exists()) {
-      const atual = snap.data() as SessaoAtivaDoc;
-      await setDoc(docRef, {
-        ...atual,
-        sessaoToken: `REVOGADA_${Date.now()}`,
-        revogada: true,
-        motivoInvalidacao: motivoLimpo,
-        ultimaAtividade: new Date().toISOString(),
-      });
-    }
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      if (snap.exists()) {
+        const atual = snap.data() as SessaoAtivaDoc;
+        tx.set(docRef, {
+          ...atual,
+          sessaoToken: `REVOGADA_${Date.now()}`,
+          revogada: true,
+          motivoInvalidacao: motivoLimpo,
+          ultimaAtividade: new Date().toISOString(),
+        });
+      }
+    });
   } catch (err) {
     console.warn('Aviso ao invalidar sessão no Firestore:', err);
   }

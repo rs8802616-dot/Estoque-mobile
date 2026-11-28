@@ -27,7 +27,11 @@ export default async function handler(req, res) {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
     const query = String(body.query || req.query?.query || '').trim();
     const page = Number(body.page || req.query?.page || 1) || 1;
-    const cosmosToken = body.cosmosToken || process.env.COSMOS_TOKEN || COSMOS_TOKEN;
+    const cosmosTokenRaw =
+      typeof body.cosmosToken === 'string' && body.cosmosToken.trim()
+        ? body.cosmosToken.trim()
+        : process.env.COSMOS_TOKEN || process.env.COSMOS_BLUESOFT_TOKEN || COSMOS_TOKEN;
+    const cosmosToken = String(cosmosTokenRaw || '').trim();
     const onlyCosmos = Boolean(body.onlyCosmos);
 
     if (!query) {
@@ -80,20 +84,7 @@ export default async function handler(req, res) {
     } catch {}
 
     if (onlyCosmos) {
-      // 3º CONTINGÊNCIA PARA EAN NUMÉRICO: EAN Images API
-    if (/^\d{8,14}$/.test(query)) {
-      const prodEanImg = await consultarEanImagesPorCodigo(query).catch(() => null);
-      if (prodEanImg && prodEanImg.nomeProduto) {
-        return res.status(200).json({
-          produtos: [prodEanImg],
-          total: 1,
-          page,
-          query,
-        });
-      }
-    }
-
-    return res.status(200).json({ produtos: [], total: 0, page, query });
+      return res.status(200).json({ produtos: [], total: 0, page, query });
     }
 
     // 2º CONTINGÊNCIA AUTOMÁTICA: API BomJawaKit (https://produtos.bomjawakit.com.br/api/v1/produtos)
