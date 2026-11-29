@@ -555,10 +555,14 @@ export async function registrarTokenMotoboyServidor(
     return { ok: false, erro: 'Dados insuficientes para registrar token do motoboy.' };
   }
   try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
     const resp = await fetch('/api/motoboy', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
       body: JSON.stringify({
         acao: 'registrar_token_motoboy',
         pedidoId: pedido.id,
@@ -592,10 +596,14 @@ export async function buscarPedidoMotoboyServidor(
 }> {
   if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
   try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
     const resp = await fetch('/api/motoboy', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
       body: JSON.stringify({ acao: 'buscar_pedido', numeroPedido, motoboyToken }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -637,10 +645,14 @@ export async function confirmarPinEntregaMotoboyServidor(
 }> {
   if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
   try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
     const resp = await fetch('/api/motoboy', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
       body: JSON.stringify({ acao: 'confirmar_pin', pedidoId, numeroPedido, motoboyToken, pin }),
     });
     const data = await resp.json().catch(() => ({}));
@@ -674,10 +686,14 @@ export async function registrarChegadaMotoboyServidor(
 ): Promise<{ fallbackLocal?: boolean; sucesso: boolean; erro?: string }> {
   if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
   try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
     const resp = await fetch('/api/motoboy', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
       body: JSON.stringify({ acao: 'chegou_endereco', pedidoId, numeroPedido, motoboyToken }),
     });
     const data = await resp.json().catch(() => ({}));
