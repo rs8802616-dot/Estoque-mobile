@@ -307,6 +307,12 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
 
   useVoltarHierarquico(visivel, handleVoltarOuFechar);
 
+  useEffect(() => {
+    if (visivel && pedidoLinkMotoboy && !pedidoLinkMotoboy.motoboyToken) {
+      void obterOuGerarTokenMotoboy(pedidoLinkMotoboy);
+    }
+  }, [visivel, pedidoLinkMotoboy?.id, pedidoLinkMotoboy?.motoboyToken]);
+
   if (!visivel) return null;
 
   const statusLoja = verificarStatusFuncionamentoDelivery(configDelivery);
@@ -437,12 +443,6 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
       ? `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`
       : 'Gerando link seguro...';
   };
-
-  useEffect(() => {
-    if (pedidoLinkMotoboy && !pedidoLinkMotoboy.motoboyToken) {
-      void obterOuGerarTokenMotoboy(pedidoLinkMotoboy);
-    }
-  }, [pedidoLinkMotoboy?.id, pedidoLinkMotoboy?.motoboyToken]);
 
   const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
