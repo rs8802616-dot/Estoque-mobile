@@ -80,7 +80,9 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
     'todas' | 'dinheiro' | 'pix' | 'cartoes' | 'cartao_credito' | 'cartao_debito' | 'fiado'
   >('todas');
   const [operadorFiltro, setOperadorFiltro] = useState<string>('todos');
-  const [periodoFiltro, setPeriodoFiltro] = useState<'todos' | 'hoje' | '7dias' | 'mes' | 'ano'>('todos');
+  const [periodoFiltro, setPeriodoFiltro] = useState<'todos' | 'hoje' | '7dias' | 'mes' | 'ano' | 'personalizado'>('todos');
+  const [dataInicioFiltro, setDataInicioFiltro] = useState<string>('');
+  const [dataFimFiltro, setDataFimFiltro] = useState<string>('');
   const [registrosPorPagina, setRegistrosPorPagina] = useState<number | 'todas'>(25);
   const [paginaAtual, setPaginaAtual] = useState<number>(1);
 
@@ -146,7 +148,22 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
       return false;
     }
 
-    if (!estaNoPeriodo(parseDataVenda(v), periodoFiltro)) return false;
+    if (periodoFiltro === 'personalizado') {
+      const dataVenda = parseDataVenda(v);
+      if (!dataVenda) return false;
+      if (dataInicioFiltro) {
+        const [y, m, d] = dataInicioFiltro.split('-').map(Number);
+        const inicio = new Date(y, m - 1, d, 0, 0, 0, 0);
+        if (dataVenda < inicio) return false;
+      }
+      if (dataFimFiltro) {
+        const [y, m, d] = dataFimFiltro.split('-').map(Number);
+        const fim = new Date(y, m - 1, d, 23, 59, 59, 999);
+        if (dataVenda > fim) return false;
+      }
+    } else if (!estaNoPeriodo(parseDataVenda(v), periodoFiltro)) {
+      return false;
+    }
 
     if (busca.trim()) {
       const termo = busca.trim().toLowerCase();
@@ -252,6 +269,8 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
     setFormaPagamentoFiltro('todas');
     setOperadorFiltro('todos');
     setPeriodoFiltro('todos');
+    setDataInicioFiltro('');
+    setDataFimFiltro('');
     setPaginaAtual(1);
   };
 
@@ -767,7 +786,37 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
               <option value="7dias">Últimos 7 Dias</option>
               <option value="mes">Este Mês</option>
               <option value="ano">Este Ano</option>
+              <option value="personalizado">📅 Período Personalizado (De / Até)</option>
             </select>
+
+            {periodoFiltro === 'personalizado' && (
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                  <span>De:</span>
+                  <input
+                    type="date"
+                    value={dataInicioFiltro}
+                    onChange={(e) => {
+                      setDataInicioFiltro(e.target.value);
+                      setPaginaAtual(1);
+                    }}
+                    className="h-9 px-2 rounded-lg border border-slate-200 bg-white text-slate-800 text-xs font-semibold focus:outline-none focus:border-sky-400"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
+                  <span>Até:</span>
+                  <input
+                    type="date"
+                    value={dataFimFiltro}
+                    onChange={(e) => {
+                      setDataFimFiltro(e.target.value);
+                      setPaginaAtual(1);
+                    }}
+                    className="h-9 px-2 rounded-lg border border-slate-200 bg-white text-slate-800 text-xs font-semibold focus:outline-none focus:border-sky-400"
+                  />
+                </label>
+              </div>
+            )}
 
             <select
               value={statusFiltro}

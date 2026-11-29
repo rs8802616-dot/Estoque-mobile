@@ -100,7 +100,32 @@ export function gerarLinhasVendasCSV(vendas: Venda[], estoque?: ItemEstoque[]): 
     ].join(';');
   });
 
-  return [cabecalho, ...linhas].join('\n');
+  const metricasConcluidas = (vendas || [])
+    .filter((v) => v?.status !== 'estornada')
+    .map((v) => calcularMetricasVenda(v, mapaCusto));
+  const totalQtd = metricasConcluidas.reduce((acc, m) => acc + m.qtdItens, 0);
+  const totalValor = metricasConcluidas.reduce((acc, m) => acc + m.valorTotal, 0);
+  const totalCusto = metricasConcluidas.reduce((acc, m) => acc + m.custoTotal, 0);
+  const totalLucro = totalValor - totalCusto;
+  const margemMedia = totalValor > 0 ? (totalLucro / totalValor) * 100 : 0;
+
+  const linhaTotal = [
+    sanitizarCelulaCSV('TOTAL GERAL'),
+    sanitizarCelulaCSV(`${metricasConcluidas.length} concluída(s)`),
+    sanitizarCelulaCSV(''),
+    sanitizarCelulaCSV(''),
+    sanitizarCelulaCSV(''),
+    sanitizarCelulaCSV('RESUMO'),
+    totalQtd,
+    totalValor.toFixed(2).replace('.', ','),
+    totalCusto.toFixed(2).replace('.', ','),
+    totalLucro.toFixed(2).replace('.', ','),
+    margemMedia.toFixed(1).replace('.', ',') + '%',
+    sanitizarCelulaCSV(''),
+    sanitizarCelulaCSV(''),
+  ].join(';');
+
+  return [cabecalho, ...linhas, linhaTotal].join('\n');
 }
 
 // Export Vendas to CSV
