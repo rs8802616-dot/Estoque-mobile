@@ -503,9 +503,7 @@ export default function App() {
       try {
         const emSessao = sessionStorage.getItem(chaveTokenSessao);
         if (emSessao) return emSessao;
-        if (!isMotoboyUrlFlag) {
-          return localStorage.getItem(chaveTokenSessao);
-        }
+        return localStorage.getItem(chaveTokenSessao);
       } catch {}
     }
     return null;
@@ -517,9 +515,7 @@ export default function App() {
     try {
       if (tokenUrlRaw && chaveTokenSessao) {
         sessionStorage.setItem(chaveTokenSessao, tokenUrlRaw);
-        if (!isMotoboyUrlFlag) {
-          safeLocalStorageSet(chaveTokenSessao, tokenUrlRaw);
-        }
+        safeLocalStorageSet(chaveTokenSessao, tokenUrlRaw);
       }
       if (!isMotoboyUrlFlag && (portalParamAtivo === 'master' || (painelParamAtivo && publicLojaSlugAtivo))) {
         const paramsLimpos = new URLSearchParams();
@@ -530,7 +526,7 @@ export default function App() {
         safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
-      if (urlAtual.searchParams.has('token')) {
+      if (!isMotoboyUrlFlag && urlAtual.searchParams.has('token')) {
         urlAtual.searchParams.delete('token');
         const novaUrl = `${urlAtual.pathname}${urlAtual.search}${urlAtual.hash}`;
         window.history.replaceState({}, '', novaUrl || '/');
@@ -9261,7 +9257,25 @@ export default function App() {
           </div>
         );
       }
-      return <UnrecognizedLinkView />;
+      return (
+        <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-4">
+            <h2 className="text-lg font-black text-slate-900">
+              Entrega não localizada
+            </h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {motoboyErroServidor.erro || 'Não foi possível carregar este link de entrega no momento.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer"
+            >
+              🔄 Tentar Novamente
+            </button>
+          </div>
+        </div>
+      );
     }
 
     let pedidoMotoboy =
