@@ -449,7 +449,30 @@ export const PRODUTOS_PADRAO_ADEGA: ItemEstoque[] = [
 
 export default function App() {
   // Congela os parâmetros iniciais da URL para permitir limpar segredos da barra de endereço após leitura
-  const initialSearchRef = useRef<string>(typeof window !== 'undefined' ? window.location.search : '');
+  // Se o usuário abrir o PWA instalado (/) sem query params, restaura o último acesso autorizado salvo no dispositivo
+  const initialSearchRef = useRef<string>(
+    (() => {
+      if (typeof window === 'undefined') return '';
+      const rawSearch = window.location.search || '';
+      const params = new URLSearchParams(rawSearch);
+      const temParametroRota =
+        params.has('portal') ||
+        params.has('loja') ||
+        params.has('loja_id') ||
+        params.has('painel') ||
+        params.has('motoboy') ||
+        params.has('delivery');
+      if (!temParametroRota) {
+        try {
+          const salvo = localStorage.getItem('ultimo_acesso_autorizado_v1');
+          if (salvo && salvo.startsWith('?')) {
+            return salvo;
+          }
+        } catch {}
+      }
+      return rawSearch;
+    })()
+  );
   const urlParamsAtivo = useMemo(
     () => (typeof window !== 'undefined' ? new URLSearchParams(initialSearchRef.current) : null),
     []
@@ -477,18 +500,33 @@ export default function App() {
     if (tokenUrlRaw) return tokenUrlRaw;
     if (typeof window !== 'undefined' && chaveTokenSessao) {
       try {
-        return sessionStorage.getItem(chaveTokenSessao);
+        const emSessao = sessionStorage.getItem(chaveTokenSessao);
+        if (emSessao) return emSessao;
+        if (!isMotoboyUrlFlag) {
+          return localStorage.getItem(chaveTokenSessao);
+        }
       } catch {}
     }
     return null;
   })();
 
-  // Persiste token válido em sessionStorage antes de limpar ?token= da URL (permite F5 sem perder acesso)
+  // Persiste token válido e contexto da rota no dispositivo antes de limpar ?token= da URL
   useEffect(() => {
-    if (typeof window === 'undefined' || !tokenUrlRaw) return;
+    if (typeof window === 'undefined') return;
     try {
-      if (chaveTokenSessao) {
+      if (tokenUrlRaw && chaveTokenSessao) {
         sessionStorage.setItem(chaveTokenSessao, tokenUrlRaw);
+        if (!isMotoboyUrlFlag) {
+          safeLocalStorageSet(chaveTokenSessao, tokenUrlRaw);
+        }
+      }
+      if (!isMotoboyUrlFlag && (portalParamAtivo === 'master' || (painelParamAtivo && publicLojaSlugAtivo))) {
+        const paramsLimpos = new URLSearchParams();
+        if (portalParamAtivo) paramsLimpos.set('portal', portalParamAtivo);
+        if (publicLojaSlugAtivo) paramsLimpos.set('loja', publicLojaSlugAtivo);
+        if (painelParamAtivo) paramsLimpos.set('painel', painelParamAtivo);
+        const searchSalvo = `?${paramsLimpos.toString()}`;
+        safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
       if (urlAtual.searchParams.has('token')) {
@@ -497,7 +535,7 @@ export default function App() {
         window.history.replaceState({}, '', novaUrl || '/');
       }
     } catch {}
-  }, [tokenUrlRaw, chaveTokenSessao]);
+  }, [tokenUrlRaw, chaveTokenSessao, isMotoboyUrlFlag, portalParamAtivo, painelParamAtivo, publicLojaSlugAtivo]);
 
   // A. Cardápio Digital Público (Apenas ?loja=slug, sem painel, sem portal e sem token na URL)
   const isModoCliente = Boolean(publicLojaSlugAtivo && !painelParamAtivo && !portalParamAtivo && !tokenUrlRaw && !isMotoboyUrlFlag);
