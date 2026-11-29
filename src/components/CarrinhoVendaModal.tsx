@@ -134,7 +134,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     if (!buscaRapida.trim()) return [];
     const termo = buscaRapida.toLowerCase().trim();
     const matches = estoqueDisponivel.filter((p) =>
-      correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca, p.categoria)
+      correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca)
     );
 
     // Prioriza itens com estoque disponível (> 0 ou ilimitado)

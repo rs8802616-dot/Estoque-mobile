@@ -154,7 +154,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
       return lista.slice(0, 10);
     }
     const termo = buscaEstoqueModal.toLowerCase().trim();
-    return lista.filter((e) => correspondeBusca(termo, e.nome, e.codigo, e.codigo_barras, e.marca, e.categoria)).slice(0, 20);
+    return lista.filter((e) => correspondeBusca(termo, e.nome, e.codigo, e.codigo_barras, e.marca)).slice(0, 20);
   }, [buscaEstoqueModal, estoque]);
 
   // Refs de Câmera e Barcode Scanner

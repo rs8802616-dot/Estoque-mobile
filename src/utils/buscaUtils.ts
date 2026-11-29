@@ -28,3 +28,20 @@ export function correspondeBusca(termo: string, ...campos: unknown[]): boolean {
     (token) => palheiro.includes(token) || (token.length >= 2 && palheiroCompacto.includes(token))
   );
 }
+
+/**
+ * Pontua a relevância de um nome de produto para ordenação dos resultados:
+ * 3 = nome começa com o termo pesquisado
+ * 2 = alguma palavra do nome começa com o termo
+ * 1 = contém em outra posição / marca / código
+ */
+export function pontuarRelevanciaBusca(termo: string, nome: unknown): number {
+  const termoNorm = normalizarTextoBusca(termo);
+  if (!termoNorm) return 0;
+  const nomeNorm = normalizarTextoBusca(nome);
+  if (!nomeNorm) return 1;
+  if (nomeNorm.startsWith(termoNorm)) return 3;
+  const primeiroToken = termoNorm.split(' ')[0];
+  if (primeiroToken && nomeNorm.split(' ').some((w) => w.startsWith(primeiroToken))) return 2;
+  return 1;
+}

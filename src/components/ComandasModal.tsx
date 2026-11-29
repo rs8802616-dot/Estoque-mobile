@@ -135,7 +135,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const disponiveis = estoque.filter((p) => p.estoqueIlimitado || p.tipoCadastro === 'interno' || (p.quantidade || 0) > 0);
     if (!termo) return disponiveis.slice(0, 12);
     return disponiveis
-      .filter((p) => correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca, p.categoria))
+      .filter((p) => correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca))
       .slice(0, 20);
   }, [estoque, buscaProduto]);
 

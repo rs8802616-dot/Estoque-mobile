@@ -129,7 +129,7 @@ import {
   sanitizeUserForSession,
   revogarLockoutLoja,
 } from './utils/security';
-import { correspondeBusca } from './utils/buscaUtils';
+import { correspondeBusca, pontuarRelevanciaBusca } from './utils/buscaUtils';
 import {
   criarDetectorBipHardware,
   isCodigoBarrasNumerico,
@@ -9150,15 +9150,21 @@ export default function App() {
         p.nome,
         nomeResolvido,
         p.marca,
-        catRel?.marca,
-        p.categoria,
-        catRel?.categoria
+        catRel?.marca
       );
     if (!matchBusca) return false;
     if (filtroTipoProduto === 'interno') return p.tipoCadastro === 'interno';
     if (filtroTipoProduto === 'padrao') return p.tipoCadastro !== 'interno';
     return true;
   });
+
+  if (termoBusca) {
+    estoqueFiltrado.sort((a, b) => {
+      const scoreA = pontuarRelevanciaBusca(termoBusca, obterNomeProduto(a.codigo, a.nome));
+      const scoreB = pontuarRelevanciaBusca(termoBusca, obterNomeProduto(b.codigo, b.nome));
+      return scoreB - scoreA;
+    });
+  }
 
   const countInternos = estoque.filter((p) => p.tipoCadastro === 'interno').length;
   const countPadrao = estoque.filter((p) => p.tipoCadastro !== 'interno').length;

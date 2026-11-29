@@ -80,7 +80,7 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
       return false;
     }
     if (!termoBusca) return true;
-    return correspondeBusca(termoBusca, p.nome, p.codigo, p.codigo_barras, p.marca, p.categoria);
+    return correspondeBusca(termoBusca, p.nome, p.codigo, p.codigo_barras, p.marca);
   });
 
   const copiasPorCodigo = new Map<string, number>();
