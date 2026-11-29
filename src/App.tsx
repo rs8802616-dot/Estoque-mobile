@@ -469,6 +469,14 @@ export default function App() {
           if (salvo && salvo.startsWith('?')) {
             return salvo;
           }
+          const perfilSalvo = localStorage.getItem('perfilAtivoTipo');
+          const lojaSalva = localStorage.getItem('supermercadoAtualId');
+          if (perfilSalvo === 'dona_app') {
+            return '?portal=master';
+          }
+          if ((perfilSalvo === 'admin_loja' || perfilSalvo === 'caixa') && lojaSalva) {
+            return `?loja=${encodeURIComponent(lojaSalva)}&painel=admin`;
+          }
         } catch {}
       }
       return rawSearch;
@@ -3975,6 +3983,14 @@ export default function App() {
 
     setPerfilAtivo(sessao.tipo);
     safeLocalStorageSet('perfilAtivoTipo', sessao.tipo);
+    if (sessao.tipo === 'dona_app') {
+      safeLocalStorageSet('ultimo_acesso_autorizado_v1', '?portal=master');
+    } else if (sessao.lojaId) {
+      safeLocalStorageSet(
+        'ultimo_acesso_autorizado_v1',
+        `?loja=${encodeURIComponent(sessao.lojaId)}&painel=${encodeURIComponent(painelParamAtivo || 'admin')}`
+      );
+    }
 
     setModalSupermercadoVisivel(false);
     setModalCredenciaisDonoVisivel(false);
@@ -11636,6 +11652,9 @@ export default function App() {
                           nfceAutoPadrao={Boolean(lojaAtualObj?.configFiscal?.emitirAutomaticoNoPdv)}
                           nfceAmbiente={lojaAtualObj?.configFiscal?.ambiente || 'homologacao'}
                           onEnviarParaComanda={handleEnviarCarrinhoParaComanda}
+                          chavePix={configDelivery?.chavePix}
+                          nomeLoja={nomeSupermercadoAtivo}
+                          cidadeLoja={lojaAtualObj?.cidade || ''}
                         />
                       ) : abaAtiva === 'comandas' ? (
                         <ComandasPanel
@@ -11649,6 +11668,7 @@ export default function App() {
                           onFecharComandaComVenda={handleFecharComandaComVenda}
                           onCancelarComanda={handleCancelarComandaLocal}
                           obterFotoProduto={obterFotoProduto}
+                          chavePix={configDelivery?.chavePix}
                           modoLateral
                           onExpandir={() => setModalComandasVisivel(true)}
                           comandaSelecionadaId={comandaLateralSelecionadaId}
@@ -15963,6 +15983,9 @@ export default function App() {
         obterFotoProduto={obterFotoProduto}
         onAbrirLeitorCameraContinuo={abrirLeitorCarrinho}
         ultimoItemBipadoToast={ultimoItemBipadoToast}
+        chavePix={configDelivery?.chavePix}
+        nomeLoja={nomeSupermercadoAtivo}
+        cidadeLoja={lojaAtualObj?.cidade || ''}
       />
 
       {/* CENTRAL ÚNICA DE RELATÓRIOS & DESEMPENHO (VENDAS, LUCRO REAL, ESTOQUE & DELIVERY) */}
@@ -16113,6 +16136,7 @@ export default function App() {
         onFecharComandaComVenda={handleFecharComandaComVenda}
         onCancelarComanda={handleCancelarComandaLocal}
         obterFotoProduto={obterFotoProduto}
+        chavePix={configDelivery?.chavePix}
       />
 
       {/* MODAL DE IMPRESSÃO DE ETIQUETAS DE PRATELEIRA */}

@@ -295,14 +295,33 @@ export default async function handler(req, res) {
         });
       }
 
-      const encontrados = await consultarColecaoPorCampoAdmin(
+      let encontrados = await consultarColecaoPorCampoAdmin(
         projectId,
         accessToken,
         'pedidos_delivery',
         'motoboyToken',
         motoboyToken
       );
-      const pedido = encontrados[0] || null;
+      if (!encontrados.length && /^\d+$/.test(numeroPedido)) {
+        encontrados = await consultarColecaoPorCampoAdmin(
+          projectId,
+          accessToken,
+          'pedidos_delivery',
+          'numeroPedido',
+          Number(numeroPedido)
+        );
+      }
+      if (!encontrados.length) {
+        encontrados = await consultarColecaoPorCampoAdmin(
+          projectId,
+          accessToken,
+          'pedidos_delivery',
+          'numeroPedido',
+          numeroPedido
+        );
+      }
+      const pedido =
+        encontrados.find((p) => String(p.numeroPedido) === numeroPedido) || encontrados[0] || null;
       if (
         !pedido ||
         String(pedido.numeroPedido) !== numeroPedido ||

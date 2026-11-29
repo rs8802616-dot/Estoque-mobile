@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { mascaraCpfCnpj } from '../lib/mascaras';
 import { ItemCarrinho, ClienteDevedor } from '../types';
+import { PixQrCodeBox } from './PixQrCodeBox';
 
 type FormaPagamentoPdv = 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
 
@@ -25,6 +26,9 @@ interface CaixaPdvLateralPanelProps {
   nfceAutoPadrao?: boolean;
   nfceAmbiente?: 'homologacao' | 'producao';
   onEnviarParaComanda?: () => void;
+  chavePix?: string;
+  nomeLoja?: string;
+  cidadeLoja?: string;
 }
 
 const FORMAS_PAGAMENTO: { id: FormaPagamentoPdv; label: string; icon: string }[] = [
@@ -52,6 +56,9 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   nfceAutoPadrao = false,
   nfceAmbiente = 'homologacao',
   onEnviarParaComanda,
+  chavePix,
+  nomeLoja,
+  cidadeLoja,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoPdv>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -713,6 +720,15 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
         )}
 
         {/* OPÇÃO DE EMISSÃO FISCAL (NFC-E FOCUS NFE) */}
+        {formaPagamento === 'pix' && carrinho.length > 0 && (
+          <PixQrCodeBox
+            chavePix={chavePix}
+            nomeLoja={nomeLoja}
+            cidadeLoja={cidadeLoja}
+            valor={totalVenda}
+            compacto
+          />
+        )}
         {nfceHabilitada && carrinho.length > 0 && (
           <div
             style={{

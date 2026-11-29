@@ -5,6 +5,7 @@ import { ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado 
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
+import { PixQrCodeBox } from './PixQrCodeBox';
 
 type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
 
@@ -31,6 +32,7 @@ export interface ComandasPanelProps {
   onChangeVisaoLateral?: (visao: 'lista' | 'detalhe') => void;
   onAbrirLeitorCamera?: () => void;
   voltarInternoRef?: React.MutableRefObject<(() => boolean) | null>;
+  chavePix?: string;
 }
 
 interface ComandasModalProps extends Omit<ComandasPanelProps, 'modoLateral' | 'onExpandir'> {
@@ -56,6 +58,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   onFecharComandaComVenda,
   onCancelarComanda,
   obterFotoProduto,
+  chavePix,
   modoLateral = false,
   onExpandir,
   comandaSelecionadaId: comandaSelecionadaIdProp,
@@ -1070,6 +1073,16 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                             style={{ flex: '1 1 110px', padding: '7px 9px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: 700 }}
                           />
                         </div>
+                      )}
+
+                      {formaPagamento === 'pix' && (
+                        <PixQrCodeBox
+                          chavePix={chavePix}
+                          nomeLoja={loja?.nome}
+                          cidadeLoja={loja?.cidade}
+                          valor={saldoRestante}
+                          compacto
+                        />
                       )}
 
                       {loja?.configFiscal?.habilitado && (

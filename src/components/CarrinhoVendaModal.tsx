@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
+import { PixQrCodeBox } from './PixQrCodeBox';
 import { ItemCarrinho, ClienteDevedor, ItemEstoque } from '../types';
 import { processarCodigoBarraBalanca, localizarMelhorLoteEstoque } from '../lib/balancaUtils';
 import { tocarBeepCaixa, tocarSomAlerta } from '../lib/soundUtils';
@@ -54,6 +55,9 @@ interface CarrinhoVendaModalProps {
   abrirComCameraAberta?: boolean;
   onAbrirLeitorCameraContinuo?: () => void;
   ultimoItemBipadoToast?: string;
+  chavePix?: string;
+  nomeLoja?: string;
+  cidadeLoja?: string;
 }
 
 export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
@@ -74,6 +78,9 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   obterFotoProduto,
   abrirComCameraAberta = false,
   ultimoItemBipadoToast,
+  chavePix,
+  nomeLoja,
+  cidadeLoja,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -1329,6 +1336,16 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                   <option value="fiado">📝 Compra em Fiado (Caderneta de Cliente)</option>
                 </select>
               </div>
+
+              {formaPagamento === 'pix' && (
+                <PixQrCodeBox
+                  chavePix={chavePix}
+                  nomeLoja={nomeLoja}
+                  cidadeLoja={cidadeLoja}
+                  valor={totalGeral}
+                  compacto
+                />
+              )}
 
               {formaPagamento === 'fiado' && (
                 <div

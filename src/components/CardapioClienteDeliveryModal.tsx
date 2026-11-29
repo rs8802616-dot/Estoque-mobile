@@ -539,30 +539,27 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   }, [estoqueAgrupado, busca, categoriaSelecionada]);
 
   // Carregamento progressivo sob demanda na rolagem (Lazy Load na vitrine do cliente)
-  const [limiteVisivelCliente, setLimiteVisivelCliente] = useState<number>(24);
+  const [limiteVisivelCliente, setLimiteVisivelCliente] = useState<number>(48);
   const sentinelaScrollClienteRef = useRef<HTMLDivElement | null>(null);
 
-  // Reseta para 24 itens ao pesquisar ou trocar de categoria
+  // Reseta para 48 itens ao pesquisar ou trocar de categoria
   useEffect(() => {
-    setLimiteVisivelCliente(24);
+    setLimiteVisivelCliente(48);
   }, [busca, categoriaSelecionada]);
 
   // Observer para carregar mais itens conforme o cliente rola para baixo
   useEffect(() => {
     const sentinela = sentinelaScrollClienteRef.current;
-    if (!sentinela) return;
+    if (!sentinela || limiteVisivelCliente >= produtosDisponiveis.length) return;
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting) {
-          setLimiteVisivelCliente((prev) => {
-            if (prev < produtosDisponiveis.length) {
-              return Math.min(prev + 24, produtosDisponiveis.length);
-            }
-            return prev;
-          });
+        if (entries.some((e) => e.isIntersecting)) {
+          setLimiteVisivelCliente((prev) =>
+            prev < produtosDisponiveis.length ? Math.min(prev + 48, produtosDisponiveis.length) : prev
+          );
         }
       },
-      { rootMargin: '350px' }
+      { rootMargin: '600px', threshold: 0 }
     );
     observer.observe(sentinela);
     return () => observer.disconnect();
@@ -1360,17 +1357,31 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   })
                 )}
 
-                {/* Sentinela de carregamento sob demanda na rolagem do cliente */}
+                {/* Sentinela + botões manuais de carregamento para nunca travar no scroll */}
                 {limiteVisivelCliente < totalItensCliente && (
                   <div
                     ref={sentinelaScrollClienteRef}
-                    className="col-span-full py-4 flex items-center justify-center gap-2 text-xs font-bold text-stone-500"
+                    className="col-span-full py-4 flex flex-col sm:flex-row items-center justify-center gap-2 text-xs font-bold text-stone-600"
                   >
-                    <span className="w-4 h-4 border-2 border-stone-300 border-t-emerald-600 rounded-full animate-spin inline-block" />
-                    Carregando mais produtos... ({Math.min(limiteVisivelCliente, totalItensCliente)} de {totalItensCliente})
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLimiteVisivelCliente((prev) => Math.min(prev + 48, totalItensCliente))
+                      }
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-xs cursor-pointer transition"
+                    >
+                      Carregar mais produtos ({Math.min(limiteVisivelCliente, totalItensCliente)} de {totalItensCliente})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLimiteVisivelCliente(totalItensCliente)}
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-100 text-stone-700 border border-stone-300 font-bold text-xs cursor-pointer transition"
+                    >
+                      Mostrar todos ({totalItensCliente})
+                    </button>
                   </div>
                 )}
-                {limiteVisivelCliente >= totalItensCliente && totalItensCliente > 24 && (
+                {limiteVisivelCliente >= totalItensCliente && totalItensCliente > 48 && (
                   <div className="col-span-full py-3 text-center text-xs font-semibold text-stone-400">
                     ✓ Todos os {totalItensCliente} produtos foram carregados
                   </div>
