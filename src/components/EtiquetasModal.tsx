@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { correspondeBusca } from '../utils/buscaUtils';
 import {
   LayoutGrid,
   ListPlus,
@@ -79,11 +80,7 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
       return false;
     }
     if (!termoBusca) return true;
-    return (
-      String(p.nome || '').toLowerCase().includes(termoBusca) ||
-      String(p.codigo || '').toLowerCase().includes(termoBusca) ||
-      String(p.codigo_barras || '').toLowerCase().includes(termoBusca)
-    );
+    return correspondeBusca(termoBusca, p.nome, p.codigo, p.codigo_barras, p.marca, p.categoria);
   });
 
   const copiasPorCodigo = new Map<string, number>();

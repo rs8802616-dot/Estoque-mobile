@@ -11,6 +11,7 @@ import {
 import { tocarBeepCaixa } from '../lib/soundUtils';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { processarCodigoBarraBalanca } from '../lib/balancaUtils';
+import { correspondeBusca } from '../utils/buscaUtils';
 import {
   ClienteDevedor,
   CompraFiado,
@@ -153,14 +154,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
       return lista.slice(0, 10);
     }
     const termo = buscaEstoqueModal.toLowerCase().trim();
-    return lista.filter((e) => {
-      return (
-        e.nome.toLowerCase().includes(termo) ||
-        e.codigo.toLowerCase().includes(termo) ||
-        (e.codigo_barras && e.codigo_barras.toLowerCase().includes(termo)) ||
-        (e.marca && e.marca.toLowerCase().includes(termo))
-      );
-    }).slice(0, 20);
+    return lista.filter((e) => correspondeBusca(termo, e.nome, e.codigo, e.codigo_barras, e.marca, e.categoria)).slice(0, 20);
   }, [buscaEstoqueModal, estoque]);
 
   // Refs de Câmera e Barcode Scanner

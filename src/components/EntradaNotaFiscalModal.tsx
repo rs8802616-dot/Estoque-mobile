@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { correspondeBusca } from '../utils/buscaUtils';
 import { ItemEstoque, Supermercado } from '../types';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
@@ -1173,7 +1174,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
             {buscaProdAvulso.trim().length >= 2 && (
               <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '6px', maxHeight: '120px', overflowY: 'auto', padding: '4px' }}>
                 {estoque
-                  .filter((p) => p.nome.toLowerCase().includes(buscaProdAvulso.toLowerCase()) || p.codigo.includes(buscaProdAvulso))
+                  .filter((p) => correspondeBusca(buscaProdAvulso, p.nome, p.codigo, p.codigo_barras))
                   .slice(0, 5)
                   .map((p, idx) => (
                     <div

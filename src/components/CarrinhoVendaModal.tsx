@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { correspondeBusca } from '../utils/buscaUtils';
 import { ItemCarrinho, ClienteDevedor, ItemEstoque } from '../types';
 import { processarCodigoBarraBalanca, localizarMelhorLoteEstoque } from '../lib/balancaUtils';
 import { tocarBeepCaixa, tocarSomAlerta } from '../lib/soundUtils';
@@ -132,15 +133,9 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   const produtosFiltrados = useMemo(() => {
     if (!buscaRapida.trim()) return [];
     const termo = buscaRapida.toLowerCase().trim();
-    const matches = estoqueDisponivel.filter((p) => {
-      return (
-        p.nome.toLowerCase().includes(termo) ||
-        p.codigo.toLowerCase().includes(termo) ||
-        (p.codigo_barras && p.codigo_barras.toLowerCase().includes(termo)) ||
-        (p.marca && p.marca.toLowerCase().includes(termo)) ||
-        (p.categoria && p.categoria.toLowerCase().includes(termo))
-      );
-    });
+    const matches = estoqueDisponivel.filter((p) =>
+      correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca, p.categoria)
+    );
 
     // Prioriza itens com estoque disponível (> 0 ou ilimitado)
     matches.sort((a, b) => {

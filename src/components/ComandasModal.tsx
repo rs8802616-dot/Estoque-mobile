@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { correspondeBusca } from '../utils/buscaUtils';
 import { ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
@@ -120,14 +121,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const termo = buscaComanda.trim().toLowerCase();
     return comandas
       .filter((c) => c.status === filtroStatus)
-      .filter((c) => {
-        if (!termo) return true;
-        return (
-          c.nomeCliente.toLowerCase().includes(termo) ||
-          (c.mesaOuReferencia || '').toLowerCase().includes(termo) ||
-          String(c.numeroComanda).includes(termo)
-        );
-      });
+      .filter((c) => correspondeBusca(termo, c.nomeCliente, c.mesaOuReferencia, c.numeroComanda));
   }, [comandas, filtroStatus, buscaComanda]);
 
   const comandaAtiva = useMemo(() => {
@@ -141,12 +135,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const disponiveis = estoque.filter((p) => p.estoqueIlimitado || p.tipoCadastro === 'interno' || (p.quantidade || 0) > 0);
     if (!termo) return disponiveis.slice(0, 12);
     return disponiveis
-      .filter(
-        (p) =>
-          (p.nome || '').toLowerCase().includes(termo) ||
-          (p.codigo || '').toLowerCase().includes(termo) ||
-          (p.marca || '').toLowerCase().includes(termo)
-      )
+      .filter((p) => correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca, p.categoria))
       .slice(0, 20);
   }, [estoque, buscaProduto]);
 

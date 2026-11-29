@@ -129,6 +129,7 @@ import {
   sanitizeUserForSession,
   revogarLockoutLoja,
 } from './utils/security';
+import { correspondeBusca } from './utils/buscaUtils';
 import {
   criarDetectorBipHardware,
   isCodigoBarrasNumerico,
@@ -9142,13 +9143,17 @@ export default function App() {
     const catRel = codLimpo ? mapaCatalogoPorCodigo.get(codLimpo) : undefined;
     const matchBusca =
       !termoBusca ||
-      p.codigo.toLowerCase().includes(termoBusca) ||
-      p.nome.toLowerCase().includes(termoBusca) ||
-      nomeResolvido.toLowerCase().includes(termoBusca) ||
-      (p.marca && p.marca.toLowerCase().includes(termoBusca)) ||
-      (catRel?.marca && catRel.marca.toLowerCase().includes(termoBusca)) ||
-      (p.categoria && p.categoria.toLowerCase().includes(termoBusca)) ||
-      (catRel?.categoria && catRel.categoria.toLowerCase().includes(termoBusca));
+      correspondeBusca(
+        termoBusca,
+        p.codigo,
+        p.codigo_barras,
+        p.nome,
+        nomeResolvido,
+        p.marca,
+        catRel?.marca,
+        p.categoria,
+        catRel?.categoria
+      );
     if (!matchBusca) return false;
     if (filtroTipoProduto === 'interno') return p.tipoCadastro === 'interno';
     if (filtroTipoProduto === 'padrao') return p.tipoCadastro !== 'interno';
@@ -11862,7 +11867,7 @@ export default function App() {
                 const hojeStr = obterDataLocalISO();
 
                 let lista = estoque.filter((p) => {
-                  const matchBusca = p.codigo.toLowerCase().includes(t) || p.nome.toLowerCase().includes(t);
+                  const matchBusca = correspondeBusca(t, p.codigo, p.codigo_barras, p.nome, p.marca, p.categoria);
                   if (!matchBusca) return false;
 
                   if (filtroStatusEstoque === 'vencidos') {
@@ -13677,23 +13682,12 @@ export default function App() {
 
                   const catalogoFiltrado = catalogoGlobal.filter((c) => {
                     if (filtroMasterOrigem === 'estoque') return false;
-                    if (!termo) return true;
-                    return (
-                      c.codigo.toLowerCase().includes(termo) ||
-                      (c.nome && c.nome.toLowerCase().includes(termo)) ||
-                      (c.marca && c.marca.toLowerCase().includes(termo)) ||
-                      (c.categoria && c.categoria.toLowerCase().includes(termo))
-                    );
+                    return correspondeBusca(termo, c.codigo, c.nome, c.marca, c.categoria);
                   });
 
                   const estoqueFiltrado = estoque.filter((p) => {
                     if (filtroMasterOrigem === 'catalogo') return false;
-                    if (!termo) return true;
-                    return (
-                      p.codigo.toLowerCase().includes(termo) ||
-                      p.nome.toLowerCase().includes(termo) ||
-                      (p.lote && p.lote.toLowerCase().includes(termo))
-                    );
+                    return correspondeBusca(termo, p.codigo, p.codigo_barras, p.nome, p.lote, p.marca, p.categoria);
                   });
 
                   let listaFinalMaster: (

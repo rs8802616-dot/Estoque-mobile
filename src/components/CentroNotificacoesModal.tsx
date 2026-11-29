@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { correspondeBusca } from '../utils/buscaUtils';
 import {
   Bell,
   Package,
@@ -127,7 +128,7 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
 
   const termoBusca = busca.trim().toLowerCase();
   const produtosBaixosFiltrados = produtosEstoqueBaixo.filter((p) => {
-    const matchBusca = p.nome.toLowerCase().includes(termoBusca) || p.codigo.toLowerCase().includes(termoBusca);
+    const matchBusca = correspondeBusca(termoBusca, p.nome, p.codigo);
     if (!matchBusca) return false;
 
     if (filtroStatus === 'zerados') return p.qtdTotal <= 0;
