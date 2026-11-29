@@ -866,12 +866,12 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 flex flex-col bg-slate-50 p-0 overflow-hidden"
+      className="fixed inset-0 flex flex-col bg-[#dce3ed] p-0 overflow-hidden"
       style={{ zIndex: 99999 }}
     >
       <div className="w-full h-full flex flex-col overflow-hidden text-slate-800">
         {/* CABEÇALHO UNIFICADO */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <header className="bg-slate-100 border-b border-slate-300/80 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center shadow-xs text-white shrink-0">
               <Bike className="w-5 h-5" />
@@ -1167,7 +1167,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
         </div>
 
         {/* ÁREA PRINCIPAL DE PEDIDOS */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-slate-50">
+        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#dce3ed]">
           <div className="w-full space-y-3">
             {toastNfce && (
               <div className="p-2.5 bg-cyan-50 border border-cyan-200 text-cyan-800 rounded-xl text-xs font-bold flex items-center gap-2 shadow-2xs">
