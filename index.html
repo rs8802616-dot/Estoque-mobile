@@ -3,19 +3,44 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0284c7" />
+    <meta name="theme-color" content="#08193a" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Estoque Mobile" />
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" type="image/png" href="/icons/icon-192.png" />
-    <link rel="apple-touch-icon" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>Estoque Mobile - Multi-Supermercado</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   </head>
   <body>
+    <div
+      id="app-splash-entrada"
+      onclick="this.style.opacity='0';setTimeout(()=>this.remove(),350)"
+      style="position:fixed;inset:0;z-index:2147483647;background:#08193a url('/splash-entrada.jpg') center/cover no-repeat;display:flex;align-items:flex-end;justify-content:center;padding-bottom:36px;transition:opacity 0.45s ease;cursor:pointer;"
+    >
+      <div style="background:rgba(8,25,58,0.72);backdrop-filter:blur(6px);color:#fff;padding:8px 18px;border-radius:999px;font-family:Inter,sans-serif;font-size:13px;font-weight:700;letter-spacing:0.02em;border:1px solid rgba(255,255,255,0.2);">
+        Carregando sistema...
+      </div>
+    </div>
     <div id="root"></div>
+    <script>
+      (function () {
+        function fecharSplash() {
+          var el = document.getElementById('app-splash-entrada');
+          if (!el) return;
+          el.style.opacity = '0';
+          setTimeout(function () {
+            if (el && el.parentNode) el.parentNode.removeChild(el);
+          }, 450);
+        }
+        window.addEventListener('load', function () {
+          setTimeout(fecharSplash, 1200);
+        });
+        setTimeout(fecharSplash, 3200);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ('serviceWorker' in navigator) {
