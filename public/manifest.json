@@ -6,19 +6,17 @@
     {
       "src": "/icons/icon-192.png",
       "type": "image/png",
-      "sizes": "192x192",
-      "purpose": "any maskable"
+      "sizes": "192x192"
     },
     {
       "src": "/icons/icon-512.png",
       "type": "image/png",
-      "sizes": "512x512",
-      "purpose": "any maskable"
+      "sizes": "512x512"
     }
   ],
   "start_url": "/",
-  "background_color": "#08193a",
-  "theme_color": "#08193a",
+  "background_color": "#f1f5f9",
+  "theme_color": "#0284c7",
   "display": "standalone",
   "orientation": "any"
 }

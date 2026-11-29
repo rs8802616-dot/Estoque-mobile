@@ -678,16 +678,14 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         overflowY: 'auto',
       }}
     >
-      {/* BACKGROUND DECORATIVO COM IMAGEM DE ENTRADA */}
+      {/* BACKGROUND DECORATIVO INTERNO 100% OPACO */}
       <div
         style={{
           position: 'absolute',
           inset: 0,
-          backgroundImage: isMasterMode
-            ? 'radial-gradient(circle at 50% 20%, rgba(217, 119, 6, 0.22) 0%, rgba(3, 5, 8, 0.88) 75%), url("/splash-entrada.jpg")'
-            : 'linear-gradient(180deg, rgba(8, 25, 58, 0.62) 0%, rgba(9, 13, 22, 0.82) 100%), url("/splash-entrada.jpg")',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
+          background: isMasterMode
+            ? 'radial-gradient(circle at 50% 20%, rgba(217, 119, 6, 0.18) 0%, #030508 75%)'
+            : 'radial-gradient(circle at 50% 20%, #1e293b 0%, #090d16 80%)',
           pointerEvents: 'none',
         }}
       />
@@ -737,17 +735,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
               boxShadow: '0 10px 20px rgba(0,0,0,0.2)',
             }}
           >
-            {isMasterMode ? (
-              '👑'
-            ) : lojaComSenhaRevogada ? (
-              '🔑'
-            ) : (
-              <img
-                src="/icons/icon-192.png"
-                alt="Capa do Aplicativo"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '18px' }}
-              />
-            )}
+            {isMasterMode ? '👑' : lojaComSenhaRevogada ? '🔑' : '🏪'}
           </div>
           <h2 style={{ fontSize: '1.45rem', fontWeight: 900, margin: 0, letterSpacing: '-0.02em' }}>
             {isMasterMode
