@@ -64,7 +64,13 @@ interface GestaoDeliveryModalProps {
   pedidos: PedidoDelivery[];
   configDelivery: ConfiguracaoDelivery;
   onSalvarConfig: (novaConfig: ConfiguracaoDelivery) => void;
-  onAtualizarStatusPedido: (pedidoId: string, novoStatus: StatusPedidoDelivery, motivo?: string) => void;
+  onAtualizarStatusPedido: (
+    pedidoId: string,
+    novoStatus: StatusPedidoDelivery,
+    motivo?: string,
+    pedidoOverride?: PedidoDelivery
+  ) => void;
+  onAtualizarPedido?: (pedidoAtualizado: PedidoDelivery) => void;
   onRemoverItemPedido?: (pedidoId: string, indiceItem: number, motivo?: string) => void;
   onConfirmarEntregaPin: (
     pedidoId: string,
@@ -189,6 +195,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   configDelivery: configDeliveryProp,
   onSalvarConfig,
   onAtualizarStatusPedido,
+  onAtualizarPedido,
   onRemoverItemPedido,
   onConfirmarEntregaPin,
   onAbrirCardapioCliente,
@@ -415,32 +422,53 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     return 'mto_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
   };
 
-  const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
-    if (pedido.motoboyToken && (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())) {
-      const expiraExistente = pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
-      await registrarTokenMotoboyServidor(pedido, pedido.motoboyToken, expiraExistente);
-      if (typeof window !== 'undefined') {
-        try {
-          localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
-        } catch {}
-      }
-      return pedido.motoboyToken;
+  const registrarTokenComRetry = async (
+    pedido: PedidoDelivery,
+    token: string,
+    expiraEm: number
+  ): Promise<boolean> => {
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      try {
+        const res = await registrarTokenMotoboyServidor(pedido, token, expiraEm);
+        if (res?.ok) return true;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 600 * tentativa));
     }
-    const token = gerarTokenSeguroLocal();
-    const expiraEm = Date.now() + 12 * 60 * 60 * 1000;
+    return false;
+  };
+
+  const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
+    const tokenExistente =
+      pedido.motoboyToken &&
+      (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())
+        ? pedido.motoboyToken
+        : null;
+
+    const token = tokenExistente || gerarTokenSeguroLocal();
+    const expiraEm =
+      (tokenExistente ? pedido.motoboyTokenExpiraEm : null) ||
+      Date.now() + 12 * 60 * 60 * 1000;
+
     const pedidoComToken: PedidoDelivery = {
       ...pedido,
       motoboyToken: token,
       motoboyTokenExpiraEm: expiraEm,
     };
+
+    // 1) Garante registro no índice do servidor antes de publicar/copiar o link
+    await registrarTokenComRetry(pedidoComToken, token, expiraEm);
+
+    // 2) Propaga para o estado do App (evita que "Despachar" sobrescreva com outro token)
     setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
+    onAtualizarPedido?.(pedidoComToken);
+
+    // 3) Persiste sempre no Firestore e cache local (auto-cura caso o documento tenha perdido o token)
     try {
       await salvarPedidoDeliveryFirestore(pedidoComToken);
     } catch {}
-    await registrarTokenMotoboyServidor(pedidoComToken, token, expiraEm);
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedidoComToken));
+        localStorage.setItem(`motoboy_pedido_${pedidoComToken.numeroPedido}`, JSON.stringify(pedidoComToken));
       } catch {}
     }
     return token;
@@ -816,7 +844,9 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     onClick={() =>
                       onAtualizarStatusPedido(
                         order.id,
-                        isRetiradaOuMesa ? 'entregue' : 'saiu_para_entrega'
+                        isRetiradaOuMesa ? 'entregue' : 'saiu_para_entrega',
+                        undefined,
+                        order
                       )
                     }
                     className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer active:scale-[0.99]"

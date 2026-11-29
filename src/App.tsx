@@ -662,63 +662,83 @@ export default function App() {
     buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam)
       .then(async (resSrv) => {
         if (!ativo) return;
-        if (!resSrv.fallbackLocal) {
-          if (resSrv.sucesso && resSrv.pedido) {
-            setPedidoMotoboyRemoto(resSrv.pedido);
-            setMotoboyErroServidor(null);
-            if (resSrv.loja) {
-              setLojaMotoboyRemota(resSrv.loja as Supermercado);
-            }
-            try {
-              localStorage.setItem(
-                `motoboy_pedido_${resSrv.pedido.numeroPedido}`,
-                JSON.stringify(resSrv.pedido)
-              );
-            } catch {}
-          } else {
-            let pedidoLocalValido: PedidoDelivery | null = null;
-            if (!resSrv.expirado && !resSrv.cancelado) {
-              try {
-                const rawLocal = localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`);
-                if (rawLocal) {
-                  const parsed = JSON.parse(rawLocal) as PedidoDelivery;
-                  if (
-                    parsed &&
-                    parsed.motoboyToken === motoboyTokenParam &&
-                    (!parsed.motoboyTokenExpiraEm || parsed.motoboyTokenExpiraEm > Date.now())
-                  ) {
-                    pedidoLocalValido = parsed;
-                  }
-                }
-              } catch {}
-            }
-            if (pedidoLocalValido) {
-              setPedidoMotoboyRemoto(pedidoLocalValido);
-              setMotoboyErroServidor(null);
-            } else {
-              setPedidoMotoboyRemoto(null);
-              setMotoboyErroServidor({
-                expirado: resSrv.expirado,
-                cancelado: resSrv.cancelado,
-                erro: resSrv.erro,
-              });
-              try {
-                localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
-              } catch {}
-            }
+        if (resSrv.sucesso && resSrv.pedido) {
+          setPedidoMotoboyRemoto(resSrv.pedido);
+          setMotoboyErroServidor(null);
+          if (resSrv.loja) {
+            setLojaMotoboyRemota(resSrv.loja as Supermercado);
           }
+          try {
+            localStorage.setItem(
+              `motoboy_pedido_${resSrv.pedido.numeroPedido}`,
+              JSON.stringify(resSrv.pedido)
+            );
+          } catch {}
           return;
         }
 
-        const ped = await buscarPedidoDeliveryPorTokenFirestore(motoboyPedidoParam, motoboyTokenParam);
-        if (ativo && ped) {
-          setPedidoMotoboyRemoto(ped);
+        if (resSrv.expirado || resSrv.cancelado) {
+          setPedidoMotoboyRemoto(null);
+          setMotoboyErroServidor({
+            expirado: resSrv.expirado,
+            cancelado: resSrv.cancelado,
+            erro: resSrv.erro,
+          });
           try {
-            localStorage.setItem(`motoboy_pedido_${ped.numeroPedido}`, JSON.stringify(ped));
+            localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
           } catch {}
+          return;
+        }
+
+        try {
+          const rawLocal = localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`);
+          if (rawLocal) {
+            const parsed = JSON.parse(rawLocal) as PedidoDelivery;
+            if (
+              parsed &&
+              parsed.motoboyToken === motoboyTokenParam &&
+              (!parsed.motoboyTokenExpiraEm || parsed.motoboyTokenExpiraEm > Date.now())
+            ) {
+              setPedidoMotoboyRemoto(parsed);
+              setMotoboyErroServidor(null);
+              return;
+            }
+          }
+        } catch {}
+
+        try {
+          const ped = await buscarPedidoDeliveryPorTokenFirestore(motoboyPedidoParam, motoboyTokenParam);
+          if (!ativo) return;
+          if (ped) {
+            setPedidoMotoboyRemoto(ped);
+            setMotoboyErroServidor(null);
+            try {
+              localStorage.setItem(`motoboy_pedido_${ped.numeroPedido}`, JSON.stringify(ped));
+            } catch {}
+            return;
+          }
+        } catch {}
+
+        setPedidoMotoboyRemoto(null);
+        setMotoboyErroServidor({
+          erro: resSrv.erro || 'Link de entrega não encontrado.',
+        });
+      })
+      .catch(async () => {
+        if (!ativo) return;
+        try {
+          const ped = await buscarPedidoDeliveryPorTokenFirestore(motoboyPedidoParam, motoboyTokenParam);
+          if (ativo && ped) {
+            setPedidoMotoboyRemoto(ped);
+            setMotoboyErroServidor(null);
+            return;
+          }
+        } catch {}
+        if (ativo) {
+          setPedidoMotoboyRemoto(null);
+          setMotoboyErroServidor({ erro: 'Falha de conexão ao validar o link. Tente novamente.' });
         }
       })
-      .catch(() => {})
       .finally(() => {
         if (ativo) setBuscandoPedidoMotoboy(false);
       });
@@ -8794,11 +8814,29 @@ export default function App() {
       } catch {}
     }
 
+    const tokenEmCache = (() => {
+      try {
+        const raw = localStorage.getItem(`motoboy_pedido_${pedidoAlvo.numeroPedido}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as PedidoDelivery;
+          if (
+            parsed?.motoboyToken &&
+            (!parsed.motoboyTokenExpiraEm || parsed.motoboyTokenExpiraEm > Date.now())
+          ) {
+            return parsed;
+          }
+        }
+      } catch {}
+      return null;
+    })();
+
     const motoboyTokenGerado =
       pedidoAlvo.motoboyToken ||
+      tokenEmCache?.motoboyToken ||
       (novoStatus === 'saiu_para_entrega' ? gerarTokenMotoboySeguro() : undefined);
     const motoboyTokenExpiraEm =
       pedidoAlvo.motoboyTokenExpiraEm ||
+      tokenEmCache?.motoboyTokenExpiraEm ||
       (novoStatus === 'saiu_para_entrega' ? Date.now() + 12 * 60 * 60 * 1000 : undefined);
 
     const pedidoAtualizadoParaSync: PedidoDelivery = {
@@ -8827,11 +8865,20 @@ export default function App() {
     }
     salvarPedidoDeliveryFirestore(pedidoAtualizadoParaSync);
     if (motoboyTokenGerado) {
-      void registrarTokenMotoboyServidor(
-        pedidoAtualizadoParaSync,
-        motoboyTokenGerado,
-        motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000
-      );
+      const expiraToken = motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
+      void (async () => {
+        for (let tentativa = 1; tentativa <= 3; tentativa++) {
+          try {
+            const res = await registrarTokenMotoboyServidor(
+              pedidoAtualizadoParaSync,
+              motoboyTokenGerado,
+              expiraToken
+            );
+            if (res?.ok) return;
+          } catch {}
+          await new Promise((r) => setTimeout(r, 700 * tentativa));
+        }
+      })();
     }
     notificarSincronizacao();
     if (novoStatus === 'entregue') {
@@ -8839,6 +8886,19 @@ export default function App() {
     }
   };
   handleAtualizarStatusPedidoDeliveryRef.current = handleAtualizarStatusPedidoDelivery;
+
+  const handleAtualizarPedidoLocal = (pedidoAtualizado: PedidoDelivery) => {
+    const storeId = pedidoAtualizado.lojaId || supermercadoAtual || 'loja_matriz_01';
+    const lista = pedidosDelivery.some((p) => p.id === pedidoAtualizado.id)
+      ? pedidosDelivery.map((p) => (p.id === pedidoAtualizado.id ? pedidoAtualizado : p))
+      : [pedidoAtualizado, ...pedidosDelivery];
+    setPedidosDelivery(lista);
+    safeLocalStorageSet(`pedidos_delivery_${storeId}`, JSON.stringify(lista));
+    if (pedidoMotoboyRemoto?.id === pedidoAtualizado.id) {
+      setPedidoMotoboyRemoto(pedidoAtualizado);
+    }
+    salvarPedidoDeliveryFirestore(pedidoAtualizado);
+  };
 
   const handleRemoverItemPedidoDelivery = (
     pedidoId: string,
@@ -9334,37 +9394,16 @@ export default function App() {
       );
     }
 
-    if (motoboyErroServidor) {
-      if (motoboyErroServidor.expirado || motoboyErroServidor.cancelado) {
-        return (
-          <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
-            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-3">
-              <h2 className="text-lg font-black text-slate-900">
-                {motoboyErroServidor.cancelado ? 'Pedido Cancelado' : 'Link Desativado'}
-              </h2>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                {motoboyErroServidor.erro || 'Este link de entrega não está mais ativo.'}
-              </p>
-            </div>
-          </div>
-        );
-      }
+    if (motoboyErroServidor?.expirado || motoboyErroServidor?.cancelado) {
       return (
         <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-4">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-3">
             <h2 className="text-lg font-black text-slate-900">
-              Entrega não localizada
+              {motoboyErroServidor.cancelado ? 'Pedido Cancelado' : 'Link Desativado'}
             </h2>
             <p className="text-xs text-slate-600 leading-relaxed">
-              {motoboyErroServidor.erro || 'Não foi possível carregar este link de entrega no momento.'}
+              {motoboyErroServidor.erro || 'Este link de entrega não está mais ativo.'}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer"
-            >
-              🔄 Tentar Novamente
-            </button>
           </div>
         </div>
       );
@@ -9386,6 +9425,27 @@ export default function App() {
     }
 
     if (!pedidoMotoboy) {
+      if (motoboyErroServidor) {
+        return (
+          <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
+            <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-4">
+              <h2 className="text-lg font-black text-slate-900">
+                Entrega não localizada
+              </h2>
+              <p className="text-xs text-slate-600 leading-relaxed">
+                {motoboyErroServidor.erro || 'Não foi possível carregar este link de entrega no momento.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer"
+              >
+                🔄 Tentar Novamente
+              </button>
+            </div>
+          </div>
+        );
+      }
       return <UnrecognizedLinkView />;
     }
 
@@ -16104,6 +16164,7 @@ export default function App() {
         configDelivery={configDelivery}
         onSalvarConfig={handleSalvarConfigDelivery}
         onAtualizarStatusPedido={handleAtualizarStatusPedidoDelivery}
+        onAtualizarPedido={handleAtualizarPedidoLocal}
         onRemoverItemPedido={handleRemoverItemPedidoDelivery}
         onConfirmarEntregaPin={handleConfirmarEntregaPin}
         onAbrirCardapioCliente={() => {
