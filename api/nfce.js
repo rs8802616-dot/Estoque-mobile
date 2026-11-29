@@ -355,7 +355,14 @@ export default async function handler(req, res) {
 
   try {
     const body = req.body || {};
-    const { acao = 'emitir', ambiente = 'homologacao', tokenFocusNfe } = body;
+    const {
+      acao = 'emitir',
+      ambiente = 'homologacao',
+      provedorFiscal: provedorBody,
+      tokenFocusNfe,
+      nuvemFiscalClientId: nuvemIdBody,
+      nuvemFiscalClientSecret: nuvemSecretBody,
+    } = body;
     const lojaIdBody = String(body.lojaId || '').trim();
 
     let claims = null;
@@ -440,8 +447,11 @@ export default async function handler(req, res) {
       }
     }
 
-    // Busca token Focus NFe seguro no Firestore quando Service Account estiver configurada
+    // Busca credenciais fiscais seguras no Firestore quando Service Account estiver configurada
     let tokenDoFirestore = '';
+    let provedorFirestore = '';
+    let nuvemIdFirestore = '';
+    let nuvemSecretFirestore = '';
     const lojaParaBuscar = lojaIdBody || claims?.lojaId || '';
     if (serviceAccount && lojaParaBuscar) {
       try {
@@ -451,8 +461,319 @@ export default async function handler(req, res) {
           accessToken,
           `supermercados/${encodeURIComponent(lojaParaBuscar)}`
         );
+        provedorFirestore = String(lojaDoc?.configFiscal?.provedorFiscal || '').trim();
         tokenDoFirestore = String(lojaDoc?.configFiscal?.tokenFocusNfe || '').trim();
+        nuvemIdFirestore = String(lojaDoc?.configFiscal?.nuvemFiscalClientId || '').trim();
+        nuvemSecretFirestore = String(lojaDoc?.configFiscal?.nuvemFiscalClientSecret || '').trim();
       } catch {}
+    }
+
+    const provedorFinal =
+      String(provedorBody || provedorFirestore || 'focus_nfe').trim() === 'nuvem_fiscal'
+        ? 'nuvem_fiscal'
+        : 'focus_nfe';
+
+    if (provedorFinal === 'nuvem_fiscal') {
+      const clientId =
+        acao === 'testar_conexao'
+          ? String(nuvemIdBody || '').trim() || nuvemIdFirestore
+          : nuvemIdFirestore || (!serviceAccount ? String(nuvemIdBody || '').trim() : '');
+      const clientSecret =
+        acao === 'testar_conexao'
+          ? String(nuvemSecretBody || '').trim() || nuvemSecretFirestore
+          : nuvemSecretFirestore || (!serviceAccount ? String(nuvemSecretBody || '').trim() : '');
+      const tokenDireto =
+        acao === 'testar_conexao'
+          ? String(tokenFocusNfe || '').trim() || tokenDoFirestore
+          : tokenDoFirestore || (!serviceAccount ? String(tokenFocusNfe || '').trim() : '');
+
+      let bearerNuvem = tokenDireto;
+      if (clientId && clientSecret) {
+        const tokenResp = await fetch('https://auth.nuvemfiscal.com.br/oauth/token', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            grant_type: 'client_credentials',
+            client_id: clientId,
+            client_secret: clientSecret,
+            scope: 'nfce empresa',
+          }).toString(),
+        });
+        const tokenJson = await tokenResp.json().catch(() => ({}));
+        if (!tokenResp.ok || !tokenJson?.access_token) {
+          return res.status(200).json({
+            sucesso: false,
+            erro:
+              tokenJson?.error_description ||
+              tokenJson?.message ||
+              'Falha ao autenticar Client ID / Client Secret na Nuvem Fiscal.',
+          });
+        }
+        bearerNuvem = String(tokenJson.access_token);
+      }
+
+      if (!bearerNuvem) {
+        return res.status(400).json({
+          sucesso: false,
+          erro: 'Credenciais da Nuvem Fiscal não configuradas (informe Client ID + Client Secret ou Token).',
+        });
+      }
+
+      const baseNuvem =
+        ambiente === 'producao'
+          ? 'https://api.nuvemfiscal.com.br'
+          : 'https://api.sandbox.nuvemfiscal.com.br';
+      const headersNuvem = {
+        Authorization: `Bearer ${bearerNuvem}`,
+        'Content-Type': 'application/json',
+      };
+
+      if (acao === 'testar_conexao') {
+        const cnpj = limparDigitos(body.cnpj);
+        const url = cnpj ? `${baseNuvem}/empresas/${cnpj}` : `${baseNuvem}/empresas`;
+        const resp = await fetch(url, { method: 'GET', headers: headersNuvem });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401 || resp.status === 403) {
+          return res.status(200).json({
+            sucesso: false,
+            erro: 'Credenciais Nuvem Fiscal inválidas ou sem permissão para este ambiente.',
+            detalhe: data,
+          });
+        }
+        if (resp.status === 404 && cnpj) {
+          return res.status(200).json({
+            sucesso: true,
+            aviso: 'Credenciais Nuvem Fiscal válidas! Porém este CNPJ ainda não está cadastrado na sua conta Nuvem Fiscal.',
+            ambiente,
+            detalhe: data,
+          });
+        }
+        return res.status(200).json({
+          sucesso: resp.ok,
+          ambiente,
+          mensagem: resp.ok
+            ? `Conexão confirmada com a Nuvem Fiscal (${ambiente === 'producao' ? 'Produção' : 'Homologação'}).`
+            : data?.error?.message || data?.message || `Resposta Nuvem Fiscal: HTTP ${resp.status}`,
+        });
+      }
+
+      if (acao === 'consultar') {
+        const ref = String(body.ref || '').trim();
+        if (!ref) return res.status(400).json({ sucesso: false, erro: 'Referência da NFC-e inválida.' });
+        const resp = await fetch(`${baseNuvem}/nfce/${encodeURIComponent(ref)}`, {
+          method: 'GET',
+          headers: headersNuvem,
+        });
+        const data = await resp.json().catch(() => ({}));
+        const stBruto = String(data?.status || '').toLowerCase();
+        const statusNorm =
+          stBruto === 'autorizado'
+            ? 'autorizado'
+            : stBruto === 'cancelado'
+              ? 'cancelado'
+              : stBruto === 'rejeitado' || stBruto === 'erro' || !resp.ok
+                ? 'erro_autorizacao'
+                : 'processando_autorizacao';
+        return res.status(200).json({
+          sucesso: resp.ok && statusNorm !== 'erro_autorizacao',
+          ref: data?.id || ref,
+          ambiente,
+          status: statusNorm,
+          numero: data?.numero ? String(data.numero) : undefined,
+          serie: data?.serie ? String(data.serie) : undefined,
+          chave: data?.chave || undefined,
+          danfeUrl: data?.id ? `${baseNuvem}/nfce/${encodeURIComponent(data.id)}/pdf` : undefined,
+          xmlUrl: data?.id ? `${baseNuvem}/nfce/${encodeURIComponent(data.id)}/xml` : undefined,
+          mensagemSefaz:
+            data?.autorizacao?.motivo_status || data?.error?.message || data?.mensagem || undefined,
+          raw: data,
+        });
+      }
+
+      if (acao === 'cancelar') {
+        const ref = String(body.ref || '').trim();
+        const justificativa = String(body.justificativa || '').trim();
+        if (!ref) return res.status(400).json({ sucesso: false, erro: 'Referência da NFC-e inválida.' });
+        if (justificativa.length < 15) {
+          return res.status(400).json({
+            sucesso: false,
+            erro: 'A justificativa de cancelamento na SEFAZ precisa ter pelo menos 15 caracteres.',
+          });
+        }
+        const resp = await fetch(`${baseNuvem}/nfce/${encodeURIComponent(ref)}/cancelamento`, {
+          method: 'POST',
+          headers: headersNuvem,
+          body: JSON.stringify({ justificativa }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        const okCancel = resp.ok && String(data?.status || '').toLowerCase() === 'registrado';
+        return res.status(200).json({
+          sucesso: okCancel,
+          status: okCancel ? 'cancelado' : 'erro',
+          mensagemSefaz: data?.motivo_status || data?.error?.message || 'Solicitação processada na Nuvem Fiscal.',
+          raw: data,
+        });
+      }
+
+      if (acao === 'emitir') {
+        const { venda, emitente, padroes = {}, cpfNaNota, ref } = body;
+        if (!venda || !Array.isArray(venda.itens) || venda.itens.length === 0) {
+          return res.status(400).json({ sucesso: false, erro: 'A venda não possui itens para emissão fiscal.' });
+        }
+        const cnpjEmit = limparDigitos(emitente?.cnpj);
+        if (cnpjEmit.length !== 14) {
+          return res.status(400).json({ sucesso: false, erro: 'CNPJ do emitente inválido (14 dígitos).' });
+        }
+        const refFinal = String(ref || `pdv_${venda.id || Date.now()}`).trim();
+        const itensLista = venda.itens.map((it, idx) => {
+          const qtd = Math.max(0.001, Number(it.quantidade) || 1);
+          const vUnit = Math.max(0, Number(it.preco_unitario) || 0);
+          const vProd = Number((qtd * vUnit).toFixed(2));
+          const ncm = limparDigitos(it.ncm || padroes.ncmPadrao || '21069090').padEnd(8, '0').slice(0, 8);
+          const cfop = limparDigitos(it.cfop || padroes.cfopPadrao || '5102').slice(0, 4) || '5102';
+          const csosn = limparDigitos(it.csosn || padroes.csosnPadrao || '102') || '102';
+          const eanRaw = limparDigitos(it.codigo_barras || it.codigo);
+          const gtin = [8, 12, 13, 14].includes(eanRaw.length) ? eanRaw : 'SEM GTIN';
+          return {
+            nItem: idx + 1,
+            prod: {
+              cProd: String(it.codigo || `ITEM${idx + 1}`).slice(0, 60),
+              cEAN: gtin,
+              xProd: String(it.nome || 'Produto').slice(0, 120),
+              NCM: ncm,
+              CFOP: cfop,
+              uCom: String(it.unidade_medida || padroes.unidadePadrao || 'UN').slice(0, 6).toUpperCase(),
+              qCom: qtd,
+              vUnCom: vUnit,
+              vProd,
+              cEANTrib: gtin,
+              uTrib: String(it.unidade_medida || padroes.unidadePadrao || 'UN').slice(0, 6).toUpperCase(),
+              qTrib: qtd,
+              vUnTrib: vUnit,
+              indTot: 1,
+            },
+            imposto: {
+              ICMS: {
+                ICMSSN102: { orig: Number(it.origem_fiscal || 0), CSOSN: csosn },
+              },
+              PIS: { PISOutr: { CST: '99', vBC: 0, pPIS: 0, vPIS: 0 } },
+              COFINS: { COFINSOutr: { CST: '99', vBC: 0, pCOFINS: 0, vCOFINS: 0 } },
+            },
+          };
+        });
+        const totalProd = Number(itensLista.reduce((acc, i) => acc + i.prod.vProd, 0).toFixed(2));
+        const totalVenda = Number((Number(venda.valorTotal) || totalProd).toFixed(2));
+        const docDest = limparDigitos(cpfNaNota);
+        const formaMap = { dinheiro: '01', cartao_credito: '03', cartao_debito: '04', pix: '17', fiado: '05' };
+        const tPag = formaMap[venda.formaPagamento] || '99';
+
+        const payloadNuvem = {
+          ambiente: ambiente === 'producao' ? 'producao' : 'homologacao',
+          referencia: refFinal,
+          infNFe: {
+            versao: '4.00',
+            ide: {
+              cUF: 35,
+              natOp: 'VENDA A CONSUMIDOR',
+              mod: 65,
+              serie: Number(emitente?.serieNfce) || 1,
+              nNF: Number(emitente?.proximoNumeroNfce) || 1,
+              dhEmi: new Date().toISOString(),
+              tpNF: 1,
+              idDest: 1,
+              cMunFG: Number(limparDigitos(emitente?.codigoMunicipioIbge) || 3550308),
+              tpImp: 4,
+              tpEmis: 1,
+              tpAmb: ambiente === 'producao' ? 1 : 2,
+              finNFe: 1,
+              indFinal: 1,
+              indPres: 1,
+              procEmi: 0,
+              verProc: 'EstoqueMobile 1.0',
+            },
+            emit: {
+              CNPJ: cnpjEmit,
+              xNome: String(emitente?.razaoSocial || 'ESTABELECIMENTO').slice(0, 60),
+              xFant: String(emitente?.nomeFantasia || emitente?.razaoSocial || 'ESTABELECIMENTO').slice(0, 60),
+              enderEmit: {
+                xLgr: String(emitente?.logradouro || 'Rua Principal').slice(0, 60),
+                nro: String(emitente?.numero || 'S/N').slice(0, 60),
+                xBairro: String(emitente?.bairro || 'Centro').slice(0, 60),
+                cMun: Number(limparDigitos(emitente?.codigoMunicipioIbge) || 3550308),
+                xMun: String(emitente?.municipio || 'Sao Paulo').slice(0, 60),
+                UF: String(emitente?.uf || 'SP').toUpperCase().slice(0, 2),
+                CEP: limparDigitos(emitente?.cep).padEnd(8, '0').slice(0, 8),
+              },
+              IE: limparDigitos(emitente?.inscricaoEstadual),
+              CRT: Number(emitente?.regimeTributario || 1),
+            },
+            ...(docDest.length === 11
+              ? { dest: { CPF: docDest, indIEDest: 9 } }
+              : docDest.length === 14
+                ? { dest: { CNPJ: docDest, indIEDest: 9 } }
+                : {}),
+            det: itensLista,
+            total: {
+              ICMSTot: {
+                vBC: 0,
+                vICMS: 0,
+                vICMSDeson: 0,
+                vFCP: 0,
+                vBCST: 0,
+                vST: 0,
+                vFCPST: 0,
+                vFCPSTRet: 0,
+                vProd: totalProd,
+                vFrete: 0,
+                vSeg: 0,
+                vDesc: Math.max(0, Number((totalProd - totalVenda).toFixed(2))),
+                vII: 0,
+                vIPI: 0,
+                vIPIDevol: 0,
+                vPIS: 0,
+                vCOFINS: 0,
+                vOutro: 0,
+                vNF: totalVenda,
+              },
+            },
+            transp: { modFrete: 9 },
+            pag: {
+              detPag: [{ tPag, vPag: totalVenda }],
+            },
+          },
+        };
+
+        const resp = await fetch(`${baseNuvem}/nfce`, {
+          method: 'POST',
+          headers: headersNuvem,
+          body: JSON.stringify(payloadNuvem),
+        });
+        const data = await resp.json().catch(() => ({}));
+        const stBruto = String(data?.status || '').toLowerCase();
+        const statusRet =
+          stBruto === 'autorizado'
+            ? 'autorizado'
+            : stBruto === 'rejeitado' || stBruto === 'erro' || !resp.ok
+              ? 'erro_autorizacao'
+              : 'processando_autorizacao';
+
+        return res.status(200).json({
+          sucesso: resp.ok && statusRet !== 'erro_autorizacao',
+          ref: data?.id || refFinal,
+          ambiente,
+          status: statusRet,
+          numero: data?.numero ? String(data.numero) : undefined,
+          serie: data?.serie ? String(data.serie) : undefined,
+          chave: data?.chave || undefined,
+          danfeUrl: data?.id ? `${baseNuvem}/nfce/${encodeURIComponent(data.id)}/pdf` : undefined,
+          xmlUrl: data?.id ? `${baseNuvem}/nfce/${encodeURIComponent(data.id)}/xml` : undefined,
+          mensagemSefaz:
+            data?.autorizacao?.motivo_status || data?.error?.message || data?.mensagem || undefined,
+          raw: data,
+        });
+      }
+
+      return res.status(400).json({ sucesso: false, erro: `Ação fiscal desconhecida: ${acao}` });
     }
 
     let token = '';

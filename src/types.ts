@@ -140,8 +140,11 @@ export interface TaxaBairro {
 
 export interface ConfigFiscalLoja {
   habilitado: boolean;
+  provedorFiscal?: 'focus_nfe' | 'nuvem_fiscal';
   ambiente: 'homologacao' | 'producao';
   tokenFocusNfe?: string;
+  nuvemFiscalClientId?: string;
+  nuvemFiscalClientSecret?: string;
   razaoSocial?: string;
   nomeFantasia?: string;
   inscricaoEstadual?: string;

@@ -85,7 +85,18 @@ export function validarProntidaoFiscal(loja?: Supermercado | null): ProntidaoFis
   if (!cfg?.logradouro?.trim() || !cfg?.municipio?.trim() || !cfg?.uf?.trim()) {
     pendencias.push('Endereço fiscal (Logradouro, Município e UF)');
   }
-  if (!cfg?.tokenFocusNfe?.trim()) pendencias.push('Token da API Focus NFe');
+  const provedor = cfg?.provedorFiscal || 'focus_nfe';
+  if (provedor === 'nuvem_fiscal') {
+    const temCredsNuvem = Boolean(
+      (cfg?.nuvemFiscalClientId?.trim() && cfg?.nuvemFiscalClientSecret?.trim()) ||
+        cfg?.tokenFocusNfe?.trim()
+    );
+    if (!temCredsNuvem) {
+      pendencias.push('Credenciais da Nuvem Fiscal (Client ID + Client Secret ou Token)');
+    }
+  } else {
+    if (!cfg?.tokenFocusNfe?.trim()) pendencias.push('Token da API Focus NFe');
+  }
   if (!cfg?.idCsc?.trim() || !cfg?.codigoCsc?.trim()) pendencias.push('CSC e ID do CSC (SEFAZ)');
 
   return {
@@ -121,8 +132,11 @@ export async function testarConexaoFocusNfe(
   return postNfceApi({
     acao: 'testar_conexao',
     lojaId: lojaId || '',
+    provedorFiscal: configFiscal.provedorFiscal || 'focus_nfe',
     ambiente: configFiscal.ambiente || 'homologacao',
     tokenFocusNfe: configFiscal.tokenFocusNfe || '',
+    nuvemFiscalClientId: configFiscal.nuvemFiscalClientId || '',
+    nuvemFiscalClientSecret: configFiscal.nuvemFiscalClientSecret || '',
     cnpj,
   });
 }
@@ -164,8 +178,11 @@ export async function emitirNfceVenda(
     acao: 'emitir',
     lojaId: loja.id,
     ref,
+    provedorFiscal: cfg.provedorFiscal || 'focus_nfe',
     ambiente: cfg.ambiente || 'homologacao',
     tokenFocusNfe: cfg.tokenFocusNfe || '',
+    nuvemFiscalClientId: cfg.nuvemFiscalClientId || '',
+    nuvemFiscalClientSecret: cfg.nuvemFiscalClientSecret || '',
     cpfNaNota: cpfNaNota ?? venda.cpfNaNota ?? '',
     emitente: {
       cnpj: loja.cnpj,
@@ -205,8 +222,11 @@ export async function consultarNfceVenda(
     acao: 'consultar',
     lojaId: loja.id,
     ref,
+    provedorFiscal: cfg?.provedorFiscal || 'focus_nfe',
     ambiente: cfg?.ambiente || 'homologacao',
     tokenFocusNfe: cfg?.tokenFocusNfe || '',
+    nuvemFiscalClientId: cfg?.nuvemFiscalClientId || '',
+    nuvemFiscalClientSecret: cfg?.nuvemFiscalClientSecret || '',
   });
 }
 
@@ -221,7 +241,10 @@ export async function cancelarNfceVenda(
     lojaId: loja.id,
     ref,
     justificativa,
+    provedorFiscal: cfg?.provedorFiscal || 'focus_nfe',
     ambiente: cfg?.ambiente || 'homologacao',
     tokenFocusNfe: cfg?.tokenFocusNfe || '',
+    nuvemFiscalClientId: cfg?.nuvemFiscalClientId || '',
+    nuvemFiscalClientSecret: cfg?.nuvemFiscalClientSecret || '',
   });
 }

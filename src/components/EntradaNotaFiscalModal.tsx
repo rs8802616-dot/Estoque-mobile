@@ -795,27 +795,59 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       <div
         className="modal-container"
         style={{
-          maxWidth: etapa === 'revisao' ? '860px' : '560px',
-          width: '95vw',
+          maxWidth: etapa === 'revisao' ? '1060px' : '720px',
+          width: '96vw',
           maxHeight: '92vh',
           display: 'flex',
           flexDirection: 'column',
-          padding: '18px',
+          padding: 0,
+          borderRadius: '20px',
+          overflow: 'hidden',
+          background: '#e8edf5',
+          border: '1px solid #cbd5e1',
+          boxShadow: '0 24px 60px rgba(15, 23, 42, 0.42)',
         }}
       >
         {/* CABEÇALHO DO MODAL */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+            color: '#ffffff',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '16px 22px',
+          }}
+        >
           <div>
-            <h3 style={{ margin: 0, color: '#0369a1', fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <h3 style={{ margin: 0, color: '#ffffff', fontSize: '1.15rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span>📥</span>
-              <span>Entrada de Nota Fiscal (NF-e / XML)</span>
+              <span>Entrada de Nota Fiscal (NF-e / XML / PDF)</span>
             </h3>
-            <span style={{ fontSize: '0.78rem', color: '#64748b' }}>
-              Loja: <b>{lojaAtual?.nome || 'Loja Principal'}</b>
+            <span style={{ fontSize: '0.78rem', color: '#cbd5e1' }}>
+              Loja: <b style={{ color: '#ffffff' }}>{lojaAtual?.nome || 'Loja Principal'}</b> • Importação rápida de estoque e custos
             </span>
           </div>
-          <button className="btn-fechar-modal" onClick={handleVoltarOuFechar}>&times;</button>
+          <button
+            type="button"
+            onClick={handleVoltarOuFechar}
+            style={{
+              width: '34px',
+              height: '34px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255,255,255,0.25)',
+              background: 'rgba(255,255,255,0.12)',
+              color: '#ffffff',
+              fontSize: '1.1rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            ✕
+          </button>
         </div>
+
+        <div style={{ padding: '18px 22px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px', flex: 1 }}>
 
         {/* ETAPA 1: ESCOLHA DA FORMA DE ENTRADA */}
         {etapa === 'upload' && (
@@ -973,10 +1005,12 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                     }}
                     style={{
                       width: '100%',
-                      padding: '12px',
-                      borderRadius: '8px',
+                      boxSizing: 'border-box',
+                      padding: '13px 14px',
+                      borderRadius: '10px',
                       border: '2px solid #0284c7',
-                      fontSize: '1rem',
+                      backgroundColor: '#f8fafc',
+                      fontSize: '1.02rem',
                       fontWeight: 700,
                       letterSpacing: '1px',
                       fontFamily: 'monospace',
@@ -1394,6 +1428,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
             </button>
           </div>
         )}
+      </div>
       </div>
     </div>
   );
