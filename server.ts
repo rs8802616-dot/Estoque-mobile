@@ -13,6 +13,7 @@ import {
   COSMOS_BLUESOFT_CDN,
 } from "./src/lib/bomJawaKitApi";
 import { consultarEanImagesPorCodigo } from "./api/_eanImages.js";
+import { exigirSessaoApi, checarRateLimitSimples } from "./api/_authGuard.js";
 
 async function startServer() {
   const app = express();
@@ -31,11 +32,14 @@ async function startServer() {
   });
 
   // JSON Body parser for base64 camera uploads
-  app.use(express.json({ limit: "15mb" }));
+  app.use(express.json({ limit: "6mb" }));
 
   // API endpoint for AI OCR & Product Identification from photos
   app.post("/api/ocr-lote", async (req, res) => {
     try {
+      if (!checarRateLimitSimples(req, 20)) return res.status(429).json({ error: "Muitas requisições de OCR. Aguarde 1 minuto." });
+      const sessao = await exigirSessaoApi(req, res);
+      if (!sessao) return;
       const { image } = req.body;
       if (!image) {
         return res.status(400).json({ error: "Imagem não fornecida" });
@@ -638,6 +642,11 @@ async function startServer() {
 
   // API endpoint to lookup Product Name, Category and Image by Barcode EAN directly in Cosmos Bluesoft (https://cosmos.bluesoft.com.br/) and Gemini AI
   const handleConsultarProdutoCodigo = async (req: express.Request, res: express.Response) => {
+    if (!checarRateLimitSimples(req, 45)) {
+      return res.status(429).json({ error: "Muitas consultas. Aguarde 1 minuto." });
+    }
+    const sessao = await exigirSessaoApi(req, res);
+    if (!sessao) return;
     try {
       const ean = (req.method === "GET" ? req.query.ean : (req.body?.ean || req.query.ean)) as string;
       const cosmosToken = (req.method === "GET" ? req.query.cosmosToken : (req.body?.cosmosToken || req.query.cosmosToken)) as string;
@@ -1201,6 +1210,10 @@ Retorne JSON com: "nomeProduto", "marca", "categoria", "fotoUrl", "descricao".`,
     app.use(vite.middlewares);
   } else {
     const distPath = path.join(process.cwd(), "dist");
+    app.use((req, res, next) => {
+      if (/^\/server\.cjs(\.map)?$/i.test(req.path) || req.path.endsWith(".map")) return res.status(404).end();
+      next();
+    });
     app.use(express.static(distPath));
     app.get("*", (req, res) => {
       res.sendFile(path.join(distPath, "index.html"));

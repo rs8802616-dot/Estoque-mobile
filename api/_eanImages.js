@@ -5,6 +5,8 @@
 export const EANIMAGES_API_BASE = 'https://api.eanimages.com.br/v1';
 
 let ponteiroRotacao = 0;
+const cacheEanImages = new Map();
+const CACHE_TTL_MS = 10 * 60 * 1000;
 
 export function obterTokensEanImages(tokensOverride) {
   const raw =
@@ -30,7 +32,14 @@ export function obterTokensEanImages(tokensOverride) {
  */
 export async function consultarEanImagesPorCodigo(ean, opcoes = {}) {
   const cleanEan = String(ean || '').replace(/\D/g, '');
-  if (!cleanEan || cleanEan.length < 8) return null;
+  if (!/^\d{8,14}$/.test(cleanEan)) return null;
+
+  if (!opcoes.fetchImpl) {
+    const cached = cacheEanImages.get(cleanEan);
+    if (cached && Date.now() < cached.expiraEm) {
+      return cached.valor;
+    }
+  }
 
   const tokens = obterTokensEanImages(opcoes.tokensOverride);
   if (tokens.length === 0) return null;
@@ -91,7 +100,7 @@ export async function consultarEanImagesPorCodigo(ean, opcoes = {}) {
           ''
       ).trim();
 
-      return {
+      const resultado = {
         ean: String(item.ean || cleanEan).trim(),
         nomeProduto,
         marca: String(item.brand || item.marca || '').trim(),
@@ -101,6 +110,11 @@ export async function consultarEanImagesPorCodigo(ean, opcoes = {}) {
         descricao: String(item.description || nomeProduto).trim(),
         fonte: 'API EAN Images (api.eanimages.com.br)',
       };
+      if (!opcoes.fetchImpl) {
+        if (cacheEanImages.size > 500) cacheEanImages.clear();
+        cacheEanImages.set(cleanEan, { valor: resultado, expiraEm: Date.now() + CACHE_TTL_MS });
+      }
+      return resultado;
     } catch {
       if (timer) clearTimeout(timer);
       // Tenta próxima chave em caso de timeout ou erro de rede

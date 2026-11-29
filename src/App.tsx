@@ -536,7 +536,7 @@ export default function App() {
         safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
-      if (!isMotoboyUrlFlag && urlAtual.searchParams.has('token')) {
+      if (urlAtual.searchParams.has('token')) {
         urlAtual.searchParams.delete('token');
         const novaUrl = `${urlAtual.pathname}${urlAtual.search}${urlAtual.hash}`;
         window.history.replaceState({}, '', novaUrl || '/');
@@ -1146,7 +1146,7 @@ export default function App() {
         return perfilSalvo as any;
       }
     }
-    return 'dona_app';
+    return 'caixa';
   });
   const [operadorAtivoId, setOperadorAtivoId] = useState<string | null>(() => {
     const isAutenticado = localStorage.getItem('usuario_autenticado') === 'true';
@@ -1676,8 +1676,15 @@ export default function App() {
         'supermercadoAtualId',
         'supermercadoNome',
         'tela_ativa_sistema',
+        'ultimo_acesso_autorizado_v1',
+        'portal_master_token_sessao',
       ];
       chaves.forEach((k) => localStorage.removeItem(k));
+      Object.keys(localStorage).forEach((k) => {
+        if (k.startsWith('painel_token_sessao_') || k.startsWith('motoboy_token_sessao_')) {
+          localStorage.removeItem(k);
+        }
+      });
     } catch {}
     try {
       sessionStorage.removeItem('sessao_loja_ativa');

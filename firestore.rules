@@ -114,7 +114,10 @@ service cloud.firestore {
         request.auth.token.get('role', '') in ['master', 'dona_app'] ||
         request.auth.token.get('is_master', false) == true ||
         request.auth.token.get('admin', false) == true ||
-        request.auth.token.get('email', '') == 'musuario688@gmail.com'
+        (
+          request.auth.token.get('email', '') == 'musuario688@gmail.com' &&
+          request.auth.token.get('email_verified', false) == true
+        )
       );
     }
 
@@ -633,7 +636,8 @@ service cloud.firestore {
       allow update: if isAdminLoja(lojaId)
         && isValidSupermercado(request.resource.data)
         && (!('id' in resource.data) || !('id' in request.resource.data) || request.resource.data.id == resource.data.id)
-        && (isDonaApp() || !('status' in resource.data) || resource.data.status == null || request.resource.data.get('status', '') == resource.data.status);
+        && (isDonaApp() || !('status' in resource.data) || resource.data.status == null || request.resource.data.get('status', '') == resource.data.status)
+        && (isDonaApp() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['permissoesLoja', 'limiteCaixas', 'limiteSupervisores', 'motivoBloqueio']));
       allow delete: if isDonaApp();
     }
 
@@ -642,14 +646,18 @@ service cloud.firestore {
     // =========================================================================
     match /produtos_catalogo/{codigoBarra} {
       allow read: if true;
-      allow create, update: if isSignedIn()
+      allow create: if isSignedIn()
+        && isValidProdutoCatalogo(request.resource.data);
+      allow update: if isDonaApp()
         && isValidProdutoCatalogo(request.resource.data);
       allow delete: if isDonaApp();
     }
 
     match /catalogo_global/{codigoBarra} {
       allow read: if true;
-      allow create, update: if isSignedIn()
+      allow create: if isSignedIn()
+        && isValidProdutoCatalogo(request.resource.data);
+      allow update: if isDonaApp()
         && isValidProdutoCatalogo(request.resource.data);
       allow delete: if isDonaApp();
     }
@@ -678,7 +686,7 @@ service cloud.firestore {
         && belongsToLoja(request.resource.data.lojaId);
       allow update: if isSignedIn()
         && isValidVenda(request.resource.data)
-        && canUpdateLojaScoped(request.resource.data, resource.data);
+        && (isDonaApp() || (isGerenteOuAdminLoja(resource.data.lojaId) && canUpdateLojaScoped(request.resource.data, resource.data)));
       allow delete: if isDonaApp();
     }
 
@@ -759,7 +767,11 @@ service cloud.firestore {
         && belongsToLoja(request.resource.data.lojaId);
       allow update: if isSignedIn()
         && isValidSessaoCaixa(request.resource.data)
-        && canUpdateLojaScoped(request.resource.data, resource.data);
+        && canUpdateLojaScoped(request.resource.data, resource.data)
+        && (
+          isGerenteOuAdminLoja(resource.data.lojaId) ||
+          (belongsToLoja(resource.data.lojaId) && resource.data.get('status', '') == 'aberto')
+        );
       allow delete: if isDonaApp();
     }
 
@@ -770,7 +782,7 @@ service cloud.firestore {
         && belongsToLoja(request.resource.data.lojaId);
       allow update: if isSignedIn()
         && isValidMovimentacaoCaixa(request.resource.data)
-        && canUpdateLojaScoped(request.resource.data, resource.data);
+        && (isDonaApp() || (isGerenteOuAdminLoja(resource.data.lojaId) && canUpdateLojaScoped(request.resource.data, resource.data)));
       allow delete: if isDonaApp();
     }
 
@@ -788,7 +800,7 @@ service cloud.firestore {
     match /auditoria_login/{logId} {
       allow read, delete: if isDonaApp();
       allow update: if false;
-      allow create: if isValidAuditoriaLogin(request.resource.data);
+      allow create: if isSignedIn() && isValidAuditoriaLogin(request.resource.data);
     }
 
     // =========================================================================

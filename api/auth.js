@@ -858,6 +858,37 @@ export default async function handler(req, res) {
       });
     }
     try {
+      if (!dados.is_master && dados.lojaId) {
+        const accessTokenAdm = await obterAccessTokenAdmin(serviceAccount);
+        const lojaDoc = await lerDocFirestoreAdmin(
+          serviceAccount.project_id,
+          accessTokenAdm,
+          `supermercados/${encodeURIComponent(String(dados.lojaId))}`
+        );
+        if (!lojaDoc || lojaDoc.status === 'bloqueado' || lojaDoc.senha_revogada) {
+          definirCookieHttpOnly(req, res, 'em_usuario_auth', '', 0);
+          return res.status(403).json({
+            configurado: true,
+            autenticado: false,
+            erro: 'Loja bloqueada ou credencial revogada. Faça login novamente.',
+          });
+        }
+        if (dados.operadorId) {
+          const opDoc = await lerDocFirestoreAdmin(
+            serviceAccount.project_id,
+            accessTokenAdm,
+            `operadores/${encodeURIComponent(String(dados.operadorId))}`
+          );
+          if (!opDoc || opDoc.ativo === false) {
+            definirCookieHttpOnly(req, res, 'em_usuario_auth', '', 0);
+            return res.status(403).json({
+              configurado: true,
+              autenticado: false,
+              erro: 'Operador desativado. Faça login novamente.',
+            });
+          }
+        }
+      }
       const claims = {
         role: dados.role,
         is_master: Boolean(dados.is_master),

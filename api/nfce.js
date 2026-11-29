@@ -453,6 +453,12 @@ export default async function handler(req, res) {
           erro: 'Seu perfil operacional não possui permissão para operar NFC-e.',
         });
       }
+      if ((acao === 'cancelar' || acao === 'testar_conexao') && !claims.isMaster && !['admin_loja', 'gerente', 'dona_app', 'master'].includes(roleNorm)) {
+        return res.status(403).json({
+          sucesso: false,
+          erro: 'Apenas gerentes ou administradores da loja podem cancelar NFC-e ou testar conexões fiscais.',
+        });
+      }
 
       if (!claims.isMaster) {
         if (!lojaIdBody || lojaIdBody !== claims.lojaId) {
@@ -879,7 +885,7 @@ export default async function handler(req, res) {
     // 2. CONSULTAR STATUS DE NFC-E JÁ ENVIADA
     if (acao === 'consultar') {
       const ref = String(body.ref || '').trim();
-      if (!ref || ref.length > 120) {
+      if (!/^[a-zA-Z0-9_-]{1,120}$/.test(ref)) {
         return res.status(400).json({ sucesso: false, erro: 'Referência (ref) da NFC-e inválida.' });
       }
 
@@ -915,7 +921,7 @@ export default async function handler(req, res) {
     if (acao === 'cancelar') {
       const ref = String(body.ref || '').trim();
       const justificativa = String(body.justificativa || '').trim();
-      if (!ref || ref.length > 120) {
+      if (!/^[a-zA-Z0-9_-]{1,120}$/.test(ref)) {
         return res.status(400).json({ sucesso: false, erro: 'Referência (ref) da NFC-e inválida.' });
       }
       if (justificativa.length < 15) {

@@ -1,6 +1,9 @@
 // Vercel Serverless Function: /api/ocr-lote
 // Identificação de produto, lote e validade via Gemini Vision (com fallback para OCR local)
 import { GoogleGenAI, Type } from '@google/genai';
+import { exigirSessaoApi, checarRateLimitSimples } from './_authGuard.js';
+
+const MAX_IMAGE_BASE64_LEN = 6 * 1024 * 1024; // ~4.5MB binário
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -15,12 +18,12 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Método não permitido' });
   }
 
-  const authHeader = String(req.headers.authorization || '');
-  const cookieHeader = String(req.headers.cookie || '');
-  const temCookieSessao = /(?:^|;\s*)em_usuario_auth=/.test(cookieHeader);
-  if (process.env.EXIGIR_AUTH_API === 'true' && !authHeader.startsWith('Bearer ') && !temCookieSessao) {
-    return res.status(401).json({ error: 'Sessão autenticada obrigatória para usar OCR IA.' });
+  if (!checarRateLimitSimples(req, 20)) {
+    return res.status(429).json({ error: 'Muitas requisições de OCR. Aguarde 1 minuto.' });
   }
+
+  const sessao = await exigirSessaoApi(req, res);
+  if (!sessao) return;
 
   try {
     const { image } = req.body || {};
@@ -29,6 +32,9 @@ export default async function handler(req, res) {
     }
 
     const base64Data = image.replace(/^data:image\/\w+;base64,/, '');
+    if (base64Data.length > MAX_IMAGE_BASE64_LEN) {
+      return res.status(413).json({ error: 'Imagem muito grande para processamento OCR.' });
+    }
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return res.status(200).json({

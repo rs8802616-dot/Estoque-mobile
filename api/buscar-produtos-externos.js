@@ -5,6 +5,7 @@
 // 3º CONTINGÊNCIA PARA EAN NUMÉRICO (API 3): EAN Images API (rotação em EANIMAGES_TOKENS)
 
 import { consultarEanImagesPorCodigo } from './_eanImages.js';
+import { exigirSessaoApi, checarRateLimitSimples } from './_authGuard.js';
 
 const COSMOS_API_BASE = 'https://api.cosmos.bluesoft.com.br';
 const COSMOS_TOKEN = String(process.env.COSMOS_TOKEN || '').trim();
@@ -17,16 +18,24 @@ const BOMJAWAKIT_R2_CDN = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, X-Cosmos-Token');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Cosmos-Token');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
 
+  if (!checarRateLimitSimples(req, 45)) {
+    return res.status(429).json({ error: 'Muitas buscas. Aguarde 1 minuto.', produtos: [] });
+  }
+
+  const sessao = await exigirSessaoApi(req, res);
+  if (!sessao) return;
+
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};
-    const query = String(body.query || req.query?.query || '').trim();
-    const page = Number(body.page || req.query?.page || 1) || 1;
+    const query = String(body.query || req.query?.query || '').trim().slice(0, 120);
+    const pageRaw = Number(body.page || req.query?.page || 1);
+    const page = Number.isFinite(pageRaw) ? Math.min(Math.max(1, Math.floor(pageRaw)), 50) : 1;
     const cosmosTokenRaw =
       typeof body.cosmosToken === 'string' && body.cosmosToken.trim()
         ? body.cosmosToken.trim()

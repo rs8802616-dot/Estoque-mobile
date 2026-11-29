@@ -4,6 +4,7 @@
 
 import crypto from 'node:crypto';
 import { parseServiceAccountEnv } from './_serviceAccount.js';
+import { exigirSessaoApi } from './_authGuard.js';
 
 const RATE_JANELA_MS = 60 * 1000;
 const RATE_MAX = 30;
@@ -288,27 +289,40 @@ export default async function handler(req, res) {
     const accessToken = await obterAccessTokenAdmin(serviceAccount);
 
     if (acao === 'registrar_token_motoboy') {
+      const sessao = await exigirSessaoApi(req, res);
+      if (!sessao) return;
+
       const pedidoId = String(body.pedidoId || '')
         .trim()
         .replace(/[\/\\]/g, '_')
         .replace(/[\s\t\n#?\[\]]/g, '_');
       const motoboyToken = String(body.motoboyToken || '').trim();
-      const motoboyTokenExpiraEm = Number(body.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000);
+      const agora = Date.now();
+      const maxExpira = agora + 24 * 60 * 60 * 1000;
+      const expiraReq = Number(body.motoboyTokenExpiraEm || agora + 12 * 60 * 60 * 1000);
+      const motoboyTokenExpiraEm = Number.isFinite(expiraReq) && expiraReq > agora ? Math.min(expiraReq, maxExpira) : agora + 12 * 60 * 60 * 1000;
       const pedidoCompleto = body.pedidoCompleto && typeof body.pedidoCompleto === 'object' ? body.pedidoCompleto : null;
 
-      if (!pedidoId || !motoboyToken) {
-        return res.status(400).json({ configurado: true, sucesso: false, erro: 'Informe pedidoId e motoboyToken.' });
+      if (!pedidoId || !/^mto_[a-zA-Z0-9_-]{12,128}$/.test(motoboyToken)) {
+        return res.status(400).json({ configurado: true, sucesso: false, erro: 'Informe pedidoId e motoboyToken válido.' });
       }
 
       const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
       const existente = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
       if (existente) {
+        if (!sessao.is_master && (!sessao.lojaId || String(existente.lojaId || '') !== String(sessao.lojaId))) {
+          return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para alterar este pedido.' });
+        }
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
           motoboyToken,
           motoboyTokenExpiraEm,
         });
       } else if (pedidoCompleto) {
-        const payloadLimpo = { ...pedidoCompleto, motoboyToken, motoboyTokenExpiraEm };
+        const lojaPedido = String(pedidoCompleto.lojaId || sessao.lojaId || '').trim();
+        if (!sessao.is_master && (!sessao.lojaId || lojaPedido !== String(sessao.lojaId))) {
+          return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para registrar pedido de outra loja.' });
+        }
+        const payloadLimpo = { ...pedidoCompleto, lojaId: lojaPedido, motoboyToken, motoboyTokenExpiraEm };
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, payloadLimpo);
       } else {
         return res.status(404).json({ configurado: true, sucesso: false, erro: 'Pedido não encontrado.' });
@@ -515,10 +529,21 @@ export default async function handler(req, res) {
       }
 
       if (pedido.status === 'entregue') {
+        if (
+          pedido.entregueEmTimestamp &&
+          Date.now() - Number(pedido.entregueEmTimestamp) > LGPD_EXPIRACAO_MS
+        ) {
+          return res.status(403).json({
+            configurado: true,
+            sucesso: false,
+            expirado: true,
+            erro: 'Link desativado por privacidade após a entrega.',
+          });
+        }
         return res.status(200).json({
           configurado: true,
           sucesso: true,
-          pedido: sanitizarPedidoParaMotoboy(pedido),
+          jaEntregue: true,
         });
       }
 
@@ -645,7 +670,21 @@ export default async function handler(req, res) {
         return res.status(403).json({
           configurado: true,
           sucesso: false,
+          expirado: true,
           erro: 'Token de entrega expirado.',
+        });
+      }
+
+      if (
+        pedido.status === 'entregue' &&
+        pedido.entregueEmTimestamp &&
+        Date.now() - Number(pedido.entregueEmTimestamp) > LGPD_EXPIRACAO_MS
+      ) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          expirado: true,
+          erro: 'Link desativado por privacidade após a entrega.',
         });
       }
 

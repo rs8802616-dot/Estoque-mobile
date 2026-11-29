@@ -133,14 +133,23 @@ async function consultarBomJawaKit(ean) {
   return null;
 }
 
+import { exigirSessaoApi, checarRateLimitSimples } from './_authGuard.js';
+
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, X-Cosmos-Token');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-API-Key, X-Cosmos-Token');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
   }
+
+  if (!checarRateLimitSimples(req, 45)) {
+    return res.status(429).json({ error: 'Muitas consultas. Aguarde 1 minuto.' });
+  }
+
+  const sessao = await exigirSessaoApi(req, res);
+  if (!sessao) return;
 
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : req.body || {};

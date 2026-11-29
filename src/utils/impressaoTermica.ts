@@ -220,7 +220,7 @@ export function imprimirComandaPedidoDelivery(
             .map(
               (it) => `
             <tr>
-              <td style="vertical-align: top; padding: 2px 0;">${it.quantidade}x ${esc(it.nome)}</td>
+              <td style="vertical-align: top; padding: 2px 0;">${esc(Number(it.quantidade) || 0)}x ${esc(it.nome)}</td>
               <td style="text-align: right; vertical-align: top; padding: 2px 0; white-space: nowrap;">${formatarMoeda(it.subtotal)}</td>
             </tr>
           `
