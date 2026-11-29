@@ -456,7 +456,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     };
 
     // 1) Garante registro no índice do servidor antes de publicar/copiar o link
-    await registrarTokenComRetry(pedidoComToken, token, expiraEm);
+    const registradoServidor = await registrarTokenComRetry(pedidoComToken, token, expiraEm);
+    if (!registradoServidor && typeof window !== 'undefined') {
+      console.warn('[Motoboy] Falha ao registrar token no servidor após 3 tentativas.');
+    }
 
     // 2) Propaga para o estado do App (evita que "Despachar" sobrescreva com outro token)
     setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
