@@ -44,6 +44,8 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
   // Form Abertura
   const [loginAbrir, setLoginAbrir] = useState<string>(operadorAtivo?.cpfOuUsuario || '');
   const [senhaAbrir, setSenhaAbrir] = useState<string>('');
+  const [mostrarSenhaAbrir, setMostrarSenhaAbrir] = useState<boolean>(false);
+  const [mostrarSenhaFechar, setMostrarSenhaFechar] = useState<boolean>(false);
   const [valorInicialStr, setValorInicialStr] = useState<string>('100.00');
   const [msgErroAbertura, setMsgErroAbertura] = useState<string>('');
 
@@ -239,18 +241,34 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
                 <label style={{ fontSize: '0.85rem', fontWeight: 600, display: 'block', marginBottom: '4px', color: '#334155' }}>
                   🔑 Senha / PIN do Caixa:
                 </label>
-                <input
-                  type="password"
-                  className="input-padrao"
-                  placeholder="Digite sua senha ou PIN"
-                  value={senhaAbrir}
-                  onChange={(e) => {
-                    setSenhaAbrir(e.target.value);
-                    setMsgErroAbertura('');
-                  }}
-                  required
-                  style={{ width: '100%' }}
-                />
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    type={mostrarSenhaAbrir ? 'text' : 'password'}
+                    className="input-padrao"
+                    placeholder="Digite sua senha ou PIN"
+                    value={senhaAbrir}
+                    onChange={(e) => {
+                      setSenhaAbrir(e.target.value);
+                      setMsgErroAbertura('');
+                    }}
+                    required
+                    style={{ flex: 1 }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarSenhaAbrir((v) => !v)}
+                    title={mostrarSenhaAbrir ? 'Ocultar senha' : 'Mostrar senha'}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {mostrarSenhaAbrir ? '🙈' : '👁️'}
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -731,18 +749,34 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
                     </div>
                     <div>
                       <label style={{ fontSize: '0.78rem', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Senha / PIN:</label>
-                      <input
-                        type="password"
-                        className="input-padrao"
-                        placeholder="Sua senha"
-                        value={senhaFechar}
-                        onChange={(e) => {
-                          setSenhaFechar(e.target.value);
-                          setMsgErroFechamento('');
-                        }}
-                        required
-                        style={{ width: '100%' }}
-                      />
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <input
+                          type={mostrarSenhaFechar ? 'text' : 'password'}
+                          className="input-padrao"
+                          placeholder="Sua senha"
+                          value={senhaFechar}
+                          onChange={(e) => {
+                            setSenhaFechar(e.target.value);
+                            setMsgErroFechamento('');
+                          }}
+                          required
+                          style={{ flex: 1 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMostrarSenhaFechar((v) => !v)}
+                          title={mostrarSenhaFechar ? 'Ocultar senha' : 'Mostrar senha'}
+                          style={{
+                            padding: '8px 10px',
+                            borderRadius: '8px',
+                            border: '1px solid #cbd5e1',
+                            background: '#f8fafc',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {mostrarSenhaFechar ? '🙈' : '👁️'}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>

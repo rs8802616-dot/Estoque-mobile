@@ -75,3 +75,14 @@ export function mascaraCpfCnpj(valor: string): string {
   }
   return mascaraCnpj(d);
 }
+
+/**
+ * Máscara para CEP:
+ * Aceita SOMENTE números e formata como 00000-000 (máximo 8 dígitos).
+ */
+export function mascaraCep(valor: string): string {
+  const d = apenasNumeros(valor).slice(0, 8);
+  if (!d) return '';
+  if (d.length <= 5) return d;
+  return `${d.slice(0, 5)}-${d.slice(5, 8)}`;
+}

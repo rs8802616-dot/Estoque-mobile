@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ConfigFiscalLoja, Supermercado } from '../types';
 import { testarConexaoFocusNfe, validarProntidaoFiscal } from '../lib/focusNfeService';
+import { mascaraCep } from '../lib/mascaras';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 
 interface ConfiguracaoFiscalModalProps {
@@ -622,8 +623,10 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                   <label style={labelStyle}>CEP:</label>
                   <input
                     type="text"
+                    inputMode="numeric"
+                    maxLength={9}
                     value={form.cep || ''}
-                    onChange={(e) => atualizarCampo('cep', e.target.value)}
+                    onChange={(e) => atualizarCampo('cep', mascaraCep(e.target.value))}
                     placeholder="00000-000"
                     style={inputStyle}
                   />

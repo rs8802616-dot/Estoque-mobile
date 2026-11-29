@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
+import { mascaraTelefone, mascaraCpfCnpj } from '../lib/mascaras';
 import { ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
@@ -492,10 +493,12 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                       }}
                     />
                     <input
-                      type="text"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={15}
                       value={novoTelefone}
-                      onChange={(e) => setNovoTelefone(e.target.value)}
-                      placeholder="Telefone (opcional)"
+                      onChange={(e) => setNovoTelefone(mascaraTelefone(e.target.value))}
+                      placeholder="(00) 90000-0000 (opcional)"
                       style={{
                         flex: 1,
                         padding: '8px 10px',
@@ -1078,8 +1081,10 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                           {emitirNfce && (
                             <input
                               type="text"
+                              inputMode="numeric"
+                              maxLength={18}
                               value={cpfNaNota}
-                              onChange={(e) => setCpfNaNota(e.target.value)}
+                              onChange={(e) => setCpfNaNota(mascaraCpfCnpj(e.target.value))}
                               placeholder="CPF/CNPJ na nota (opcional)"
                               style={{ flex: 1, minWidth: '140px', padding: '5px 8px', borderRadius: '6px', border: '1px solid #bfdbfe', fontSize: '0.75rem' }}
                             />

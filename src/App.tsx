@@ -1204,6 +1204,8 @@ export default function App() {
   const [regOpNome, setRegOpNome] = useState<string>('');
   const [regOpCpf, setRegOpCpf] = useState<string>('');
   const [regOpSenha, setRegOpSenha] = useState<string>('');
+  const [mostrarSenhaCadOp, setMostrarSenhaCadOp] = useState<boolean>(false);
+  const [mostrarSenhaOpModal, setMostrarSenhaOpModal] = useState<boolean>(false);
   const [regOpConfirmarSenha, setRegOpConfirmarSenha] = useState<string>('');
   const [operadorAlterandoSenha, setOperadorAlterandoSenha] = useState<OperadorCaixa | null>(null);
   const [novaSenhaOpModal, setNovaSenhaOpModal] = useState<string>('');
@@ -14210,32 +14212,52 @@ export default function App() {
                   <label className="rotulo-campo" style={{ fontWeight: 700, color: '#334155', fontSize: '0.75rem', marginBottom: '4px', display: 'block' }}>
                     Senha (mín. {MIN_CARACTERES_SENHA})
                   </label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    className="input-modal"
-                    style={{ borderRadius: '8px', padding: '8px 10px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '0.82rem', marginBottom: 0 }}
-                    placeholder={opEditandoId ? 'Manter atual' : 'Mín. 8 dígitos'}
-                    value={regOpSenha}
-                    onChange={(e) => setRegOpSenha(e.target.value)}
-                    minLength={MIN_CARACTERES_SENHA}
-                  />
+                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                    <input
+                      type={mostrarSenhaCadOp ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      className="input-modal"
+                      style={{ flex: 1, borderRadius: '8px', padding: '8px 10px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '0.82rem', marginBottom: 0 }}
+                      placeholder={opEditandoId ? 'Manter atual' : 'Mín. 8 dígitos'}
+                      value={regOpSenha}
+                      onChange={(e) => setRegOpSenha(e.target.value)}
+                      minLength={MIN_CARACTERES_SENHA}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMostrarSenhaCadOp((v) => !v)}
+                      title={mostrarSenhaCadOp ? 'Ocultar senha' : 'Mostrar senha'}
+                      style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
+                    >
+                      {mostrarSenhaCadOp ? '🙈' : '👁️'}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grupo-input" style={{ marginBottom: 0 }}>
                   <label className="rotulo-campo" style={{ fontWeight: 700, color: '#334155', fontSize: '0.75rem', marginBottom: '4px', display: 'block' }}>
                     Confirmar Senha
                   </label>
-                  <input
-                    type="password"
-                    autoComplete="new-password"
-                    className="input-modal"
-                    style={{ borderRadius: '8px', padding: '8px 10px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '0.82rem', marginBottom: 0 }}
-                    placeholder="Repita a senha"
-                    value={regOpConfirmarSenha}
-                    onChange={(e) => setRegOpConfirmarSenha(e.target.value)}
-                    minLength={MIN_CARACTERES_SENHA}
-                  />
+                  <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+                    <input
+                      type={mostrarSenhaCadOp ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      className="input-modal"
+                      style={{ flex: 1, borderRadius: '8px', padding: '8px 10px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '0.82rem', marginBottom: 0 }}
+                      placeholder="Repita a senha"
+                      value={regOpConfirmarSenha}
+                      onChange={(e) => setRegOpConfirmarSenha(e.target.value)}
+                      minLength={MIN_CARACTERES_SENHA}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMostrarSenhaCadOp((v) => !v)}
+                      title={mostrarSenhaCadOp ? 'Ocultar senha' : 'Mostrar senha'}
+                      style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
+                    >
+                      {mostrarSenhaCadOp ? '🙈' : '👁️'}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -16396,29 +16418,49 @@ export default function App() {
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
                   Nova Senha (mín. {MIN_CARACTERES_SENHA} caracteres):
                 </label>
-                <input
-                  type="password"
-                  placeholder="Digite a nova senha do funcionário"
-                  value={novaSenhaOpModal}
-                  onChange={(e) => setNovaSenhaOpModal(e.target.value)}
-                  minLength={MIN_CARACTERES_SENHA}
-                  required
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    type={mostrarSenhaOpModal ? 'text' : 'password'}
+                    placeholder="Digite a nova senha do funcionário"
+                    value={novaSenhaOpModal}
+                    onChange={(e) => setNovaSenhaOpModal(e.target.value)}
+                    minLength={MIN_CARACTERES_SENHA}
+                    required
+                    style={{ flex: 1, padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarSenhaOpModal((v) => !v)}
+                    title={mostrarSenhaOpModal ? 'Ocultar senha' : 'Mostrar senha'}
+                    style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
+                  >
+                    {mostrarSenhaOpModal ? '🙈' : '👁️'}
+                  </button>
+                </div>
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '4px' }}>
                   Confirmar Nova Senha:
                 </label>
-                <input
-                  type="password"
-                  placeholder="Repita a nova senha"
-                  value={confirmarSenhaOpModal}
-                  onChange={(e) => setConfirmarSenhaOpModal(e.target.value)}
-                  minLength={MIN_CARACTERES_SENHA}
-                  required
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                  <input
+                    type={mostrarSenhaOpModal ? 'text' : 'password'}
+                    placeholder="Repita a nova senha"
+                    value={confirmarSenhaOpModal}
+                    onChange={(e) => setConfirmarSenhaOpModal(e.target.value)}
+                    minLength={MIN_CARACTERES_SENHA}
+                    required
+                    style={{ flex: 1, padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setMostrarSenhaOpModal((v) => !v)}
+                    title={mostrarSenhaOpModal ? 'Ocultar senha' : 'Mostrar senha'}
+                    style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
+                  >
+                    {mostrarSenhaOpModal ? '🙈' : '👁️'}
+                  </button>
+                </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
                 <button

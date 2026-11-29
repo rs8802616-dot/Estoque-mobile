@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { mascaraCpfCnpj } from '../lib/mascaras';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
 type FormaPagamentoPdv = 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
@@ -750,8 +751,10 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
             {emitirNfce && (
               <input
                 type="text"
+                inputMode="numeric"
+                maxLength={18}
                 value={cpfNaNota}
-                onChange={(e) => setCpfNaNota(e.target.value)}
+                onChange={(e) => setCpfNaNota(mascaraCpfCnpj(e.target.value))}
                 placeholder="CPF ou CNPJ na nota (opcional)"
                 style={{
                   width: '100%',
