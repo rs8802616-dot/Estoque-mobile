@@ -7,12 +7,52 @@ import './index.css';
 
 inicializarMonitoramentoErros();
 
-// Limpa caches antigos do Service Worker (v1..v6) para garantir que o layout e bundles mais recentes sejam sempre exibidos
+// Limpa caches antigos do Service Worker e dados locais de lojas antigas após reset do banco
 if (typeof window !== 'undefined') {
+  try {
+    const RESET_FLAG = 'app_clean_reset_v20261129';
+    if (localStorage.getItem(RESET_FLAG) !== '1') {
+      const prefixosLojas = [
+        'estoque_',
+        'vendas_',
+        'pedidos_delivery_',
+        'motoboy_pedido_',
+        'motoboy_entregue_ts_',
+        'config_delivery_',
+        'clientes_devedores_',
+        'comandas_',
+        'sessoes_caixa_',
+        'movimentacoes_caixa_',
+        'operadores_caixa_',
+        'painel_token_sessao_',
+        'motoboy_token_sessao_',
+      ];
+      const chavesExatas = [
+        'lista_supermercados_app',
+        'listaSupermercados',
+        'supermercadoAtualId',
+        'supermercadoNome',
+        'ultimo_acesso_autorizado_v1',
+        'usuario_autenticado',
+        'perfilAtivoTipo',
+        'operadorAtivoId',
+        'operadorNomeAtivo',
+        'sessao_ativa_token',
+      ];
+      chavesExatas.forEach((k) => localStorage.removeItem(k));
+      Object.keys(localStorage).forEach((k) => {
+        if (prefixosLojas.some((p) => k.startsWith(p))) {
+          localStorage.removeItem(k);
+        }
+      });
+      sessionStorage.removeItem('sessao_loja_ativa');
+      localStorage.setItem(RESET_FLAG, '1');
+    }
+  } catch {}
   if ('caches' in window) {
     caches.keys().then((names) => {
       names.forEach((name) => {
-        if (name !== 'estoque-mobile-pwa-v210') {
+        if (name !== 'estoque-mobile-pwa-v213') {
           caches.delete(name).catch(() => {});
         }
       });
