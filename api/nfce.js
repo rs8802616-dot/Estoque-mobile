@@ -247,6 +247,37 @@ async function lerDocFirestoreAdmin(projectId, accessToken, caminho) {
   return out;
 }
 
+const UF_PARA_CODIGO_IBGE = {
+  RO: 11, AC: 12, AM: 13, RR: 14, PA: 15, AP: 16, TO: 17,
+  MA: 21, PI: 22, CE: 23, RN: 24, PB: 25, PE: 26, AL: 27, SE: 28, BA: 29,
+  MG: 31, ES: 32, RJ: 33, SP: 35,
+  PR: 41, SC: 42, RS: 43,
+  MS: 50, MT: 51, GO: 52, DF: 53,
+};
+
+function montarIcmsNuvemFiscal(regimeEmitente, origem, csosnOuCst) {
+  const orig = Number(origem || 0);
+  const cod = String(csosnOuCst || '').trim();
+  if (Number(regimeEmitente) === 3) {
+    const cst = ['00', '20', '40', '41', '60', '90'].includes(cod) ? cod : '00';
+    if (cst === '40' || cst === '41') {
+      return { ICMS40: { orig, CST: cst } };
+    }
+    if (cst === '60') {
+      return { ICMS60: { orig, CST: '60', vBCSTRet: 0, pST: 0, vICMSSubstituto: 0, vICMSSTRet: 0 } };
+    }
+    return { ICMS00: { orig, CST: '00', modBC: 3, vBC: 0, pICMS: 0, vICMS: 0 } };
+  }
+  const csosn = cod || '102';
+  if (csosn === '500') {
+    return { ICMSSN500: { orig, CSOSN: '500', vBCSTRet: 0, pST: 0, vICMSSubstituto: 0, vICMSSTRet: 0 } };
+  }
+  if (csosn === '900') {
+    return { ICMSSN900: { orig, CSOSN: '900' } };
+  }
+  return { ICMSSN102: { orig, CSOSN: ['102', '103', '300', '400'].includes(csosn) ? csosn : '102' } };
+}
+
 function getBaseUrl(ambiente) {
   return ambiente === 'producao'
     ? 'https://api.focusnfe.com.br'
@@ -653,9 +684,11 @@ export default async function handler(req, res) {
               indTot: 1,
             },
             imposto: {
-              ICMS: {
-                ICMSSN102: { orig: Number(it.origem_fiscal || 0), CSOSN: csosn },
-              },
+              ICMS: montarIcmsNuvemFiscal(
+                Number(emitente?.regimeTributario || 1),
+                it.origem_fiscal || 0,
+                csosn
+              ),
               PIS: { PISOutr: { CST: '99', vBC: 0, pPIS: 0, vPIS: 0 } },
               COFINS: { COFINSOutr: { CST: '99', vBC: 0, pCOFINS: 0, vCOFINS: 0 } },
             },
@@ -667,27 +700,32 @@ export default async function handler(req, res) {
         const formaMap = { dinheiro: '01', cartao_credito: '03', cartao_debito: '04', pix: '17', fiado: '05' };
         const tPag = formaMap[venda.formaPagamento] || '99';
 
+        const ufEmit = String(emitente?.uf || 'SP').toUpperCase().slice(0, 2);
+        const cUfEmit = UF_PARA_CODIGO_IBGE[ufEmit] || 35;
+        const cMunEmit = Number(limparDigitos(emitente?.codigoMunicipioIbge) || `${cUfEmit}00000`);
+        const isDeliveryNfce = Boolean(venda?.origem === 'delivery' || Number(venda?.taxaEntrega || 0) > 0);
+
         const payloadNuvem = {
           ambiente: ambiente === 'producao' ? 'producao' : 'homologacao',
           referencia: refFinal,
           infNFe: {
             versao: '4.00',
             ide: {
-              cUF: 35,
+              cUF: cUfEmit,
               natOp: 'VENDA A CONSUMIDOR',
               mod: 65,
               serie: Number(emitente?.serieNfce) || 1,
               nNF: Number(emitente?.proximoNumeroNfce) || 1,
-              dhEmi: new Date().toISOString(),
+              dhEmi: formatarDataIsoBrasil(),
               tpNF: 1,
               idDest: 1,
-              cMunFG: Number(limparDigitos(emitente?.codigoMunicipioIbge) || 3550308),
+              cMunFG: cMunEmit,
               tpImp: 4,
               tpEmis: 1,
               tpAmb: ambiente === 'producao' ? 1 : 2,
               finNFe: 1,
               indFinal: 1,
-              indPres: 1,
+              indPres: isDeliveryNfce ? 4 : 1,
               procEmi: 0,
               verProc: 'EstoqueMobile 1.0',
             },
@@ -699,9 +737,9 @@ export default async function handler(req, res) {
                 xLgr: String(emitente?.logradouro || 'Rua Principal').slice(0, 60),
                 nro: String(emitente?.numero || 'S/N').slice(0, 60),
                 xBairro: String(emitente?.bairro || 'Centro').slice(0, 60),
-                cMun: Number(limparDigitos(emitente?.codigoMunicipioIbge) || 3550308),
+                cMun: cMunEmit,
                 xMun: String(emitente?.municipio || 'Sao Paulo').slice(0, 60),
-                UF: String(emitente?.uf || 'SP').toUpperCase().slice(0, 2),
+                UF: ufEmit,
                 CEP: limparDigitos(emitente?.cep).padEnd(8, '0').slice(0, 8),
               },
               IE: limparDigitos(emitente?.inscricaoEstadual),
@@ -1016,7 +1054,7 @@ export default async function handler(req, res) {
         tipo_documento: 1,
         finalidade_emissao: 1,
         consumidor_final: 1,
-        presenca_comprador: taxaEntrega > 0 ? 2 : 1,
+        presenca_comprador: taxaEntrega > 0 ? 4 : 1,
         cnpj_emitente: cnpjEmitente,
         nome_emitente: emitente.razaoSocial || emitente.nomeFantasia || 'ESTABELECIMENTO COMERCIAL',
         nome_fantasia_emitente: emitente.nomeFantasia || emitente.razaoSocial || undefined,
