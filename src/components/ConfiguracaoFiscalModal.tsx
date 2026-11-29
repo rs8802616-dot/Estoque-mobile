@@ -56,6 +56,7 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
   const [form, setForm] = useState<ConfigFiscalLoja>(CONFIG_INICIAL);
   const [cnpjEditavel, setCnpjEditavel] = useState<string>('');
   const [mostrarToken, setMostrarToken] = useState<boolean>(false);
+  const [ajudaAberta, setAjudaAberta] = useState<boolean>(false);
   const [salvando, setSalvando] = useState<boolean>(false);
   const [testandoConexao, setTestandoConexao] = useState<boolean>(false);
   const [resultadoTeste, setResultadoTeste] = useState<{ tipo: 'ok' | 'aviso' | 'erro'; texto: string } | null>(null);
@@ -208,29 +209,119 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
               Loja ativa: <b style={{ color: '#ffffff' }}>{loja.nome}</b> • Emissão direta no ato da venda
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onFechar}
-            style={{
-              width: '34px',
-              height: '34px',
-              borderRadius: '8px',
-              border: '1px solid rgba(255,255,255,0.25)',
-              background: 'rgba(255,255,255,0.1)',
-              color: '#ffffff',
-              fontSize: '1rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
-          >
-            ✕
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => setAjudaAberta((v) => !v)}
+              style={{
+                height: '34px',
+                padding: '0 12px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255,255,255,0.3)',
+                background: ajudaAberta ? '#ffffff' : 'rgba(255,255,255,0.14)',
+                color: ajudaAberta ? '#0f172a' : '#ffffff',
+                fontSize: '0.8rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <span>❓</span>
+              <span>{ajudaAberta ? 'Fechar Ajuda' : 'Ajuda / Passo a Passo'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onFechar}
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '8px',
+                border: '1px solid rgba(255,255,255,0.25)',
+                background: 'rgba(255,255,255,0.1)',
+                color: '#ffffff',
+                fontSize: '1rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* FORMULÁRIO COM SCROLL */}
         <form onSubmit={handleSalvar} style={{ display: 'flex', flexDirection: 'column', flex: 1, overflow: 'hidden' }}>
           <div style={{ padding: '16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            {ajudaAberta && (
+              <div
+                style={{
+                  backgroundColor: '#ffffff',
+                  border: '2px solid #0284c7',
+                  borderRadius: '14px',
+                  padding: '16px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px',
+                  boxShadow: '0 8px 24px rgba(2, 132, 199, 0.12)',
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <h3 style={{ margin: 0, fontSize: '0.98rem', fontWeight: 800, color: '#0f172a' }}>
+                    📘 Guia Completo: Como Cadastrar e Emitir NFC-e
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setAjudaAberta(false)}
+                    style={{
+                      background: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      padding: '4px 10px',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      color: '#334155',
+                    }}
+                  >
+                    Fechar Guia
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px', fontSize: '0.8rem', color: '#334155', lineHeight: 1.5 }}>
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px' }}>
+                    <div style={{ fontWeight: 800, color: '#0369a1', marginBottom: '4px' }}>1️⃣ O que você precisa antes</div>
+                    <div>• <b>CNPJ</b> com <b>Inscrição Estadual (IE)</b> ativa no seu estado.</div>
+                    <div>• <b>Certificado Digital A1</b> (arquivo <code>.pfx</code> + senha).</div>
+                    <div>• <b>ID do CSC e Código CSC</b> (gerados no site da SEFAZ do seu estado).</div>
+                  </div>
+
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px' }}>
+                    <div style={{ fontWeight: 800, color: '#15803d', marginBottom: '4px' }}>2️⃣ Se usar Focus NFe</div>
+                    <div>• Entre no painel da <b>Focus NFe</b>, cadastre o CNPJ da loja e envie o <b>Certificado A1</b>.</div>
+                    <div>• Ative a <b>NFC-e</b> e informe o <b>ID + Token CSC</b> lá no painel deles.</div>
+                    <div>• Copie o <b>Token da API</b> (Homologação ou Produção), cole aqui e clique em <b>Testar Conexão</b>.</div>
+                  </div>
+
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px' }}>
+                    <div style={{ fontWeight: 800, color: '#0284c7', marginBottom: '4px' }}>3️⃣ Se usar Nuvem Fiscal</div>
+                    <div>• Entre no painel da <b>Nuvem Fiscal</b>, cadastre a empresa, suba o <b>Certificado A1</b> e configure a NFC-e + CSC.</div>
+                    <div>• Em <b>Credenciais / API</b>, crie um app e copie o <b>Client ID</b> e o <b>Client Secret</b>.</div>
+                    <div>• Selecione <b>Nuvem Fiscal</b> aqui, cole as duas chaves e clique em <b>Testar Conexão</b>.</div>
+                  </div>
+
+                  <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '12px' }}>
+                    <div style={{ fontWeight: 800, color: '#7c3aed', marginBottom: '4px' }}>4️⃣ Como funciona na venda (Balcão e Delivery)</div>
+                    <div>• <b>Homologação:</b> faça testes à vontade sem validade fiscal. Quando estiver tudo certo, mude para <b>Produção</b>.</div>
+                    <div>• <b>Balcão (PDV):</b> emite automaticamente como venda presencial.</div>
+                    <div>• <b>Delivery:</b> emite automaticamente como entrega em domicílio e inclui a taxa de entrega na nota.</div>
+                    <div>• <b>Impostos padrão:</b> <code>CFOP 5405 / CSOSN 500</code> para bebidas com ST (ou <code>5102 / 102</code> sem ST).</div>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* STATUS DE PRONTIDÃO FISCAL */}
             <div
               style={{
