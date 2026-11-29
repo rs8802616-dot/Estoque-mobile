@@ -14229,7 +14229,7 @@ export default function App() {
                       title={mostrarSenhaCadOp ? 'Ocultar senha' : 'Mostrar senha'}
                       style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
                     >
-                      {mostrarSenhaCadOp ? '🙈' : '👁️'}
+                      {mostrarSenhaCadOp ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
                 </div>
@@ -14255,7 +14255,7 @@ export default function App() {
                       title={mostrarSenhaCadOp ? 'Ocultar senha' : 'Mostrar senha'}
                       style={{ padding: '7px 9px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
                     >
-                      {mostrarSenhaCadOp ? '🙈' : '👁️'}
+                      {mostrarSenhaCadOp ? <EyeOff size={16} /> : <Eye size={16} />}
                     </button>
                   </div>
                 </div>
@@ -16434,7 +16434,7 @@ export default function App() {
                     title={mostrarSenhaOpModal ? 'Ocultar senha' : 'Mostrar senha'}
                     style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
                   >
-                    {mostrarSenhaOpModal ? '🙈' : '👁️'}
+                    {mostrarSenhaOpModal ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
@@ -16458,7 +16458,7 @@ export default function App() {
                     title={mostrarSenhaOpModal ? 'Ocultar senha' : 'Mostrar senha'}
                     style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f1f5f9', cursor: 'pointer' }}
                   >
-                    {mostrarSenhaOpModal ? '🙈' : '👁️'}
+                    {mostrarSenhaOpModal ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>

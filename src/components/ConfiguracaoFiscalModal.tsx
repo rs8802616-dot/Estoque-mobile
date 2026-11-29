@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { ConfigFiscalLoja, Supermercado } from '../types';
 import { testarConexaoFocusNfe, validarProntidaoFiscal } from '../lib/focusNfeService';
 import { mascaraCep } from '../lib/mascaras';
@@ -473,7 +474,7 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                           }}
                           title={mostrarToken ? 'Ocultar segredo' : 'Mostrar segredo'}
                         >
-                          {mostrarToken ? '🙈' : '👁️'}
+                          {mostrarToken ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
                     </div>
@@ -501,7 +502,7 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                         }}
                         title={mostrarToken ? 'Ocultar token' : 'Mostrar token'}
                       >
-                        {mostrarToken ? '🙈' : '👁️'}
+                        {mostrarToken ? <EyeOff size={16} /> : <Eye size={16} />}
                       </button>
                     </div>
                   </div>

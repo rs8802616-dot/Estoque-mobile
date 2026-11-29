@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { SessaoCaixaTurno, MovimentacaoCaixa, Venda, Supermercado, OperadorCaixa } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 
@@ -266,7 +267,7 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
                       cursor: 'pointer',
                     }}
                   >
-                    {mostrarSenhaAbrir ? '🙈' : '👁️'}
+                    {mostrarSenhaAbrir ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
               </div>
@@ -774,7 +775,7 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
                             cursor: 'pointer',
                           }}
                         >
-                          {mostrarSenhaFechar ? '🙈' : '👁️'}
+                          {mostrarSenhaFechar ? <EyeOff size={16} /> : <Eye size={16} />}
                         </button>
                       </div>
                     </div>

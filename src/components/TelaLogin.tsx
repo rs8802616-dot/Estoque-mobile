@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Eye, EyeOff } from 'lucide-react';
 import { Supermercado, OperadorCaixa, SessaoUsuario } from '../types';
 import {
   MIN_CARACTERES_SENHA,
@@ -1016,7 +1017,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                     }}
                     title={senhaVisivel ? 'Ocultar senha' : 'Ver senha'}
                   >
-                    {senhaVisivel ? '🙈' : '👁️'}
+                    {senhaVisivel ? <EyeOff size={18} /> : <Eye size={18} />}
                   </button>
                 </div>
               </div>
