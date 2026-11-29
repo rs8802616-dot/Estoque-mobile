@@ -215,6 +215,7 @@ export interface Supermercado {
   token_garcom?: string;       // Token secreto exclusivo do Garçom no salão
   token_cozinha?: string;      // Token secreto exclusivo da Cozinha (KDS)
   token_caixa?: string;        // Token secreto exclusivo da Operação do Caixa e Fechamento
+  chavePix?: string;           // Chave PIX da loja para QR Code no PDV e Cupom
   configFiscal?: ConfigFiscalLoja;
 }
 

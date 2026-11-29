@@ -12,6 +12,7 @@ import {
   DollarSign,
   CreditCard,
   Receipt,
+  QrCode,
   PlusCircle,
   Layers,
   Tag,
@@ -112,6 +113,7 @@ import {
   validarSessaoMasterServidor,
   validarPainelLojaServidor,
   buscarPedidoMotoboyServidor,
+  registrarTokenMotoboyServidor,
   confirmarPinEntregaMotoboyServidor,
   registrarChegadaMotoboyServidor,
   renovarSessaoFirebaseServidor,
@@ -642,7 +644,9 @@ export default function App() {
   const motoboyTokenParam = tokenParamAtivo;
   const [pedidoMotoboyRemoto, setPedidoMotoboyRemoto] = useState<PedidoDelivery | null>(null);
   const [lojaMotoboyRemota, setLojaMotoboyRemota] = useState<Supermercado | null>(null);
-  const [buscandoPedidoMotoboy, setBuscandoPedidoMotoboy] = useState<boolean>(false);
+  const [buscandoPedidoMotoboy, setBuscandoPedidoMotoboy] = useState<boolean>(() =>
+    Boolean(isMotoboyRoute && motoboyPedidoParam && motoboyTokenParam)
+  );
   const [motoboyErroServidor, setMotoboyErroServidor] = useState<{
     expirado?: boolean;
     cancelado?: boolean;
@@ -1265,6 +1269,9 @@ export default function App() {
   const [cadMargemLucro, setCadMargemLucro] = useState<string>('');
   const [modalEntradaNotaVisivel, setModalEntradaNotaVisivel] = useState<boolean>(false);
   const [modalConfigFiscalVisivel, setModalConfigFiscalVisivel] = useState<boolean>(false);
+  const [modalConfigPixVisivel, setModalConfigPixVisivel] = useState<boolean>(false);
+  const [chavePixInput, setChavePixInput] = useState<string>('');
+  const [salvandoConfigPix, setSalvandoConfigPix] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
   const [comandasLocais, setComandasLocais] = useState<ComandaLocal[]>([]);
   const [fotoTemp, setFotoTemp] = useState<string>('');
@@ -4221,7 +4228,41 @@ export default function App() {
 
   // Active Store and Operator Resolution
   const lojaAtualObj = listaSupermercados.find((l) => l.id === supermercadoAtual);
+  const chavePixEfetiva = String(lojaAtualObj?.chavePix || configDelivery?.chavePix || '').trim();
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
+
+  const abrirModalConfigPix = () => {
+    setChavePixInput(String(lojaAtualObj?.chavePix || configDelivery?.chavePix || '').trim());
+    setModalConfigPixVisivel(true);
+  };
+
+  const salvarChavePixLoja = async () => {
+    const chaveLimpa = chavePixInput.trim();
+    const storeId = supermercadoAtual || 'loja_matriz_01';
+    setSalvandoConfigPix(true);
+    try {
+      if (lojaAtualObj) {
+        const lojaAtualizada: Supermercado = { ...lojaAtualObj, chavePix: chaveLimpa };
+        const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualObj.id ? lojaAtualizada : l));
+        setListaSupermercados(novaLista);
+        safeLocalStorageSet('listaSupermercados', JSON.stringify(novaLista));
+        await salvarSupermercadoFirestore(lojaAtualizada);
+      }
+      const novaCfgDelivery: ConfiguracaoDelivery = {
+        ...configDelivery,
+        chavePix: chaveLimpa,
+      };
+      setConfigDelivery(novaCfgDelivery);
+      safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfgDelivery));
+      await salvarConfigDeliveryFirestore(storeId, novaCfgDelivery);
+      if (lojaAtualObj?.slug && lojaAtualObj.slug !== storeId) {
+        await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery);
+      }
+      setModalConfigPixVisivel(false);
+    } finally {
+      setSalvandoConfigPix(false);
+    }
+  };
   const opAtualLogado = perfilAtivo === 'caixa' ? listaOperadores.find((o) => o.id === operadorAtivoId) : null;
 
   // Helper 1: Verifica se a loja possui o módulo habilitado pela Dona do App
@@ -8778,6 +8819,13 @@ export default function App() {
       setPedidoMotoboyRemoto(pedidoAtualizadoParaSync);
     }
     salvarPedidoDeliveryFirestore(pedidoAtualizadoParaSync);
+    if (motoboyTokenGerado) {
+      void registrarTokenMotoboyServidor(
+        pedidoAtualizadoParaSync,
+        motoboyTokenGerado,
+        motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000
+      );
+    }
     notificarSincronizacao();
     if (novoStatus === 'entregue') {
       tocarSomEntregaFinalizadaMotoboy();
@@ -10896,6 +10944,21 @@ export default function App() {
                     <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <Receipt size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
                       <span>Configuração Fiscal (NFC-e / Focus)</span>
+                    </span>
+                  </div>
+                )}
+
+                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      setMenuAtivo(false);
+                      abrirModalConfigPix();
+                    }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <QrCode size={15} style={{ color: '#16a34a', flexShrink: 0 }} />
+                      <span>Chave PIX da Loja (QR Code)</span>
                     </span>
                   </div>
                 )}
@@ -16004,7 +16067,7 @@ export default function App() {
         obterFotoProduto={obterFotoProduto}
         onAbrirLeitorCameraContinuo={abrirLeitorCarrinho}
         ultimoItemBipadoToast={ultimoItemBipadoToast}
-        chavePix={configDelivery?.chavePix}
+        chavePix={chavePixEfetiva}
         nomeLoja={nomeSupermercadoAtivo}
         cidadeLoja={lojaAtualObj?.cidade || ''}
       />
@@ -16130,7 +16193,7 @@ export default function App() {
         onEmitirNfce={handleEmitirNfceParaVenda}
         onConsultarNfce={handleConsultarNfceParaVenda}
         onCancelarNfce={handleCancelarNfceParaVenda}
-        chavePix={configDelivery?.chavePix}
+        chavePix={chavePixEfetiva}
       />
 
       {/* MODAL DE CONFIGURAÇÃO FISCAL (NFC-E / FOCUS NFE) */}
@@ -16140,6 +16203,79 @@ export default function App() {
         loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
         onSalvarConfigFiscal={handleSalvarConfigFiscal}
       />
+
+      {/* MODAL DE CHAVE PIX DA LOJA (INDEPENDENTE DE DELIVERY) */}
+      {modalConfigPixVisivel && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !salvandoConfigPix && setModalConfigPixVisivel(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-emerald-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center">
+                  <QrCode size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Chave PIX da Loja</h3>
+                  <p className="text-[11px] text-slate-600">Usada para gerar o QR Code no Cupom e no Delivery</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={salvandoConfigPix}
+                onClick={() => setModalConfigPixVisivel(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  Chave PIX (CPF, CNPJ, E-mail, Celular ou Aleatória):
+                </label>
+                <input
+                  type="text"
+                  value={chavePixInput}
+                  onChange={(e) => setChavePixInput(e.target.value)}
+                  placeholder="Ex: 00.000.000/0001-00 ou pix@minhaloja.com.br"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  autoFocus
+                />
+                <p className="mt-1.5 text-[11px] text-slate-500 leading-relaxed">
+                  Não depende do Delivery estar ativado. Ao salvar aqui, a chave passa a gerar o QR Code PIX no
+                  Cupom de Venda e também é sincronizada com o Delivery.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={salvandoConfigPix}
+                  onClick={() => setModalConfigPixVisivel(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={salvandoConfigPix}
+                  onClick={salvarChavePixLoja}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
+                >
+                  {salvandoConfigPix ? 'Salvando...' : 'Salvar Chave PIX'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
       <ComandasModal
@@ -16158,7 +16294,7 @@ export default function App() {
         onFecharComandaComVenda={handleFecharComandaComVenda}
         onCancelarComanda={handleCancelarComandaLocal}
         obterFotoProduto={obterFotoProduto}
-        chavePix={configDelivery?.chavePix}
+        chavePix={chavePixEfetiva}
       />
 
       {/* MODAL DE IMPRESSÃO DE ETIQUETAS DE PRATELEIRA */}

@@ -190,7 +190,7 @@ async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadO
   if (!resp.ok) throw new Error(`Firestore PATCH ${resp.status}`);
 }
 
-async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, campo, valor) {
+async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, campo, valor, limite = 1) {
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`;
   const resp = await fetch(url, {
     method: 'POST',
@@ -211,7 +211,7 @@ async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, ca
                 : { stringValue: String(valor) },
           },
         },
-        limit: 1,
+        limit: limite,
       },
     }),
   });
@@ -288,7 +288,10 @@ export default async function handler(req, res) {
     const accessToken = await obterAccessTokenAdmin(serviceAccount);
 
     if (acao === 'registrar_token_motoboy') {
-      const pedidoId = String(body.pedidoId || '').trim();
+      const pedidoId = String(body.pedidoId || '')
+        .trim()
+        .replace(/[\/\\]/g, '_')
+        .replace(/[\s\t\n#?\[\]]/g, '_');
       const motoboyToken = String(body.motoboyToken || '').trim();
       const motoboyTokenExpiraEm = Number(body.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000);
       const pedidoCompleto = body.pedidoCompleto && typeof body.pedidoCompleto === 'object' ? body.pedidoCompleto : null;
@@ -330,7 +333,8 @@ export default async function handler(req, res) {
         accessToken,
         'pedidos_delivery',
         'motoboyToken',
-        motoboyToken
+        motoboyToken,
+        5
       );
       if (!encontrados.length && /^\d+$/.test(numeroPedido)) {
         encontrados = await consultarColecaoPorCampoAdmin(
@@ -338,7 +342,8 @@ export default async function handler(req, res) {
           accessToken,
           'pedidos_delivery',
           'numeroPedido',
-          Number(numeroPedido)
+          Number(numeroPedido),
+          20
         );
       }
       if (!encontrados.length) {
@@ -347,11 +352,19 @@ export default async function handler(req, res) {
           accessToken,
           'pedidos_delivery',
           'numeroPedido',
-          numeroPedido
+          numeroPedido,
+          20
         );
       }
       const pedido =
-        encontrados.find((p) => String(p.numeroPedido) === numeroPedido) || encontrados[0] || null;
+        encontrados.find(
+          (p) =>
+            String(p.numeroPedido) === numeroPedido &&
+            compararTempoConstante(motoboyToken, String(p.motoboyToken || ''))
+        ) ||
+        encontrados.find((p) => String(p.numeroPedido) === numeroPedido) ||
+        encontrados[0] ||
+        null;
       if (
         !pedido ||
         String(pedido.numeroPedido) !== numeroPedido ||

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
+import { registrarTokenMotoboyServidor } from '../lib/authClient';
 import {
   PedidoDelivery,
   ConfiguracaoDelivery,
@@ -308,10 +309,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   useVoltarHierarquico(visivel, handleVoltarOuFechar);
 
   useEffect(() => {
-    if (visivel && pedidoLinkMotoboy && !pedidoLinkMotoboy.motoboyToken) {
+    if (visivel && pedidoLinkMotoboy) {
       void obterOuGerarTokenMotoboy(pedidoLinkMotoboy);
     }
-  }, [visivel, pedidoLinkMotoboy?.id, pedidoLinkMotoboy?.motoboyToken]);
+  }, [visivel, pedidoLinkMotoboy?.id]);
 
   if (!visivel) return null;
 
@@ -416,6 +417,13 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
 
   const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
     if (pedido.motoboyToken && (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())) {
+      const expiraExistente = pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
+      await registrarTokenMotoboyServidor(pedido, pedido.motoboyToken, expiraExistente);
+      if (typeof window !== 'undefined') {
+        try {
+          localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
+        } catch {}
+      }
       return pedido.motoboyToken;
     }
     const token = gerarTokenSeguroLocal();
@@ -429,20 +437,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     try {
       await salvarPedidoDeliveryFirestore(pedidoComToken);
     } catch {}
-    try {
-      await fetch('/api/motoboy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          acao: 'registrar_token_motoboy',
-          pedidoId: pedido.id,
-          numeroPedido: pedido.numeroPedido,
-          motoboyToken: token,
-          motoboyTokenExpiraEm: expiraEm,
-          pedidoCompleto: pedidoComToken,
-        }),
-      });
-    } catch {}
+    await registrarTokenMotoboyServidor(pedidoComToken, token, expiraEm);
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedidoComToken));

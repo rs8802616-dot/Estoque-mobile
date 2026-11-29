@@ -49,8 +49,8 @@ export const PixQrCodeBox: React.FC<PixQrCodeBoxProps> = ({
           marginTop: '8px',
         }}
       >
-        <b>ℹ️ Chave PIX não cadastrada:</b> para gerar o QR Code automático na venda, cadastre a Chave PIX nas{' '}
-        <b>Configurações do Delivery</b> da loja.
+        <b>ℹ️ Chave PIX não cadastrada:</b> para gerar o QR Code automático na venda, cadastre a Chave PIX em{' '}
+        <b>Configurações &amp; Equipe → Chave PIX da Loja</b> (ou nas Configurações do Delivery).
       </div>
     );
   }

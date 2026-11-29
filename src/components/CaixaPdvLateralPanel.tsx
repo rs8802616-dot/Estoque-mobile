@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { mascaraCpfCnpj } from '../lib/mascaras';
 import { ItemCarrinho, ClienteDevedor } from '../types';
-import { PixQrCodeBox } from './PixQrCodeBox';
 
 type FormaPagamentoPdv = 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
 
@@ -720,15 +719,6 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
         )}
 
         {/* OPÇÃO DE EMISSÃO FISCAL (NFC-E FOCUS NFE) */}
-        {formaPagamento === 'pix' && carrinho.length > 0 && (
-          <PixQrCodeBox
-            chavePix={chavePix}
-            nomeLoja={nomeLoja}
-            cidadeLoja={cidadeLoja}
-            valor={totalVenda}
-            compacto
-          />
-        )}
         {nfceHabilitada && carrinho.length > 0 && (
           <div
             style={{

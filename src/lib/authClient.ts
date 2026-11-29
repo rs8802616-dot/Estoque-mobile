@@ -546,6 +546,38 @@ export async function encerrarSessaoServidor(): Promise<void> {
   } catch {}
 }
 
+export async function registrarTokenMotoboyServidor(
+  pedido: PedidoDelivery,
+  motoboyToken: string,
+  motoboyTokenExpiraEm: number
+): Promise<{ ok: boolean; erro?: string }> {
+  if (typeof window === 'undefined' || !pedido?.id || !motoboyToken) {
+    return { ok: false, erro: 'Dados insuficientes para registrar token do motoboy.' };
+  }
+  try {
+    const resp = await fetch('/api/motoboy', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        acao: 'registrar_token_motoboy',
+        pedidoId: pedido.id,
+        numeroPedido: pedido.numeroPedido,
+        motoboyToken,
+        motoboyTokenExpiraEm,
+        pedidoCompleto: pedido,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return {
+      ok: Boolean(resp.ok && data?.sucesso),
+      erro: data?.erro,
+    };
+  } catch (err: any) {
+    return { ok: false, erro: err?.message || 'Falha de rede ao registrar token do motoboy.' };
+  }
+}
+
 export async function buscarPedidoMotoboyServidor(
   numeroPedido: string,
   motoboyToken: string
