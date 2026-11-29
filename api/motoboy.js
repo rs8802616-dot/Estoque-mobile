@@ -205,7 +205,10 @@ async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, ca
           fieldFilter: {
             field: { fieldPath: campo },
             op: 'EQUAL',
-            value: { stringValue: String(valor) },
+            value:
+              typeof valor === 'number' && Number.isInteger(valor)
+                ? { integerValue: String(valor) }
+                : { stringValue: String(valor) },
           },
         },
         limit: 1,
@@ -283,6 +286,33 @@ export default async function handler(req, res) {
 
   try {
     const accessToken = await obterAccessTokenAdmin(serviceAccount);
+
+    if (acao === 'registrar_token_motoboy') {
+      const pedidoId = String(body.pedidoId || '').trim();
+      const motoboyToken = String(body.motoboyToken || '').trim();
+      const motoboyTokenExpiraEm = Number(body.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000);
+      const pedidoCompleto = body.pedidoCompleto && typeof body.pedidoCompleto === 'object' ? body.pedidoCompleto : null;
+
+      if (!pedidoId || !motoboyToken) {
+        return res.status(400).json({ configurado: true, sucesso: false, erro: 'Informe pedidoId e motoboyToken.' });
+      }
+
+      const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
+      const existente = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+      if (existente) {
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
+          motoboyToken,
+          motoboyTokenExpiraEm,
+        });
+      } else if (pedidoCompleto) {
+        const payloadLimpo = { ...pedidoCompleto, motoboyToken, motoboyTokenExpiraEm };
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, payloadLimpo);
+      } else {
+        return res.status(404).json({ configurado: true, sucesso: false, erro: 'Pedido não encontrado.' });
+      }
+
+      return res.status(200).json({ configurado: true, sucesso: true });
+    }
 
     if (acao === 'buscar_pedido') {
       const numeroPedido = String(body.numeroPedido || '').trim();

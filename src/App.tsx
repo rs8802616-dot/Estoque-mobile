@@ -672,15 +672,36 @@ export default function App() {
               );
             } catch {}
           } else {
-            setPedidoMotoboyRemoto(null);
-            setMotoboyErroServidor({
-              expirado: resSrv.expirado,
-              cancelado: resSrv.cancelado,
-              erro: resSrv.erro,
-            });
-            try {
-              localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
-            } catch {}
+            let pedidoLocalValido: PedidoDelivery | null = null;
+            if (!resSrv.expirado && !resSrv.cancelado) {
+              try {
+                const rawLocal = localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`);
+                if (rawLocal) {
+                  const parsed = JSON.parse(rawLocal) as PedidoDelivery;
+                  if (
+                    parsed &&
+                    parsed.motoboyToken === motoboyTokenParam &&
+                    (!parsed.motoboyTokenExpiraEm || parsed.motoboyTokenExpiraEm > Date.now())
+                  ) {
+                    pedidoLocalValido = parsed;
+                  }
+                }
+              } catch {}
+            }
+            if (pedidoLocalValido) {
+              setPedidoMotoboyRemoto(pedidoLocalValido);
+              setMotoboyErroServidor(null);
+            } else {
+              setPedidoMotoboyRemoto(null);
+              setMotoboyErroServidor({
+                expirado: resSrv.expirado,
+                cancelado: resSrv.cancelado,
+                erro: resSrv.erro,
+              });
+              try {
+                localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
+              } catch {}
+            }
           }
           return;
         }
@@ -16109,6 +16130,7 @@ export default function App() {
         onEmitirNfce={handleEmitirNfceParaVenda}
         onConsultarNfce={handleConsultarNfceParaVenda}
         onCancelarNfce={handleCancelarNfceParaVenda}
+        chavePix={configDelivery?.chavePix}
       />
 
       {/* MODAL DE CONFIGURAÇÃO FISCAL (NFC-E / FOCUS NFE) */}

@@ -429,6 +429,20 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     try {
       await salvarPedidoDeliveryFirestore(pedidoComToken);
     } catch {}
+    try {
+      await fetch('/api/motoboy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          acao: 'registrar_token_motoboy',
+          pedidoId: pedido.id,
+          numeroPedido: pedido.numeroPedido,
+          motoboyToken: token,
+          motoboyTokenExpiraEm: expiraEm,
+          pedidoCompleto: pedidoComToken,
+        }),
+      });
+    } catch {}
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedidoComToken));

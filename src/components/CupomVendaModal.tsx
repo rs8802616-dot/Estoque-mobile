@@ -19,6 +19,7 @@ import {
 import { Venda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
+import { PixQrCodeBox } from './PixQrCodeBox';
 
 interface CupomVendaModalProps {
   visivel: boolean;
@@ -28,6 +29,7 @@ interface CupomVendaModalProps {
   onEmitirNfce?: (venda: Venda, cpfNaNota?: string) => Promise<void> | void;
   onConsultarNfce?: (venda: Venda) => Promise<void> | void;
   onCancelarNfce?: (venda: Venda, justificativa: string) => Promise<void> | void;
+  chavePix?: string;
 }
 
 export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
@@ -38,6 +40,7 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
   onEmitirNfce,
   onConsultarNfce,
   onCancelarNfce,
+  chavePix,
 }) => {
   const [larguraBobina, setLarguraBobina] = useState<'80mm' | '58mm'>('80mm');
   const [cpfInput, setCpfInput] = useState<string>('');
@@ -852,6 +855,19 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* QR CODE PIX NA ÁREA DE PAGAMENTO */}
+              {venda.formaPagamento === 'pix' && (
+                <div className="no-print">
+                  <PixQrCodeBox
+                    chavePix={chavePix}
+                    nomeLoja={loja?.nome}
+                    cidadeLoja={loja?.cidade}
+                    valor={venda.valorTotal}
+                    txid={vendaCodigo}
+                  />
+                </div>
+              )}
 
               {/* PAINEL FISCAL NFC-E (FOCUS NFE) */}
               {loja?.configFiscal?.habilitado && (
