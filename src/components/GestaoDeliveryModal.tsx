@@ -485,7 +485,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, token: string): string => {
     const expiraEm = pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
     const payload = codificarPayloadMotoboyUrl(pedido, token, expiraEm, lojaAtual);
-    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}${payload ? `#d=${payload}` : ''}`;
+    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&id=${encodeURIComponent(pedido.id)}&token=${token}${payload ? `&d=${payload}` : ''}`;
   };
 
   const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {

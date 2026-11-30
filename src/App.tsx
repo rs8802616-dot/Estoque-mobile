@@ -499,6 +499,8 @@ export default function App() {
     urlParamsAtivo?.get('motoboy') === '1' || urlParamsAtivo?.get('motoboy') === 'true'
   );
   const motoboyPedidoParam = urlParamsAtivo?.get('pedido');
+  const motoboyIdParam = urlParamsAtivo?.get('id') || '';
+  const motoboyPayloadQueryParam = urlParamsAtivo?.get('d') || '';
   const tokenUrlRaw = urlParamsAtivo?.get('token');
   const chaveTokenSessao =
     portalParamAtivo === 'master'
@@ -537,8 +539,9 @@ export default function App() {
         safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
-      if (urlAtual.searchParams.has('token') || urlAtual.hash.includes('d=')) {
+      if (urlAtual.searchParams.has('token') || urlAtual.searchParams.has('d') || urlAtual.hash.includes('d=')) {
         urlAtual.searchParams.delete('token');
+        urlAtual.searchParams.delete('d');
         const hashLimpo = urlAtual.hash.includes('d=') ? '' : urlAtual.hash;
         const novaUrl = `${urlAtual.pathname}${urlAtual.search}${hashLimpo}`;
         window.history.replaceState({}, '', novaUrl || '/');
@@ -645,7 +648,7 @@ export default function App() {
   const isMotoboyRoute = isMotoboyUrlFlag;
   const motoboyTokenParam = tokenParamAtivo;
   const motoboyHashInicialRef = useRef<string>(
-    typeof window !== 'undefined' ? window.location.hash || '' : ''
+    motoboyPayloadQueryParam || (typeof window !== 'undefined' ? window.location.hash || '' : '')
   );
   const [pedidoMotoboyRemoto, setPedidoMotoboyRemoto] = useState<PedidoDelivery | null>(null);
   const [lojaMotoboyRemota, setLojaMotoboyRemota] = useState<Supermercado | null>(null);
@@ -664,7 +667,7 @@ export default function App() {
     setBuscandoPedidoMotoboy(true);
     setMotoboyErroServidor(null);
 
-    buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam)
+    buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam, motoboyIdParam)
       .then(async (resSrv) => {
         if (!ativo) return;
         if (resSrv.sucesso && resSrv.pedido) {
@@ -11878,6 +11881,7 @@ export default function App() {
                           pedidos={pedidosDelivery}
                           loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || listaSupermercados[0] || null}
                           onAtualizarStatus={handleAtualizarStatusPedidoDelivery}
+                          onAtualizarPedido={handleAtualizarPedidoLocal}
                           onConfirmarEntregaPin={handleConfirmarEntregaPin}
                           onRemoverItemPedido={handleRemoverItemPedidoDelivery}
                           onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}

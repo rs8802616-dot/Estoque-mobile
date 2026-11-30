@@ -4,7 +4,7 @@
 
 import crypto from 'node:crypto';
 import { parseServiceAccountEnv } from './_serviceAccount.js';
-import { exigirSessaoApi } from './_authGuard.js';
+import { verificarCookieUsuarioAuth, verificarFirebaseIdTokenBearer } from './_authGuard.js';
 
 const RATE_JANELA_MS = 60 * 1000;
 const RATE_MAX = 30;
@@ -294,8 +294,8 @@ export default async function handler(req, res) {
     const accessToken = await obterAccessTokenAdmin(serviceAccount);
 
     if (acao === 'registrar_token_motoboy') {
-      const sessao = await exigirSessaoApi(req, res);
-      if (!sessao) return;
+      const sessao =
+        verificarCookieUsuarioAuth(req) || (await verificarFirebaseIdTokenBearer(req));
 
       const pedidoId = String(body.pedidoId || '')
         .trim()
@@ -307,15 +307,23 @@ export default async function handler(req, res) {
       const expiraReq = Number(body.motoboyTokenExpiraEm || agora + 12 * 60 * 60 * 1000);
       const motoboyTokenExpiraEm = Number.isFinite(expiraReq) && expiraReq > agora ? Math.min(expiraReq, maxExpira) : agora + 12 * 60 * 60 * 1000;
       const pedidoCompleto = body.pedidoCompleto && typeof body.pedidoCompleto === 'object' ? body.pedidoCompleto : null;
+      const pinProva = String(body.codigoEntregaPin || pedidoCompleto?.codigoEntregaPin || '').trim();
 
-      if (!pedidoId || !/^mto_[a-zA-Z0-9_-]{12,128}$/.test(motoboyToken)) {
+      if (!pedidoId || !/^mto_[a-zA-Z0-9_-]{8,128}$/.test(motoboyToken)) {
         return res.status(400).json({ configurado: true, sucesso: false, erro: 'Informe pedidoId e motoboyToken válido.' });
       }
 
       const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
       const existente = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
       if (existente) {
-        if (!sessao.is_master && (!sessao.lojaId || String(existente.lojaId || '') !== String(sessao.lojaId))) {
+        const autorizadoSessao = Boolean(
+          sessao?.is_master || (sessao?.lojaId && String(existente.lojaId || '') === String(sessao.lojaId))
+        );
+        const pinExistente = String(existente.codigoEntregaPin || '').trim();
+        const autorizadoPorPin = Boolean(
+          pinProva && pinExistente && compararTempoConstante(pinProva, pinExistente)
+        );
+        if (!autorizadoSessao && !autorizadoPorPin) {
           return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para alterar este pedido.' });
         }
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
@@ -323,9 +331,26 @@ export default async function handler(req, res) {
           motoboyTokenExpiraEm,
         });
       } else if (pedidoCompleto) {
-        const lojaPedido = String(pedidoCompleto.lojaId || sessao.lojaId || '').trim();
-        if (!sessao.is_master && (!sessao.lojaId || lojaPedido !== String(sessao.lojaId))) {
-          return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para registrar pedido de outra loja.' });
+        const lojaPedido = String(pedidoCompleto.lojaId || sessao?.lojaId || '').trim();
+        if (!lojaPedido) {
+          return res.status(400).json({ configurado: true, sucesso: false, erro: 'lojaId ausente no pedido.' });
+        }
+        const autorizadoSessao = Boolean(
+          sessao?.is_master || (sessao?.lojaId && lojaPedido === String(sessao.lojaId))
+        );
+        if (!autorizadoSessao) {
+          // Quando a loja opera em modo local sem cookie de servidor, valida que a loja existe e o pedido traz PIN secreto
+          if (pinProva.length < 4) {
+            return res.status(401).json({ configurado: true, sucesso: false, erro: 'Sessão ou PIN do pedido obrigatório.' });
+          }
+          const lojaDoc = await lerDocFirestoreAdmin(
+            projectId,
+            accessToken,
+            `supermercados/${encodeURIComponent(lojaPedido)}`
+          ).catch(() => null);
+          if (!lojaDoc) {
+            return res.status(403).json({ configurado: true, sucesso: false, erro: 'Loja não localizada para registrar entrega.' });
+          }
         }
         const payloadLimpo = { ...pedidoCompleto, lojaId: lojaPedido, motoboyToken, motoboyTokenExpiraEm };
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, payloadLimpo);
@@ -337,6 +362,10 @@ export default async function handler(req, res) {
     }
 
     if (acao === 'buscar_pedido') {
+      const pedidoId = String(body.pedidoId || '')
+        .trim()
+        .replace(/[\/\\]/g, '_')
+        .replace(/[\s\t\n#?\[\]]/g, '_');
       const numeroPedido = String(body.numeroPedido || '').trim();
       const motoboyToken = String(body.motoboyToken || '').trim();
       if (!numeroPedido || !motoboyToken) {
@@ -347,14 +376,25 @@ export default async function handler(req, res) {
         });
       }
 
-      let encontrados = await consultarColecaoPorCampoAdmin(
-        projectId,
-        accessToken,
-        'pedidos_delivery',
-        'motoboyToken',
-        motoboyToken,
-        5
-      );
+      let encontrados = [];
+      if (pedidoId) {
+        const docDireto = await lerDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          `pedidos_delivery/${encodeURIComponent(pedidoId)}`
+        ).catch(() => null);
+        if (docDireto) encontrados.push(docDireto);
+      }
+      if (!encontrados.length) {
+        encontrados = await consultarColecaoPorCampoAdmin(
+          projectId,
+          accessToken,
+          'pedidos_delivery',
+          'motoboyToken',
+          motoboyToken,
+          5
+        );
+      }
       if (!encontrados.length && /^\d+$/.test(numeroPedido)) {
         encontrados = await consultarColecaoPorCampoAdmin(
           projectId,

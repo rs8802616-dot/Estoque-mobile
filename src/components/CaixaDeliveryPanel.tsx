@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
+import { registrarTokenMotoboyServidor } from '../lib/authClient';
+import { codificarPayloadMotoboyUrl } from '../utils/motoboyLinkPayload';
 import {
   Bike,
   Search,
@@ -25,7 +27,13 @@ import { tocarAlertaNovoPedidoDelivery } from '../lib/soundUtils';
 interface CaixaDeliveryPanelProps {
   pedidos: PedidoDelivery[];
   loja: Supermercado | null;
-  onAtualizarStatus: (id: string, novoStatus: StatusPedidoDelivery, motivo?: string) => void;
+  onAtualizarStatus: (
+    id: string,
+    novoStatus: StatusPedidoDelivery,
+    motivo?: string,
+    pedidoOverride?: PedidoDelivery
+  ) => void;
+  onAtualizarPedido?: (pedidoAtualizado: PedidoDelivery) => void;
   onRemoverItemPedido?: (pedidoId: string, indiceItem: number, motivo?: string) => void;
   onConfirmarEntregaPin: (
     id: string,
@@ -39,6 +47,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   pedidos,
   loja,
   onAtualizarStatus,
+  onAtualizarPedido,
   onRemoverItemPedido,
   onConfirmarEntregaPin,
   onAbrirCardapioCliente,
@@ -90,44 +99,77 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
     return 'mto_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
   };
 
+  const registrarTokenComRetry = async (
+    pedido: PedidoDelivery,
+    token: string,
+    expiraEm: number
+  ): Promise<boolean> => {
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      try {
+        const res = await registrarTokenMotoboyServidor(pedido, token, expiraEm);
+        if (res?.ok) return true;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 600 * tentativa));
+    }
+    return false;
+  };
+
   // Obter ou gerar token único criptográfico para o motoboy (somente sob ação, nunca no render)
   const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
-    if (pedido.motoboyToken && (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())) {
-      return pedido.motoboyToken;
-    }
-    const token = gerarTokenSeguroLocal();
+    const tokenExistente =
+      pedido.motoboyToken &&
+      (!pedido.motoboyTokenExpiraEm || pedido.motoboyTokenExpiraEm > Date.now())
+        ? pedido.motoboyToken
+        : null;
+
+    const token = tokenExistente || gerarTokenSeguroLocal();
+    const expiraEm =
+      (tokenExistente ? pedido.motoboyTokenExpiraEm : null) ||
+      Date.now() + 12 * 60 * 60 * 1000;
+
     const pedidoComToken: PedidoDelivery = {
       ...pedido,
       motoboyToken: token,
-      motoboyTokenExpiraEm: Date.now() + 12 * 60 * 60 * 1000,
+      motoboyTokenExpiraEm: expiraEm,
     };
+
+    await registrarTokenComRetry(pedidoComToken, token, expiraEm);
+
     setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
+    onAtualizarPedido?.(pedidoComToken);
+
     try {
       await salvarPedidoDeliveryFirestore(pedidoComToken);
     } catch {}
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedidoComToken));
+        localStorage.setItem(`motoboy_pedido_${pedidoComToken.numeroPedido}`, JSON.stringify(pedidoComToken));
       } catch {}
     }
     return token;
   };
 
   useEffect(() => {
-    if (pedidoLinkMotoboy && !pedidoLinkMotoboy.motoboyToken) {
+    if (pedidoLinkMotoboy) {
       void obterOuGerarTokenMotoboy(pedidoLinkMotoboy);
     }
-  }, [pedidoLinkMotoboy?.id, pedidoLinkMotoboy?.motoboyToken]);
+  }, [pedidoLinkMotoboy?.id]);
+
+  const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, token: string): string => {
+    const expiraEm = pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
+    const payload = codificarPayloadMotoboyUrl(pedido, token, expiraEm, loja);
+    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&id=${encodeURIComponent(pedido.id)}&token=${token}${payload ? `&d=${payload}` : ''}`;
+  };
 
   const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {
     return pedido.motoboyToken
-      ? `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${pedido.motoboyToken}`
+      ? construirLinkMotoboyCompleto(pedido, pedido.motoboyToken)
       : 'Gerando link seguro...';
   };
 
   const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
-    const url = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    const url = construirLinkMotoboyCompleto(pedido, token);
     navigator.clipboard.writeText(url);
     setCopiouLinkMotoboy(true);
     setTimeout(() => setCopiouLinkMotoboy(false), 2500);
@@ -135,7 +177,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
   const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
-    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    const link = construirLinkMotoboyCompleto(pedido, token);
     const end = pedido.enderecoEntrega;
     const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
     const texto = `🛵 *ENTREGA DE PEDIDO #${pedido.numeroPedido}*\n\n` +
@@ -154,26 +196,22 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
   const handleVisualizarTelaMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
-    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    const link = construirLinkMotoboyCompleto(pedido, token);
     window.open(link, '_blank', 'noopener,noreferrer');
   };
 
   // Despacho no WhatsApp do motoboy com link de rota do Google Maps e Painel Exclusivo
-  const handleDespacharMotoboy = (pedido: PedidoDelivery) => {
-    if (pedido.status === 'pendente' || pedido.status === 'em_separacao') {
-      onAtualizarStatus(pedido.id, 'saiu_para_entrega');
+  const handleDespacharMotoboy = async (pedido: PedidoDelivery) => {
+    const token = await obterOuGerarTokenMotoboy(pedido);
+    const pedidoComToken: PedidoDelivery = {
+      ...pedido,
+      motoboyToken: token,
+      motoboyTokenExpiraEm: pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000,
+    };
+    if (pedido.status === 'pendente' || pedido.status === 'em_separacao' || pedido.status === 'pronto') {
+      onAtualizarStatus(pedido.id, 'saiu_para_entrega', undefined, pedidoComToken);
     }
-
-    if (!pedido.motoboyToken) {
-      pedido.motoboyToken = 'mto_' + Math.random().toString(36).substring(2, 10) + Math.random().toString(36).substring(2, 6);
-      salvarPedidoDeliveryFirestore(pedido).catch(() => {});
-    }
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(`motoboy_pedido_${pedido.numeroPedido}`, JSON.stringify(pedido));
-      } catch {}
-    }
-    const linkMotoboy = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${pedido.motoboyToken}`;
+    const linkMotoboy = construirLinkMotoboyCompleto(pedidoComToken, token);
 
     const end = pedido.enderecoEntrega;
     const enderecoCompleto = `${end.logradouro}, ${end.numero}${end.complemento ? ' ' + end.complemento : ''}, ${end.bairro}, ${end.cidade || ''}`;

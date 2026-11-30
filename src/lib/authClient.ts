@@ -569,6 +569,7 @@ export async function registrarTokenMotoboyServidor(
         numeroPedido: pedido.numeroPedido,
         motoboyToken,
         motoboyTokenExpiraEm,
+        codigoEntregaPin: pedido.codigoEntregaPin || '',
         pedidoCompleto: pedido,
       }),
     });
@@ -584,7 +585,8 @@ export async function registrarTokenMotoboyServidor(
 
 export async function buscarPedidoMotoboyServidor(
   numeroPedido: string,
-  motoboyToken: string
+  motoboyToken: string,
+  pedidoId?: string
 ): Promise<{
   fallbackLocal?: boolean;
   sucesso: boolean;
@@ -604,7 +606,7 @@ export async function buscarPedidoMotoboyServidor(
         'Content-Type': 'application/json',
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
-      body: JSON.stringify({ acao: 'buscar_pedido', numeroPedido, motoboyToken }),
+      body: JSON.stringify({ acao: 'buscar_pedido', pedidoId, numeroPedido, motoboyToken }),
     });
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 503 || data?.configurado === false) {
