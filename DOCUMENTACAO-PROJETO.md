@@ -165,6 +165,15 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 216 - Link Curto do Motoboy `/p/<numeroPedido>` & Correção de Cache Mobile]
+- **Link Limpo Apenas com Número do Pedido (`vercel.json`, `api/motoboy.js`, `src/components/GestaoDeliveryModal.tsx`, `src/components/CaixaDeliveryPanel.tsx`, `src/App.tsx`):**
+  - O link enviado ao motoboy agora exibe apenas o número do pedido (`https://<dominio>/p/<numeroPedido>`), mantendo todos os dados da entrega e `motoboyToken` salvos no servidor (`pedidos_delivery` no Firestore).
+  - `CaixaDeliveryPanel.tsx` e `GestaoDeliveryModal.tsx` registram/renovam o token e os dados do pedido no servidor via `/api/motoboy` antes de copiar/enviar o link no WhatsApp.
+  - Em `src/App.tsx`, ao abrir `/p/<numeroPedido>` (ou `?p=<numeroPedido>`), o cliente ignora tokens residuais antigos em `localStorage` (`motoboy_token_sessao_<numero>`), descarta caches locais expirados (`motoboy_pedido_<numero>`) que antes disparavam `UnrecognizedLinkView`, e exibe tela clara de `"Link Desativado"` quando um link realmente expirar.
+- **Layout Mobile & Atualização Automática do PWA (`src/components/MotoboyDeliveryView.tsx`, `public/sw.js`, `src/main.tsx`):**
+  - `MotoboyDeliveryView.tsx` ajustado em `h-[100dvh]` compacto sem rolagem no celular.
+  - Service Worker atualizado para `estoque-mobile-pwa-v216` com auto-reload único em `controllerchange` (`src/main.tsx`) para celulares que estavam com versão anterior em cache.
+
 ### [2026-11-23 - Versão 173 - Ajustes Finais (Motoboy em Aparelho Externo, Comandas Divididas e Limpeza Segura no PDV)]
 - **Rota do Motoboy em Dispositivo Externo (`src/lib/firestoreSync.ts`, `src/App.tsx`):**
   - Adicionada função `buscarPedidoDeliveryPorTokenFirestore` e estado `pedidoMotoboyRemoto` para carregar pedidos de entrega diretamente do Firestore no celular do entregador (sem depender de `localStorage` local).

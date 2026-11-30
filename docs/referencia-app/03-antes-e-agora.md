@@ -17,6 +17,7 @@
   - Link limpo exibindo apenas o número do pedido: `https://<dominio>/p/<numeroPedido>` (com rewrite em `vercel.json` e suporte retrocompatível a `?p=`, `?e=` e `?motoboy=1`).
   - Por trás, `registrarTokenMotoboyServidor` (`src/lib/authClient.ts`) salva o pedido e `motoboyToken` em `pedidos_delivery` tanto por `GestaoDeliveryModal.tsx` quanto por `CaixaDeliveryPanel.tsx` e `App.tsx`.
   - `api/motoboy.js` busca o pedido ativo no servidor pelo `numeroPedido` (exigindo `motoboyToken` ativo, validade de 12h e expiração LGPD de 5 min após entrega) sem expor o PIN nem textos longos na URL.
+  - Em `src/App.tsx`, ao abrir `/p/<numeroPedido>` ou `?p=<numeroPedido>`, o app não reutiliza tokens antigos salvos no `localStorage` de links anteriores do mesmo pedido, limpa caches locais expirados (`motoboy_pedido_<numero>`) e em `src/main.tsx` recarrega automaticamente uma única vez ao ativar o novo Service Worker (`estoque-mobile-pwa-v216`).
   - `MotoboyDeliveryView.tsx` foi reestruturado em `h-[100dvh]` compacto para caber na tela do celular sem precisar rolar.
 
 ## 3. Segurança (Auditoria `security-audit`)
@@ -34,4 +35,4 @@
 
 ## 4. Limpeza de Lojas de Teste e Cache PWA
 - **Como era antes:** havia 5 lojas de teste no Firestore (`adega-delivery-pdv`) e caches antigos no PWA/navegador.
-- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v213` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
+- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v216` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).

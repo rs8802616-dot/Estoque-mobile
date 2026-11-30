@@ -537,8 +537,10 @@ export default function App() {
         : painelParamAtivo && publicLojaSlugAtivo
           ? `painel_token_sessao_${publicLojaSlugAtivo.trim().toLowerCase()}`
           : null;
+  const isMotoboyLinkLimpoSemToken = Boolean(motoboyPathMatch || motoboyQueryCurtoMatch);
   const tokenParamAtivo = (() => {
     if (tokenUrlRaw) return tokenUrlRaw;
+    if (isMotoboyLinkLimpoSemToken) return null;
     if (typeof window !== 'undefined' && chaveTokenSessao) {
       try {
         const emSessao = sessionStorage.getItem(chaveTokenSessao);
@@ -708,6 +710,16 @@ export default function App() {
               `motoboy_pedido_${resSrv.pedido.numeroPedido}`,
               JSON.stringify(resSrv.pedido)
             );
+            if (resSrv.pedido.motoboyToken) {
+              sessionStorage.setItem(
+                `motoboy_token_sessao_${resSrv.pedido.numeroPedido}`,
+                resSrv.pedido.motoboyToken
+              );
+              localStorage.setItem(
+                `motoboy_token_sessao_${resSrv.pedido.numeroPedido}`,
+                resSrv.pedido.motoboyToken
+              );
+            }
           } catch {}
           return;
         }
@@ -9105,8 +9117,8 @@ export default function App() {
     pinDigitado: string
   ): Promise<{ ok: boolean; erro?: string }> => {
     let pedidoAlvo: PedidoDelivery | undefined =
-      pedidosDelivery.find((p) => p.id === pedidoId) ||
-      (pedidoMotoboyRemoto?.id === pedidoId ? pedidoMotoboyRemoto : undefined);
+      (pedidoMotoboyRemoto?.id === pedidoId ? pedidoMotoboyRemoto : undefined) ||
+      pedidosDelivery.find((p) => p.id === pedidoId);
 
     if (!pedidoAlvo && motoboyPedidoParam) {
       try {
@@ -9140,6 +9152,12 @@ export default function App() {
                 `motoboy_pedido_${resSrv.pedido.numeroPedido}`,
                 JSON.stringify(resSrv.pedido)
               );
+              if (resSrv.pedido.motoboyToken) {
+                localStorage.setItem(
+                  `motoboy_token_sessao_${resSrv.pedido.numeroPedido}`,
+                  resSrv.pedido.motoboyToken
+                );
+              }
             } catch {}
           }
           tocarSomEntregaFinalizadaMotoboy();
@@ -9490,14 +9508,27 @@ export default function App() {
       pedidoMotoboyRemoto ||
       pedidosDelivery.find(
         (p) =>
-          String(p.numeroPedido) === String(motoboyPedidoParam) ||
-          p.motoboyToken === motoboyTokenParam
+          (String(p.numeroPedido) === String(motoboyPedidoParam) ||
+            Boolean(motoboyTokenParam && p.motoboyToken === motoboyTokenParam)) &&
+          Boolean(p.motoboyToken) &&
+          (!p.motoboyTokenExpiraEm || Date.now() <= p.motoboyTokenExpiraEm)
       );
 
     if (!pedidoMotoboy && typeof window !== 'undefined') {
       try {
         const salvo = localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`);
-        if (salvo) pedidoMotoboy = JSON.parse(salvo);
+        if (salvo) {
+          const parsed = JSON.parse(salvo) as PedidoDelivery;
+          if (
+            parsed &&
+            Boolean(parsed.motoboyToken) &&
+            (!parsed.motoboyTokenExpiraEm || Date.now() <= parsed.motoboyTokenExpiraEm)
+          ) {
+            pedidoMotoboy = parsed;
+          } else {
+            localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
+          }
+        }
       } catch {}
     }
 
@@ -9533,7 +9564,16 @@ export default function App() {
       return <UnrecognizedLinkView />;
     }
     if (pedidoMotoboy.motoboyTokenExpiraEm && Date.now() > pedidoMotoboy.motoboyTokenExpiraEm) {
-      return <UnrecognizedLinkView />;
+      return (
+        <div className="min-h-screen bg-[#f8fafc] text-slate-800 flex flex-col items-center justify-center p-4 text-center select-none font-sans">
+          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-sm w-full border border-slate-200 shadow-xl space-y-3">
+            <h2 className="text-lg font-black text-slate-900">Link Desativado</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Este link de entrega expirou. Solicite um novo link ao estabelecimento.
+            </p>
+          </div>
+        </div>
+      );
     }
 
     const lojaMotoboy =
