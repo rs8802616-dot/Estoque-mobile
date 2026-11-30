@@ -1,4 +1,10 @@
 {
+  "rewrites": [
+    {
+      "source": "/p/:pedido",
+      "destination": "/index.html"
+    }
+  ],
   "headers": [
     {
       "source": "/(.*)",

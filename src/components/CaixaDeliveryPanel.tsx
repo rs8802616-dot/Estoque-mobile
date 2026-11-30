@@ -1,7 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
 import { registrarTokenMotoboyServidor } from '../lib/authClient';
-import { codificarPayloadMotoboyUrl } from '../utils/motoboyLinkPayload';
 import {
   Bike,
   Search,
@@ -155,10 +154,9 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
     }
   }, [pedidoLinkMotoboy?.id]);
 
-  const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, token: string): string => {
-    const expiraEm = pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
-    const payload = codificarPayloadMotoboyUrl(pedido, token, expiraEm, loja);
-    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&id=${encodeURIComponent(pedido.id)}&token=${token}${payload ? `&d=${payload}` : ''}`;
+  const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, _token: string): string => {
+    // Link limpo exibindo apenas o número do pedido; todos os dados e token ficam salvos no servidor
+    return `${window.location.origin}/p/${pedido.numeroPedido}`;
   };
 
   const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {

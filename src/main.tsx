@@ -52,7 +52,7 @@ if (typeof window !== 'undefined') {
   if ('caches' in window) {
     caches.keys().then((names) => {
       names.forEach((name) => {
-        if (name !== 'estoque-mobile-pwa-v214') {
+        if (name !== 'estoque-mobile-pwa-v215') {
           caches.delete(name).catch(() => {});
         }
       });

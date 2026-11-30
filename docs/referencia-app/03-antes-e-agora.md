@@ -14,9 +14,10 @@
   - Ao despachar um pedido (`App.tsx`), o token `mto_...` só era enviado via Firestore no cliente (que podia falhar silenciosamente), e `GestaoDeliveryModal.tsx` pulava o registro no servidor se o pedido já tivesse `motoboyToken`.
   - `api/motoboy.js` usava `limit: 1` na busca por `numeroPedido` e `App.tsx` iniciava `buscandoPedidoMotoboy` como `false` (causando um flash rápido da tela antes do erro `"Entrega não localizada"`).
 - **Como está agora:**
-  - Criada `registrarTokenMotoboyServidor` em `src/lib/authClient.ts`, chamada tanto no despacho (`App.tsx`) quanto ao abrir/copiar/enviar o link (`GestaoDeliveryModal.tsx`), garantindo gravação via Admin SDK em `pedidos_delivery`.
-  - `api/motoboy.js` busca por `motoboyToken` e usa `limite = 20` no fallback por `numeroPedido`.
-  - `buscandoPedidoMotoboy` já inicia `true` na rota do motoboy, eliminando o flash inicial.
+  - Link limpo exibindo apenas o número do pedido: `https://<dominio>/p/<numeroPedido>` (com rewrite em `vercel.json` e suporte retrocompatível a `?p=`, `?e=` e `?motoboy=1`).
+  - Por trás, `registrarTokenMotoboyServidor` (`src/lib/authClient.ts`) salva o pedido e `motoboyToken` em `pedidos_delivery` tanto por `GestaoDeliveryModal.tsx` quanto por `CaixaDeliveryPanel.tsx` e `App.tsx`.
+  - `api/motoboy.js` busca o pedido ativo no servidor pelo `numeroPedido` (exigindo `motoboyToken` ativo, validade de 12h e expiração LGPD de 5 min após entrega) sem expor o PIN nem textos longos na URL.
+  - `MotoboyDeliveryView.tsx` foi reestruturado em `h-[100dvh]` compacto para caber na tela do celular sem precisar rolar.
 
 ## 3. Segurança (Auditoria `security-audit`)
 - **Como era antes:**

@@ -368,11 +368,11 @@ export default async function handler(req, res) {
         .replace(/[\s\t\n#?\[\]]/g, '_');
       const numeroPedido = String(body.numeroPedido || '').trim();
       const motoboyToken = String(body.motoboyToken || '').trim();
-      if (!numeroPedido || !motoboyToken) {
+      if (!numeroPedido) {
         return res.status(400).json({
           configurado: true,
           sucesso: false,
-          erro: 'Informe numeroPedido e motoboyToken.',
+          erro: 'Informe o número do pedido.',
         });
       }
 
@@ -385,7 +385,7 @@ export default async function handler(req, res) {
         ).catch(() => null);
         if (docDireto) encontrados.push(docDireto);
       }
-      if (!encontrados.length) {
+      if (!encontrados.length && motoboyToken) {
         encontrados = await consultarColecaoPorCampoAdmin(
           projectId,
           accessToken,
@@ -415,19 +415,25 @@ export default async function handler(req, res) {
           20
         );
       }
+      encontrados.sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0));
       const pedido =
-        encontrados.find(
-          (p) =>
-            String(p.numeroPedido) === numeroPedido &&
-            compararTempoConstante(motoboyToken, String(p.motoboyToken || ''))
-        ) ||
+        (motoboyToken
+          ? encontrados.find(
+              (p) =>
+                String(p.numeroPedido) === numeroPedido &&
+                compararTempoConstante(motoboyToken, String(p.motoboyToken || ''))
+            )
+          : encontrados.find(
+              (p) => String(p.numeroPedido) === numeroPedido && Boolean(p.motoboyToken)
+            )) ||
         encontrados.find((p) => String(p.numeroPedido) === numeroPedido) ||
         encontrados[0] ||
         null;
       if (
         !pedido ||
         String(pedido.numeroPedido) !== numeroPedido ||
-        !compararTempoConstante(motoboyToken, String(pedido.motoboyToken || ''))
+        !pedido.motoboyToken ||
+        (motoboyToken && !compararTempoConstante(motoboyToken, String(pedido.motoboyToken || '')))
       ) {
         return res.status(404).json({
           configurado: true,

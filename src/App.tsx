@@ -458,13 +458,17 @@ export default function App() {
     (() => {
       if (typeof window === 'undefined') return '';
       const rawSearch = window.location.search || '';
+      const rawPath = window.location.pathname || '';
       const params = new URLSearchParams(rawSearch);
       const temParametroRota =
+        /^\/p\/\d{1,12}\/?$/.test(rawPath) ||
         params.has('portal') ||
         params.has('loja') ||
         params.has('loja_id') ||
         params.has('painel') ||
         params.has('motoboy') ||
+        params.has('p') ||
+        params.has('e') ||
         params.has('delivery');
       if (!temParametroRota) {
         try {
@@ -495,13 +499,36 @@ export default function App() {
     urlParamsAtivo?.get('loja') ||
     urlParamsAtivo?.get('loja_id') ||
     (urlParamsAtivo?.get('delivery') === 'true' || urlParamsAtivo?.get('delivery') === '1' ? 'loja_matriz_01' : null);
+  // Link limpo do motoboy: /p/<numeroPedido> (ou ?p=<numeroPedido> / ?e=<numeroPedido>-<codigo>)
+  const motoboyPathMatch =
+    typeof window !== 'undefined'
+      ? (window.location.pathname || '').match(/^\/p\/(\d{1,12})\/?$/)
+      : null;
+  const motoboyQueryCurtoMatch = String(urlParamsAtivo?.get('p') || '')
+    .trim()
+    .match(/^(\d{1,12})$/);
+  const motoboyLinkCurtoMatch = String(urlParamsAtivo?.get('e') || '')
+    .trim()
+    .match(/^(\d{1,12})-([A-Za-z0-9_-]{8,128})$/);
   const isMotoboyUrlFlag = Boolean(
-    urlParamsAtivo?.get('motoboy') === '1' || urlParamsAtivo?.get('motoboy') === 'true'
+    motoboyPathMatch ||
+      motoboyQueryCurtoMatch ||
+      motoboyLinkCurtoMatch ||
+      urlParamsAtivo?.get('motoboy') === '1' ||
+      urlParamsAtivo?.get('motoboy') === 'true'
   );
-  const motoboyPedidoParam = urlParamsAtivo?.get('pedido');
+  const motoboyPedidoParam = motoboyPathMatch
+    ? motoboyPathMatch[1]
+    : motoboyQueryCurtoMatch
+      ? motoboyQueryCurtoMatch[1]
+      : motoboyLinkCurtoMatch
+        ? motoboyLinkCurtoMatch[1]
+        : urlParamsAtivo?.get('pedido');
   const motoboyIdParam = urlParamsAtivo?.get('id') || '';
   const motoboyPayloadQueryParam = urlParamsAtivo?.get('d') || '';
-  const tokenUrlRaw = urlParamsAtivo?.get('token');
+  const tokenUrlRaw = motoboyLinkCurtoMatch
+    ? `mto_${motoboyLinkCurtoMatch[2]}`
+    : urlParamsAtivo?.get('token');
   const chaveTokenSessao =
     portalParamAtivo === 'master'
       ? 'portal_master_token_sessao'
@@ -653,7 +680,7 @@ export default function App() {
   const [pedidoMotoboyRemoto, setPedidoMotoboyRemoto] = useState<PedidoDelivery | null>(null);
   const [lojaMotoboyRemota, setLojaMotoboyRemota] = useState<Supermercado | null>(null);
   const [buscandoPedidoMotoboy, setBuscandoPedidoMotoboy] = useState<boolean>(() =>
-    Boolean(isMotoboyRoute && motoboyPedidoParam && motoboyTokenParam)
+    Boolean(isMotoboyRoute && motoboyPedidoParam)
   );
   const [motoboyErroServidor, setMotoboyErroServidor] = useState<{
     expirado?: boolean;
@@ -662,12 +689,12 @@ export default function App() {
   } | null>(null);
 
   useEffect(() => {
-    if (!isMotoboyRoute || !motoboyPedidoParam || !motoboyTokenParam) return;
+    if (!isMotoboyRoute || !motoboyPedidoParam) return;
     let ativo = true;
     setBuscandoPedidoMotoboy(true);
     setMotoboyErroServidor(null);
 
-    buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam, motoboyIdParam)
+    buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam || '', motoboyIdParam)
       .then(async (resSrv) => {
         if (!ativo) return;
         if (resSrv.sucesso && resSrv.pedido) {
@@ -704,7 +731,8 @@ export default function App() {
             const parsed = JSON.parse(rawLocal) as PedidoDelivery;
             if (
               parsed &&
-              parsed.motoboyToken === motoboyTokenParam &&
+              Boolean(parsed.motoboyToken) &&
+              (!motoboyTokenParam || parsed.motoboyToken === motoboyTokenParam) &&
               (!parsed.motoboyTokenExpiraEm || parsed.motoboyTokenExpiraEm > Date.now())
             ) {
               setPedidoMotoboyRemoto(parsed);
@@ -9090,12 +9118,13 @@ export default function App() {
       } catch {}
     }
 
-    if (isMotoboyRoute && motoboyTokenParam) {
+    const tokenMotoboyEfetivo = motoboyTokenParam || pedidoAlvo?.motoboyToken || '';
+    if (isMotoboyRoute && tokenMotoboyEfetivo) {
       const numeroRef = String(pedidoAlvo?.numeroPedido || motoboyPedidoParam || '');
       const resSrv = await confirmarPinEntregaMotoboyServidor(
         pedidoId,
         numeroRef,
-        motoboyTokenParam,
+        tokenMotoboyEfetivo,
         pinDigitado
       );
       if (!resSrv.fallbackLocal) {
@@ -9430,7 +9459,7 @@ export default function App() {
 
   // C. ROTA DO ENTREGADOR / MOTOBOY (?motoboy=1&pedido=1042&token=mto_...)
   if (isMotoboyRoute) {
-    if (!motoboyPedidoParam || !motoboyTokenParam) {
+    if (!motoboyPedidoParam) {
       return <UnrecognizedLinkView />;
     }
 
@@ -9497,7 +9526,10 @@ export default function App() {
       return <UnrecognizedLinkView />;
     }
 
-    if (!pedidoMotoboy.motoboyToken || pedidoMotoboy.motoboyToken !== motoboyTokenParam) {
+    if (
+      !pedidoMotoboy.motoboyToken ||
+      (motoboyTokenParam && pedidoMotoboy.motoboyToken !== motoboyTokenParam)
+    ) {
       return <UnrecognizedLinkView />;
     }
     if (pedidoMotoboy.motoboyTokenExpiraEm && Date.now() > pedidoMotoboy.motoboyTokenExpiraEm) {
@@ -9518,7 +9550,7 @@ export default function App() {
           const res = await registrarChegadaMotoboyServidor(
             ped.id,
             String(ped.numeroPedido),
-            motoboyTokenParam
+            ped.motoboyToken || motoboyTokenParam || ''
           );
           if (res.fallbackLocal) {
             const atualizado: PedidoDelivery = {
