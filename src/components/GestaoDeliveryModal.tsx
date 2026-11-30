@@ -426,15 +426,19 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     pedido: PedidoDelivery,
     token: string,
     expiraEm: number
-  ): Promise<boolean> => {
+  ): Promise<{ ok: boolean; erro?: string }> => {
+    let ultimoErro = '';
     for (let tentativa = 1; tentativa <= 3; tentativa++) {
       try {
         const res = await registrarTokenMotoboyServidor(pedido, token, expiraEm);
-        if (res?.ok) return true;
-      } catch {}
+        if (res?.ok) return { ok: true };
+        ultimoErro = res?.erro || 'Resposta inválida do servidor';
+      } catch (e: any) {
+        ultimoErro = e?.message || 'Erro de conexão';
+      }
       await new Promise((r) => setTimeout(r, 600 * tentativa));
     }
-    return false;
+    return { ok: false, erro: ultimoErro };
   };
 
   const obterOuGerarTokenMotoboy = async (pedido: PedidoDelivery): Promise<string> => {
@@ -456,9 +460,13 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     };
 
     // 1) Garante registro no índice do servidor antes de publicar/copiar o link
-    const registradoServidor = await registrarTokenComRetry(pedidoComToken, token, expiraEm);
-    if (!registradoServidor && typeof window !== 'undefined') {
-      console.warn('[Motoboy] Falha ao registrar token no servidor após 3 tentativas.');
+    const registro = await registrarTokenComRetry(pedidoComToken, token, expiraEm);
+    if (!registro.ok && typeof window !== 'undefined') {
+      console.warn('[Motoboy] Falha ao registrar token no servidor após 3 tentativas:', registro.erro);
+      alert(
+        `Atenção: não foi possível registrar o link do motoboy no servidor (${registro.erro || 'erro de rede'}).\n\n` +
+          'Saia e faça login novamente na loja e clique em Link/WhatsApp de novo para que o link funcione no celular do motoboy.'
+      );
     }
 
     // 2) Propaga para o estado do App (evita que "Despachar" sobrescreva com outro token)

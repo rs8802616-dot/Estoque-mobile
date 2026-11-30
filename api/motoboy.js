@@ -138,6 +138,7 @@ function converterValorParaFirestore(v) {
   if (typeof v === 'string') return { stringValue: v };
   if (typeof v === 'boolean') return { booleanValue: v };
   if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return undefined;
     return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
   }
   if (Array.isArray(v)) {
@@ -177,7 +178,8 @@ async function lerDocFirestoreAdmin(projectId, accessToken, caminho) {
 }
 
 async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadObj) {
-  const keys = Object.keys(payloadObj).filter((k) => payloadObj[k] !== undefined);
+  const fields = converterParaFirestoreFields(payloadObj);
+  const keys = Object.keys(fields);
   const masks = keys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${caminho}?${masks}`;
   const resp = await fetch(url, {
@@ -186,9 +188,12 @@ async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadO
       Authorization: `Bearer ${accessToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ fields: converterParaFirestoreFields(payloadObj) }),
+    body: JSON.stringify({ fields }),
   });
-  if (!resp.ok) throw new Error(`Firestore PATCH ${resp.status}`);
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Firestore PATCH ${resp.status}: ${errText.slice(0, 200)}`);
+  }
 }
 
 async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, campo, valor, limite = 1) {

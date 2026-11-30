@@ -6,6 +6,8 @@ import path from 'node:path';
 const rateMap = new Map();
 let cachedFirebaseApiKey = null;
 
+const FIREBASE_WEB_API_KEY_FALLBACK = 'AIzaSyCHr0xEmgY8qQG41xyYU7T4AK8Y3ALvDnY';
+
 function obterFirebaseWebApiKey() {
   const envKey = String(
     process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || ''
@@ -15,9 +17,9 @@ function obterFirebaseWebApiKey() {
   try {
     const cfgPath = path.join(process.cwd(), 'firebase-applet-config.json');
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    cachedFirebaseApiKey = String(cfg?.apiKey || '').trim();
+    cachedFirebaseApiKey = String(cfg?.apiKey || '').trim() || FIREBASE_WEB_API_KEY_FALLBACK;
   } catch {
-    cachedFirebaseApiKey = '';
+    cachedFirebaseApiKey = FIREBASE_WEB_API_KEY_FALLBACK;
   }
   return cachedFirebaseApiKey;
 }
