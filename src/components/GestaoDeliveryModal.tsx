@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
 import { registrarTokenMotoboyServidor } from '../lib/authClient';
+import { codificarPayloadMotoboyUrl } from '../utils/motoboyLinkPayload';
 import {
   PedidoDelivery,
   ConfiguracaoDelivery,
@@ -462,11 +463,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     // 1) Garante registro no índice do servidor antes de publicar/copiar o link
     const registro = await registrarTokenComRetry(pedidoComToken, token, expiraEm);
     if (!registro.ok && typeof window !== 'undefined') {
-      console.warn('[Motoboy] Falha ao registrar token no servidor após 3 tentativas:', registro.erro);
-      alert(
-        `Atenção: não foi possível registrar o link do motoboy no servidor (${registro.erro || 'erro de rede'}).\n\n` +
-          'Saia e faça login novamente na loja e clique em Link/WhatsApp de novo para que o link funcione no celular do motoboy.'
-      );
+      console.warn('[Motoboy] Registro no servidor indisponível (usando link autossuficiente #d=):', registro.erro);
     }
 
     // 2) Propaga para o estado do App (evita que "Despachar" sobrescreva com outro token)
@@ -485,16 +482,22 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     return token;
   };
 
+  const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, token: string): string => {
+    const expiraEm = pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
+    const payload = codificarPayloadMotoboyUrl(pedido, token, expiraEm, lojaAtual);
+    return `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}${payload ? `#d=${payload}` : ''}`;
+  };
+
   const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {
     const token = pedido.motoboyToken || '';
     return token
-      ? `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`
+      ? construirLinkMotoboyCompleto(pedido, token)
       : 'Gerando link seguro...';
   };
 
   const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
-    const url = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    const url = construirLinkMotoboyCompleto(pedido, token);
     navigator.clipboard.writeText(url);
     setCopiouLinkMotoboy(true);
     setTimeout(() => setCopiouLinkMotoboy(false), 2500);
@@ -502,7 +505,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
 
   const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
-    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    const link = construirLinkMotoboyCompleto(pedido, token);
     const end = pedido.enderecoEntrega;
     const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' - ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
     const texto =
@@ -522,7 +525,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
 
   const handleVisualizarTelaMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
-    const link = `${window.location.origin}/?motoboy=1&pedido=${pedido.numeroPedido}&token=${token}`;
+    const link = construirLinkMotoboyCompleto(pedido, token);
     window.open(link, '_blank', 'noopener,noreferrer');
   };
 

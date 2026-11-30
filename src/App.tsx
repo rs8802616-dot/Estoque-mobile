@@ -214,6 +214,7 @@ import {
   tocarSomEntregaFinalizadaMotoboy,
 } from './lib/soundUtils';
 import { imprimirComandaPedidoDelivery } from './utils/impressaoTermica';
+import { decodificarPayloadMotoboyUrl } from './utils/motoboyLinkPayload';
 import { exportarEstoqueCSV } from './lib/exportUtils';
 import { processarCodigoBarraBalanca, localizarMelhorLoteEstoque } from './lib/balancaUtils';
 import {
@@ -536,9 +537,10 @@ export default function App() {
         safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
-      if (urlAtual.searchParams.has('token')) {
+      if (urlAtual.searchParams.has('token') || urlAtual.hash.includes('d=')) {
         urlAtual.searchParams.delete('token');
-        const novaUrl = `${urlAtual.pathname}${urlAtual.search}${urlAtual.hash}`;
+        const hashLimpo = urlAtual.hash.includes('d=') ? '' : urlAtual.hash;
+        const novaUrl = `${urlAtual.pathname}${urlAtual.search}${hashLimpo}`;
         window.history.replaceState({}, '', novaUrl || '/');
       }
     } catch {}
@@ -639,9 +641,12 @@ export default function App() {
     };
   }, [isTentativaPainelLoja, publicLojaSlugAtivo, tokenUrlRaw, tokenParamAtivo]);
 
-  // C. Link Exclusivo do Entregador/Motoboy (?motoboy=1&pedido=1042&token=mto_...)
+  // C. Link Exclusivo do Entregador/Motoboy (?motoboy=1&pedido=1042&token=mto_...#d=...)
   const isMotoboyRoute = isMotoboyUrlFlag;
   const motoboyTokenParam = tokenParamAtivo;
+  const motoboyHashInicialRef = useRef<string>(
+    typeof window !== 'undefined' ? window.location.hash || '' : ''
+  );
   const [pedidoMotoboyRemoto, setPedidoMotoboyRemoto] = useState<PedidoDelivery | null>(null);
   const [lojaMotoboyRemota, setLojaMotoboyRemota] = useState<Supermercado | null>(null);
   const [buscandoPedidoMotoboy, setBuscandoPedidoMotoboy] = useState<boolean>(() =>
@@ -719,6 +724,27 @@ export default function App() {
           }
         } catch {}
 
+        // Fallback final autossuficiente: decodifica payload #d= embutido no link enviado pelo WhatsApp
+        const decodificadoHash = decodificarPayloadMotoboyUrl(
+          motoboyHashInicialRef.current,
+          motoboyPedidoParam,
+          motoboyTokenParam
+        );
+        if (decodificadoHash?.pedido) {
+          setPedidoMotoboyRemoto(decodificadoHash.pedido);
+          if (decodificadoHash.loja) {
+            setLojaMotoboyRemota(decodificadoHash.loja as Supermercado);
+          }
+          setMotoboyErroServidor(null);
+          try {
+            localStorage.setItem(
+              `motoboy_pedido_${decodificadoHash.pedido.numeroPedido}`,
+              JSON.stringify(decodificadoHash.pedido)
+            );
+          } catch {}
+          return;
+        }
+
         setPedidoMotoboyRemoto(null);
         setMotoboyErroServidor({
           erro: resSrv.erro || 'Link de entrega não encontrado.',
@@ -726,6 +752,25 @@ export default function App() {
       })
       .catch(async () => {
         if (!ativo) return;
+        const decodificadoHash = decodificarPayloadMotoboyUrl(
+          motoboyHashInicialRef.current,
+          motoboyPedidoParam,
+          motoboyTokenParam
+        );
+        if (decodificadoHash?.pedido) {
+          setPedidoMotoboyRemoto(decodificadoHash.pedido);
+          if (decodificadoHash.loja) {
+            setLojaMotoboyRemota(decodificadoHash.loja as Supermercado);
+          }
+          setMotoboyErroServidor(null);
+          try {
+            localStorage.setItem(
+              `motoboy_pedido_${decodificadoHash.pedido.numeroPedido}`,
+              JSON.stringify(decodificadoHash.pedido)
+            );
+          } catch {}
+          return;
+        }
         try {
           const ped = await buscarPedidoDeliveryPorTokenFirestore(motoboyPedidoParam, motoboyTokenParam);
           if (ativo && ped) {
