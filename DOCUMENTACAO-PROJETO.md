@@ -165,6 +165,13 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 218 - Redesign do Painel Lateral Delivery em Harmonia com o PDV]
+- **Unificação Visual com `CaixaPdvLateralPanel` e `ComandasPanel` (`src/components/CaixaDeliveryPanel.tsx`):**
+  - Substituído o container verde-menta isolado pelo mesmo card estrutural das abas laterais do PDV (`bg-white`, `border-[#cbd5e1]`, `rounded-[14px]`, sombra `0 4px 16px rgba(15,23,42,0.06)`).
+  - Cabeçalho superior padronizado em `#f8fafc` com ícone único, título `Delivery`, contador `X ativos`, botão `Testar Toque` e botão `Cardápio`.
+  - Barra de busca retangular (`rounded-lg`) e filtros de status alinhados em linha limpa sobre superfície branca, com área de listagem e estado vazio centralizado sobre `#f8fafc` — preservando 100% das funções, alertas e botões existentes.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v218` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 217 - Padronização Compacta dos Cards do Painel Lateral Delivery]
 - **Cards de Pedido do `CaixaDeliveryPanel.tsx` Iguais aos da Gestão Delivery (`src/components/CaixaDeliveryPanel.tsx`, `src/App.tsx`):**
   - Unificado o layout e a proporção visual dos cards da coluna lateral do PDV (`CaixaDeliveryPanel.tsx`) com o modelo compacto do `GestaoDeliveryModal.tsx` (barra superior por status, tag `[DELIVERY] #pedido` + pílula de status à direita, nome do cliente + telefone clicável na mesma linha, endereço limpo em linha única sem duplicar complemento igual ao logradouro, tags inline de data/hora, `ANTERIOR`/`HOJE`, forma de pagamento e taxa de entrega, motivo do cancelamento acima do box cinza de itens e rodapé enxuto com valor total à esquerda e botões utilitários à direita).

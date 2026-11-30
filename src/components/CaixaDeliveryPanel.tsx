@@ -465,27 +465,25 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   }, []);
 
   return (
-    <div className="bg-[#f0fdf4] border border-[#a7f3d0] rounded-3xl p-3.5 sm:p-4 shadow-sm space-y-3 flex-1 flex flex-col text-stone-900 w-full min-w-0 lg:h-full lg:max-h-full lg:overflow-hidden overscroll-contain">
-      {/* 1. Header do Painel de Delivery (Fixo no Topo do Painel) */}
-      <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#a7f3d0]/60 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 rounded-2xl bg-[#a7f3d0]/80 text-[#047857] flex items-center justify-center border border-[#6ee7b7]/60 shadow-xs shrink-0">
-            <Bike className="w-5 h-5 text-[#047857]" />
+    <div className="bg-white border border-[#cbd5e1] rounded-[14px] shadow-[0_4px_16px_rgba(15,23,42,0.06)] flex-1 flex flex-col text-slate-900 w-full min-w-0 lg:h-full lg:max-h-full overflow-hidden overscroll-contain">
+      {/* 1. Cabeçalho do Painel de Delivery (Mesmo padrão visual de Caixa / Comandas do PDV) */}
+      <div className="px-3 py-2.5 bg-[#f8fafc] border-b border-[#e2e8f0] flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-7 h-7 rounded-lg bg-[#e0f2fe] text-[#0284c7] border border-[#bae6fd] flex items-center justify-center shrink-0">
+            <Bike className="w-4 h-4" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <span className="text-sm font-black text-stone-900 tracking-tight flex items-center gap-1">
-                <span>🛵</span>
-                <span>DELIVERY</span>
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#d1fae5] text-[#065f46] text-xs font-bold border border-[#a7f3d0]">
-                {countAtivosDelivery}
-              </span>
-            </div>
-            <p className="text-[11px] text-[#065f46] font-medium leading-none truncate">
-              Entrega motoboy no endereço
-            </p>
-          </div>
+          <span className="text-[0.9rem] font-extrabold text-[#0f172a] tracking-tight truncate">
+            Delivery
+          </span>
+          <span
+            className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 ${
+              countAtivosDelivery > 0
+                ? 'bg-[#dcfce7] text-[#166534] border border-[#86efac]'
+                : 'bg-slate-200/80 text-slate-600'
+            }`}
+          >
+            {countAtivosDelivery} {countAtivosDelivery === 1 ? 'ativo' : 'ativos'}
+          </span>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -493,10 +491,10 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           <button
             type="button"
             onClick={() => tocarAlertaNovoPedidoDelivery()}
-            className="px-2.5 py-1.5 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold shadow-xs transition flex items-center gap-1 cursor-pointer active:scale-95"
+            className="px-2.5 py-1.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-slate-50 text-[#334155] text-xs font-semibold transition flex items-center gap-1 cursor-pointer active:scale-95"
             title="Testar o toque sonoro e falado de Novo Pedido (Delivery!)"
           >
-            <span>🔔</span>
+            <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
             <span className="hidden sm:inline">Testar Toque</span>
           </button>
 
@@ -504,133 +502,153 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           <button
             type="button"
             onClick={handleCopyDeliveryLink}
-            className="px-3 py-1.5 rounded-xl border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 text-xs font-bold shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold transition flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+              copiedDeliveryLink
+                ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                : 'border-[#bae6fd] bg-[#f0f9ff] hover:bg-[#e0f2fe] text-[#0369a1]'
+            }`}
             title="Copiar link do cardápio digital para o cliente"
           >
-            <Share2 className="w-3.5 h-3.5 text-stone-700" />
+            {copiedDeliveryLink ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            ) : (
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+            )}
             <span>{copiedDeliveryLink ? 'Copiado!' : 'Cardápio'}</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Filtros de Status (Fixos no Topo do Painel) */}
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold shrink-0">
-        {/* Ativos */}
-        <button
-          type="button"
-          onClick={() => setDeliveryFilter('ativos')}
-          className={`px-2.5 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-            deliveryFilter === 'ativos'
-              ? 'bg-[#047857] text-white shadow-xs'
-              : 'bg-white border border-[#a7f3d0] text-[#047857] hover:bg-emerald-50/60'
-          }`}
-        >
-          Ativos ({countAtivosDelivery})
-        </button>
-
-        {/* Novos */}
-        <button
-          type="button"
-          onClick={() => setDeliveryFilter('novo')}
-          className={`px-2.5 py-1 rounded-lg transition flex items-center gap-1 cursor-pointer shrink-0 ${
-            deliveryFilter === 'novo'
-              ? 'bg-red-600 text-white shadow-xs'
-              : 'bg-[#fef2f2] border border-[#fecaca] text-[#b91c1c] hover:bg-red-100/70'
-          }`}
-        >
-          <span
-            className={`w-2 h-2 rounded-full ${
-              deliveryFilter === 'novo' ? 'bg-white' : 'bg-red-500'
-            } ${countNovosDelivery > 0 ? 'animate-pulse' : ''}`}
+      {/* 2. Barra de Busca e Filtros de Status (Superfície limpa integrada ao PDV) */}
+      <div className="px-2.5 py-2 bg-white border-b border-[#e2e8f0] space-y-2 shrink-0">
+        {/* Busca Rápida */}
+        <div className="relative w-full">
+          <div className="absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-slate-400">
+            <Search className="w-3.5 h-3.5" />
+          </div>
+          <input
+            type="search"
+            name="busca_delivery_pedidos_input"
+            id="busca_delivery_pedidos_input"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            readOnly
+            onFocus={(e) => e.currentTarget.removeAttribute('readonly')}
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-form-type="other"
+            value={deliverySearch}
+            onChange={(e) => setDeliverySearch(e.target.value)}
+            placeholder="Buscar cliente, rua, fone ou #pedido..."
+            className="w-full pl-8 pr-7 py-1.5 bg-[#f8fafc] border border-[#cbd5e1] rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:border-[#0284c7] focus:ring-2 focus:ring-[#0284c7]/15 transition"
           />
-          <span>Novos ({countNovosDelivery})</span>
-        </button>
+          {deliverySearch && (
+            <button
+              type="button"
+              onClick={() => setDeliverySearch('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs cursor-pointer p-0.5"
+            >
+              ✕
+            </button>
+          )}
+        </div>
 
-        {/* Preparo */}
-        <button
-          type="button"
-          onClick={() => setDeliveryFilter('em_preparo')}
-          className={`px-2.5 py-1 rounded-lg transition cursor-pointer shrink-0 ${
-            deliveryFilter === 'em_preparo'
-              ? 'bg-amber-500 text-white shadow-xs'
-              : 'bg-[#fffbeb] border border-[#fde68a] text-[#b45309] hover:bg-amber-100/70'
-          }`}
-        >
-          Preparo {countPreparoDelivery > 0 ? `(${countPreparoDelivery})` : ''}
-        </button>
-
-        {/* A Caminho */}
-        <button
-          type="button"
-          onClick={() => setDeliveryFilter('a_caminho')}
-          className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 shrink-0 ${
-            deliveryFilter === 'a_caminho'
-              ? 'bg-[#0284c7] text-white shadow-xs'
-              : 'bg-white border border-[#bae6fd] text-[#0369a1] hover:bg-sky-50/60'
-          }`}
-        >
-          <Bike className="w-3 h-3 shrink-0" />
-          <span>A Caminho</span>
-          {countACaminhoDelivery > 0 && <span>({countACaminhoDelivery})</span>}
-        </button>
-
-        {/* Cancelados */}
-        {countCanceladosDelivery > 0 && (
+        {/* Abas de Status em linha limpa */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-semibold">
+          {/* Ativos */}
           <button
             type="button"
-            onClick={() => setDeliveryFilter('cancelados')}
-            className={`px-2.5 py-1 rounded-lg transition cursor-pointer flex items-center gap-1 shrink-0 ${
-              deliveryFilter === 'cancelados'
-                ? 'bg-stone-700 text-white shadow-xs'
-                : 'bg-white border border-stone-300 text-stone-600 hover:bg-stone-100'
+            onClick={() => setDeliveryFilter('ativos')}
+            className={`px-2 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
+              deliveryFilter === 'ativos'
+                ? 'bg-[#0284c7] border-[#0284c7] text-white shadow-2xs'
+                : 'bg-[#f8fafc] border-[#e2e8f0] text-[#475569] hover:bg-slate-100'
             }`}
           >
-            <span>Cancelados ({countCanceladosDelivery})</span>
+            Ativos ({countAtivosDelivery})
           </button>
-        )}
-      </div>
 
-      {/* 3. Barra de Pesquisa Rápida (Fixa no Topo do Painel) */}
-      <div className="relative w-full shrink-0">
-        <div className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-stone-400">
-          <Search className="w-4 h-4" />
-        </div>
-        <input
-          type="search"
-          name="busca_delivery_pedidos_input"
-          id="busca_delivery_pedidos_input"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="none"
-          spellCheck={false}
-          readOnly
-          onFocus={(e) => e.currentTarget.removeAttribute('readonly')}
-          data-lpignore="true"
-          data-1p-ignore="true"
-          data-form-type="other"
-          value={deliverySearch}
-          onChange={(e) => setDeliverySearch(e.target.value)}
-          placeholder="Buscar cliente, rua, fone..."
-          className="w-full pl-10 pr-8 py-2 bg-white border border-[#a7f3d0] rounded-full text-xs text-stone-800 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#047857]/20 shadow-2xs transition"
-        />
-        {deliverySearch && (
+          {/* Novos */}
           <button
             type="button"
-            onClick={() => setDeliverySearch('')}
-            className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 text-xs cursor-pointer p-1"
+            onClick={() => setDeliveryFilter('novo')}
+            className={`px-2 py-1 rounded-md border transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
+              deliveryFilter === 'novo'
+                ? 'bg-red-600 border-red-600 text-white shadow-2xs'
+                : countNovosDelivery > 0
+                ? 'bg-red-50 border-red-200 text-red-700 hover:bg-red-100/70'
+                : 'bg-[#f8fafc] border-[#e2e8f0] text-[#475569] hover:bg-slate-100'
+            }`}
           >
-            ✕
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                deliveryFilter === 'novo'
+                  ? 'bg-white'
+                  : countNovosDelivery > 0
+                  ? 'bg-red-500 animate-pulse'
+                  : 'bg-slate-400'
+              }`}
+            />
+            <span>Novos ({countNovosDelivery})</span>
           </button>
-        )}
+
+          {/* Preparo */}
+          <button
+            type="button"
+            onClick={() => setDeliveryFilter('em_preparo')}
+            className={`px-2 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
+              deliveryFilter === 'em_preparo'
+                ? 'bg-amber-500 border-amber-500 text-white shadow-2xs'
+                : 'bg-[#f8fafc] border-[#e2e8f0] text-[#475569] hover:bg-slate-100'
+            }`}
+          >
+            Preparo{countPreparoDelivery > 0 ? ` (${countPreparoDelivery})` : ''}
+          </button>
+
+          {/* A Caminho */}
+          <button
+            type="button"
+            onClick={() => setDeliveryFilter('a_caminho')}
+            className={`px-2 py-1 rounded-md border transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
+              deliveryFilter === 'a_caminho'
+                ? 'bg-[#0284c7] border-[#0284c7] text-white shadow-2xs'
+                : 'bg-[#f8fafc] border-[#e2e8f0] text-[#475569] hover:bg-slate-100'
+            }`}
+          >
+            <Bike className="w-3 h-3 shrink-0" />
+            <span>A Caminho{countACaminhoDelivery > 0 ? ` (${countACaminhoDelivery})` : ''}</span>
+          </button>
+
+          {/* Cancelados */}
+          {countCanceladosDelivery > 0 && (
+            <button
+              type="button"
+              onClick={() => setDeliveryFilter('cancelados')}
+              className={`px-2 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
+                deliveryFilter === 'cancelados'
+                  ? 'bg-slate-700 border-slate-700 text-white shadow-2xs'
+                  : 'bg-[#f8fafc] border-[#e2e8f0] text-[#64748b] hover:bg-slate-100'
+              }`}
+            >
+              Cancelados ({countCanceladosDelivery})
+            </button>
+          )}
+        </div>
       </div>
 
-      {/* 4. Lista de Cards de Pedidos (Rola independentemente mantendo o topo do painel fixo) */}
-      <div className="space-y-2.5 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain pr-1 flex-1 min-h-0">
+      {/* 3. Lista de Cards de Pedidos (Mesmo fundo #f8fafc do Caixa PDV) */}
+      <div className="bg-[#f8fafc] p-2.5 flex-1 min-h-0 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain flex flex-col gap-2.5">
         {filteredOrders.length === 0 ? (
-          <div className="py-12 text-center text-[#065f46]/70 text-xs space-y-2 bg-white/70 rounded-2xl border border-dashed border-[#a7f3d0]">
-            <Bike className="w-10 h-10 mx-auto text-[#047857]/50" />
-            <p className="font-bold text-stone-700">Nenhum pedido encontrado nesta aba.</p>
-            <p className="text-[11px] text-stone-500">
+          <div className="m-auto text-center px-4 py-7 max-w-[270px]">
+            <div className="w-11 h-11 mx-auto mb-2.5 rounded-xl bg-white border border-[#e2e8f0] shadow-2xs flex items-center justify-center text-[#0284c7]">
+              <Bike className="w-5 h-5" />
+            </div>
+            <p className="text-[13px] font-bold text-[#334155] mb-1">
+              Nenhum pedido encontrado nesta aba
+            </p>
+            <p className="text-xs text-[#64748b] leading-relaxed">
               Novos pedidos feitos no cardápio do cliente tocarão alerta e aparecerão aqui em tempo real.
             </p>
           </div>
