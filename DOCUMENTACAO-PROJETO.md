@@ -165,6 +165,12 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 217 - Padronização Compacta dos Cards do Painel Lateral Delivery]
+- **Cards de Pedido do `CaixaDeliveryPanel.tsx` Iguais aos da Gestão Delivery (`src/components/CaixaDeliveryPanel.tsx`, `src/App.tsx`):**
+  - Unificado o layout e a proporção visual dos cards da coluna lateral do PDV (`CaixaDeliveryPanel.tsx`) com o modelo compacto do `GestaoDeliveryModal.tsx` (barra superior por status, tag `[DELIVERY] #pedido` + pílula de status à direita, nome do cliente + telefone clicável na mesma linha, endereço limpo em linha única sem duplicar complemento igual ao logradouro, tags inline de data/hora, `ANTERIOR`/`HOJE`, forma de pagamento e taxa de entrega, motivo do cancelamento acima do box cinza de itens e rodapé enxuto com valor total à esquerda e botões utilitários à direita).
+  - Todas as funções e botões foram preservados integralmente: ligar/WhatsApp do cliente, retirar item em pedido novo, `Imprimir`, `NFC-e` (conectado a `onAbrirNfcePedido`), `Cancelar` (com modal + WhatsApp), `Link Motoboy`, `Aceitar Pedido`, `Despachar` e `Confirmar Entrega` com PIN, além do alerta de falta de estoque em pedidos pendentes.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v217` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 216 - Link Curto do Motoboy `/p/<numeroPedido>` & Correção de Cache Mobile]
 - **Link Limpo Apenas com Número do Pedido (`vercel.json`, `api/motoboy.js`, `src/components/GestaoDeliveryModal.tsx`, `src/components/CaixaDeliveryPanel.tsx`, `src/App.tsx`):**
   - O link enviado ao motoboy agora exibe apenas o número do pedido (`https://<dominio>/p/<numeroPedido>`), mantendo todos os dados da entrega e `motoboyToken` salvos no servidor (`pedidos_delivery` no Firestore).

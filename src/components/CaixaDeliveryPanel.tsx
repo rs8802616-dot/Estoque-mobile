@@ -14,18 +14,29 @@ import {
   KeyRound,
   User,
   AlertCircle,
+  AlertTriangle,
+  Ban,
+  Bell,
+  CheckCircle2,
+  CreditCard,
+  FileCheck,
+  MessageSquareText,
+  ShoppingBag,
+  Trash2,
+  UtensilsCrossed,
   X,
   MessageCircle,
   ExternalLink,
   Copy,
 } from 'lucide-react';
-import { PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
+import { ItemEstoque, PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
 import { formatCurrency } from '../utils/formatters';
-import { tocarAlertaNovoPedidoDelivery } from '../lib/soundUtils';
+import { pararAlertaNovoPedidoDelivery, tocarAlertaNovoPedidoDelivery } from '../lib/soundUtils';
 
 interface CaixaDeliveryPanelProps {
   pedidos: PedidoDelivery[];
   loja: Supermercado | null;
+  estoque?: ItemEstoque[];
   onAtualizarStatus: (
     id: string,
     novoStatus: StatusPedidoDelivery,
@@ -40,17 +51,130 @@ interface CaixaDeliveryPanelProps {
   ) => boolean | { ok: boolean; erro?: string } | Promise<boolean | { ok: boolean; erro?: string }>;
   onAbrirCardapioCliente?: () => void;
   onImprimirComanda?: (pedido: PedidoDelivery) => void;
+  onAbrirNfcePedido?: (pedido: PedidoDelivery) => void;
+}
+
+function formatarFormaPagamentoCard(forma?: string): string {
+  switch (forma) {
+    case 'pix':
+      return 'PIX';
+    case 'cartao_credito':
+      return 'Crédito';
+    case 'cartao_debito':
+      return 'Débito';
+    case 'dinheiro':
+      return 'Dinheiro';
+    default:
+      return (forma || 'Não inf.').toUpperCase();
+  }
+}
+
+function obterMetaCanalCard(order: PedidoDelivery) {
+  if (order.tipo_pedido === 'retirada') {
+    return {
+      label: 'RETIRADA',
+      Icon: ShoppingBag,
+      pillClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+    };
+  }
+  if (order.tipo_pedido === 'mesa') {
+    return {
+      label: `MESA ${order.mesaNumero || ''}`.trim(),
+      Icon: UtensilsCrossed,
+      pillClass: 'bg-amber-50 text-amber-800 border-amber-200',
+    };
+  }
+  return {
+    label: 'DELIVERY',
+    Icon: Bike,
+    pillClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  };
+}
+
+function obterMetaStatusCard(status: StatusPedidoDelivery) {
+  switch (status) {
+    case 'pendente':
+      return {
+        label: 'Novo',
+        barClass: 'bg-red-500',
+        badgeClass: 'bg-red-50 text-red-700 border-red-200',
+        Icon: Bell,
+        pulse: true,
+      };
+    case 'em_separacao':
+      return {
+        label: 'Em Preparo',
+        barClass: 'bg-amber-400',
+        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+        Icon: Flame,
+        pulse: false,
+      };
+    case 'pronto':
+      return {
+        label: 'Pronto',
+        barClass: 'bg-teal-500',
+        badgeClass: 'bg-teal-50 text-teal-700 border-teal-200',
+        Icon: Check,
+        pulse: false,
+      };
+    case 'saiu_para_entrega':
+      return {
+        label: 'A Caminho',
+        barClass: 'bg-sky-500',
+        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+        Icon: Bike,
+        pulse: false,
+      };
+    case 'entregue':
+      return {
+        label: 'Entregue',
+        barClass: 'bg-emerald-500',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        Icon: CheckCircle2,
+        pulse: false,
+      };
+    case 'cancelado':
+    default:
+      return {
+        label: 'Cancelado',
+        barClass: 'bg-slate-400',
+        badgeClass: 'bg-slate-100 text-slate-600 border-slate-200',
+        Icon: Ban,
+        pulse: false,
+      };
+  }
+}
+
+function formatarEnderecoResumoCard(order: PedidoDelivery): string {
+  const end = order.enderecoEntrega;
+  if (order.tipo_pedido === 'mesa' && !end?.logradouro) {
+    return `Consumo local • Mesa ${order.mesaNumero || '-'}`;
+  }
+  if (order.tipo_pedido === 'retirada' && !end?.logradouro) {
+    return 'Retirada no balcão da loja';
+  }
+  if (!end?.logradouro) return '';
+  const numero = end.numero ? `, ${end.numero}` : '';
+  const compLimpo = String(end.complemento || '').trim();
+  const logLimpo = String(end.logradouro || '').trim();
+  const complemento =
+    compLimpo && compLimpo.toLowerCase() !== logLimpo.toLowerCase() ? ` (${compLimpo})` : '';
+  const bairro = end.bairro ? ` — ${end.bairro}` : '';
+  const ref = end.referencia ? ` (Ref: ${end.referencia})` : '';
+  return `${end.logradouro}${numero}${complemento}${bairro}${ref}`;
 }
 
 export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   pedidos,
   loja,
+  estoque,
   onAtualizarStatus,
   onAtualizarPedido,
   onRemoverItemPedido,
   onConfirmarEntregaPin,
   onAbrirCardapioCliente,
   onImprimirComanda,
+  onAbrirNfcePedido,
 }) => {
   const [deliveryFilter, setDeliveryFilter] = useState<'ativos' | 'novo' | 'em_preparo' | 'a_caminho' | 'cancelados' | 'todos'>('ativos');
   const [deliverySearch, setDeliverySearch] = useState<string>('');
@@ -501,7 +625,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
       </div>
 
       {/* 4. Lista de Cards de Pedidos (Rola independentemente mantendo o topo do painel fixo) */}
-      <div className="space-y-3 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain pr-1 flex-1 min-h-0">
+      <div className="space-y-2.5 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain pr-1 flex-1 min-h-0">
         {filteredOrders.length === 0 ? (
           <div className="py-12 text-center text-[#065f46]/70 text-xs space-y-2 bg-white/70 rounded-2xl border border-dashed border-[#a7f3d0]">
             <Bike className="w-10 h-10 mx-auto text-[#047857]/50" />
@@ -519,295 +643,371 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
             const isEntregue = order.status === 'entregue';
             const isCancelado = order.status === 'cancelado';
             const isRetiradaOuMesa = order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa';
-            const isDelivery = !isRetiradaOuMesa;
 
-            // Formatação de data e verificação se é anterior ou hoje
             const partesData = (order.data || '').split('-');
-            const dataFormatada = partesData.length === 3 ? `${partesData[2]}/${partesData[1]}/${partesData[0]}` : order.data;
-            const isAnterior = order.data && order.data < hojeFormatado;
+            const dataCurta =
+              partesData.length === 3 ? `${partesData[2]}/${partesData[1]}` : order.data || '';
+            const isAnterior = Boolean(order.data && order.data < hojeFormatado);
 
-            const enderecoCompleto = `${order.enderecoEntrega?.logradouro || ''}, ${order.enderecoEntrega?.numero || 'S/N'}${
-              order.enderecoEntrega?.complemento ? ' ' + order.enderecoEntrega.complemento : ''
-            }`;
-            const bairroTexto = order.enderecoEntrega?.bairro ? `(Bairro: ${order.enderecoEntrega.bairro})` : '';
+            const canal = obterMetaCanalCard(order);
+            const statusMeta = obterMetaStatusCard(order.status);
+            const CanalIcon = canal.Icon;
+            const StatusIcon = statusMeta.Icon;
+            const enderecoTexto = formatarEnderecoResumoCard(order);
+            const mostrarLinkMotoboy = !isRetiradaOuMesa && !isNovo && !isEntregue && !isCancelado;
+            const temAcaoPrincipal = isNovo || isPreparo || isPronto || isACaminho;
 
-            // Borda colorida idêntica à imagem
-            const borderCardClass = isCancelado
-              ? 'border border-red-200 opacity-80'
-              : isACaminho
-              ? 'border-2 border-[#0284c7]'
-              : isNovo
-              ? 'border-2 border-red-500 ring-2 ring-red-500/10'
-              : isPreparo
-              ? 'border-2 border-amber-400'
-              : 'border border-stone-200';
+            const itensSemSaldo =
+              isNovo && estoque
+                ? (order.itens || []).filter((it) => {
+                    const codAlvo = String(it.codigo || '').trim();
+                    const nomeAlvo = String(it.nome || '').trim().toLowerCase();
+                    const lotesCorrespondentes = estoque.filter(
+                      (e) =>
+                        (codAlvo && String(e.codigo || '').trim() === codAlvo) ||
+                        (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo)
+                    );
+                    const temIlimitado = lotesCorrespondentes.some(
+                      (e) => e.estoqueIlimitado || e.tipoCadastro === 'interno'
+                    );
+                    if (temIlimitado) return false;
+                    const saldoTotal = lotesCorrespondentes.reduce(
+                      (acc, e) => acc + Math.max(0, Number(e.quantidade) || 0),
+                      0
+                    );
+                    return saldoTotal < (Number(it.quantidade) || 1);
+                  })
+                : [];
 
             return (
               <div
                 key={order.id}
-                className={`bg-white rounded-2xl p-3.5 sm:p-4 text-xs transition shadow-xs space-y-2 relative ${borderCardClass}`}
+                className={`bg-white rounded-xl border shadow-xs hover:shadow-md transition flex flex-col overflow-hidden ${
+                  isNovo ? 'border-red-300 ring-2 ring-red-500/15' : 'border-slate-200'
+                }`}
               >
-                {/* Cabeçalho do Card */}
-                <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-black text-sm text-stone-900 font-mono">
-                      #{order.numeroPedido}
-                    </span>
-                    <span className="bg-[#047857] text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
-                      <Bike className="w-3 h-3" />
-                      <span>
-                        {order.tipo_pedido === 'mesa'
-                          ? `MESA ${order.mesaNumero || ''}`.trim()
-                          : order.tipo_pedido === 'retirada'
-                          ? 'RETIRADA'
-                          : 'DELIVERY'}
-                      </span>
-                    </span>
-                  </div>
+                {/* Faixa superior de status */}
+                <div className={`h-1 w-full shrink-0 ${statusMeta.barClass}`} />
 
-                  {/* Botão Cancelar (No local marcado em vermelho) + Tag de Status no Topo Direito */}
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {!isEntregue && !isCancelado && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPedidoParaCancelar(order);
-                          setMotivoCancelamento('');
-                        }}
-                        className="px-2 py-0.5 rounded bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 hover:border-red-600 text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition cursor-pointer active:scale-95 shadow-2xs"
-                        title="Cancelar ou recusar este pedido de entrega"
+                {/* Corpo compacto na mesma proporção do card de Gestão Delivery */}
+                <div className="p-2.5 flex-1 flex flex-col gap-2">
+                  {/* Topo: Canal + #Pedido | Badge Status */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span
+                        className={`inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.5 rounded border uppercase tracking-wide shrink-0 ${canal.pillClass}`}
                       >
-                        <X className="w-3 h-3 stroke-[2.5] shrink-0" />
-                        <span>Cancelar</span>
-                      </button>
-                    )}
-
-                    {isNovo && (
-                      <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1 animate-pulse">
-                        ● NOVO
+                        <CanalIcon className="w-2.5 h-2.5 shrink-0" />
+                        <span>{canal.label}</span>
                       </span>
-                    )}
-                    {isPreparo && (
-                      <span className="bg-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
-                        <Flame className="w-3 h-3" />
-                        <span>EM PREPARO</span>
-                      </span>
-                    )}
-                    {isPronto && (
-                      <span className="bg-teal-600 text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
-                        ✓ PRONTO
-                      </span>
-                    )}
-                    {isACaminho && (
-                      <span className="bg-[#047857] text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
-                        <Bike className="w-3 h-3" />
-                        <span>A CAMINHO</span>
-                      </span>
-                    )}
-                    {isEntregue && (
-                      <span className="bg-stone-700 text-white text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
-                        ✓ ENTREGUE
-                      </span>
-                    )}
-                    {isCancelado && (
-                      <span className="bg-red-100 text-red-700 border border-red-200 text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider flex items-center gap-1">
-                        ✕ CANCELADO
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Dados do Cliente e Entrega */}
-                <div className="space-y-0.5 text-xs text-stone-700">
-                  <div className="font-extrabold text-sm text-stone-900 flex items-center gap-1.5">
-                    <User className="w-3.5 h-3.5 text-stone-700 shrink-0" />
-                    <span className="truncate">{order.cliente?.nome || 'Cliente'}</span>
-                  </div>
-
-                  {order.cliente?.telefone && (
-                    <div className="text-[11px] pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setClienteContatoModal({
-                            nome: order.cliente?.nome || 'Cliente',
-                            telefone: order.cliente?.telefone || '',
-                            numeroPedido: order.numeroPedido,
-                          })
-                        }
-                        className="text-blue-600 hover:text-blue-700 font-mono font-bold flex items-center gap-1 cursor-pointer transition p-0.5 rounded hover:bg-blue-50"
-                        title="Clique para ligar ou enviar WhatsApp para o cliente"
-                      >
-                        <Phone className="w-3 h-3 text-stone-400 shrink-0" />
-                        <span>{order.cliente?.telefone}</span>
-                      </button>
-                    </div>
-                  )}
-
-                  {isDelivery && (
-                    <div className="text-stone-700 flex items-start gap-1.5 leading-snug">
-                      <MapPin className="w-3 h-3 text-red-500 shrink-0 mt-0.5" />
-                      <span>
-                        {enderecoCompleto} {bairroTexto}
+                      <span className="font-mono font-black text-slate-900 text-[11px] shrink-0">
+                        #{order.numeroPedido}
                       </span>
                     </div>
-                  )}
 
-                  <div className="font-semibold text-stone-800 flex items-center gap-1.5 pt-0.5">
-                    <span>💰</span>
-                    <span>Pgto: <strong className="uppercase">{order.formaPagamento || '-'}</strong></span>
-                    {order.trocoPara && order.formaPagamento === 'dinheiro' && (
-                      <span className="text-amber-700 text-[11px] font-bold">
-                        (Troco p/ R$ {order.trocoPara.toFixed(2)})
-                      </span>
-                    )}
+                    <span
+                      className={`inline-flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full border uppercase tracking-wide shrink-0 ${statusMeta.badgeClass}`}
+                    >
+                      {statusMeta.pulse ? (
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
+                      ) : (
+                        <StatusIcon className="w-2.5 h-2.5 shrink-0" />
+                      )}
+                      <span>{statusMeta.label}</span>
+                    </span>
                   </div>
 
-                  <div className="text-stone-400 text-[11px] font-mono flex items-center gap-1.5 pt-0.5">
-                    <Clock className="w-3 h-3 text-stone-400 shrink-0" />
-                    <span>{dataFormatada} às {order.hora}</span>
-                    {isAnterior ? (
-                      <span className="bg-[#fef3c7] text-[#92400e] text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wide">
-                        ANTERIOR
-                      </span>
-                    ) : (
-                      <span className="bg-[#dcfce7] text-[#166534] text-[9px] font-black px-1.5 py-0.5 rounded uppercase tracking-wide">
-                        HOJE
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Divisor */}
-                <div className="border-t border-[#a7f3d0]/60 my-1.5" />
-
-                {/* Lista de Itens do Pedido com Remoção Individual */}
-                <div className="space-y-1 text-xs">
-                  {order.itens.map((it, idx) => (
-                    <div key={idx} className="flex justify-between items-center gap-2 group">
-                      <span className="text-stone-800 font-medium truncate flex-1 min-w-0">
-                        {it.quantidade}x {it.nome}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span className="font-mono font-bold text-stone-900">
-                          {formatCurrency(it.subtotal)}
+                  {/* Cliente + Fone inline | Endereço 1 linha | Meta compacta */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1 min-w-0 flex-1">
+                        <User className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="font-extrabold text-xs text-slate-900 truncate">
+                          {order.cliente?.nome || 'Cliente'}
                         </span>
-                        {isNovo && onRemoverItemPedido && (
+                      </div>
+
+                      {order.cliente?.telefone && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setClienteContatoModal({
+                              nome: order.cliente?.nome || 'Cliente',
+                              telefone: order.cliente?.telefone || '',
+                              numeroPedido: order.numeroPedido,
+                            })
+                          }
+                          className="inline-flex items-center gap-0.5 text-[10px] font-mono font-bold text-sky-700 hover:underline transition cursor-pointer shrink-0"
+                          title="Ligar ou enviar WhatsApp para o cliente"
+                        >
+                          <Phone className="w-2.5 h-2.5 shrink-0" />
+                          <span>{order.cliente.telefone}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {enderecoTexto && (
+                      <div
+                        className="flex items-center gap-1 text-[11px] text-slate-600 leading-tight"
+                        title={enderecoTexto}
+                      >
+                        <MapPin className="w-3 h-3 text-rose-500 shrink-0" />
+                        <span className="truncate">{enderecoTexto}</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center flex-wrap gap-1 pt-0.5 text-[10px] text-slate-500">
+                      <span className="inline-flex items-center gap-0.5 font-mono text-slate-500">
+                        <Clock className="w-2.5 h-2.5 text-slate-400 shrink-0" />
+                        <span>
+                          {dataCurta} {order.hora}
+                        </span>
+                      </span>
+
+                      <span
+                        className={`text-[9px] font-bold px-1 py-0.2 rounded uppercase ${
+                          isAnterior
+                            ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        {isAnterior ? 'Anterior' : 'Hoje'}
+                      </span>
+
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200">
+                        <CreditCard className="w-2.5 h-2.5 text-slate-500 shrink-0" />
+                        <span>{formatarFormaPagamentoCard(order.formaPagamento)}</span>
+                        {order.trocoPara ? (
+                          <span className="text-slate-500 font-normal">
+                            (p/ {formatCurrency(order.trocoPara)})
+                          </span>
+                        ) : null}
+                      </span>
+
+                      {Number(order.taxaEntrega) > 0 && (
+                        <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium border border-slate-200">
+                          +{formatCurrency(order.taxaEntrega)} ent.
+                        </span>
+                      )}
+                    </div>
+
+                    {order.observacao && (
+                      <div className="flex items-start gap-1 px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-[10px]">
+                        <MessageSquareText className="w-3 h-3 text-amber-600 shrink-0 mt-0.5" />
+                        <span className="line-clamp-2">{order.observacao}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Motivo de cancelamento */}
+                  {isCancelado && order.motivoCancelamento && (
+                    <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[10px] font-semibold flex items-start gap-1">
+                      <Ban className="w-3 h-3 shrink-0 mt-0.5" />
+                      <span>Motivo: {order.motivoCancelamento}</span>
+                    </div>
+                  )}
+
+                  {/* Alerta de falta de estoque para pedidos pendentes */}
+                  {itensSemSaldo.length > 0 && (
+                    <div className="p-2 rounded-lg bg-red-50 border border-red-200 text-red-800 text-[10px] font-bold space-y-0.5">
+                      <div className="flex items-center gap-1 text-red-700 font-black">
+                        <AlertTriangle className="w-3 h-3 shrink-0" />
+                        <span>Estoque insuficiente para aceitar:</span>
+                      </div>
+                      {itensSemSaldo.map((it, idx) => (
+                        <div key={idx} className="text-[10px] text-red-700 pl-3 font-semibold">
+                          • {it.nome} ({it.quantidade} un)
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Caixa de itens compacta */}
+                  <div className="bg-slate-50 border border-slate-100 rounded-lg px-2 py-1.5 max-h-24 overflow-y-auto space-y-0.5 text-[11px]">
+                    {order.itens.map((it, idx) => (
+                      <div key={idx} className="flex justify-between items-start gap-1.5 leading-snug">
+                        <span
+                          className="text-slate-700 flex-1 min-w-0 truncate"
+                          title={`${it.quantidade}x ${it.nome}`}
+                        >
+                          <strong className="text-slate-900 mr-1 font-bold">{it.quantidade}x</strong>
+                          <span>{it.nome}</span>
+                          {it.gelado && (
+                            <span className="ml-1 inline-block text-[9px] font-bold px-1 rounded bg-cyan-100 text-cyan-800 border border-cyan-200">
+                              Gelada
+                            </span>
+                          )}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className="font-mono font-bold text-slate-900 tabular-nums">
+                            {formatCurrency(it.subtotal)}
+                          </span>
+                          {isNovo && onRemoverItemPedido && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  confirm(
+                                    `Deseja retirar o produto "${it.nome}" do Pedido #${order.numeroPedido}?\n\nO valor total do pedido será recalculado automaticamente.`
+                                  )
+                                ) {
+                                  onRemoverItemPedido(order.id, idx);
+                                }
+                              }}
+                              className="p-0.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
+                              title={`Retirar ${it.nome} do pedido`}
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Rodapé compacto com todas as funções e botões preservados */}
+                <div className="px-2.5 py-2 bg-slate-50/70 border-t border-slate-100 mt-auto flex flex-col gap-1.5">
+                  {/* Linha 1: Valor total + Imprimir + NFC-e + Cancelar */}
+                  <div className="flex items-center justify-between gap-1.5">
+                    <span className="text-sm font-black text-slate-900 font-mono tabular-nums">
+                      {formatCurrency(order.valorTotal)}
+                    </span>
+
+                    <div className="flex items-center gap-1">
+                      {onImprimirComanda && (
+                        <button
+                          type="button"
+                          onClick={() => onImprimirComanda(order)}
+                          className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition cursor-pointer active:scale-95"
+                          title="Imprimir comanda térmica"
+                        >
+                          <Printer className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {(onAbrirNfcePedido || onImprimirComanda) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAbrirNfcePedido ? onAbrirNfcePedido(order) : onImprimirComanda?.(order)
+                          }
+                          className="h-7 px-2 rounded-lg border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 font-bold text-[10px] flex items-center gap-1 transition cursor-pointer active:scale-95"
+                          title="Emitir ou verificar NFC-e"
+                        >
+                          <FileCheck className="w-3 h-3 shrink-0" />
+                          <span>NFC-e</span>
+                        </button>
+                      )}
+
+                      {!isEntregue && !isCancelado && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPedidoParaCancelar(order);
+                            setMotivoCancelamento('');
+                          }}
+                          className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-red-50 hover:border-red-200 text-slate-400 hover:text-red-600 flex items-center justify-center transition cursor-pointer active:scale-95"
+                          title="Cancelar ou recusar este pedido"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Linha 2: Ações principais do ciclo (Aceitar, Link Motoboy, Despachar, Confirmar Entrega) */}
+                  {temAcaoPrincipal && (
+                    <div className="w-full">
+                      {isNovo && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            pararAlertaNovoPedidoDelivery();
+                            onAtualizarStatus(order.id, 'em_separacao');
+                          }}
+                          className="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer active:scale-[0.99]"
+                          title="Aceitar pedido e iniciar separação com baixa FEFO"
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          <span>Aceitar Pedido</span>
+                        </button>
+                      )}
+
+                      {(isPreparo || isPronto) && (
+                        <div className="flex gap-1.5">
+                          {mostrarLinkMotoboy && (
+                            <button
+                              type="button"
+                              onClick={() => setPedidoLinkMotoboy(order)}
+                              className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-[0.99]"
+                              title="Abrir link do motoboy para envio no WhatsApp"
+                            >
+                              <Share2 className="w-3 h-3 shrink-0" />
+                              <span>Link Motoboy</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAtualizarStatus(
+                                order.id,
+                                isRetiradaOuMesa ? 'entregue' : 'saiu_para_entrega'
+                              )
+                            }
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer active:scale-[0.99]"
+                            title={
+                              isRetiradaOuMesa
+                                ? 'Finalizar retirada/mesa do cliente'
+                                : 'Despachar entrega para o motoboy'
+                            }
+                          >
+                            {isRetiradaOuMesa ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Bike className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>
+                              {order.tipo_pedido === 'mesa'
+                                ? 'Concluir Mesa'
+                                : order.tipo_pedido === 'retirada'
+                                ? 'Finalizar Retirada'
+                                : 'Despachar'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
+                      {isACaminho && (
+                        <div className="flex gap-1.5">
+                          {mostrarLinkMotoboy && (
+                            <button
+                              type="button"
+                              onClick={() => setPedidoLinkMotoboy(order)}
+                              className="py-1.5 px-2.5 rounded-lg bg-white hover:bg-sky-50 text-sky-700 border border-sky-200 font-bold text-[11px] flex items-center justify-center gap-1 transition cursor-pointer shrink-0 active:scale-[0.99]"
+                              title="Abrir link do motoboy para envio no WhatsApp"
+                            >
+                              <Share2 className="w-3 h-3 shrink-0" />
+                              <span>Link Motoboy</span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => {
-                              if (confirm(`Deseja retirar o produto "${it.nome}" do Pedido #${order.numeroPedido}?\n\nO valor total do pedido será recalculado automaticamente.`)) {
-                                onRemoverItemPedido(order.id, idx);
-                              }
+                              setValidandoPinPedido(order);
+                              setPinDigitado('');
+                              setErroPin('');
                             }}
-                            className="p-1 rounded-md text-stone-400 hover:text-red-600 hover:bg-red-50 transition cursor-pointer"
-                            title={`Retirar ${it.nome} do pedido`}
+                            className="flex-1 py-1.5 px-2.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-[11px] flex items-center justify-center gap-1 shadow-2xs transition cursor-pointer active:scale-[0.99]"
+                            title="Confirmar entrega digitando o PIN do cliente"
                           >
-                            <X className="w-3.5 h-3.5" />
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            <span>Confirmar Entrega</span>
                           </button>
-                        )}
-                      </div>
+                        </div>
+                      )}
                     </div>
-                  ))}
-                </div>
-
-                {/* Barra Inferior com Box TOTAL e Botões de Ação Perfeitamente Encaixados */}
-                <div className="pt-2 border-t border-[#a7f3d0]/60 space-y-2">
-                  {/* Linha 1: Box TOTAL e Botão Imprimir */}
-                  <div className="flex items-center justify-between gap-2">
-                    {/* Caixa TOTAL estilo Mint */}
-                    <div className="bg-[#d1fae5]/80 border border-[#6ee7b7] rounded-xl px-2.5 py-1.5 flex items-baseline gap-2">
-                      <span className="text-[9px] font-extrabold text-[#065f46] tracking-wider uppercase leading-none">
-                        TOTAL
-                      </span>
-                      <span className="text-sm sm:text-base font-black text-stone-900 font-mono tracking-tight leading-tight">
-                        {formatCurrency(order.valorTotal)}
-                      </span>
-                      <span className="text-[9px] text-[#065f46] font-medium leading-none">
-                        {order.taxaEntrega > 0 ? `(+${formatCurrency(order.taxaEntrega)} taxa)` : 'Taxa Grátis'}
-                      </span>
-                    </div>
-
-                    {/* Botão Imprimir */}
-                    {onImprimirComanda && (
-                      <button
-                        type="button"
-                        onClick={() => onImprimirComanda(order)}
-                        className="h-8 px-2.5 rounded-xl border border-[#6ee7b7] bg-white hover:bg-emerald-50 text-[#047857] flex items-center justify-center gap-1.5 shadow-xs transition cursor-pointer shrink-0 active:scale-95 text-xs font-bold"
-                        title="Imprimir comanda térmica"
-                      >
-                        <Printer className="w-3.5 h-3.5 text-[#047857]" />
-                        <span>Imprimir</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Linha 2: Botões de Ação que ocupam 100% da largura sem nunca saltar fora do card */}
-                  <div className="flex items-center gap-1.5 w-full">
-                    {/* Botão Azul PDV: Link Motoboy (Aparece somente para delivery após o pedido ser aceito) */}
-                    {isDelivery && order.status !== 'pendente' && order.status !== 'entregue' && order.status !== 'cancelado' && (
-                      <button
-                        type="button"
-                        onClick={() => setPedidoLinkMotoboy(order)}
-                        className="flex-1 py-2 px-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition cursor-pointer active:scale-95 min-w-0"
-                        title="Abrir link exclusivo do motoboy com rota e dados da entrega"
-                      >
-                        <Bike className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">Link Motoboy</span>
-                      </button>
-                    )}
-
-                    {/* Botão Verde de Ação Principal (Aceitar / Despachar / Confirmar Entrega) */}
-                    {isACaminho ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setValidandoPinPedido(order);
-                          setPinDigitado('');
-                          setErroPin('');
-                        }}
-                        className="flex-1 py-2 px-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition cursor-pointer active:scale-95 min-w-0"
-                        title="Confirmar entrega digitando o PIN do cliente"
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
-                        <span className="truncate">Confirmar Entrega</span>
-                      </button>
-                    ) : isNovo ? (
-                      <button
-                        type="button"
-                        onClick={() => onAtualizarStatus(order.id, 'em_separacao')}
-                        className="w-full py-2 px-3 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition cursor-pointer active:scale-95"
-                        title="Aceitar pedido e iniciar separação com baixa FEFO"
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
-                        <span>Aceitar Pedido</span>
-                      </button>
-                    ) : isPreparo || isPronto ? (
-                      <button
-                        type="button"
-                        onClick={() => onAtualizarStatus(order.id, isDelivery ? 'saiu_para_entrega' : 'entregue')}
-                        className="flex-1 py-2 px-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-sm transition cursor-pointer active:scale-95 min-w-0"
-                        title={isDelivery ? 'Despachar entrega para o motoboy' : 'Finalizar retirada/mesa'}
-                      >
-                        <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
-                        <span className="truncate">
-                          {isDelivery
-                            ? 'Despachar'
-                            : order.tipo_pedido === 'mesa'
-                            ? 'Concluir Mesa'
-                            : 'Finalizar Retirada'}
-                        </span>
-                      </button>
-                    ) : isEntregue ? (
-                      <div className="w-full text-center py-1.5 text-xs font-bold text-emerald-800 bg-emerald-100 rounded-xl">
-                        ✓ Entregue
-                      </div>
-                    ) : isCancelado ? (
-                      <div className="w-full text-left py-1.5 px-2.5 text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-xl">
-                        ✕ Cancelado {order.motivoCancelamento ? `— ${order.motivoCancelamento}` : ''}
-                      </div>
-                    ) : null}
-                  </div>
+                  )}
                 </div>
               </div>
             );

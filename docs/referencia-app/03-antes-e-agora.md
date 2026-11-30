@@ -35,4 +35,10 @@
 
 ## 4. Limpeza de Lojas de Teste e Cache PWA
 - **Como era antes:** havia 5 lojas de teste no Firestore (`adega-delivery-pdv`) e caches antigos no PWA/navegador.
-- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v216` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
+- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v217` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
+
+## 5. Padronização dos Cards de Pedido na Coluna Lateral de Delivery (`CaixaDeliveryPanel.tsx`)
+- **Como era antes:**
+  - Os cards da coluna lateral `CaixaDeliveryPanel.tsx` tinham layout vertical maior (telefone, endereço duplicando complemento igual ao logradouro, pagamento, data, caixa verde grande de `TOTAL` e motivo de cancelamento embaixo).
+- **Como está agora:**
+  - Os cards do `CaixaDeliveryPanel.tsx` foram padronizados exatamente na mesma proporção e visual compacto dos cards do `GestaoDeliveryModal.tsx` (faixa superior de status, `[🚲 DELIVERY] #pedido` + badge arredondado de status, cliente + telefone lado a lado, endereço em 1 linha sem repetir complemento duplicado, linha de metadados `data/hora + ANTERIOR/HOJE + pagamento + +taxa ent.`, motivo de cancelamento acima da caixa cinza de itens e rodapé enxuto com valor total, `🖨️`, `NFC-e`, `🗑️` e botões `Aceitar Pedido`, `Link Motoboy`, `Despachar` e `Confirmar Entrega` intactos).

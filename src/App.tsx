@@ -11952,11 +11952,28 @@ export default function App() {
                         <CaixaDeliveryPanel
                           pedidos={pedidosDelivery}
                           loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || listaSupermercados[0] || null}
+                          estoque={estoque}
                           onAtualizarStatus={handleAtualizarStatusPedidoDelivery}
                           onAtualizarPedido={handleAtualizarPedidoLocal}
                           onConfirmarEntregaPin={handleConfirmarEntregaPin}
                           onRemoverItemPedido={handleRemoverItemPedidoDelivery}
                           onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
+                          onAbrirNfcePedido={(pedido) => {
+                            const vendaReal = vendas.find(
+                              (v) =>
+                                v.pedidoDeliveryId === pedido.id ||
+                                v.id === `ven_${pedido.id}` ||
+                                v.id === `ven_del_${pedido.lojaId || supermercadoAtual}_${pedido.numeroPedido}` ||
+                                v.id === `ven_del_${pedido.numeroPedido}`
+                            );
+                            if (vendaReal) {
+                              setVendaCupomVer(vendaReal);
+                              return;
+                            }
+                            alert(
+                              `Aceite o Pedido #${pedido.numeroPedido} primeiro para gerar a venda e emitir a NFC-e com baixa de estoque.`
+                            );
+                          }}
                           onImprimirComanda={(pedido) => {
                             const vendaReal = vendas.find(
                               (v) =>
