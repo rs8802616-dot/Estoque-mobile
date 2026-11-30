@@ -165,6 +165,11 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 219 - Ajuste de Contraste do Fundo no Painel Lateral Delivery]
+- **Fundo Slate-Azulado Confortável Sem Excesso de Branco (`src/components/CaixaDeliveryPanel.tsx`):**
+  - Ajustadas as camadas de fundo do `CaixaDeliveryPanel.tsx` para `#e8eef5` no cabeçalho, `#eff3f8` na barra de busca/filtros e `#dce3ed` na área principal de pedidos (mesmo tom de fundo do `GestaoDeliveryModal.tsx`), reduzindo o brilho excessivo de branco e destacando com nitidez os controles e os cards brancos de pedido.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v219` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 218 - Redesign do Painel Lateral Delivery em Harmonia com o PDV]
 - **Unificação Visual com `CaixaPdvLateralPanel` e `ComandasPanel` (`src/components/CaixaDeliveryPanel.tsx`):**
   - Substituído o container verde-menta isolado pelo mesmo card estrutural das abas laterais do PDV (`bg-white`, `border-[#cbd5e1]`, `rounded-[14px]`, sombra `0 4px 16px rgba(15,23,42,0.06)`).

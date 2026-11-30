@@ -35,11 +35,11 @@
 
 ## 4. Limpeza de Lojas de Teste e Cache PWA
 - **Como era antes:** havia 5 lojas de teste no Firestore (`adega-delivery-pdv`) e caches antigos no PWA/navegador.
-- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v218` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
+- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v219` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
 
 ## 5. Padronização e Harmonização Visual da Coluna Lateral de Delivery com o PDV (`CaixaDeliveryPanel.tsx`)
 - **Como era antes:**
   - O container do `CaixaDeliveryPanel.tsx` usava fundo verde-menta (`#f0fdf4`) e borda `#a7f3d0` arredondada em `rounded-3xl`, destoando das abas irmãs `CaixaPdvLateralPanel` e `ComandasPanel`, com cabeçalho duplicando ícones e truncando subtítulo, pílulas coloridas quebrando em 2 linhas e cards verticais grandes.
 - **Como está agora:**
-  - Container externo, cabeçalho (`#f8fafc` + borda `#e2e8f0`), campo de busca, faixa de filtros de status em linha única e estado vazio centralizado seguem a mesma identidade visual e medidas das abas `Caixa / Venda` e `Comandas` do PDV (`bg-white`, `border-[#cbd5e1]`, `rounded-[14px]`, sombra suave e fundo da lista `#f8fafc`), mantendo 100% do funcionamento (`Testar Toque`, `Cardápio`, busca e filtros).
+  - Container externo em slate-azulado confortável (`#dce3ed`, mesmo tom de fundo do `GestaoDeliveryModal.tsx`), cabeçalho em `#e8eef5` com ícone azul `#0284c7`, barra de busca/filtros em `#eff3f8` com controles brancos destacados e estado vazio suave em `#e8eef5` — evitando excesso de branco na tela e destacando os cards brancos de pedidos, mantendo 100% do funcionamento (`Testar Toque`, `Cardápio`, busca e filtros).
   - Os cards do `CaixaDeliveryPanel.tsx` foram padronizados exatamente na mesma proporção e visual compacto dos cards do `GestaoDeliveryModal.tsx` (faixa superior de status, `[🚲 DELIVERY] #pedido` + badge arredondado de status, cliente + telefone lado a lado, endereço em 1 linha sem repetir complemento duplicado, linha de metadados `data/hora + ANTERIOR/HOJE + pagamento + +taxa ent.`, motivo de cancelamento acima da caixa cinza de itens e rodapé enxuto com valor total, `🖨️`, `NFC-e`, `🗑️` e botões `Aceitar Pedido`, `Link Motoboy`, `Despachar` e `Confirmar Entrega` intactos).
