@@ -35,7 +35,7 @@
 
 ## 4. Limpeza de Lojas de Teste e Cache PWA
 - **Como era antes:** havia 5 lojas de teste no Firestore (`adega-delivery-pdv`) e caches antigos no PWA/navegador.
-- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v219` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
+- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v220` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
 
 ## 5. Padronização e Harmonização Visual da Coluna Lateral de Delivery com o PDV (`CaixaDeliveryPanel.tsx`)
 - **Como era antes:**

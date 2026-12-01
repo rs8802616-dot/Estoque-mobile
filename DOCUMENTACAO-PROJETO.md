@@ -165,6 +165,14 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 220 - Blindagem de Baixa por Lote, Precisão de Fiado e Campos Opcionais no Delivery]
+- **Baixa de Estoque por Lote e Precisão no Fiado (`src/App.tsx`):**
+  - Validação acumulada por lote (`reservadoPorLote` + `mesmaChaveLote` normalizando `codigo`, `validade` e `lote`) no fechamento do carrinho, impedindo venda acima do saldo quando o mesmo lote se repete, preservando itens ilimitados/internos e arredondando `novaQtd` em 3 casas decimais (`.toFixed(3)`) para produtos de balança sem abater lote errado.
+  - Normalização numérica segura (`Number(... || 0)` + `.toFixed(2)`) no cálculo de `saldoDevedorTotal` e conferência de `limiteFiado`.
+- **Proteção contra Campos Vazios no Despacho e Tela do Motoboy (`src/components/CaixaDeliveryPanel.tsx`, `src/components/MotoboyDeliveryView.tsx`):**
+  - `handleDespacharMotoboy` e `MotoboyDeliveryView` agora tratam pedidos sem endereço (`mesa` / `retirada` / não informado), omitindo link inválido de Maps e protegendo `cliente`, `formaPagamento`, `subtotal` e `valorTotal` contra valores indefinidos.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v220` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 219 - Ajuste de Contraste do Fundo no Painel Lateral Delivery]
 - **Fundo Slate-Azulado Confortável Sem Excesso de Branco (`src/components/CaixaDeliveryPanel.tsx`):**
   - Ajustadas as camadas de fundo do `CaixaDeliveryPanel.tsx` para `#e8eef5` no cabeçalho, `#eff3f8` na barra de busca/filtros e `#dce3ed` na área principal de pedidos (mesmo tom de fundo do `GestaoDeliveryModal.tsx`), reduzindo o brilho excessivo de branco e destacando com nitidez os controles e os cards brancos de pedido.

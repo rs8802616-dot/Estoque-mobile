@@ -330,31 +330,41 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
       motoboyToken: token,
       motoboyTokenExpiraEm: pedido.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000,
     };
-    if (pedido.status === 'pendente' || pedido.status === 'em_separacao' || pedido.status === 'pronto') {
-      onAtualizarStatus(pedido.id, 'saiu_para_entrega', undefined, pedidoComToken);
-    }
     const linkMotoboy = construirLinkMotoboyCompleto(pedidoComToken, token);
 
     const end = pedido.enderecoEntrega;
-    const enderecoCompleto = `${end.logradouro}, ${end.numero}${end.complemento ? ' ' + end.complemento : ''}, ${end.bairro}, ${end.cidade || ''}`;
-    const linkMaps = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoCompleto)}`;
+    const temEndereco = Boolean(end?.logradouro);
+    const enderecoCompleto = temEndereco
+      ? `${end!.logradouro}, ${end!.numero || 'S/N'}${end!.complemento ? ' ' + end!.complemento : ''}${end!.bairro ? `, ${end!.bairro}` : ''}${end!.cidade ? `, ${end!.cidade}` : ''}`
+      : pedido.tipo_pedido === 'mesa'
+        ? `Consumo local • Mesa ${pedido.mesaNumero || '-'}`
+        : pedido.tipo_pedido === 'retirada'
+          ? 'Retirada no balcão da loja'
+          : 'Endereço não informado';
+    const linkMaps = temEndereco
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoCompleto)}`
+      : '';
 
     const listaItens = (pedido.itens || [])
-      .map((it) => `• ${it.quantidade}x ${it.nome} (R$ ${it.subtotal.toFixed(2)})`)
+      .map((it) => `• ${it.quantidade}x ${it.nome} (R$ ${Number(it.subtotal || 0).toFixed(2)})`)
       .join('\n');
 
     const texto = `🛵 *PEDIDO DE DELIVERY #${pedido.numeroPedido}*\n\n` +
-      `👤 *Cliente:* ${pedido.cliente.nome}\n` +
-      `📱 *WhatsApp:* ${pedido.cliente.telefone}\n` +
+      `👤 *Cliente:* ${pedido.cliente?.nome || 'Cliente'}\n` +
+      `📱 *WhatsApp:* ${pedido.cliente?.telefone || '-'}\n` +
       `📍 *Endereço:* ${enderecoCompleto}\n` +
-      (end.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
-      `🗺️ *Rota Google Maps:* ${linkMaps}\n\n` +
+      (end?.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
+      (linkMaps ? `🗺️ *Rota Google Maps:* ${linkMaps}\n\n` : '\n') +
       `📦 *Itens a Entregar:*\n${listaItens}\n\n` +
-      `💳 *Forma de Pgto:* ${pedido.formaPagamento.toUpperCase()}\n` +
-      (pedido.trocoPara ? `💵 *Troco para:* R$ ${pedido.trocoPara.toFixed(2)}\n` : '') +
-      `💰 *Total a Cobrar:* R$ ${pedido.valorTotal.toFixed(2)}\n\n` +
+      `💳 *Forma de Pgto:* ${(pedido.formaPagamento || 'não informado').toUpperCase()}\n` +
+      (pedido.trocoPara ? `💵 *Troco para:* R$ ${Number(pedido.trocoPara).toFixed(2)}\n` : '') +
+      `💰 *Total a Cobrar:* R$ ${Number(pedido.valorTotal || 0).toFixed(2)}\n\n` +
       `📱 *LINK EXCLUSIVO DO ENTREGADOR (GPS & ITENS):*\n${linkMotoboy}\n\n` +
       `🔐 *PIN de Confirmação:* O cliente fornecerá o PIN de segurança no ato da entrega.`;
+
+    if (pedido.status === 'pendente' || pedido.status === 'em_separacao' || pedido.status === 'pronto') {
+      onAtualizarStatus(pedido.id, 'saiu_para_entrega', undefined, pedidoComToken);
+    }
 
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
     window.open(url, '_blank');

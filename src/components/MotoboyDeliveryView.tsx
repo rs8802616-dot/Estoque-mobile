@@ -393,8 +393,13 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
                   ENDEREÇO DE ENTREGA
                 </span>
                 <p className="text-xs font-black text-slate-900 leading-snug line-clamp-2">
-                  {end.logradouro}, {end.numero}
-                  {end.complemento ? ` - ${end.complemento}` : ''}
+                  {end.logradouro
+                    ? `${end.logradouro}, ${end.numero || 'S/N'}${end.complemento ? ` - ${end.complemento}` : ''}`
+                    : pedido.tipo_pedido === 'mesa'
+                      ? `Consumo local • Mesa ${pedido.mesaNumero || '-'}`
+                      : pedido.tipo_pedido === 'retirada'
+                        ? 'Retirada no balcão'
+                        : 'Endereço não informado'}
                 </p>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
                   <span>
@@ -464,7 +469,7 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
 
           <div className="flex flex-col items-end gap-1 shrink-0">
             <span className="bg-slate-100 text-slate-800 text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-200 uppercase">
-              ◆ {pedido.formaPagamento.toUpperCase()}
+              ◆ {(pedido.formaPagamento || 'não informado').toUpperCase()}
             </span>
             <span className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
               <Check className="w-3 h-3 stroke-[3]" />

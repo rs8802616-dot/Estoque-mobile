@@ -7475,7 +7475,9 @@ export default function App() {
 
       const clienteAtualizado: ClienteDevedor = {
         ...clienteFiadoEncontrado,
-        saldoDevedorTotal: clienteFiadoEncontrado.saldoDevedorTotal + valorTotalCompra,
+        saldoDevedorTotal: Number(
+          (Number(clienteFiadoEncontrado.saldoDevedorTotal || 0) + Number(valorTotalCompra || 0)).toFixed(2)
+        ),
         compras: [novaCompraFiado, ...(clienteFiadoEncontrado.compras || [])],
       };
 
@@ -8283,20 +8285,34 @@ export default function App() {
       return;
     }
 
+    const mesmaChaveLote = (
+      a: { codigo?: string; validade?: string; lote?: string },
+      b: { codigo?: string; validade?: string; lote?: string }
+    ) =>
+      String(a.codigo || '').trim() === String(b.codigo || '').trim() &&
+      String(a.validade || '').trim() === String(b.validade || '').trim() &&
+      String(a.lote || '').trim() === String(b.lote || '').trim();
+
     // 1. Validar estoques de todos os itens do carrinho antes de processar
+    const reservadoPorLote = new Map<number, number>();
     for (const itemCar of carrinho) {
       if (itemCar.estoqueIlimitado || itemCar.tipoCadastro === 'interno') {
         continue; // Produto com estoque ilimitado/contínuo nunca trava por falta de estoque
       }
-      const itemEst = estoque.find(
-        (p) => p.codigo === itemCar.codigo && p.validade === itemCar.validade && p.lote === itemCar.lote
-      );
-      if (!itemEst || itemCar.quantidade > itemEst.quantidade) {
+      const idxEst = estoque.findIndex((p) => mesmaChaveLote(p, itemCar));
+      const itemEst = idxEst >= 0 ? estoque[idxEst] : undefined;
+      if (itemEst && (itemEst.estoqueIlimitado || itemEst.tipoCadastro === 'interno')) {
+        continue;
+      }
+      const jaReservado = idxEst >= 0 ? reservadoPorLote.get(idxEst) || 0 : 0;
+      const qtdPedida = jaReservado + Number(itemCar.quantidade || 0);
+      if (!itemEst || qtdPedida > Number(itemEst.quantidade || 0)) {
         alert(
-          `⚠️ Estoque insuficiente para o produto "${itemCar.nome}"!\nDisponível: ${itemEst ? itemEst.quantidade : 0} un | No carrinho: ${itemCar.quantidade} un.`
+          `⚠️ Estoque insuficiente para o produto "${itemCar.nome}"!\nDisponível: ${itemEst ? itemEst.quantidade : 0} un | No carrinho: ${qtdPedida} un.`
         );
         return false;
       }
+      reservadoPorLote.set(idxEst, qtdPedida);
     }
 
     // 2. Se for fiado, validar cliente
@@ -8314,10 +8330,11 @@ export default function App() {
         return false;
       }
       if (clienteFiadoEncontrado.limiteFiado && clienteFiadoEncontrado.limiteFiado > 0) {
-        const novoSaldo = Number(((clienteFiadoEncontrado.saldoDevedorTotal || 0) + valorTotalCarrinho).toFixed(2));
+        const saldoAtualFiado = Number(clienteFiadoEncontrado.saldoDevedorTotal || 0);
+        const novoSaldo = Number((saldoAtualFiado + valorTotalCarrinho).toFixed(2));
         if (novoSaldo > clienteFiadoEncontrado.limiteFiado) {
           const prosseguir = window.confirm(
-            `⚠️ Limite de Fiado Excedido!\n\nCliente: ${clienteFiadoEncontrado.nome}\nSaldo Atual: R$ ${(clienteFiadoEncontrado.saldoDevedorTotal || 0).toFixed(2)}\nCompra: R$ ${valorTotalCarrinho.toFixed(2)}\nNovo Saldo: R$ ${novoSaldo.toFixed(2)}\nLimite: R$ ${clienteFiadoEncontrado.limiteFiado.toFixed(2)}\n\nDeseja liberar esta venda mesmo assim?`
+            `⚠️ Limite de Fiado Excedido!\n\nCliente: ${clienteFiadoEncontrado.nome}\nSaldo Atual: R$ ${saldoAtualFiado.toFixed(2)}\nCompra: R$ ${valorTotalCarrinho.toFixed(2)}\nNovo Saldo: R$ ${novoSaldo.toFixed(2)}\nLimite: R$ ${Number(clienteFiadoEncontrado.limiteFiado).toFixed(2)}\n\nDeseja liberar esta venda mesmo assim?`
           );
           if (!prosseguir) return false;
         }
@@ -8328,21 +8345,18 @@ export default function App() {
     let novoEstoque = [...estoque];
 
     for (const itemCar of carrinho) {
-      let idx = novoEstoque.findIndex(
-        (p) =>
-          String(p.codigo || '').trim() === String(itemCar.codigo || '').trim() &&
-          String(p.validade || '').trim() === String(itemCar.validade || '').trim() &&
-          String(p.lote || '').trim() === String(itemCar.lote || '').trim()
-      );
-      if (idx < 0) {
-        idx = novoEstoque.findIndex((p) => String(p.codigo || '').trim() === String(itemCar.codigo || '').trim());
+      if (itemCar.estoqueIlimitado || itemCar.tipoCadastro === 'interno') {
+        continue;
       }
+      const idx = novoEstoque.findIndex((p) => mesmaChaveLote(p, itemCar));
       if (idx >= 0) {
         if (novoEstoque[idx].estoqueIlimitado || novoEstoque[idx].tipoCadastro === 'interno') {
           // Produto interno de produção própria e contínua: não remove o item do estoque
           continue;
         }
-        const novaQtd = novoEstoque[idx].quantidade - itemCar.quantidade;
+        const novaQtd = Number(
+          (Number(novoEstoque[idx].quantidade || 0) - Number(itemCar.quantidade || 0)).toFixed(3)
+        );
         if (novaQtd <= 0) {
           const itemRemovido = novoEstoque[idx];
           novoEstoque.splice(idx, 1);
@@ -8413,7 +8427,9 @@ export default function App() {
 
       const clienteAtualizado: ClienteDevedor = {
         ...clienteFiadoEncontrado,
-        saldoDevedorTotal: Number((clienteFiadoEncontrado.saldoDevedorTotal + valorTotalCarrinho).toFixed(2)),
+        saldoDevedorTotal: Number(
+          (Number(clienteFiadoEncontrado.saldoDevedorTotal || 0) + valorTotalCarrinho).toFixed(2)
+        ),
         compras: [novaCompraFiado, ...(clienteFiadoEncontrado.compras || [])],
       };
 
