@@ -35,7 +35,7 @@
 
 ## 4. Limpeza de Lojas de Teste e Cache PWA
 - **Como era antes:** havia 5 lojas de teste no Firestore (`adega-delivery-pdv`) e caches antigos no PWA/navegador.
-- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v222` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
+- **Como está agora:** todas as coleções das lojas de teste foram zeradas no Firestore (mantendo o catálogo global de produtos intacto), o Service Worker foi atualizado para `estoque-mobile-pwa-v223` (`public/sw.js`) e `src/main.tsx` executa limpeza automática única do `localStorage` residual (`app_clean_reset_v20261129`).
 
 ## 5. Padronização e Paleta Anota AI na Coluna Lateral de Delivery (`CaixaDeliveryPanel.tsx`)
 - **Como era antes:**
@@ -50,4 +50,12 @@
   - Adicionado `pagamentoConfirmado?: boolean` em `PedidoDelivery` (`src/types.ts`, `firestore.rules`, `api/motoboy.js`, `src/lib/authClient.ts`).
   - Nos cards de pedido e dentro do modal **Link do Motoboy** (`CaixaDeliveryPanel.tsx` e `GestaoDeliveryModal.tsx`), o lojista marca com 1 clique se o PIX **Já foi Pago (Não cobrar)** ou se o motoboy deve **Cobrar na Entrega**, sincronizando instantaneamente com o servidor e com o texto enviado no WhatsApp.
   - Em `MotoboyDeliveryView.tsx`, pedidos com PIX confirmado exibem card verde destacado **`✅ PIX JÁ PAGO PELO CLIENTE — NÃO COBRAR / 🚫 Não cobrar`**, enquanto pedidos pendentes exibem card âmbar **`⚠️ PIX PENDENTE — COBRAR NA ENTREGA / 💰 Cobrar cliente`**.
+
+## 7. Numeração Sequencial 0001–1000, Cancelamento (Padrão Zé Delivery), Política/LGPD e Isolamento Estrito
+- **Como era antes:**
+  - Os pedidos geravam números aleatórios de 5 dígitos; `CardapioClienteDeliveryModal.tsx` usava chaves de `localStorage` sem escopo de loja, podia restaurar `pedidosExistentes[0]` ou filtrar histórico por nome digitado; não havia auto-cancelamento antes do aceite nem tela própria de Política de Privacidade/Termos e exclusão de dados LGPD pelo cliente.
+- **Como está agora:**
+  - Novo endpoint `api/cliente-delivery.js` + coleção bloqueada no cliente `contadores_pedidos/{lojaId}` em `firestore.rules` geram números sequenciais cíclicos por loja de **`0001` até `1000`** (reiniciando em `0001` após `1000`), exibidos formatados como `#0001` em todas as telas e cupons, e o link do motoboy passa a usar `/p/<loja>/<0001>` evitando colisão entre lojas.
+  - **Isolamento estrito:** no modo cliente (`?loja=slug`), `App.tsx` e `CustomerDeliveryView.tsx` não carregam nem repassam pedidos de terceiros, vendas, fiado ou operadores, e `CardapioClienteDeliveryModal.tsx` exibe apenas pedidos do próprio aparelho validados no servidor por `(lojaId + pedidoId + codigoEntregaPin)`.
+  - **Regra de Cancelamento Zé Delivery & Privacidade/LGPD:** o cliente cancela grátis enquanto o pedido está `pendente` (antes do aceite) com motivo; após aceito, recebe link direto do WhatsApp da loja; e conta com modal de **Política de Privacidade, Termos de Uso & Exclusão/Anonimização de Dados (LGPD)**.
   - Os cards do `CaixaDeliveryPanel.tsx` foram padronizados exatamente na mesma proporção e visual compacto dos cards do `GestaoDeliveryModal.tsx` (faixa superior de status, `[🚲 DELIVERY] #pedido` + badge arredondado de status, cliente + telefone lado a lado, endereço em 1 linha sem repetir complemento duplicado, linha de metadados `data/hora + ANTERIOR/HOJE + pagamento + +taxa ent.`, motivo de cancelamento acima da caixa cinza de itens e rodapé enxuto com valor total, `🖨️`, `NFC-e`, `🗑️` e botões `Aceitar Pedido`, `Link Motoboy`, `Despachar` e `Confirmar Entrega` intactos).

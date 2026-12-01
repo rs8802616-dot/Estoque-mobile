@@ -13,7 +13,17 @@ import {
 } from '../utils/deliveryHorarios';
 import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
-import { subscribePedidoIndividual } from '../lib/firestoreSync';
+import {
+  calcularProximoNumeroPedidoCiclico,
+  formatarNumeroPedido,
+} from '../utils/formatters';
+import {
+  cancelarMeuPedidoClienteServidor,
+  ComprovantePedidoCliente,
+  consultarMeusPedidosClienteServidor,
+  criarPedidoClienteServidor,
+  excluirMeusDadosClienteServidor,
+} from '../lib/authClient';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import {
   X,
@@ -36,6 +46,9 @@ import {
   Store,
   Send,
   Lock,
+  AlertTriangle,
+  FileText,
+  Trash2,
 } from 'lucide-react';
 
 interface CardapioClienteDeliveryModalProps {
@@ -44,7 +57,8 @@ interface CardapioClienteDeliveryModalProps {
   estoque: ItemEstoque[];
   loja: Supermercado | null;
   configDelivery: ConfiguracaoDelivery;
-  onCriarPedido: (novoPedido: PedidoDelivery) => void;
+  onCriarPedido: (novoPedido: PedidoDelivery, opcoes?: { jaSalvoServidor?: boolean }) => void;
+  onAtualizarPedidoCliente?: (pedidoAtualizado: PedidoDelivery) => void;
   pedidosExistentes?: PedidoDelivery[];
   onTrocarParaFuncionario?: () => void;
   modoTelaCheia?: boolean;
@@ -75,6 +89,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   loja,
   configDelivery: configDeliveryProp,
   onCriarPedido,
+  onAtualizarPedidoCliente,
   pedidosExistentes = [],
   onTrocarParaFuncionario,
   modoTelaCheia = false,
@@ -83,54 +98,115 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   carregando = false,
 }) => {
   const configDelivery = configDeliveryProp ?? DEFAULT_CONFIG_DELIVERY;
+  const lojaScopeId = String(loja?.id || 'loja_matriz_01').trim();
+  const chaveComprovantes = `delivery_meus_comprovantes_${lojaScopeId}`;
+  const chaveMeusPedidosLocal = `delivery_meus_pedidos_${lojaScopeId}`;
+  const chaveNomeCliente = `delivery_cliente_nome_${lojaScopeId}`;
+  const chaveTelefoneCliente = `delivery_cliente_telefone_${lojaScopeId}`;
+  const chaveEnderecoCliente = `delivery_cliente_endereco_${lojaScopeId}`;
+  const chaveBairroCliente = `delivery_bairro_selecionado_${lojaScopeId}`;
+  const chaveUltimoPedidoId = `delivery_ultimo_pedido_id_${lojaScopeId}`;
+
   // Etapa atual: 'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'
   const [etapa, setEtapa] = useState<'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'>('vitrine');
 
   // Tipo de Pedido: 'delivery' ou 'retirada' (estilo AtendeJá)
   const [tipoPedido, setTipoPedido] = useState<'delivery' | 'retirada'>('delivery');
 
-  // Pedido ativo em acompanhamento
-  const [pedidoAtivoRastreio, setPedidoAtivoRastreio] = useState<PedidoDelivery | null>(null);
-  const [pedidosLocaisSync, setPedidosLocaisSync] = useState<PedidoDelivery[]>([]);
+  // Comprovantes exclusivos deste aparelho para esta loja (id + PIN) — impede qualquer acesso a pedidos de outros clientes ou de outras lojas
+  const [meusComprovantes, setMeusComprovantes] = useState<ComprovantePedidoCliente[]>(() => {
+    try {
+      const raw = localStorage.getItem(chaveComprovantes);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((c) => c && typeof c.pedidoId === 'string' && typeof c.codigoEntregaPin === 'string')
+        : [];
+    } catch {
+      return [];
+    }
+  });
 
-  // Sincroniza o pedido em acompanhamento em tempo real diretamente do Firestore (1 única leitura de documento!)
-  // Garante que o cliente veja alterações de status, itens, valorTotal e atualize o localStorage sem baixar toda a loja
-  useEffect(() => {
-    if (!pedidoAtivoRastreio?.id) return;
-    const unsub = subscribePedidoIndividual(pedidoAtivoRastreio.id, (atualizado) => {
-      if (!atualizado) return;
-      setPedidoAtivoRastreio((prev) => {
-        if (
-          prev &&
-          prev.id === atualizado.id &&
-          prev.status === atualizado.status &&
-          prev.motivoCancelamento === atualizado.motivoCancelamento &&
-          prev.entregueEmTimestamp === atualizado.entregueEmTimestamp &&
-          prev.valorTotal === atualizado.valorTotal &&
-          (prev.itens?.length || 0) === (atualizado.itens?.length || 0)
-        ) {
-          return prev;
-        }
-        return atualizado;
-      });
-      if (typeof window !== 'undefined' && loja?.id) {
-        try {
-          const chave = `pedidos_delivery_${loja.id}`;
-          const salvos = localStorage.getItem(chave);
-          const lista: PedidoDelivery[] = salvos ? JSON.parse(salvos) : [];
-          if (Array.isArray(lista)) {
-            const existe = lista.some((p) => p?.id === atualizado.id);
-            const novaLista = existe
-              ? lista.map((p) => (p?.id === atualizado.id ? atualizado : p))
-              : [atualizado, ...lista];
-            localStorage.setItem(chave, JSON.stringify(novaLista));
-            setPedidosLocaisSync(novaLista);
-          }
-        } catch {}
-      }
+  // Pedido ativo em acompanhamento e pedidos exclusivos deste cliente nesta loja
+  const [pedidoAtivoRastreio, setPedidoAtivoRastreio] = useState<PedidoDelivery | null>(null);
+  const [pedidosLocaisSync, setPedidosLocaisSync] = useState<PedidoDelivery[]>(() => {
+    try {
+      const raw = localStorage.getItem(chaveMeusPedidosLocal);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Controles de envio, cancelamento (padrão Zé Delivery) e Política/LGPD
+  const [enviandoPedido, setEnviandoPedido] = useState(false);
+  const [pedidoParaCancelarCliente, setPedidoParaCancelarCliente] = useState<PedidoDelivery | null>(null);
+  const [motivoCancelamentoCliente, setMotivoCancelamentoCliente] = useState('');
+  const [cancelandoPedidoCliente, setCancelandoPedidoCliente] = useState(false);
+  const [modalPrivacidadeVisivel, setModalPrivacidadeVisivel] = useState(false);
+  const [confirmandoExclusaoDados, setConfirmandoExclusaoDados] = useState(false);
+  const [excluindoDadosCliente, setExcluindoDadosCliente] = useState(false);
+  const [avisoPrivacidadeResultado, setAvisoPrivacidadeResultado] = useState<string | null>(null);
+
+  const atualizarPedidosPropriosLocal = (lista: PedidoDelivery[]) => {
+    const mapaComprovantes = new Map<string, string>();
+    meusComprovantes.forEach((c) => mapaComprovantes.set(c.pedidoId, c.codigoEntregaPin));
+    const filtrados = (lista || []).filter((p) => {
+      if (!p || !p.id || String(p.lojaId || '') !== lojaScopeId) return false;
+      const pinComp = mapaComprovantes.get(p.id);
+      return Boolean(pinComp && pinComp === String(p.codigoEntregaPin || ''));
     });
-    return () => unsub();
-  }, [pedidoAtivoRastreio?.id, loja?.id]);
+    setPedidosLocaisSync(filtrados);
+    try {
+      localStorage.setItem(chaveMeusPedidosLocal, JSON.stringify(filtrados));
+    } catch {}
+    setPedidoAtivoRastreio((prev) => {
+      if (!prev) return prev;
+      const atualizado = filtrados.find((p) => p.id === prev.id);
+      return atualizado || prev;
+    });
+  };
+
+  // Recarrega os dados isolados quando trocar de loja
+  useEffect(() => {
+    try {
+      const rawComp = localStorage.getItem(chaveComprovantes);
+      const compParsed = rawComp ? JSON.parse(rawComp) : [];
+      setMeusComprovantes(
+        Array.isArray(compParsed)
+          ? compParsed.filter((c) => c && typeof c.pedidoId === 'string' && typeof c.codigoEntregaPin === 'string')
+          : []
+      );
+    } catch {
+      setMeusComprovantes([]);
+    }
+    try {
+      const rawPed = localStorage.getItem(chaveMeusPedidosLocal);
+      const pedParsed = rawPed ? JSON.parse(rawPed) : [];
+      setPedidosLocaisSync(Array.isArray(pedParsed) ? pedParsed : []);
+    } catch {
+      setPedidosLocaisSync([]);
+    }
+    setPedidoAtivoRastreio(null);
+  }, [lojaScopeId]);
+
+  // Sincroniza EXCLUSIVAMENTE os pedidos do próprio cliente via /api/cliente-delivery (exige lojaId + pedidoId + PIN)
+  useEffect(() => {
+    if (!visivel || !lojaScopeId || meusComprovantes.length === 0) return;
+    let ativo = true;
+    const buscarProprios = async () => {
+      const res = await consultarMeusPedidosClienteServidor(lojaScopeId, meusComprovantes);
+      if (!ativo || !res.sucesso || res.fallbackLocal) return;
+      atualizarPedidosPropriosLocal(res.pedidos);
+    };
+    void buscarProprios();
+    const deveMonitorarTempoReal = etapa === 'rastreio' || etapa === 'meus_pedidos';
+    const interval = deveMonitorarTempoReal ? window.setInterval(buscarProprios, 8000) : null;
+    return () => {
+      ativo = false;
+      if (interval) window.clearInterval(interval);
+    };
+  }, [visivel, lojaScopeId, etapa, meusComprovantes]);
 
   // Busca e categoria
   const [busca, setBusca] = useState('');
@@ -145,15 +221,15 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     return BAIRROS_PADRAO;
   }, [loja, temTaxasPorBairro]);
 
-  // Bairro Selecionado (ID ou Nome)
+  // Bairro Selecionado (ID ou Nome) — isolado por loja
   const [bairroSelecionadoId, setBairroSelecionadoId] = useState<string>(() => {
-    return localStorage.getItem('delivery_bairro_selecionado') || '';
+    return localStorage.getItem(chaveBairroCliente) || localStorage.getItem('delivery_bairro_selecionado') || '';
   });
 
-  // Endereço de entrega do cliente com persistência garantida
+  // Endereço de entrega do cliente com persistência isolada por loja
   const [endereco, setEndereco] = useState(() => {
     try {
-      const salvo = localStorage.getItem('delivery_cliente_endereco');
+      const salvo = localStorage.getItem(chaveEnderecoCliente) || localStorage.getItem('delivery_cliente_endereco');
       if (salvo) {
         const parsed = JSON.parse(salvo);
         if (parsed && typeof parsed === 'object') {
@@ -178,10 +254,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     };
   });
 
-  // Dados do cliente (auto-preenchidos do histórico/localStorage)
+  // Dados do cliente (isolados por loja — nunca preenche com pedido de outro cliente)
   const [nomeCliente, setNomeCliente] = useState(() => {
     try {
-      return localStorage.getItem('delivery_cliente_nome') || '';
+      return localStorage.getItem(chaveNomeCliente) || localStorage.getItem('delivery_cliente_nome') || '';
     } catch {
       return '';
     }
@@ -189,7 +265,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   const [telefoneCliente, setTelefoneCliente] = useState(() => {
     try {
-      return localStorage.getItem('delivery_cliente_telefone') || '';
+      return localStorage.getItem(chaveTelefoneCliente) || localStorage.getItem('delivery_cliente_telefone') || '';
     } catch {
       return '';
     }
@@ -252,7 +328,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const handleAlterarBairro = (novoId: string) => {
     setBairroSelecionadoId(novoId);
     try {
-      localStorage.setItem('delivery_bairro_selecionado', novoId);
+      localStorage.setItem(chaveBairroCliente, novoId);
     } catch {}
     const bairroObj = listaBairros.find((b) => b.id === novoId);
     const nomeBairro = bairroObj?.nome || bairroObj?.bairro || '';
@@ -260,7 +336,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       setEndereco((prev: any) => {
         const atualizado = { ...prev, bairro: '' };
         try {
-          localStorage.setItem('delivery_cliente_endereco', JSON.stringify(atualizado));
+          localStorage.setItem(chaveEnderecoCliente, JSON.stringify(atualizado));
         } catch {}
         return atualizado;
       });
@@ -268,29 +344,29 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       setEndereco((prev: any) => {
         const atualizado = { ...prev, bairro: nomeBairro };
         try {
-          localStorage.setItem('delivery_cliente_endereco', JSON.stringify(atualizado));
+          localStorage.setItem(chaveEnderecoCliente, JSON.stringify(atualizado));
         } catch {}
         return atualizado;
       });
     }
   };
 
-  // AUTO-SALVAMENTO EM TEMPO REAL: Qualquer letra digitada pelo cliente é salva imediatamente no aparelho
+  // AUTO-SALVAMENTO EM TEMPO REAL (isolado por loja)
   useEffect(() => {
     if (nomeCliente && nomeCliente.trim()) {
       try {
-        localStorage.setItem('delivery_cliente_nome', nomeCliente);
+        localStorage.setItem(chaveNomeCliente, nomeCliente);
       } catch {}
     }
-  }, [nomeCliente]);
+  }, [nomeCliente, chaveNomeCliente]);
 
   useEffect(() => {
     if (telefoneCliente && telefoneCliente.trim()) {
       try {
-        localStorage.setItem('delivery_cliente_telefone', telefoneCliente);
+        localStorage.setItem(chaveTelefoneCliente, telefoneCliente);
       } catch {}
     }
-  }, [telefoneCliente]);
+  }, [telefoneCliente, chaveTelefoneCliente]);
 
   useEffect(() => {
     if (
@@ -298,73 +374,61 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       (endereco.logradouro || endereco.numero || endereco.bairro || endereco.complemento || endereco.referencia)
     ) {
       try {
-        localStorage.setItem('delivery_cliente_endereco', JSON.stringify(endereco));
+        localStorage.setItem(chaveEnderecoCliente, JSON.stringify(endereco));
       } catch {}
     }
-  }, [endereco]);
+  }, [endereco, chaveEnderecoCliente]);
 
   useEffect(() => {
     if (bairroSelecionadoId) {
       try {
-        localStorage.setItem('delivery_bairro_selecionado', bairroSelecionadoId);
+        localStorage.setItem(chaveBairroCliente, bairroSelecionadoId);
       } catch {}
     }
-  }, [bairroSelecionadoId]);
+  }, [bairroSelecionadoId, chaveBairroCliente]);
 
-  // Restaura dados do cliente a partir do histórico de pedidos anteriores se os campos estiverem vazios
+  // Restaura dados APENAS de pedidos pertencentes ao próprio aparelho (comprovante id + PIN)
   useEffect(() => {
     try {
-      const ultimoPedidoId = localStorage.getItem('delivery_ultimo_pedido_id');
-      const ultimoTelefone = localStorage.getItem('delivery_cliente_telefone');
+      const ultimoPedidoId = localStorage.getItem(chaveUltimoPedidoId);
+      if (meusComprovantes.length === 0 || pedidosLocaisSync.length === 0) return;
+      const compMap = new Map(meusComprovantes.map((c) => [c.pedidoId, c.codigoEntregaPin]));
+      const pedidosProprios = pedidosLocaisSync.filter(
+        (p) => p && String(p.lojaId || '') === lojaScopeId && compMap.get(p.id) === String(p.codigoEntregaPin || '')
+      );
+      if (pedidosProprios.length === 0) return;
 
-      if (pedidosExistentes && pedidosExistentes.length > 0) {
-        const pedidoAnterior = pedidosExistentes.find(
-          (p) =>
-            (ultimoPedidoId && p.id === ultimoPedidoId) ||
-            (ultimoTelefone && p.cliente?.telefone === ultimoTelefone)
-        ) || pedidosExistentes[0];
+      const pedidoAnterior =
+        pedidosProprios.find((p) => ultimoPedidoId && p.id === ultimoPedidoId) || pedidosProprios[0];
 
-        if (pedidoAnterior && pedidoAnterior.cliente) {
-          if (!nomeCliente && pedidoAnterior.cliente.nome) {
-            setNomeCliente(pedidoAnterior.cliente.nome);
-            try {
-              localStorage.setItem('delivery_cliente_nome', pedidoAnterior.cliente.nome);
-            } catch {}
-          }
-          if (!telefoneCliente && pedidoAnterior.cliente.telefone) {
-            setTelefoneCliente(pedidoAnterior.cliente.telefone);
-            try {
-              localStorage.setItem('delivery_cliente_telefone', pedidoAnterior.cliente.telefone);
-            } catch {}
-          }
-          if (
-            (!endereco.logradouro || !endereco.numero) &&
-            pedidoAnterior.enderecoEntrega &&
-            pedidoAnterior.tipo_pedido !== 'retirada' &&
-            pedidoAnterior.enderecoEntrega.logradouro !== 'Retirada no Balcão da Loja'
-          ) {
-            const endAnt = pedidoAnterior.enderecoEntrega;
-            setEndereco((prev: any) => {
-              const atualizado = {
-                logradouro: prev.logradouro || endAnt.logradouro || '',
-                numero: prev.numero || endAnt.numero || '',
-                complemento: prev.complemento || endAnt.complemento || '',
-                bairro: prev.bairro || endAnt.bairro || '',
-                cidade: prev.cidade || endAnt.cidade || loja?.cidade || 'São Paulo',
-                referencia: prev.referencia || endAnt.referencia || '',
-              };
-              try {
-                localStorage.setItem('delivery_cliente_endereco', JSON.stringify(atualizado));
-              } catch {}
-              return atualizado;
-            });
-          }
+      if (pedidoAnterior && pedidoAnterior.cliente) {
+        if (!nomeCliente && pedidoAnterior.cliente.nome) {
+          setNomeCliente(pedidoAnterior.cliente.nome);
+        }
+        if (!telefoneCliente && pedidoAnterior.cliente.telefone) {
+          setTelefoneCliente(pedidoAnterior.cliente.telefone);
+        }
+        if (
+          (!endereco.logradouro || !endereco.numero) &&
+          pedidoAnterior.enderecoEntrega &&
+          pedidoAnterior.tipo_pedido !== 'retirada' &&
+          pedidoAnterior.enderecoEntrega.logradouro !== 'Retirada no Balcão da Loja'
+        ) {
+          const endAnt = pedidoAnterior.enderecoEntrega;
+          setEndereco((prev: any) => ({
+            logradouro: prev.logradouro || endAnt.logradouro || '',
+            numero: prev.numero || endAnt.numero || '',
+            complemento: prev.complemento || endAnt.complemento || '',
+            bairro: prev.bairro || endAnt.bairro || '',
+            cidade: prev.cidade || endAnt.cidade || loja?.cidade || 'São Paulo',
+            referencia: prev.referencia || endAnt.referencia || '',
+          }));
         }
       }
     } catch (e) {
-      console.warn('Erro ao restaurar histórico de pedido anterior:', e);
+      console.warn('Erro ao restaurar histórico próprio:', e);
     }
-  }, [pedidosExistentes]);
+  }, [pedidosLocaisSync, meusComprovantes, lojaScopeId]);
 
   // Agrupa produtos por código de barras e nome normalizado (nunca duplica por lote diferente),
   // desconta quantidades já reservadas em pedidos pendentes e oculta esgotados
@@ -654,8 +718,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     }
   }, [configDelivery.aceitaPix, configDelivery.aceitaCartaoEntrega, configDelivery.aceitaDinheiro, formaPagamento]);
 
-  // Finalizar Pedido
-  const handleFinalizarPedido = () => {
+  // Finalizar Pedido (com numeração sequencial cíclica 0001..1000 por loja no servidor)
+  const handleFinalizarPedido = async () => {
+    if (enviandoPedido) return;
     const statusAgora = verificarStatusFuncionamentoDelivery(configDelivery);
     if (!statusAgora.aberta) {
       alert(statusAgora.motivo || 'A loja está fechada para delivery no momento!');
@@ -721,10 +786,12 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       }
     }
 
-    localStorage.setItem('delivery_cliente_nome', nomeCliente);
-    localStorage.setItem('delivery_cliente_telefone', telefoneCliente);
-    localStorage.setItem('delivery_cliente_endereco', JSON.stringify(endereco));
-    localStorage.setItem('delivery_bairro_selecionado', bairroSelecionadoId);
+    try {
+      localStorage.setItem(chaveNomeCliente, nomeCliente);
+      localStorage.setItem(chaveTelefoneCliente, telefoneCliente);
+      localStorage.setItem(chaveEnderecoCliente, JSON.stringify(endereco));
+      localStorage.setItem(chaveBairroCliente, bairroSelecionadoId);
+    } catch {}
 
     const pinGerado = (() => {
       if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
@@ -734,14 +801,17 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       }
       return String(Math.floor(100000 + Math.random() * 900000));
     })();
-    const numeroPedido = (() => {
-      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
-        const arr = new Uint32Array(1);
-        window.crypto.getRandomValues(arr);
-        return 10000 + (arr[0] % 90000);
-      }
-      return Math.floor(10000 + Math.random() * 90000);
-    })();
+
+    const maiorNumeroLocal = Math.max(
+      0,
+      ...[...(pedidosExistentes || []), ...(pedidosLocaisSync || [])]
+        .filter((p) => String(p?.lojaId || '') === lojaScopeId)
+        .map((p) => {
+          const n = Number(p?.numeroPedido || 0);
+          return Number.isFinite(n) && n >= 1 && n <= 1000 ? n : 0;
+        })
+    );
+    const numeroFallbackCiclico = calcularProximoNumeroPedidoCiclico(maiorNumeroLocal);
     const agora = new Date();
 
     const itensPedido: ItemPedidoDelivery[] = itensCarrinho.map((c) => ({
@@ -756,10 +826,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       validade: c.item.validade,
     }));
 
-    const novoPedido: PedidoDelivery = {
-      id: `del_${Date.now()}`,
-      numeroPedido,
-      lojaId: loja?.id || 'loja_matriz_01',
+    const idGerado = `del_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const rascunhoPedido: PedidoDelivery = {
+      id: idGerado,
+      numeroPedido: numeroFallbackCiclico,
+      lojaId: lojaScopeId,
       data: obterDataLocalISO(agora),
       hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
       timestamp: agora.getTime(),
@@ -787,11 +858,50 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       codigoEntregaPin: pinGerado,
     };
 
-    onCriarPedido(novoPedido);
+    setEnviandoPedido(true);
+    let pedidoFinal = rascunhoPedido;
+    let jaSalvoServidor = false;
+
     try {
-      localStorage.setItem('delivery_ultimo_pedido_id', novoPedido.id);
+      const resSrv = await criarPedidoClienteServidor(lojaScopeId, rascunhoPedido);
+      if (resSrv.sucesso && resSrv.pedido) {
+        pedidoFinal = {
+          ...resSrv.pedido,
+          codigoEntregaPin: resSrv.pedido.codigoEntregaPin || pinGerado,
+        };
+        jaSalvoServidor = true;
+      } else if (!resSrv.fallbackLocal && resSrv.erro) {
+        alert(resSrv.erro);
+        setEnviandoPedido(false);
+        return;
+      }
+    } finally {
+      setEnviandoPedido(false);
+    }
+
+    const novoComprovante: ComprovantePedidoCliente = {
+      pedidoId: pedidoFinal.id,
+      codigoEntregaPin: pedidoFinal.codigoEntregaPin,
+    };
+    const proximosComprovantes = [
+      novoComprovante,
+      ...meusComprovantes.filter((c) => c.pedidoId !== pedidoFinal.id),
+    ].slice(0, 30);
+    setMeusComprovantes(proximosComprovantes);
+    const proximosPedidosProprios = [
+      pedidoFinal,
+      ...pedidosLocaisSync.filter((p) => p.id !== pedidoFinal.id),
+    ].slice(0, 30);
+    setPedidosLocaisSync(proximosPedidosProprios);
+
+    try {
+      localStorage.setItem(chaveComprovantes, JSON.stringify(proximosComprovantes));
+      localStorage.setItem(chaveMeusPedidosLocal, JSON.stringify(proximosPedidosProprios));
+      localStorage.setItem(chaveUltimoPedidoId, pedidoFinal.id);
     } catch {}
-    setPedidoAtivoRastreio(novoPedido);
+
+    onCriarPedido(pedidoFinal, { jaSalvoServidor });
+    setPedidoAtivoRastreio(pedidoFinal);
     setCarrinho({});
     setEtapa('rastreio');
   };
@@ -807,7 +917,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       .map((it) => `• ${it.quantidade}x ${it.nome} - R$ ${it.subtotal.toFixed(2)}`)
       .join('\n');
 
-    const texto = `🛵 *NOVO PEDIDO DELIVERY #${pedido.numeroPedido}*\n\n` +
+    const numFmt = formatarNumeroPedido(pedido.numeroPedido);
+    const texto = `🛵 *NOVO PEDIDO DELIVERY #${numFmt}*\n\n` +
       `🏪 *Estabelecimento:* ${loja?.marca || loja?.nome || 'Supermercado'}\n` +
       `👤 *Cliente:* ${pedido.cliente.nome}\n` +
       `📱 *WhatsApp:* ${pedido.cliente.telefone}\n` +
@@ -833,23 +944,171 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  // Pedidos anteriores do cliente (mesclando atualizações em tempo real de pedidosLocaisSync)
+  // Cancelamento na área do cliente seguindo padrão Zé Delivery:
+  // Só permite auto-cancelamento enquanto "pendente" (antes de a loja aceitar). Após aceito, orienta falar com a loja.
+  const handleConfirmarCancelamentoCliente = async () => {
+    if (!pedidoParaCancelarCliente || cancelandoPedidoCliente) return;
+    if (pedidoParaCancelarCliente.status !== 'pendente') {
+      alert('Este pedido já foi aceito pela loja e está em preparo/entrega. Fale com a loja pelo WhatsApp para solicitar o cancelamento.');
+      setPedidoParaCancelarCliente(null);
+      return;
+    }
+    const motivoLimpo = motivoCancelamentoCliente.trim() || 'Desisti da compra';
+    setCancelandoPedidoCliente(true);
+    try {
+      const res = await cancelarMeuPedidoClienteServidor(
+        lojaScopeId,
+        pedidoParaCancelarCliente.id,
+        pedidoParaCancelarCliente.codigoEntregaPin,
+        motivoLimpo
+      );
+
+      if (!res.fallbackLocal && !res.sucesso) {
+        if (res.bloqueadoRegra) {
+          alert(res.erro || 'O pedido já foi aceito pela loja. Solicite o cancelamento pelo WhatsApp da loja.');
+        } else {
+          alert(res.erro || 'Não foi possível cancelar este pedido agora.');
+        }
+        setPedidoParaCancelarCliente(null);
+        return;
+      }
+
+      const agora = new Date();
+      const pedidoCanceladoLocal: PedidoDelivery = res.pedido
+        ? { ...pedidoParaCancelarCliente, ...res.pedido }
+        : {
+            ...pedidoParaCancelarCliente,
+            status: 'cancelado',
+            motivoCancelamento: `Cancelado pelo cliente: ${motivoLimpo}`,
+            dataFinalizacao: obterDataLocalISO(agora),
+            horaFinalizacao: agora.toTimeString().slice(0, 5),
+          };
+
+      const proximos = pedidosLocaisSync.map((p) =>
+        p.id === pedidoCanceladoLocal.id ? pedidoCanceladoLocal : p
+      );
+      setPedidosLocaisSync(proximos);
+      try {
+        localStorage.setItem(chaveMeusPedidosLocal, JSON.stringify(proximos));
+      } catch {}
+      if (pedidoAtivoRastreio?.id === pedidoCanceladoLocal.id) {
+        setPedidoAtivoRastreio(pedidoCanceladoLocal);
+      }
+      onAtualizarPedidoCliente?.(pedidoCanceladoLocal);
+      setPedidoParaCancelarCliente(null);
+      setMotivoCancelamentoCliente('');
+    } finally {
+      setCancelandoPedidoCliente(false);
+    }
+  };
+
+  const handleSolicitarCancelamentoWhatsApp = (pedido: PedidoDelivery) => {
+    const numFmt = formatarNumeroPedido(pedido.numeroPedido);
+    const msg =
+      `Olá *${loja?.marca || loja?.nome || 'Loja'}*!\n` +
+      `Gostaria de solicitar o *cancelamento* do meu *Pedido #${numFmt}* (${pedido.cliente?.nome || nomeCliente || 'Cliente'}).\n` +
+      `PIN do pedido: *${pedido.codigoEntregaPin}*`;
+    const foneBruto = String(configDelivery?.telefoneContatoLoja || loja?.telefone || '').replace(/\D/g, '');
+    const foneLoja =
+      foneBruto.length >= 10 && foneBruto.length <= 11 && !foneBruto.startsWith('55')
+        ? `55${foneBruto}`
+        : foneBruto;
+    const url = foneLoja
+      ? `https://api.whatsapp.com/send?phone=${foneLoja}&text=${encodeURIComponent(msg)}`
+      : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  // Exclusão / Anonimização de dados pessoais pelo cliente (LGPD Art. 18)
+  const handleExcluirDadosClienteLgpd = async () => {
+    if (excluindoDadosCliente) return;
+    setExcluindoDadosCliente(true);
+    setAvisoPrivacidadeResultado(null);
+    try {
+      const possuiAtivoEmRotaLocal = pedidosDoCliente.some(
+        (p) => p.status === 'em_separacao' || p.status === 'pronto' || p.status === 'saiu_para_entrega'
+      );
+      if (possuiAtivoEmRotaLocal) {
+        setAvisoPrivacidadeResultado(
+          'Você possui pedido em preparo ou em rota de entrega. Aguarde concluir a entrega (ou solicite o cancelamento à loja) antes de excluir os dados.'
+        );
+        setConfirmandoExclusaoDados(false);
+        return;
+      }
+
+      if (meusComprovantes.length > 0) {
+        const res = await excluirMeusDadosClienteServidor(lojaScopeId, meusComprovantes);
+        if (!res.fallbackLocal && !res.sucesso) {
+          setAvisoPrivacidadeResultado(
+            res.erro || 'Não foi possível excluir os dados no servidor agora. Tente novamente em instantes.'
+          );
+          setConfirmandoExclusaoDados(false);
+          return;
+        }
+      }
+
+      try {
+        [
+          chaveComprovantes,
+          chaveMeusPedidosLocal,
+          chaveNomeCliente,
+          chaveTelefoneCliente,
+          chaveEnderecoCliente,
+          chaveBairroCliente,
+          chaveUltimoPedidoId,
+          'delivery_cliente_nome',
+          'delivery_cliente_telefone',
+          'delivery_cliente_endereco',
+          'delivery_bairro_selecionado',
+          'delivery_ultimo_pedido_id',
+        ].forEach((k) => localStorage.removeItem(k));
+      } catch {}
+
+      setNomeCliente('');
+      setTelefoneCliente('');
+      setEndereco({
+        logradouro: '',
+        numero: '',
+        complemento: '',
+        bairro: '',
+        cidade: loja?.cidade || 'São Paulo',
+        referencia: '',
+      });
+      setObservacaoGeral('');
+      setMeusComprovantes([]);
+      setPedidosLocaisSync([]);
+      setPedidoAtivoRastreio(null);
+      setConfirmandoExclusaoDados(false);
+      setEtapa('vitrine');
+      setAvisoPrivacidadeResultado(
+        'Seus dados pessoais foram excluídos deste aparelho e anonimizados nos pedidos concluídos/cancelados.'
+      );
+    } finally {
+      setExcluindoDadosCliente(false);
+    }
+  };
+
+  // Pedidos exclusivos deste cliente nesta loja — validados estritamente por (id + PIN + lojaId) dos comprovantes do próprio aparelho
   const pedidosDoCliente = useMemo(() => {
+    const mapaComprovantes = new Map<string, string>();
+    for (const c of meusComprovantes) {
+      mapaComprovantes.set(c.pedidoId, c.codigoEntregaPin);
+    }
+    if (mapaComprovantes.size === 0) return [];
+
     const mapa = new Map<string, PedidoDelivery>();
     for (const p of pedidosExistentes) {
-      mapa.set(p.id, p);
+      if (p && String(p.lojaId || '') === lojaScopeId && mapaComprovantes.get(p.id) === String(p.codigoEntregaPin || '')) {
+        mapa.set(p.id, p);
+      }
     }
     for (const p of pedidosLocaisSync) {
-      mapa.set(p.id, p);
+      if (p && String(p.lojaId || '') === lojaScopeId && mapaComprovantes.get(p.id) === String(p.codigoEntregaPin || '')) {
+        mapa.set(p.id, p);
+      }
     }
-    return Array.from(mapa.values())
-      .filter((p) => {
-        const matchNome = nomeCliente && p.cliente.nome.toLowerCase() === nomeCliente.toLowerCase();
-        const matchFone = telefoneCliente && p.cliente.telefone.replace(/\D/g, '') === telefoneCliente.replace(/\D/g, '');
-        return matchNome || matchFone;
-      })
-      .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  }, [pedidosExistentes, pedidosLocaisSync, nomeCliente, telefoneCliente]);
+    return Array.from(mapa.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  }, [pedidosExistentes, pedidosLocaisSync, meusComprovantes, lojaScopeId]);
 
   useVoltarHierarquico(visivel, onFechar);
 
@@ -971,6 +1230,21 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Política de Privacidade, Uso e Exclusão de Dados (LGPD) */}
+            <button
+              type="button"
+              onClick={() => {
+                setAvisoPrivacidadeResultado(null);
+                setConfirmandoExclusaoDados(false);
+                setModalPrivacidadeVisivel(true);
+              }}
+              title="Política de Privacidade, Termos de Uso e Exclusão de Dados (LGPD)"
+              className="h-9 px-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="hidden md:inline">Privacidade</span>
+            </button>
+
             {/* Meus Pedidos */}
             <button
               type="button"
@@ -1825,18 +2099,46 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
+              {/* Aviso de Regra de Cancelamento + Privacidade e Termos no Checkout */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
+                <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Regras do Pedido, Cancelamento &amp; Privacidade</span>
+                </div>
+                <p className="leading-relaxed">
+                  <strong>Cancelamento (padrão Zé Delivery):</strong> você pode cancelar direto pelo app antes de a loja aceitar o pedido. Após aceito (em preparo/entrega), o cancelamento é solicitado via WhatsApp da loja.
+                </p>
+                <p className="leading-relaxed">
+                  Ao confirmar, você concorda com os{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvisoPrivacidadeResultado(null);
+                      setConfirmandoExclusaoDados(false);
+                      setModalPrivacidadeVisivel(true);
+                    }}
+                    className="text-emerald-700 font-bold underline cursor-pointer"
+                  >
+                    Termos de Uso e Política de Privacidade (LGPD)
+                  </button>
+                  .
+                </p>
+              </div>
+
               {/* Botão de Finalizar Pedido */}
               <button
                 type="button"
                 onClick={handleFinalizarPedido}
-                disabled={!statusLoja.aberta}
+                disabled={!statusLoja.aberta || enviandoPedido}
                 className={`w-full py-4 text-white font-black text-base rounded-2xl shadow-xl transition transform active:scale-98 ${
-                  statusLoja.aberta
+                  statusLoja.aberta && !enviandoPedido
                     ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
                     : 'bg-rose-600 opacity-90 cursor-not-allowed'
                 }`}
               >
-                {statusLoja.aberta
+                {enviandoPedido
+                  ? 'ENVIANDO PEDIDO...'
+                  : statusLoja.aberta
                   ? `CONFIRMAR PEDIDO (R$ ${valorTotalFinal.toFixed(2)})`
                   : `🚫 LOJA FECHADA (${statusLoja.horarioFormatado})`}
               </button>
@@ -1855,10 +2157,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   </div>
                   <div>
                     <span className="text-xs uppercase font-extrabold tracking-widest text-red-600">
-                      Pedido Cancelado pelo Estabelecimento
+                      Pedido Cancelado
                     </span>
                     <h2 className="text-2xl font-black text-stone-900 mt-1 font-mono">
-                      Pedido #{pedidoAtivoRastreio.numeroPedido}
+                      Pedido #{formatarNumeroPedido(pedidoAtivoRastreio.numeroPedido)}
                     </h2>
                     {pedidoAtivoRastreio.motivoCancelamento && (
                       <div className="mt-3 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
@@ -1878,7 +2180,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                       Pedido Recebido com Sucesso!
                     </span>
                     <h2 className="text-2xl font-black text-stone-900 mt-1 font-mono">
-                      Pedido #{pedidoAtivoRastreio.numeroPedido}
+                      Pedido #{formatarNumeroPedido(pedidoAtivoRastreio.numeroPedido)}
                     </h2>
                     <p className="text-xs text-stone-500 mt-1">
                       Tempo estimado: <strong>{loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25} a ${configDelivery.tempoMaximoMinutos || 45} min`}</strong>
@@ -1970,6 +2272,48 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 </div>
               </div>
 
+              {/* Regra de Cancelamento padrão Zé Delivery dentro do Rastreio */}
+              {pedidoAtivoRastreio.status === 'pendente' && (
+                <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl text-left space-y-2.5">
+                  <div className="flex items-start gap-2 text-xs text-amber-900">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div>
+                      <strong className="block">Aguardando aceite da loja</strong>
+                      <span className="text-[11px] text-amber-800">
+                        Você pode cancelar grátis diretamente aqui antes da loja iniciar o preparo (regra Zé Delivery).
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMotivoCancelamentoCliente('');
+                      setPedidoParaCancelarCliente(pedidoAtivoRastreio);
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-white hover:bg-red-50 text-red-600 border border-red-200 font-bold text-xs transition cursor-pointer"
+                  >
+                    ✕ Cancelar Pedido Agora
+                  </button>
+                </div>
+              )}
+
+              {(pedidoAtivoRastreio.status === 'em_separacao' ||
+                pedidoAtivoRastreio.status === 'pronto' ||
+                pedidoAtivoRastreio.status === 'saiu_para_entrega') && (
+                <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl text-left space-y-2">
+                  <div className="text-[11px] text-slate-700 leading-relaxed">
+                    <strong>Regra de Cancelamento (padrão Zé Delivery):</strong> seu pedido já foi aceito e está em preparo ou rota de entrega. Para cancelar ou ajustar, fale direto com a loja:
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleSolicitarCancelamentoWhatsApp(pedidoAtivoRastreio)}
+                    className="w-full py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs transition cursor-pointer"
+                  >
+                    💬 Solicitar Cancelamento no WhatsApp da Loja
+                  </button>
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={() => setEtapa('vitrine')}
@@ -1986,25 +2330,41 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           {/* ======================================================== */}
           {etapa === 'meus_pedidos' && (
             <div className="space-y-4 max-w-xl mx-auto">
-              <div className="flex items-center justify-between pb-2 border-b border-stone-200">
+              <div className="flex items-center justify-between pb-2 border-b border-stone-200 flex-wrap gap-2">
                 <h2 className="text-base sm:text-lg font-black text-stone-900 flex items-center gap-2">
                   <Clock className="w-5 h-5 text-emerald-600" />
-                  <span>Histórico de Pedidos</span>
+                  <span>Meus Pedidos Nesta Loja</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setEtapa('vitrine')}
-                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Voltar ao Cardápio
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAvisoPrivacidadeResultado(null);
+                      setConfirmandoExclusaoDados(false);
+                      setModalPrivacidadeVisivel(true);
+                    }}
+                    className="px-3 py-1.5 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Privacidade / Excluir Dados</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEtapa('vitrine')}
+                    className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Voltar ao Cardápio
+                  </button>
+                </div>
               </div>
 
               {pedidosDoCliente.length === 0 ? (
                 <div className="p-10 text-center text-stone-500 space-y-2 bg-white rounded-3xl border border-stone-200">
                   <Bike className="w-8 h-8 mx-auto opacity-40 text-emerald-600" />
                   <p className="font-bold text-stone-800 text-sm">Nenhum pedido recente encontrado.</p>
-                  <p className="text-xs text-stone-400">Seus pedidos e PINs de entrega aparecerão aqui para fácil consulta.</p>
+                  <p className="text-xs text-stone-400">
+                    Por segurança e privacidade (LGPD), apenas os pedidos realizados neste aparelho aparecem aqui.
+                  </p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -2015,7 +2375,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono font-black text-sm text-stone-900">
-                          #{p.numeroPedido}
+                          #{formatarNumeroPedido(p.numeroPedido)}
                         </span>
                         <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] uppercase ${
                           p.status === 'cancelado'
@@ -2033,7 +2393,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                           {p.status === 'cancelado'
                             ? '✕ Cancelado'
                             : p.status === 'pendente'
-                            ? '● Pendente'
+                            ? '● Em Análise'
                             : p.status === 'em_separacao'
                             ? '🔥 Em Preparo'
                             : p.status === 'pronto'
@@ -2061,16 +2421,39 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                         Data: {p.data} às {p.hora} • Total: <strong className="text-stone-900">R$ {Number(p.valorTotal || 0).toFixed(2)}</strong>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPedidoAtivoRastreio(p);
-                          setEtapa('rastreio');
-                        }}
-                        className="w-full py-2 bg-stone-100 hover:bg-stone-200 text-emerald-800 font-bold text-xs rounded-xl transition cursor-pointer"
-                      >
-                        Ver Detalhes do Rastreio
-                      </button>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPedidoAtivoRastreio(p);
+                            setEtapa('rastreio');
+                          }}
+                          className="flex-1 py-2 bg-stone-100 hover:bg-stone-200 text-emerald-800 font-bold text-xs rounded-xl transition cursor-pointer"
+                        >
+                          Ver Rastreio
+                        </button>
+                        {p.status === 'pendente' ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMotivoCancelamentoCliente('');
+                              setPedidoParaCancelarCliente(p);
+                            }}
+                            className="py-2 px-3 bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 font-bold text-xs rounded-xl transition cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        ) : p.status === 'em_separacao' || p.status === 'pronto' || p.status === 'saiu_para_entrega' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleSolicitarCancelamentoWhatsApp(p)}
+                            className="py-2 px-3 bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 font-bold text-xs rounded-xl transition cursor-pointer"
+                            title="Pedido já aceito: solicite cancelamento direto com a loja"
+                          >
+                            Ajuda / Cancelar
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2079,6 +2462,240 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           )}
 
         </div>
+
+        {/* RODAPÉ DISCRETO COM POLÍTICA DE PRIVACIDADE, TERMOS DE USO E EXCLUSÃO LGPD */}
+        <footer className="bg-white border-t border-stone-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 shrink-0">
+          <span className="truncate">
+            🔒 Dados protegidos e isolados por loja • {loja?.marca || loja?.nome || 'Estabelecimento'}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setAvisoPrivacidadeResultado(null);
+              setConfirmandoExclusaoDados(false);
+              setModalPrivacidadeVisivel(true);
+            }}
+            className="text-emerald-700 hover:underline font-bold cursor-pointer inline-flex items-center gap-1"
+          >
+            <FileText className="w-3.5 h-3.5 shrink-0" />
+            <span>Privacidade, Termos &amp; Excluir Dados</span>
+          </button>
+        </footer>
+
+        {/* MODAL DE CANCELAMENTO PELO CLIENTE (REGRA PADRÃO ZÉ DELIVERY) */}
+        {pedidoParaCancelarCliente && (
+          <div
+            className="fixed inset-0 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
+            style={{ zIndex: 10000010 }}
+          >
+            <div className="bg-white rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-stone-200">
+              <div className="flex items-center justify-between pb-2 border-b border-stone-100">
+                <div>
+                  <h3 className="font-black text-sm text-stone-900">
+                    Cancelar Pedido #{formatarNumeroPedido(pedidoParaCancelarCliente.numeroPedido)}
+                  </h3>
+                  <p className="text-[11px] text-stone-500">
+                    Regra Zé Delivery: cancelamento imediato antes do preparo pela loja.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPedidoParaCancelarCliente(null)}
+                  className="p-1 text-stone-400 hover:text-stone-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-stone-700 block">
+                  Por que você deseja cancelar?
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Demora na confirmação da loja',
+                    'Pedi item ou quantidade errada',
+                    'Endereço de entrega incorreto',
+                    'Forma de pagamento incorreta',
+                    'Desisti da compra',
+                  ].map((motivoSug) => (
+                    <button
+                      key={motivoSug}
+                      type="button"
+                      onClick={() => setMotivoCancelamentoCliente(motivoSug)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                        motivoCancelamentoCliente === motivoSug
+                          ? 'bg-red-600 text-white border-red-600'
+                          : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-red-50'
+                      }`}
+                    >
+                      {motivoSug}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={motivoCancelamentoCliente}
+                  onChange={(e) => setMotivoCancelamentoCliente(e.target.value)}
+                  placeholder="Ou descreva outro motivo (opcional)..."
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-300 text-xs text-stone-900 focus:outline-none focus:border-red-500"
+                />
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPedidoParaCancelarCliente(null)}
+                  className="flex-1 py-2.5 rounded-xl border border-stone-300 text-stone-700 text-xs font-bold hover:bg-stone-50 cursor-pointer"
+                >
+                  Manter Pedido
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmarCancelamentoCliente}
+                  disabled={cancelandoPedidoCliente}
+                  className="flex-1 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                >
+                  {cancelandoPedidoCliente ? 'Cancelando...' : 'Confirmar Cancelamento'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* MODAL DE POLÍTICA DE PRIVACIDADE, TERMOS DE USO & EXCLUSÃO DE DADOS (LGPD) */}
+        {modalPrivacidadeVisivel && (
+          <div
+            className="fixed inset-0 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-4"
+            style={{ zIndex: 10000010 }}
+          >
+            <div className="bg-white rounded-3xl max-w-lg w-full max-h-[88vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between bg-stone-50 shrink-0">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <h3 className="text-sm sm:text-base font-black text-stone-900">
+                    Política de Privacidade, Uso &amp; LGPD
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalPrivacidadeVisivel(false)}
+                  className="p-1.5 rounded-xl hover:bg-stone-200 text-stone-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs text-stone-700 leading-relaxed">
+                <section className="space-y-1.5">
+                  <h4 className="font-black text-stone-900 text-sm">1. Termos de Uso do Cardápio Online</h4>
+                  <ul className="list-disc pl-4 space-y-1">
+                    <li>
+                      Os pedidos são atendidos exclusivamente pelo estabelecimento{' '}
+                      <strong>{loja?.marca || loja?.nome || 'selecionado'}</strong> dentro do seu horário de funcionamento.
+                    </li>
+                    <li>
+                      Bebidas alcoólicas e itens restritos são destinados apenas a maiores de <strong>18 anos</strong>.
+                    </li>
+                    <li>
+                      Para sua segurança contra fraudes, cada pedido gera um <strong>PIN exclusivo</strong> que deve ser informado apenas ao entregador no recebimento.
+                    </li>
+                  </ul>
+                </section>
+
+                <section className="space-y-1.5">
+                  <h4 className="font-black text-stone-900 text-sm">2. Regra de Cancelamento (Padrão Zé Delivery)</h4>
+                  <ul className="list-disc pl-4 space-y-1">
+                    <li>
+                      <strong>Antes do aceite da loja (Em Análise):</strong> o cliente pode cancelar diretamente pelo botão <em>Cancelar</em> sem custos.
+                    </li>
+                    <li>
+                      <strong>Após o aceite (Em Preparo ou A Caminho):</strong> como os produtos já foram separados/despachados, o cancelamento deve ser solicitado diretamente pelo WhatsApp da loja.
+                    </li>
+                  </ul>
+                </section>
+
+                <section className="space-y-1.5">
+                  <h4 className="font-black text-stone-900 text-sm">3. Política de Privacidade &amp; Isolamento (LGPD)</h4>
+                  <ul className="list-disc pl-4 space-y-1">
+                    <li>
+                      Coletamos apenas <strong>nome, telefone/WhatsApp e endereço de entrega</strong> para preparar e entregar o seu pedido.
+                    </li>
+                    <li>
+                      <strong>Isolamento estrito:</strong> seus dados e pedidos ficam vinculados exclusivamente a esta loja e validados pelo código PIN do seu dispositivo. <strong>Nenhum outro cliente ou outra loja tem acesso aos seus pedidos.</strong>
+                    </li>
+                    <li>
+                      O link temporário enviado ao motoboy é desativado automaticamente <strong>5 minutos após a entrega</strong>.
+                    </li>
+                  </ul>
+                </section>
+
+                <section className="p-3.5 rounded-2xl bg-red-50 border border-red-200 space-y-2.5">
+                  <div className="flex items-start gap-2">
+                    <Trash2 className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                    <div>
+                      <h4 className="font-black text-red-900 text-xs">
+                        4. Excluir / Anonimizar Meus Dados (LGPD Art. 18)
+                      </h4>
+                      <p className="text-[11px] text-red-800 mt-0.5">
+                        Você pode apagar seu nome, telefone e endereço salvos neste aparelho e anonimizar seus dados pessoais nos pedidos já concluídos ou cancelados nesta loja.
+                      </p>
+                    </div>
+                  </div>
+
+                  {avisoPrivacidadeResultado && (
+                    <div className="p-2.5 rounded-xl bg-white border border-red-200 text-stone-800 text-[11px] font-semibold">
+                      {avisoPrivacidadeResultado}
+                    </div>
+                  )}
+
+                  {!confirmandoExclusaoDados ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmandoExclusaoDados(true)}
+                      className="w-full py-2.5 px-3 rounded-xl bg-white hover:bg-red-100 text-red-700 border border-red-300 font-bold text-xs transition cursor-pointer"
+                    >
+                      🗑️ Quero Excluir Meus Dados
+                    </button>
+                  ) : (
+                    <div className="space-y-2 pt-1">
+                      <p className="text-[11px] font-bold text-red-900">
+                        Confirma a exclusão dos seus dados pessoais deste aparelho e a anonimização dos seus pedidos nesta loja?
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmandoExclusaoDados(false)}
+                          className="flex-1 py-2 rounded-xl bg-white border border-stone-300 text-stone-700 font-bold text-xs cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleExcluirDadosClienteLgpd}
+                          disabled={excluindoDadosCliente}
+                          className="flex-1 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          {excluindoDadosCliente ? 'Excluindo...' : 'Confirmar Exclusão'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+              </div>
+
+              <div className="px-5 py-3 border-t border-stone-200 bg-stone-50 flex justify-end shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setModalPrivacidadeVisivel(false)}
+                  className="px-5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

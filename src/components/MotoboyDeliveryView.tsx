@@ -21,7 +21,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
-import { formatCurrency } from '../utils/formatters';
+import { formatarNumeroPedido, formatCurrency } from '../utils/formatters';
 import { tocarSomEntregaFinalizadaMotoboy } from '../lib/soundUtils';
 
 interface MotoboyDeliveryViewProps {
@@ -206,7 +206,7 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
           </div>
           <h2 className="text-xl font-black text-slate-900">Pedido Cancelado</h2>
           <p className="text-xs text-slate-600 leading-relaxed">
-            O pedido <strong>#{pedido.numeroPedido}</strong> foi cancelado pelo estabelecimento. Não realize a entrega e retorne os itens à loja se necessário.
+            O pedido <strong>#{formatarNumeroPedido(pedido.numeroPedido)}</strong> foi cancelado pelo estabelecimento. Não realize a entrega e retorne os itens à loja se necessário.
           </p>
           {pedido.motivoCancelamento && (
             <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-[11px] text-red-700 font-semibold">
@@ -240,7 +240,7 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
               Link Desativado
             </h1>
             <p className="text-xs font-mono font-bold text-slate-500">
-              Pedido #{pedido.numeroPedido} • {loja?.nome || 'Filial'}
+              Pedido #{formatarNumeroPedido(pedido.numeroPedido)} • {loja?.nome || 'Filial'}
             </p>
           </div>
 
@@ -299,7 +299,7 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
 
           <div className="min-w-0 leading-tight">
             <h1 className="text-xs font-black text-slate-900 tracking-tight truncate">
-              ENTREGADOR #{pedido.numeroPedido}
+              ENTREGADOR #{formatarNumeroPedido(pedido.numeroPedido)}
             </h1>
             <p className="text-[10px] text-slate-500 font-medium truncate">
               {loja?.nome || 'Loja'}

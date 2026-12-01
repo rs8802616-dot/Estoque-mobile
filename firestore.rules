@@ -91,6 +91,10 @@ service cloud.firestore {
     // Fields: lojaId (required, immutable), valorTotal >= 0 (required),
     //         cliente (map), enderecoEntrega (map), itens (list <= 200), status.
     //
+    // Collection: contadores_pedidos (server-only via Admin SDK)
+    // Document ID: {lojaId}
+    // Fields: lojaId, ultimoNumero (1..1000 cyclic), atualizadoEm — allow read, write: if false.
+    //
     // Collection: comandas_locais / comandas
     // Document ID: {comandaId}
     // Fields: lojaId (required, immutable), numeroComanda, nomeCliente,
@@ -837,6 +841,10 @@ service cloud.firestore {
         && isValidPedidoDelivery(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isDonaApp();
+    }
+
+    match /contadores_pedidos/{lojaId} {
+      allow read, write: if false;
     }
 
     // =========================================================================

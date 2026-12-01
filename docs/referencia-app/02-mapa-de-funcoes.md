@@ -20,8 +20,8 @@
 
 ## 4. Delivery, Cardápio Digital e Motoboy
 - **Gestão Delivery (`src/components/GestaoDeliveryModal.tsx`):** painel de pedidos (`pedidos_delivery`), aceite, preparo, despacho, link do motoboy, horários/taxas (`config_delivery`).
-- **Cardápio Digital Público (`src/components/CardapioClienteDeliveryModal.tsx`, `src/components/CustomerDeliveryView.tsx`):** aberto por `?loja=<slug>`, permite pedido online e acompanhamento de status.
-- **Tela do Motoboy (`src/components/MotoboyDeliveryView.tsx`, `api/motoboy.js`):** aberta via `?motoboy=1&pedido=<numero>&token=mto_...`; exibe endereço, GPS, valor a cobrar, botão "Cheguei ao endereço" (`chegou_endereco`) e confirmação de entrega por PIN (`confirmar_pin`, máx. 5 tentativas, expiração LGPD de 5 minutos após entrega).
+- **Cardápio Digital Público (`src/components/CardapioClienteDeliveryModal.tsx`, `src/components/CustomerDeliveryView.tsx`, `api/cliente-delivery.js`):** aberto por `?loja=<slug>`, gera pedidos em ordem sequencial cíclica (`0001` até `1000` por loja via `contadores_pedidos/{lojaId}`), aplica regra de cancelamento padrão Zé Delivery (`pendente` cancela direto no app; após aceite solicita à loja), inclui modal de **Política de Privacidade, Termos de Uso & Exclusão/Anonimização de Dados (LGPD)** e garante isolamento estrito entre clientes (`pedidoId + PIN + lojaId`) e entre lojas.
+- **Tela do Motoboy (`src/components/MotoboyDeliveryView.tsx`, `api/motoboy.js`):** aberta via `/p/<loja>/<numeroPedido>` (ou `/p/<numeroPedido>` / `?motoboy=1`); exibe endereço, GPS, status claro de **PIX Já Pago (Não cobrar)** vs **Cobrar na Entrega**, botão "Cheguei ao endereço" (`chegou_endereco`) e confirmação de entrega por PIN (`confirmar_pin`, máx. 5 tentativas, expiração LGPD de 5 minutos após entrega).
 
 ## 5. Fiscal (NFC-e) e PIX
 - **Configuração Fiscal (`src/components/ConfiguracaoFiscalModal.tsx`, `api/nfce.js`, `src/lib/focusNfeService.ts`):** integração com Focus NFe e Nuvem Fiscal (`testar_conexao`, `emitir`, `consultar`, `cancelar`).

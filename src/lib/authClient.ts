@@ -550,7 +550,7 @@ export async function registrarTokenMotoboyServidor(
   pedido: PedidoDelivery,
   motoboyToken: string,
   motoboyTokenExpiraEm: number
-): Promise<{ ok: boolean; erro?: string }> {
+): Promise<{ ok: boolean; conflitoOutraLoja?: boolean; erro?: string }> {
   if (typeof window === 'undefined' || !pedido?.id || !motoboyToken) {
     return { ok: false, erro: 'Dados insuficientes para registrar token do motoboy.' };
   }
@@ -576,6 +576,7 @@ export async function registrarTokenMotoboyServidor(
     const data = await resp.json().catch(() => ({}));
     return {
       ok: Boolean(resp.ok && data?.sucesso),
+      conflitoOutraLoja: Boolean(data?.conflitoOutraLoja),
       erro: data?.erro,
     };
   } catch (err: any) {
@@ -620,7 +621,8 @@ export async function atualizarPagamentoPedidoServidor(
 export async function buscarPedidoMotoboyServidor(
   numeroPedido: string,
   motoboyToken: string,
-  pedidoId?: string
+  pedidoId?: string,
+  lojaRef?: string
 ): Promise<{
   fallbackLocal?: boolean;
   sucesso: boolean;
@@ -640,7 +642,7 @@ export async function buscarPedidoMotoboyServidor(
         'Content-Type': 'application/json',
         ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
       },
-      body: JSON.stringify({ acao: 'buscar_pedido', pedidoId, numeroPedido, motoboyToken }),
+      body: JSON.stringify({ acao: 'buscar_pedido', pedidoId, numeroPedido, motoboyToken, lojaRef }),
     });
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 503 || data?.configurado === false) {
@@ -740,6 +742,155 @@ export async function registrarChegadaMotoboyServidor(
       fallbackLocal: false,
       sucesso: Boolean(resp.ok && data?.sucesso),
       erro: data?.erro,
+    };
+  } catch {
+    return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+export interface ComprovantePedidoCliente {
+  pedidoId: string;
+  codigoEntregaPin: string;
+}
+
+export async function criarPedidoClienteServidor(
+  lojaId: string,
+  pedido: PedidoDelivery
+): Promise<{ fallbackLocal?: boolean; sucesso: boolean; pedido?: PedidoDelivery; erro?: string }> {
+  if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
+  try {
+    const resp = await fetch('/api/cliente-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'criar_pedido', lojaId, pedido }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false };
+    }
+    if (!resp.ok || !data?.sucesso || !data?.pedido) {
+      return { fallbackLocal: false, sucesso: false, erro: data?.erro || 'Não foi possível criar o pedido.' };
+    }
+    return { fallbackLocal: false, sucesso: true, pedido: data.pedido as PedidoDelivery };
+  } catch {
+    return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+export async function consultarMeusPedidosClienteServidor(
+  lojaId: string,
+  comprovantes: ComprovantePedidoCliente[]
+): Promise<{ fallbackLocal?: boolean; sucesso: boolean; pedidos: PedidoDelivery[] }> {
+  if (typeof window === 'undefined' || !lojaId || comprovantes.length === 0) {
+    return { sucesso: true, pedidos: [] };
+  }
+  try {
+    const resp = await fetch('/api/cliente-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'consultar_meus_pedidos', lojaId, comprovantes }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false, pedidos: [] };
+    }
+    if (!resp.ok || !data?.sucesso) {
+      return { fallbackLocal: false, sucesso: false, pedidos: [] };
+    }
+    return {
+      fallbackLocal: false,
+      sucesso: true,
+      pedidos: Array.isArray(data.pedidos) ? (data.pedidos as PedidoDelivery[]) : [],
+    };
+  } catch {
+    return { fallbackLocal: true, sucesso: false, pedidos: [] };
+  }
+}
+
+export async function cancelarMeuPedidoClienteServidor(
+  lojaId: string,
+  pedidoId: string,
+  codigoEntregaPin: string,
+  motivo: string
+): Promise<{
+  fallbackLocal?: boolean;
+  sucesso: boolean;
+  bloqueadoRegra?: boolean;
+  statusAtual?: string;
+  pedido?: PedidoDelivery;
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
+  try {
+    const resp = await fetch('/api/cliente-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        acao: 'cancelar_meu_pedido',
+        lojaId,
+        pedidoId,
+        codigoEntregaPin,
+        motivo,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false };
+    }
+    if (!resp.ok || !data?.sucesso) {
+      return {
+        fallbackLocal: false,
+        sucesso: false,
+        bloqueadoRegra: Boolean(data?.bloqueadoRegra),
+        statusAtual: data?.statusAtual,
+        erro: data?.erro || 'Não foi possível cancelar o pedido.',
+      };
+    }
+    return {
+      fallbackLocal: false,
+      sucesso: true,
+      pedido: data.pedido as PedidoDelivery | undefined,
+    };
+  } catch {
+    return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+export async function excluirMeusDadosClienteServidor(
+  lojaId: string,
+  comprovantes: ComprovantePedidoCliente[]
+): Promise<{
+  fallbackLocal?: boolean;
+  sucesso: boolean;
+  possuiPedidoEmAndamento?: boolean;
+  anonimizados?: number;
+  erro?: string;
+}> {
+  if (typeof window === 'undefined' || !lojaId || comprovantes.length === 0) {
+    return { sucesso: true, anonimizados: 0 };
+  }
+  try {
+    const resp = await fetch('/api/cliente-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'excluir_meus_dados', lojaId, comprovantes }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false };
+    }
+    if (!resp.ok || !data?.sucesso) {
+      return {
+        fallbackLocal: false,
+        sucesso: false,
+        possuiPedidoEmAndamento: Boolean(data?.possuiPedidoEmAndamento),
+        erro: data?.erro || 'Não foi possível excluir os dados dos pedidos no momento.',
+      };
+    }
+    return {
+      fallbackLocal: false,
+      sucesso: true,
+      anonimizados: Number(data.anonimizados || 0),
     };
   } catch {
     return { fallbackLocal: true, sucesso: false };

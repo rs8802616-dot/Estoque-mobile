@@ -14,7 +14,7 @@ export interface CustomerDeliveryViewProps {
   lojaSlug: string;
   lojas?: Supermercado[];
   estoque?: ItemEstoque[];
-  onCriarPedido?: (pedido: PedidoDelivery) => void;
+  onCriarPedido?: (pedido: PedidoDelivery, opcoes?: { jaSalvoServidor?: boolean }) => void;
   pedidos?: PedidoDelivery[];
   configDelivery?: ConfiguracaoDelivery;
   obterFotoProduto?: (codigo: string, fotoFallback?: string) => string;
@@ -78,10 +78,10 @@ export const CustomerDeliveryView: React.FC<CustomerDeliveryViewProps> = ({
       estoque={estoque}
       loja={lojaAtiva}
       configDelivery={configDelivery || DEFAULT_CONFIG_DELIVERY}
-      onCriarPedido={(novoPedido) => {
-        if (onCriarPedido) onCriarPedido(novoPedido);
+      onCriarPedido={(novoPedido, opcoes) => {
+        if (onCriarPedido) onCriarPedido(novoPedido, opcoes);
       }}
-      pedidosExistentes={pedidos}
+      pedidosExistentes={[]}
       obterFotoProduto={obterFotoProduto}
       obterNomeProduto={obterNomeProduto}
       carregando={carregando}

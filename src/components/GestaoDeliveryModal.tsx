@@ -15,7 +15,7 @@ import {
   registrarOuvinteStatusAlerta,
   tocarSomEntregaFinalizadaMotoboy,
 } from '../lib/soundUtils';
-import { formatCurrency } from '../utils/formatters';
+import { formatarNumeroPedido, formatCurrency } from '../utils/formatters';
 import {
   DEFAULT_CONFIG_DELIVERY,
   formatarHoraMinutoLocal,
@@ -482,8 +482,14 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   };
 
   const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, _token: string): string => {
-    // Link limpo exibindo apenas o número do pedido; todos os dados e token ficam salvos no servidor
-    return `${window.location.origin}/p/${pedido.numeroPedido}`;
+    // Link limpo exibindo apenas loja e número formatado (#0001); garante isolamento entre lojas quando ambas iniciam em 0001
+    const lojaSlugLink = encodeURIComponent(
+      String(lojaAtual?.slug || lojaAtual?.id || pedido.lojaId || '').trim()
+    );
+    const numFmt = formatarNumeroPedido(pedido.numeroPedido);
+    return lojaSlugLink
+      ? `${window.location.origin}/p/${lojaSlugLink}/${numFmt}`
+      : `${window.location.origin}/p/${numFmt}`;
   };
 
   const montarUrlMotoboySomenteLeitura = (pedido: PedidoDelivery): string => {
@@ -648,7 +654,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                 <span>{canal.label}</span>
               </span>
               <span className="font-mono font-black text-slate-900 text-[11px] shrink-0">
-                #{order.numeroPedido}
+                #{formatarNumeroPedido(order.numeroPedido)}
               </span>
             </div>
 

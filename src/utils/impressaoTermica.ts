@@ -1,4 +1,5 @@
 import { PedidoDelivery, Supermercado } from '../types';
+import { formatarNumeroPedido } from './formatters';
 
 function esc(v: unknown): string {
   return String(v ?? '')
@@ -189,7 +190,7 @@ export function imprimirComandaPedidoDelivery(
       ${loja?.cnpj ? `<p style="font-size: 10px; margin: 0;">CNPJ: ${esc(loja.cnpj)}</p>` : ''}
       ${loja?.telefone ? `<p style="font-size: 10px; margin: 0;">Tel: ${esc(loja.telefone)}</p>` : ''}
       <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
-      <p style="font-weight: 900; font-size: 12px; margin: 2px 0;">PEDIDO #${esc(pedido.numeroPedido || (pedido.id ? pedido.id.slice(-4).toUpperCase() : '0000'))}</p>
+      <p style="font-weight: 900; font-size: 12px; margin: 2px 0;">PEDIDO #${esc(pedido.numeroPedido ? formatarNumeroPedido(pedido.numeroPedido) : (pedido.id ? pedido.id.slice(-4).toUpperCase() : '0000'))}</p>
       <p style="font-size: 10px; margin: 0;">${esc(pedido.data || '')} - ${esc(pedido.hora || '')}</p>
       <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
     </div>

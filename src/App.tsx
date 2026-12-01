@@ -132,6 +132,7 @@ import {
   revogarLockoutLoja,
 } from './utils/security';
 import { correspondeBusca, pontuarRelevanciaBusca } from './utils/buscaUtils';
+import { mesmoNumeroPedido } from './utils/formatters';
 import {
   criarDetectorBipHardware,
   isCodigoBarrasNumerico,
@@ -461,7 +462,7 @@ export default function App() {
       const rawPath = window.location.pathname || '';
       const params = new URLSearchParams(rawSearch);
       const temParametroRota =
-        /^\/p\/\d{1,12}\/?$/.test(rawPath) ||
+        /^\/p\/([^/]+\/)?\d{1,12}\/?$/.test(rawPath) ||
         params.has('portal') ||
         params.has('loja') ||
         params.has('loja_id') ||
@@ -499,9 +500,13 @@ export default function App() {
     urlParamsAtivo?.get('loja') ||
     urlParamsAtivo?.get('loja_id') ||
     (urlParamsAtivo?.get('delivery') === 'true' || urlParamsAtivo?.get('delivery') === '1' ? 'loja_matriz_01' : null);
-  // Link limpo do motoboy: /p/<numeroPedido> (ou ?p=<numeroPedido> / ?e=<numeroPedido>-<codigo>)
-  const motoboyPathMatch =
+  // Link limpo do motoboy: /p/<loja>/<numeroPedido> ou /p/<numeroPedido> (ou ?p=<numeroPedido> / ?e=<numeroPedido>-<codigo>)
+  const motoboyPathComLojaMatch =
     typeof window !== 'undefined'
+      ? (window.location.pathname || '').match(/^\/p\/([^/]+)\/(\d{1,12})\/?$/)
+      : null;
+  const motoboyPathMatch =
+    typeof window !== 'undefined' && !motoboyPathComLojaMatch
       ? (window.location.pathname || '').match(/^\/p\/(\d{1,12})\/?$/)
       : null;
   const motoboyQueryCurtoMatch = String(urlParamsAtivo?.get('p') || '')
@@ -511,33 +516,43 @@ export default function App() {
     .trim()
     .match(/^(\d{1,12})-([A-Za-z0-9_-]{8,128})$/);
   const isMotoboyUrlFlag = Boolean(
-    motoboyPathMatch ||
+    motoboyPathComLojaMatch ||
+      motoboyPathMatch ||
       motoboyQueryCurtoMatch ||
       motoboyLinkCurtoMatch ||
       urlParamsAtivo?.get('motoboy') === '1' ||
       urlParamsAtivo?.get('motoboy') === 'true'
   );
-  const motoboyPedidoParam = motoboyPathMatch
-    ? motoboyPathMatch[1]
-    : motoboyQueryCurtoMatch
-      ? motoboyQueryCurtoMatch[1]
-      : motoboyLinkCurtoMatch
-        ? motoboyLinkCurtoMatch[1]
-        : urlParamsAtivo?.get('pedido');
+  const motoboyLojaRefParam = motoboyPathComLojaMatch
+    ? decodeURIComponent(motoboyPathComLojaMatch[1]).trim()
+    : String(urlParamsAtivo?.get('loja') || '').trim();
+  const motoboyPedidoParam = motoboyPathComLojaMatch
+    ? motoboyPathComLojaMatch[2]
+    : motoboyPathMatch
+      ? motoboyPathMatch[1]
+      : motoboyQueryCurtoMatch
+        ? motoboyQueryCurtoMatch[1]
+        : motoboyLinkCurtoMatch
+          ? motoboyLinkCurtoMatch[1]
+          : urlParamsAtivo?.get('pedido');
   const motoboyIdParam = urlParamsAtivo?.get('id') || '';
   const motoboyPayloadQueryParam = urlParamsAtivo?.get('d') || '';
   const tokenUrlRaw = motoboyLinkCurtoMatch
     ? `mto_${motoboyLinkCurtoMatch[2]}`
     : urlParamsAtivo?.get('token');
+  const motoboyPedidoScopeKey = motoboyPedidoParam
+    ? `${motoboyLojaRefParam ? `${motoboyLojaRefParam.toLowerCase()}_` : ''}${String(Number(motoboyPedidoParam) || motoboyPedidoParam.trim())}`
+    : '';
+  const chaveCachePedidoMotoboy = motoboyPedidoScopeKey ? `motoboy_pedido_${motoboyPedidoScopeKey}` : '';
   const chaveTokenSessao =
     portalParamAtivo === 'master'
       ? 'portal_master_token_sessao'
-      : isMotoboyUrlFlag && motoboyPedidoParam
-        ? `motoboy_token_sessao_${motoboyPedidoParam.trim()}`
+      : isMotoboyUrlFlag && motoboyPedidoScopeKey
+        ? `motoboy_token_sessao_${motoboyPedidoScopeKey}`
         : painelParamAtivo && publicLojaSlugAtivo
           ? `painel_token_sessao_${publicLojaSlugAtivo.trim().toLowerCase()}`
           : null;
-  const isMotoboyLinkLimpoSemToken = Boolean(motoboyPathMatch || motoboyQueryCurtoMatch);
+  const isMotoboyLinkLimpoSemToken = Boolean(motoboyPathComLojaMatch || motoboyPathMatch || motoboyQueryCurtoMatch);
   const tokenParamAtivo = (() => {
     if (tokenUrlRaw) return tokenUrlRaw;
     if (isMotoboyLinkLimpoSemToken) return null;
@@ -696,7 +711,7 @@ export default function App() {
     setBuscandoPedidoMotoboy(true);
     setMotoboyErroServidor(null);
 
-    buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam || '', motoboyIdParam)
+    buscarPedidoMotoboyServidor(motoboyPedidoParam, motoboyTokenParam || '', motoboyIdParam, motoboyLojaRefParam)
       .then(async (resSrv) => {
         if (!ativo) return;
         if (resSrv.sucesso && resSrv.pedido) {
@@ -706,19 +721,12 @@ export default function App() {
             setLojaMotoboyRemota(resSrv.loja as Supermercado);
           }
           try {
-            localStorage.setItem(
-              `motoboy_pedido_${resSrv.pedido.numeroPedido}`,
-              JSON.stringify(resSrv.pedido)
-            );
-            if (resSrv.pedido.motoboyToken) {
-              sessionStorage.setItem(
-                `motoboy_token_sessao_${resSrv.pedido.numeroPedido}`,
-                resSrv.pedido.motoboyToken
-              );
-              localStorage.setItem(
-                `motoboy_token_sessao_${resSrv.pedido.numeroPedido}`,
-                resSrv.pedido.motoboyToken
-              );
+            if (chaveCachePedidoMotoboy) {
+              localStorage.setItem(chaveCachePedidoMotoboy, JSON.stringify(resSrv.pedido));
+            }
+            if (resSrv.pedido.motoboyToken && chaveTokenSessao) {
+              sessionStorage.setItem(chaveTokenSessao, resSrv.pedido.motoboyToken);
+              localStorage.setItem(chaveTokenSessao, resSrv.pedido.motoboyToken);
             }
           } catch {}
           return;
@@ -732,13 +740,15 @@ export default function App() {
             erro: resSrv.erro,
           });
           try {
-            localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
+            if (chaveCachePedidoMotoboy) {
+              localStorage.removeItem(chaveCachePedidoMotoboy);
+            }
           } catch {}
           return;
         }
 
         try {
-          const rawLocal = localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`);
+          const rawLocal = chaveCachePedidoMotoboy ? localStorage.getItem(chaveCachePedidoMotoboy) : null;
           if (rawLocal) {
             const parsed = JSON.parse(rawLocal) as PedidoDelivery;
             if (
@@ -1987,11 +1997,15 @@ export default function App() {
           const lojaCliente = lojas.find(
             (l) =>
               l.id.toLowerCase() === slugLimpo ||
-              (l.slug && l.slug.toLowerCase() === slugLimpo)
+              (l.slug && l.slug.toLowerCase() === slugLimpo) ||
+              normalizarSlugLoja(l.nome) === slugLimpo
           );
           if (lojaCliente) {
             setSupermercadoAtual(lojaCliente.id);
             setNomeSupermercadoAtivo(lojaCliente.nome);
+          } else {
+            setSupermercadoAtual('');
+            setEstoque([]);
           }
           return;
         }
@@ -2038,11 +2052,15 @@ export default function App() {
                 const lojaCliente = parsed.find(
                   (l: any) =>
                     String(l.id || '').toLowerCase() === slugLimpo ||
-                    (l.slug && String(l.slug).toLowerCase() === slugLimpo)
+                    (l.slug && String(l.slug).toLowerCase() === slugLimpo) ||
+                    normalizarSlugLoja(l.nome || '') === slugLimpo
                 );
                 if (lojaCliente) {
                   setSupermercadoAtual(lojaCliente.id);
                   setNomeSupermercadoAtivo(lojaCliente.nome);
+                } else {
+                  setSupermercadoAtual('');
+                  setEstoque([]);
                 }
                 return;
               }
@@ -2207,18 +2225,28 @@ export default function App() {
       }
     };
 
-    // Carregamento imediato do cache local da loja ativa (ou zera caso a nova loja esteja vazia)
+    // No modo público do cliente (?loja=slug), nunca carrega vendas, operadores, fiado, auditoria ou pedidos de outros clientes em memória
     setEstoque(lerArrayLocal<ItemEstoque>(`estoque_${supermercadoAtual}`).map(sanitizarItemEstoque));
-    setVendas(lerArrayLocal<Venda>(`vendas_${supermercadoAtual}`));
-    setListaOperadores(lerArrayLocal<OperadorCaixa>(`operadores_caixa_${supermercadoAtual}`));
-    setClientesDevedores(lerArrayLocal<ClienteDevedor>(`clientes_devedores_${supermercadoAtual}`));
-    setLogsAuditoria(lerArrayLocal<any>(`logs_auditoria_${supermercadoAtual}`));
-    setMovimentacoesCaixa(lerArrayLocal<MovimentacaoCaixa>(`movimentacoes_caixa_${supermercadoAtual}`));
+    if (isModoCliente) {
+      setVendas([]);
+      setListaOperadores([]);
+      setClientesDevedores([]);
+      setLogsAuditoria([]);
+      setMovimentacoesCaixa([]);
+    } else {
+      setVendas(lerArrayLocal<Venda>(`vendas_${supermercadoAtual}`));
+      setListaOperadores(lerArrayLocal<OperadorCaixa>(`operadores_caixa_${supermercadoAtual}`));
+      setClientesDevedores(lerArrayLocal<ClienteDevedor>(`clientes_devedores_${supermercadoAtual}`));
+      setLogsAuditoria(lerArrayLocal<any>(`logs_auditoria_${supermercadoAtual}`));
+      setMovimentacoesCaixa(lerArrayLocal<MovimentacaoCaixa>(`movimentacoes_caixa_${supermercadoAtual}`));
+    }
 
     const limiarSalvo = Number(localStorage.getItem(`limiar_estoque_minimo_${supermercadoAtual}`));
     setLimiarEstoqueMinimo(Number.isFinite(limiarSalvo) && limiarSalvo > 0 ? limiarSalvo : 5);
 
-    const pedSalvoImediato = lerArrayLocal<PedidoDelivery>(`pedidos_delivery_${supermercadoAtual}`);
+    const pedSalvoImediato = isModoCliente
+      ? []
+      : lerArrayLocal<PedidoDelivery>(`pedidos_delivery_${supermercadoAtual}`);
     pedSalvoImediato.forEach((p) => {
       if (p && p.id && p.status === 'pendente') {
         pedidosPendentesConhecidosRef.current.add(p.id);
@@ -3124,31 +3152,33 @@ export default function App() {
       setEstoque([]);
     }
 
-    const vendSalvo = localStorage.getItem(`vendas_${storeId}`);
-    if (vendSalvo) {
-      try {
-        setVendas(JSON.parse(vendSalvo));
-      } catch (e) {}
-    }
+    if (!isModoCliente) {
+      const vendSalvo = localStorage.getItem(`vendas_${storeId}`);
+      if (vendSalvo) {
+        try {
+          setVendas(JSON.parse(vendSalvo));
+        } catch (e) {}
+      }
 
-    const pedSalvo = localStorage.getItem(`pedidos_delivery_${storeId}`);
-    if (pedSalvo) {
-      try {
-        const parsed: PedidoDelivery[] = JSON.parse(pedSalvo);
-        if (Array.isArray(parsed)) {
-          let temNovoPedidoPendente = false;
-          parsed.forEach((p) => {
-            if (p.status === 'pendente' && !pedidosPendentesConhecidosRef.current.has(p.id)) {
-              pedidosPendentesConhecidosRef.current.add(p.id);
-              temNovoPedidoPendente = true;
+      const pedSalvo = localStorage.getItem(`pedidos_delivery_${storeId}`);
+      if (pedSalvo) {
+        try {
+          const parsed: PedidoDelivery[] = JSON.parse(pedSalvo);
+          if (Array.isArray(parsed)) {
+            let temNovoPedidoPendente = false;
+            parsed.forEach((p) => {
+              if (p.status === 'pendente' && !pedidosPendentesConhecidosRef.current.has(p.id)) {
+                pedidosPendentesConhecidosRef.current.add(p.id);
+                temNovoPedidoPendente = true;
+              }
+            });
+            if (temNovoPedidoPendente) {
+              tocarAlertaNovoPedidoDelivery(configDelivery.repeticoesAlerta ?? 3);
             }
-          });
-          if (temNovoPedidoPendente && !isModoCliente) {
-            tocarAlertaNovoPedidoDelivery(configDelivery.repeticoesAlerta ?? 3);
+            setPedidosDelivery(parsed);
           }
-          setPedidosDelivery(parsed);
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
     }
 
     const cfgSalva = localStorage.getItem(`config_delivery_${storeId}`);
@@ -9267,12 +9297,24 @@ export default function App() {
     return { ok: true };
   };
 
-  const handleCriarPedidoCliente = (novoPedido: PedidoDelivery) => {
+  const handleCriarPedidoCliente = (
+    novoPedido: PedidoDelivery,
+    opcoes?: { jaSalvoServidor?: boolean }
+  ) => {
     const storeId = novoPedido.lojaId || supermercadoAtual || 'loja_matriz_01';
     const pedidoFinal: PedidoDelivery = {
       ...novoPedido,
       lojaId: storeId,
     };
+
+    if (!opcoes?.jaSalvoServidor) {
+      salvarPedidoDeliveryFirestore(pedidoFinal);
+    }
+
+    // No cardápio público (?loja=slug), nunca grava lista completa da loja nem dispara som de alerta/impressão
+    if (isModoCliente) {
+      return;
+    }
 
     // Mescla com a lista mais recente do localStorage para não perder pedidos simultâneos
     let basePedidos = pedidosDelivery;
@@ -9292,23 +9334,19 @@ export default function App() {
     pedidosPendentesConhecidosRef.current.add(pedidoFinal.id);
     setPedidosDelivery(novos);
     safeLocalStorageSet(`pedidos_delivery_${storeId}`, JSON.stringify(novos));
-    salvarPedidoDeliveryFirestore(pedidoFinal);
     notificarSincronizacao();
 
     // O toque de novo pedido, aceite automático e impressão são EXCLUSIVOS da tela do LOJISTA/CAIXA.
-    // NUNCA devem tocar som nem abrir tela de impressão no celular/catálogo do cliente!
-    if (!isModoCliente) {
-      tocarAlertaNovoPedidoDelivery(configDelivery.repeticoesAlerta ?? 3);
-      if (configDelivery.aceitarAutomatico) {
-        handleAtualizarStatusPedidoDelivery(pedidoFinal.id, 'em_separacao', undefined, pedidoFinal);
-      }
-      if (configDelivery.imprimirAutomatico) {
-        const lojaAtualObj = listaSupermercados.find((l) => l.id === storeId) || null;
-        try {
-          imprimirComandaPedidoDelivery(pedidoFinal, lojaAtualObj, configDelivery.larguraImpressao || '80mm');
-        } catch (e) {
-          console.warn('Erro ao disparar impressão automática de comanda:', e);
-        }
+    tocarAlertaNovoPedidoDelivery(configDelivery.repeticoesAlerta ?? 3);
+    if (configDelivery.aceitarAutomatico) {
+      handleAtualizarStatusPedidoDelivery(pedidoFinal.id, 'em_separacao', undefined, pedidoFinal);
+    }
+    if (configDelivery.imprimirAutomatico) {
+      const lojaAtualObj = listaSupermercados.find((l) => l.id === storeId) || null;
+      try {
+        imprimirComandaPedidoDelivery(pedidoFinal, lojaAtualObj, configDelivery.larguraImpressao || '80mm');
+      } catch (e) {
+        console.warn('Erro ao disparar impressão automática de comanda:', e);
       }
     }
   };
@@ -9524,15 +9562,25 @@ export default function App() {
       pedidoMotoboyRemoto ||
       pedidosDelivery.find(
         (p) =>
-          (String(p.numeroPedido) === String(motoboyPedidoParam) ||
+          (mesmoNumeroPedido(p.numeroPedido, motoboyPedidoParam) ||
             Boolean(motoboyTokenParam && p.motoboyToken === motoboyTokenParam)) &&
           Boolean(p.motoboyToken) &&
-          (!p.motoboyTokenExpiraEm || Date.now() <= p.motoboyTokenExpiraEm)
+          (!p.motoboyTokenExpiraEm || Date.now() <= p.motoboyTokenExpiraEm) &&
+          (!motoboyLojaRefParam ||
+            String(p.lojaId || '').toLowerCase() === motoboyLojaRefParam.toLowerCase() ||
+            listaSupermercados.some(
+              (l) =>
+                l.id === p.lojaId &&
+                (String(l.slug || '').toLowerCase() === motoboyLojaRefParam.toLowerCase() ||
+                  String(l.id || '').toLowerCase() === motoboyLojaRefParam.toLowerCase())
+            ))
       );
 
     if (!pedidoMotoboy && typeof window !== 'undefined') {
       try {
-        const salvo = localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`);
+        const salvo =
+          (chaveCachePedidoMotoboy ? localStorage.getItem(chaveCachePedidoMotoboy) : null) ||
+          (!motoboyLojaRefParam ? localStorage.getItem(`motoboy_pedido_${motoboyPedidoParam}`) : null);
         if (salvo) {
           const parsed = JSON.parse(salvo) as PedidoDelivery;
           if (
@@ -9541,8 +9589,8 @@ export default function App() {
             (!parsed.motoboyTokenExpiraEm || Date.now() <= parsed.motoboyTokenExpiraEm)
           ) {
             pedidoMotoboy = parsed;
-          } else {
-            localStorage.removeItem(`motoboy_pedido_${motoboyPedidoParam}`);
+          } else if (chaveCachePedidoMotoboy) {
+            localStorage.removeItem(chaveCachePedidoMotoboy);
           }
         }
       } catch {}
@@ -9624,14 +9672,21 @@ export default function App() {
 
   // A. CARDÁPIO DIGITAL PÚBLICO DOS CLIENTES (Apenas ?loja=slug, sem painel e sem portal)
   if (isModoCliente && publicLojaSlugAtivo) {
+    const slugAlvoCliente = publicLojaSlugAtivo.trim().toLowerCase();
+    const lojasFiltradasCliente = listaSupermercados.filter(
+      (l) =>
+        l.id.toLowerCase() === slugAlvoCliente ||
+        (l.slug && l.slug.toLowerCase() === slugAlvoCliente) ||
+        normalizarSlugLoja(l.nome) === slugAlvoCliente
+    );
     return (
       <CustomerDeliveryView
         lojaSlug={publicLojaSlugAtivo}
-        lojas={listaSupermercados}
+        lojas={lojasFiltradasCliente}
         estoque={estoque}
         configDelivery={configDelivery}
         onCriarPedido={handleCriarPedidoCliente}
-        pedidos={pedidosDelivery}
+        pedidos={[]}
         obterFotoProduto={obterFotoProduto}
         obterNomeProduto={obterNomeProduto}
         carregando={carregandoEstoqueInicial}
@@ -16362,6 +16417,7 @@ export default function App() {
         }
         configDelivery={configDelivery}
         onCriarPedido={handleCriarPedidoCliente}
+        onAtualizarPedidoCliente={handleAtualizarPedidoLocal}
         pedidosExistentes={pedidosDelivery}
         obterFotoProduto={obterFotoProduto}
         obterNomeProduto={obterNomeProduto}

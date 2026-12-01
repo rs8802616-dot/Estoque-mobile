@@ -1176,6 +1176,16 @@ Retorne JSON com: "nomeProduto", "marca", "categoria", "fotoUrl", "descricao".`,
     }
   });
 
+  app.all("/api/cliente-delivery", async (req, res) => {
+    try {
+      const mod = await import(pathToFileURL(path.join(process.cwd(), "api", "cliente-delivery.js")).href);
+      return await mod.default(req, res);
+    } catch (err: any) {
+      console.error("Erro ao processar /api/cliente-delivery no servidor Express:", err);
+      return res.status(500).json({ configurado: false, sucesso: false, erro: err?.message || "Erro interno na rota /api/cliente-delivery." });
+    }
+  });
+
   app.get("/sw.js", (req, res) => {
     res.setHeader("Content-Type", "application/javascript");
     res.setHeader("Service-Worker-Allowed", "/");

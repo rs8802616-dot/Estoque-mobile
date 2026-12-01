@@ -246,6 +246,16 @@ function sanitizarPedidoParaMotoboy(pedidoDoc) {
   };
 }
 
+function mesmoNumeroPedidoApi(a, b) {
+  const sa = String(a ?? '').trim();
+  const sb = String(b ?? '').trim();
+  if (!sa || !sb) return false;
+  if (/^\d+$/.test(sa) && /^\d+$/.test(sb)) {
+    return Number(sa) === Number(sb);
+  }
+  return sa === sb;
+}
+
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -364,7 +374,31 @@ export default async function handler(req, res) {
         return res.status(404).json({ configurado: true, sucesso: false, erro: 'Pedido não encontrado.' });
       }
 
-      return res.status(200).json({ configurado: true, sucesso: true });
+      // Verifica se outra loja diferente possui entrega ativa com o mesmo numeroPedido simultaneamente
+      let conflitoOutraLoja = false;
+      const numBruto = existente?.numeroPedido ?? pedidoCompleto?.numeroPedido ?? body.numeroPedido;
+      const lojaAlvoConflito = String(existente?.lojaId || pedidoCompleto?.lojaId || sessao?.lojaId || '').trim();
+      if (numBruto && lojaAlvoConflito && /^\d+$/.test(String(numBruto))) {
+        const mesmosNumeros = await consultarColecaoPorCampoAdmin(
+          projectId,
+          accessToken,
+          'pedidos_delivery',
+          'numeroPedido',
+          Number(numBruto),
+          20
+        ).catch(() => []);
+        conflitoOutraLoja = mesmosNumeros.some(
+          (outro) =>
+            outro &&
+            String(outro.lojaId || '') !== lojaAlvoConflito &&
+            Boolean(outro.motoboyToken) &&
+            outro.status !== 'cancelado' &&
+            outro.status !== 'entregue' &&
+            (!outro.motoboyTokenExpiraEm || Number(outro.motoboyTokenExpiraEm) > agora)
+        );
+      }
+
+      return res.status(200).json({ configurado: true, sucesso: true, conflitoOutraLoja });
     }
 
     if (acao === 'atualizar_pagamento_pedido') {
@@ -437,12 +471,35 @@ export default async function handler(req, res) {
         .replace(/[\s\t\n#?\[\]]/g, '_');
       const numeroPedido = String(body.numeroPedido || '').trim();
       const motoboyToken = String(body.motoboyToken || '').trim();
+      const lojaRef = String(body.lojaRef || '').trim().toLowerCase();
       if (!numeroPedido) {
         return res.status(400).json({
           configurado: true,
           sucesso: false,
           erro: 'Informe o número do pedido.',
         });
+      }
+
+      let lojaIdResolvida = '';
+      if (lojaRef) {
+        const docLojaDireto = await lerDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          `supermercados/${encodeURIComponent(lojaRef)}`
+        ).catch(() => null);
+        if (docLojaDireto) {
+          lojaIdResolvida = String(docLojaDireto.id || lojaRef);
+        } else {
+          const porSlug = await consultarColecaoPorCampoAdmin(
+            projectId,
+            accessToken,
+            'supermercados',
+            'slug',
+            lojaRef,
+            3
+          ).catch(() => []);
+          if (porSlug[0]?.id) lojaIdResolvida = String(porSlug[0].id);
+        }
       }
 
       let encontrados = [];
@@ -471,8 +528,19 @@ export default async function handler(req, res) {
           'pedidos_delivery',
           'numeroPedido',
           Number(numeroPedido),
-          20
+          25
         );
+        if (!encontrados.length) {
+          const formatado4 = String(Number(numeroPedido)).padStart(4, '0');
+          encontrados = await consultarColecaoPorCampoAdmin(
+            projectId,
+            accessToken,
+            'pedidos_delivery',
+            'numeroPedido',
+            formatado4,
+            25
+          );
+        }
       }
       if (!encontrados.length) {
         encontrados = await consultarColecaoPorCampoAdmin(
@@ -481,26 +549,68 @@ export default async function handler(req, res) {
           'pedidos_delivery',
           'numeroPedido',
           numeroPedido,
-          20
+          25
         );
       }
+
+      if (lojaIdResolvida) {
+        encontrados = encontrados.filter((p) => String(p?.lojaId || '') === lojaIdResolvida);
+      } else if (lojaRef) {
+        encontrados = encontrados.filter(
+          (p) => String(p?.lojaId || '').toLowerCase() === lojaRef
+        );
+      }
+
       encontrados.sort((a, b) => Number(b?.timestamp || 0) - Number(a?.timestamp || 0));
+
+      // Proteção de isolamento entre lojas: se duas lojas diferentes tiverem entregas ativas com o mesmo número e nenhum discriminador foi informado, bloqueia ambiguidade
+      if (!pedidoId && !motoboyToken && !lojaRef) {
+        const agoraAmb = Date.now();
+        const lojasAtivasComMesmoNumero = new Set(
+          encontrados
+            .filter(
+              (p) =>
+                mesmoNumeroPedidoApi(p.numeroPedido, numeroPedido) &&
+                Boolean(p.motoboyToken) &&
+                p.status !== 'cancelado' &&
+                p.status !== 'entregue' &&
+                (!p.motoboyTokenExpiraEm || Number(p.motoboyTokenExpiraEm) > agoraAmb)
+            )
+            .map((p) => String(p.lojaId || ''))
+            .filter(Boolean)
+        );
+        if (lojasAtivasComMesmoNumero.size > 1) {
+          return res.status(409).json({
+            configurado: true,
+            sucesso: false,
+            erro: 'Solicite novamente o link atualizado de entrega ao estabelecimento.',
+          });
+        }
+      }
+
       const pedido =
         (motoboyToken
           ? encontrados.find(
               (p) =>
-                String(p.numeroPedido) === numeroPedido &&
+                mesmoNumeroPedidoApi(p.numeroPedido, numeroPedido) &&
                 compararTempoConstante(motoboyToken, String(p.motoboyToken || ''))
             )
           : encontrados.find(
-              (p) => String(p.numeroPedido) === numeroPedido && Boolean(p.motoboyToken)
+              (p) =>
+                mesmoNumeroPedidoApi(p.numeroPedido, numeroPedido) &&
+                Boolean(p.motoboyToken) &&
+                p.status !== 'cancelado' &&
+                (!p.motoboyTokenExpiraEm || Number(p.motoboyTokenExpiraEm) > Date.now())
+            ) ||
+            encontrados.find(
+              (p) => mesmoNumeroPedidoApi(p.numeroPedido, numeroPedido) && Boolean(p.motoboyToken)
             )) ||
-        encontrados.find((p) => String(p.numeroPedido) === numeroPedido) ||
+        encontrados.find((p) => mesmoNumeroPedidoApi(p.numeroPedido, numeroPedido)) ||
         encontrados[0] ||
         null;
       if (
         !pedido ||
-        String(pedido.numeroPedido) !== numeroPedido ||
+        !mesmoNumeroPedidoApi(pedido.numeroPedido, numeroPedido) ||
         !pedido.motoboyToken ||
         (motoboyToken && !compararTempoConstante(motoboyToken, String(pedido.motoboyToken || '')))
       ) {
@@ -605,7 +715,7 @@ export default async function handler(req, res) {
         !pedido ||
         !pedido.motoboyToken ||
         !compararTempoConstante(motoboyToken, String(pedido.motoboyToken)) ||
-        (numeroPedido && String(pedido.numeroPedido) !== numeroPedido)
+        (numeroPedido && !mesmoNumeroPedidoApi(pedido.numeroPedido, numeroPedido))
       ) {
         return res.status(403).json({
           configurado: true,
@@ -768,7 +878,7 @@ export default async function handler(req, res) {
         !pedido ||
         !pedido.motoboyToken ||
         !compararTempoConstante(motoboyToken, String(pedido.motoboyToken)) ||
-        (numeroPedido && String(pedido.numeroPedido) !== numeroPedido)
+        (numeroPedido && !mesmoNumeroPedidoApi(pedido.numeroPedido, numeroPedido))
       ) {
         return res.status(403).json({
           configurado: true,

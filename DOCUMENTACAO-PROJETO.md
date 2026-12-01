@@ -165,6 +165,17 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 223 - Numeração 0001–1000, Cancelamento Zé Delivery, Política/LGPD e Isolamento Estrito]
+- **Numeração Sequencial Cíclica 0001–1000 (`api/cliente-delivery.js`, `firestore.rules`, `src/utils/formatters.ts`, `src/components/*`, `src/utils/impressaoTermica.ts`):**
+  - Cada loja agora numera seus pedidos em ordem sequencial (`0001` até `1000`, reiniciando para `0001` após `1000`) usando a coleção server-only `contadores_pedidos/{lojaId}` com controle otimista em `/api/cliente-delivery` e formatação `formatarNumeroPedido` (`#0001`) em todos os cards, cupons e telas.
+  - Links curtos do motoboy atualizados para `/p/<loja>/<0001>` (`vercel.json`, `api/motoboy.js`, `src/App.tsx`), evitando colisão entre lojas que compartilhem o mesmo número sequencial.
+- **Regra de Cancelamento na Área do Cliente & Política de Privacidade/Exclusão LGPD (`src/components/CardapioClienteDeliveryModal.tsx`, `PRIVACIDADE-LGPD.md`):**
+  - Implementado cancelamento direto pelo cliente apenas enquanto o pedido estiver `pendente` (antes do aceite pela loja, padrão Zé Delivery); após aceito, exibe orientação da regra e botão direto para o WhatsApp da loja.
+  - Adicionado modal completo de **Política de Privacidade, Termos de Uso & Exclusão de Dados (LGPD)** com ação real de apagar dados do aparelho e anonimizar pedidos concluídos/cancelados no Firestore via `/api/cliente-delivery` (`excluir_meus_dados`).
+- **Auditoria & Blindagem de Isolamento entre Clientes e Lojas (`src/App.tsx`, `src/components/CustomerDeliveryView.tsx`, `src/components/CardapioClienteDeliveryModal.tsx`, `tests/clienteDeliverySeguranca.test.ts`):**
+  - Modo cliente público (`?loja=slug`) isolado de vendas, fiado, operadores e pedidos de terceiros; histórico do cliente exige posse comprovada no servidor (`lojaId + pedidoId + codigoEntregaPin` em tempo constante) e `localStorage` é particionado por `lojaId`.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v223` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 222 - Indicação Clara de PIX Já Pago vs. Cobrar na Entrega para o Motoboy]
 - **Controle de PIX Confirmado e Exibição na Tela do Entregador (`src/types.ts`, `firestore.rules`, `api/motoboy.js`, `src/lib/authClient.ts`, `src/components/CaixaDeliveryPanel.tsx`, `src/components/GestaoDeliveryModal.tsx`, `src/components/MotoboyDeliveryView.tsx`):**
   - Adicionado campo `pagamentoConfirmado?: boolean` em `PedidoDelivery` (validado em `firestore.rules` e sincronizado no servidor via ação `atualizar_pagamento_pedido` e `registrar_token_motoboy` em `/api/motoboy`).

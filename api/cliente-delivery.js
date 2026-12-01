@@ -1,0 +1,624 @@
+import crypto from 'node:crypto';
+import { parseServiceAccountEnv } from './_serviceAccount.js';
+
+const JANELA_RATE_LIMIT_MS = 60 * 1000;
+const MAX_REQ_POR_JANELA = 45;
+const rateLimitMemoria = new Map();
+
+function obterIpRequisicao(req) {
+  const xff = req.headers?.['x-forwarded-for'];
+  if (typeof xff === 'string' && xff.trim()) {
+    return xff.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'ip_desconhecido';
+}
+
+function checarRateLimit(req) {
+  const ip = obterIpRequisicao(req);
+  const agora = Date.now();
+  if (rateLimitMemoria.size > 2000) {
+    for (const [k, v] of rateLimitMemoria.entries()) {
+      if (agora > v.expiraEm) rateLimitMemoria.delete(k);
+    }
+  }
+  const atual = rateLimitMemoria.get(ip);
+  if (!atual || agora > atual.expiraEm) {
+    rateLimitMemoria.set(ip, { count: 1, expiraEm: agora + JANELA_RATE_LIMIT_MS });
+    return true;
+  }
+  atual.count += 1;
+  return atual.count <= MAX_REQ_POR_JANELA;
+}
+
+function compararTempoConstante(a, b) {
+  const strA = String(a || '');
+  const strB = String(b || '');
+  const bufA = Buffer.from(strA, 'utf8');
+  const bufB = Buffer.from(strB, 'utf8');
+  if (bufA.length !== bufB.length || bufA.length === 0) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function base64UrlEncode(input) {
+  const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+let cachedAccessToken = null;
+let cachedAccessTokenExp = 0;
+
+async function obterAccessTokenAdmin(serviceAccount) {
+  const agoraMs = Date.now();
+  if (cachedAccessToken && agoraMs < cachedAccessTokenExp - 60_000) {
+    return cachedAccessToken;
+  }
+  const agoraSeg = Math.floor(agoraMs / 1000);
+  const header = { alg: 'RS256', typ: 'JWT' };
+  const payload = {
+    iss: serviceAccount.client_email,
+    sub: serviceAccount.client_email,
+    aud: 'https://oauth2.googleapis.com/token',
+    iat: agoraSeg,
+    exp: agoraSeg + 3600,
+    scope: 'https://www.googleapis.com/auth/datastore',
+  };
+  const unsigned = `${base64UrlEncode(JSON.stringify(header))}.${base64UrlEncode(JSON.stringify(payload))}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  signer.end();
+  const assertion = `${unsigned}.${base64UrlEncode(signer.sign(serviceAccount.private_key))}`;
+
+  const resp = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion,
+    }).toString(),
+  });
+  if (!resp.ok) {
+    const txt = await resp.text().catch(() => '');
+    throw new Error(`Falha OAuth2 Google (${resp.status}): ${txt.slice(0, 180)}`);
+  }
+  const data = await resp.json();
+  cachedAccessToken = data.access_token;
+  cachedAccessTokenExp = agoraMs + Number(data.expires_in || 3600) * 1000;
+  return cachedAccessToken;
+}
+
+function extrairValorFirestore(v) {
+  if (!v || typeof v !== 'object') return undefined;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('booleanValue' in v) return Boolean(v.booleanValue);
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('mapValue' in v) {
+    const out = {};
+    for (const [mk, mv] of Object.entries(v.mapValue?.fields || {})) {
+      const val = extrairValorFirestore(mv);
+      if (val !== undefined) out[mk] = val;
+    }
+    return out;
+  }
+  if ('arrayValue' in v) {
+    const vals = Array.isArray(v.arrayValue?.values) ? v.arrayValue.values : [];
+    return vals.map((item) => extrairValorFirestore(item)).filter((item) => item !== undefined);
+  }
+  return undefined;
+}
+
+function extrairDocFirestore(docObj) {
+  if (!docObj || typeof docObj !== 'object') return null;
+  const docId = docObj.name ? decodeURIComponent(String(docObj.name).split('/').pop() || '') : '';
+  const out = {};
+  if (docId) {
+    out.id = docId;
+    out._docId = docId;
+  }
+  if (docObj.updateTime) {
+    out._updateTime = docObj.updateTime;
+  }
+  for (const [k, v] of Object.entries(docObj.fields || {})) {
+    const val = extrairValorFirestore(v);
+    if (val !== undefined) out[k] = val;
+  }
+  return out;
+}
+
+function converterValorParaFirestore(v) {
+  if (v === undefined) return undefined;
+  if (v === null) return { nullValue: null };
+  if (typeof v === 'string') return { stringValue: v };
+  if (typeof v === 'boolean') return { booleanValue: v };
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v)) return undefined;
+    return Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v };
+  }
+  if (Array.isArray(v)) {
+    return {
+      arrayValue: {
+        values: v.map((item) => converterValorParaFirestore(item)).filter((x) => x !== undefined),
+      },
+    };
+  }
+  if (typeof v === 'object') {
+    const fields = {};
+    for (const [k, val] of Object.entries(v)) {
+      const conv = converterValorParaFirestore(val);
+      if (conv !== undefined) fields[k] = conv;
+    }
+    return { mapValue: { fields } };
+  }
+  return undefined;
+}
+
+function converterParaFirestoreFields(obj) {
+  const fields = {};
+  for (const [k, v] of Object.entries(obj || {})) {
+    if (k.startsWith('_')) continue;
+    const converted = converterValorParaFirestore(v);
+    if (converted !== undefined) fields[k] = converted;
+  }
+  return fields;
+}
+
+async function lerDocFirestoreAdmin(projectId, accessToken, caminho) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${caminho}`;
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (resp.status === 404) return null;
+  if (!resp.ok) throw new Error(`Firestore GET ${resp.status}`);
+  const data = await resp.json();
+  return extrairDocFirestore(data);
+}
+
+async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadObj, precondicaoQuery = '') {
+  const chaves = Object.keys(payloadObj || {}).filter((k) => !k.startsWith('_') && payloadObj[k] !== undefined);
+  const maskParams = chaves.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+  const queryParts = [maskParams, precondicaoQuery].filter(Boolean).join('&');
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${caminho}${
+    queryParts ? `?${queryParts}` : ''
+  }`;
+  const resp = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ fields: converterParaFirestoreFields(payloadObj) }),
+  });
+  if (!resp.ok) {
+    const txt = await resp.text().catch(() => '');
+    const err = new Error(`Firestore PATCH ${resp.status}: ${txt.slice(0, 180)}`);
+    err.status = resp.status;
+    throw err;
+  }
+  return extrairDocFirestore(await resp.json());
+}
+
+export function calcularProximoNumeroCiclico(ultimoNumero) {
+  const atual = Math.floor(Number(ultimoNumero) || 0);
+  if (!Number.isFinite(atual) || atual < 1 || atual >= 1000) {
+    return 1;
+  }
+  return atual + 1;
+}
+
+async function alocarProximoNumeroPedidoLoja(projectId, accessToken, lojaId) {
+  const docPath = `contadores_pedidos/${encodeURIComponent(lojaId)}`;
+  for (let tentativa = 0; tentativa < 6; tentativa++) {
+    const atualDoc = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+    const proximo = atualDoc ? calcularProximoNumeroCiclico(atualDoc.ultimoNumero) : 1;
+    const precondicao = atualDoc?._updateTime
+      ? `currentDocument.updateTime=${encodeURIComponent(atualDoc._updateTime)}`
+      : 'currentDocument.exists=false';
+    try {
+      await gravarDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        docPath,
+        {
+          lojaId,
+          ultimoNumero: proximo,
+          atualizadoEm: Date.now(),
+        },
+        precondicao
+      );
+      return proximo;
+    } catch (err) {
+      if (err?.status === 400 || err?.status === 409 || err?.status === 412) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  // Fallback caso haja contenção extrema
+  const leituraFinal = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+  const proximoFallback = leituraFinal ? calcularProximoNumeroCiclico(leituraFinal.ultimoNumero) : 1;
+  await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
+    lojaId,
+    ultimoNumero: proximoFallback,
+    atualizadoEm: Date.now(),
+  });
+  return proximoFallback;
+}
+
+function sanitizarIdSeguro(valor) {
+  return String(valor || '')
+    .trim()
+    .replace(/[\/\\]/g, '_')
+    .replace(/[\s\t\n#?\[\]]/g, '_')
+    .slice(0, 128);
+}
+
+function sanitizarPedidoParaCliente(pedidoDoc) {
+  if (!pedidoDoc) return null;
+  const clone = { ...pedidoDoc };
+  delete clone._docId;
+  delete clone._updateTime;
+  delete clone.motoboyToken;
+  delete clone.motoboyTokenExpiraEm;
+  if (Array.isArray(clone.itens)) {
+    clone.itens = clone.itens.map((it) => {
+      if (!it || typeof it !== 'object') return it;
+      const itemLimpo = { ...it };
+      delete itemLimpo.preco_custo;
+      return itemLimpo;
+    });
+  }
+  return clone;
+}
+
+export default async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+
+  if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'POST') {
+    return res.status(405).json({ configurado: false, sucesso: false, erro: 'Método não permitido. Use POST.' });
+  }
+  if (!checarRateLimit(req)) {
+    return res.status(429).json({
+      configurado: true,
+      sucesso: false,
+      erro: 'Muitas requisições em sequência. Aguarde alguns instantes.',
+    });
+  }
+
+  const rawSa = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  if (!rawSa) {
+    return res.status(503).json({
+      configurado: false,
+      sucesso: false,
+      erro: 'FIREBASE_SERVICE_ACCOUNT_JSON não configurado no servidor.',
+    });
+  }
+
+  let serviceAccount;
+  try {
+    serviceAccount = parseServiceAccountEnv(rawSa);
+  } catch (err) {
+    return res.status(500).json({
+      configurado: false,
+      sucesso: false,
+      erro: `FIREBASE_SERVICE_ACCOUNT_JSON inválido: ${String(err?.message || err || 'formato incorreto')}`,
+    });
+  }
+
+  const body = req.body || {};
+  const acao = String(body.acao || '').trim();
+  const projectId = serviceAccount.project_id;
+
+  try {
+    const accessToken = await obterAccessTokenAdmin(serviceAccount);
+
+    // 1. CRIAR PEDIDO COM NUMERAÇÃO SEQUENCIAL POR LOJA (0001 -> 1000 -> 0001)
+    if (acao === 'criar_pedido') {
+      const lojaId = sanitizarIdSeguro(body.lojaId || body.pedido?.lojaId);
+      const pedidoBruto = body.pedido && typeof body.pedido === 'object' ? body.pedido : null;
+      if (!lojaId || !pedidoBruto) {
+        return res.status(400).json({ configurado: true, sucesso: false, erro: 'Dados do pedido inválidos.' });
+      }
+
+      const lojaDoc = await lerDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `supermercados/${encodeURIComponent(lojaId)}`
+      ).catch(() => null);
+      if (!lojaDoc || lojaDoc.status === 'bloqueado' || lojaDoc.permissoesLoja?.delivery === false) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Este estabelecimento não está disponível para pedidos online no momento.',
+        });
+      }
+
+      const itens = Array.isArray(pedidoBruto.itens) ? pedidoBruto.itens.slice(0, 200) : [];
+      const valorTotal = Number(pedidoBruto.valorTotal);
+      const pinLimpo = String(pedidoBruto.codigoEntregaPin || '').replace(/\D/g, '').slice(0, 8);
+      if (itens.length === 0 || !Number.isFinite(valorTotal) || valorTotal < 0 || pinLimpo.length < 4) {
+        return res.status(400).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Itens, valor total ou código de segurança inválidos.',
+        });
+      }
+
+      const pedidoId = sanitizarIdSeguro(pedidoBruto.id || `del_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+      const numeroSequencial = await alocarProximoNumeroPedidoLoja(projectId, accessToken, lojaId);
+      const agora = new Date();
+      const dataIso =
+        typeof pedidoBruto.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pedidoBruto.data)
+          ? pedidoBruto.data
+          : agora.toISOString().slice(0, 10);
+      const horaStr =
+        typeof pedidoBruto.hora === 'string' && pedidoBruto.hora.trim()
+          ? String(pedidoBruto.hora).trim().slice(0, 10)
+          : agora.toTimeString().slice(0, 5);
+
+      const pedidoParaGravar = {
+        id: pedidoId,
+        numeroPedido: numeroSequencial,
+        lojaId,
+        data: dataIso,
+        hora: horaStr,
+        timestamp: Number(pedidoBruto.timestamp) > 0 ? Number(pedidoBruto.timestamp) : Date.now(),
+        cliente: {
+          nome: String(pedidoBruto.cliente?.nome || 'Cliente').trim().slice(0, 150),
+          telefone: String(pedidoBruto.cliente?.telefone || '').trim().slice(0, 40),
+          ...(pedidoBruto.cliente?.cpf
+            ? { cpf: String(pedidoBruto.cliente.cpf).trim().slice(0, 32) }
+            : {}),
+          maior18AnosConfirmado: Boolean(pedidoBruto.cliente?.maior18AnosConfirmado ?? true),
+        },
+        enderecoEntrega: {
+          logradouro: String(pedidoBruto.enderecoEntrega?.logradouro || '').trim().slice(0, 250),
+          numero: String(pedidoBruto.enderecoEntrega?.numero || 'S/N').trim().slice(0, 40),
+          complemento: String(pedidoBruto.enderecoEntrega?.complemento || '').trim().slice(0, 150),
+          bairro: String(pedidoBruto.enderecoEntrega?.bairro || '').trim().slice(0, 120),
+          cidade: String(pedidoBruto.enderecoEntrega?.cidade || '').trim().slice(0, 120),
+          referencia: String(pedidoBruto.enderecoEntrega?.referencia || '').trim().slice(0, 250),
+        },
+        itens: itens.map((it) => ({
+          codigo: String(it?.codigo || '').trim().slice(0, 80),
+          nome: String(it?.nome || 'Produto').trim().slice(0, 200),
+          quantidade: Math.max(0.001, Number(it?.quantidade) || 1),
+          preco_unitario: Math.max(0, Number(it?.preco_unitario) || 0),
+          preco_custo: Math.max(0, Number(it?.preco_custo) || 0),
+          subtotal: Math.max(0, Number(it?.subtotal) || 0),
+          ...(it?.foto ? { foto: String(it.foto).slice(0, 2000) } : {}),
+          ...(it?.lote ? { lote: String(it.lote).slice(0, 80) } : {}),
+          ...(it?.validade ? { validade: String(it.validade).slice(0, 40) } : {}),
+          ...(typeof it?.gelado === 'boolean' ? { gelado: it.gelado } : {}),
+        })),
+        subtotal: Math.max(0, Number(pedidoBruto.subtotal) || 0),
+        taxaEntrega: Math.max(0, Number(pedidoBruto.taxaEntrega) || 0),
+        valorTotal,
+        formaPagamento: ['pix', 'cartao_credito', 'cartao_debito', 'dinheiro'].includes(
+          pedidoBruto.formaPagamento
+        )
+          ? pedidoBruto.formaPagamento
+          : 'pix',
+        ...(Number(pedidoBruto.trocoPara) > 0 ? { trocoPara: Number(pedidoBruto.trocoPara) } : {}),
+        status: 'pendente',
+        tipo_pedido: ['delivery', 'retirada', 'mesa'].includes(pedidoBruto.tipo_pedido)
+          ? pedidoBruto.tipo_pedido
+          : 'delivery',
+        observacao: String(pedidoBruto.observacao || '').trim().slice(0, 1000),
+        codigoEntregaPin: pinLimpo,
+      };
+
+      await gravarDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `pedidos_delivery/${encodeURIComponent(pedidoId)}`,
+        pedidoParaGravar
+      );
+
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        pedido: sanitizarPedidoParaCliente(pedidoParaGravar),
+      });
+    }
+
+    // 2. CONSULTAR APENAS OS PEDIDOS DO PRÓPRIO CLIENTE (EXIGE PROVA DE POSSE: pedidoId + lojaId + PIN)
+    if (acao === 'consultar_meus_pedidos') {
+      const lojaId = sanitizarIdSeguro(body.lojaId);
+      const comprovantes = Array.isArray(body.comprovantes) ? body.comprovantes.slice(0, 25) : [];
+      if (!lojaId || comprovantes.length === 0) {
+        return res.status(200).json({ configurado: true, sucesso: true, pedidos: [] });
+      }
+
+      const resultados = await Promise.all(
+        comprovantes.map(async (comp) => {
+          const pid = sanitizarIdSeguro(comp?.pedidoId || comp?.id);
+          const pinInformado = String(comp?.codigoEntregaPin || comp?.pin || '').trim();
+          if (!pid || pinInformado.length < 4) return null;
+          const doc = await lerDocFirestoreAdmin(
+            projectId,
+            accessToken,
+            `pedidos_delivery/${encodeURIComponent(pid)}`
+          ).catch(() => null);
+          if (!doc) return null;
+          // Isolamento estrito de loja E prova criptográfica em tempo constante do PIN do pedido
+          if (String(doc.lojaId || '') !== lojaId) return null;
+          const pinSalvo = String(doc.codigoEntregaPin || '').trim();
+          if (!compararTempoConstante(pinInformado, pinSalvo)) return null;
+          return sanitizarPedidoParaCliente(doc);
+        })
+      );
+
+      const pedidosValidos = resultados
+        .filter(Boolean)
+        .sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        pedidos: pedidosValidos,
+      });
+    }
+
+    // 3. CANCELAMENTO PELO CLIENTE (REGRA PADRÃO ZÉ DELIVERY)
+    if (acao === 'cancelar_meu_pedido') {
+      const lojaId = sanitizarIdSeguro(body.lojaId);
+      const pedidoId = sanitizarIdSeguro(body.pedidoId);
+      const pinInformado = String(body.codigoEntregaPin || '').trim();
+      const motivoBruto = String(body.motivo || '').trim().slice(0, 300);
+
+      if (!lojaId || !pedidoId || pinInformado.length < 4) {
+        return res.status(400).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Dados de autenticação do pedido inválidos.',
+        });
+      }
+
+      const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
+      const doc = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+      if (!doc || String(doc.lojaId || '') !== lojaId) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Pedido não localizado ou sem permissão de acesso.',
+        });
+      }
+
+      const pinSalvo = String(doc.codigoEntregaPin || '').trim();
+      if (!compararTempoConstante(pinInformado, pinSalvo)) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Sem permissão para alterar este pedido.',
+        });
+      }
+
+      if (doc.status === 'cancelado') {
+        return res.status(200).json({
+          configurado: true,
+          sucesso: true,
+          pedido: sanitizarPedidoParaCliente(doc),
+        });
+      }
+
+      // Regra Zé Delivery: cancelamento direto pelo cliente permitido APENAS enquanto "pendente" (antes do preparo/rota)
+      if (doc.status !== 'pendente') {
+        const msgStatus =
+          doc.status === 'entregue'
+            ? 'Este pedido já foi entregue e finalizado.'
+            : 'Seu pedido já foi aceito e está em preparo ou a caminho. Pela política de cancelamento (padrão Zé Delivery), entre em contato com a loja pelo WhatsApp para solicitar o cancelamento.';
+        return res.status(409).json({
+          configurado: true,
+          sucesso: false,
+          bloqueadoRegra: true,
+          statusAtual: doc.status,
+          erro: msgStatus,
+        });
+      }
+
+      const agora = new Date();
+      const motivoFinal = `Cancelado pelo cliente: ${motivoBruto || 'Solicitado antes do aceite'}`.slice(0, 500);
+      const patchCancelamento = {
+        status: 'cancelado',
+        motivoCancelamento: motivoFinal,
+        dataFinalizacao: agora.toISOString().slice(0, 10),
+        horaFinalizacao: agora.toTimeString().slice(0, 5),
+      };
+
+      const atualizado = await gravarDocFirestoreAdmin(projectId, accessToken, docPath, patchCancelamento);
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        pedido: sanitizarPedidoParaCliente({ ...doc, ...atualizado, ...patchCancelamento }),
+      });
+    }
+
+    // 4. EXCLUSÃO / ANONIMIZAÇÃO DE DADOS PESSOAIS DO CLIENTE (LGPD Art. 18, VI)
+    if (acao === 'excluir_meus_dados') {
+      const lojaId = sanitizarIdSeguro(body.lojaId);
+      const comprovantes = Array.isArray(body.comprovantes) ? body.comprovantes.slice(0, 50) : [];
+
+      if (!lojaId || comprovantes.length === 0) {
+        return res.status(200).json({ configurado: true, sucesso: true, anonimizados: 0 });
+      }
+
+      const docsVerificados = [];
+      for (const comp of comprovantes) {
+        const pid = sanitizarIdSeguro(comp?.pedidoId || comp?.id);
+        const pinInformado = String(comp?.codigoEntregaPin || comp?.pin || '').trim();
+        if (!pid || pinInformado.length < 4) continue;
+        const doc = await lerDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          `pedidos_delivery/${encodeURIComponent(pid)}`
+        ).catch(() => null);
+        if (!doc || String(doc.lojaId || '') !== lojaId) continue;
+        if (!compararTempoConstante(pinInformado, String(doc.codigoEntregaPin || '').trim())) continue;
+        docsVerificados.push(doc);
+      }
+
+      const emAndamento = docsVerificados.find(
+        (d) => d.status === 'em_separacao' || d.status === 'pronto' || d.status === 'saiu_para_entrega'
+      );
+      if (emAndamento) {
+        return res.status(409).json({
+          configurado: true,
+          sucesso: false,
+          possuiPedidoEmAndamento: true,
+          erro: 'Você possui um pedido em preparo ou em rota de entrega no momento. Aguarde a entrega (ou solicite o cancelamento à loja) antes de anonimizar seus dados de entrega.',
+        });
+      }
+
+      let anonimizados = 0;
+      const agora = new Date();
+      for (const doc of docsVerificados) {
+        const docPath = `pedidos_delivery/${encodeURIComponent(doc.id)}`;
+        const patchAnonimizacao = {
+          ...(doc.status === 'pendente'
+            ? {
+                status: 'cancelado',
+                motivoCancelamento: 'Cancelado pelo cliente (exclusão de dados LGPD)',
+                dataFinalizacao: agora.toISOString().slice(0, 10),
+                horaFinalizacao: agora.toTimeString().slice(0, 5),
+              }
+            : {}),
+          cliente: {
+            nome: 'Cliente (Dados Excluídos LGPD)',
+            telefone: '',
+            maior18AnosConfirmado: true,
+          },
+          enderecoEntrega: {
+            logradouro: 'Dados excluídos pelo titular (LGPD)',
+            numero: 'S/N',
+            complemento: '',
+            bairro: '-',
+            cidade: '-',
+            referencia: '',
+          },
+          observacao: '',
+        };
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, patchAnonimizacao);
+        anonimizados += 1;
+      }
+
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        anonimizados,
+      });
+    }
+
+    return res.status(400).json({ configurado: true, sucesso: false, erro: `Ação desconhecida: ${acao}` });
+  } catch (err) {
+    console.error('[api/cliente-delivery] Erro:', err);
+    return res.status(500).json({
+      configurado: true,
+      sucesso: false,
+      erro: err?.message || 'Erro interno no serviço de delivery do cliente.',
+    });
+  }
+}

@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/p/:loja/:pedido",
+      "destination": "/index.html"
+    },
+    {
       "source": "/p/:pedido",
       "destination": "/index.html"
     }

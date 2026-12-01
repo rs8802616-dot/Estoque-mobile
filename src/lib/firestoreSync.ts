@@ -1231,7 +1231,12 @@ export async function buscarPedidoDeliveryPorTokenFirestore(
     const snap = await getDocs(q);
     if (snap.empty) return null;
     const ped = snap.docs[0].data() as PedidoDelivery;
-    if (String(ped.numeroPedido) !== String(numeroPedido).trim()) return null;
+    const pedNumStr = String(ped.numeroPedido ?? '').trim();
+    const alvoStr = String(numeroPedido).trim();
+    const igual =
+      pedNumStr === alvoStr ||
+      (/^\d+$/.test(pedNumStr) && /^\d+$/.test(alvoStr) && Number(pedNumStr) === Number(alvoStr));
+    if (!igual) return null;
     return ped;
   } catch {
     return null;
