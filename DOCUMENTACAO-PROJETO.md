@@ -165,6 +165,11 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 221 - Paleta Oficial do Gestor de Pedidos Anota AI no Painel Lateral Delivery]
+- **Identidade Visual Anota AI (`src/components/CaixaDeliveryPanel.tsx`):**
+  - Aplicado o esquema de cores do Gestor de Pedidos **Anota AI**: cabeçalho em azul vibrante `#009aff` -> `#0082e6` com textos e botões contrastantes, sub-barra em `#f0f7ff`, abas nas cores das etapas (`#009aff` Ativos, `#f05a4f` Novos, `#f59e0b` Preparo, `#2ecc71` A Caminho) e fundo luminoso de coluna (`#e6f4ff` em Ativos e tons suaves correspondentes por etapa), substituindo o cinza apagado `#dce3ed`.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v221` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 220 - Blindagem de Baixa por Lote, Precisão de Fiado e Campos Opcionais no Delivery]
 - **Baixa de Estoque por Lote e Precisão no Fiado (`src/App.tsx`):**
   - Validação acumulada por lote (`reservadoPorLote` + `mesmaChaveLote` normalizando `codigo`, `validade` e `lote`) no fechamento do carrinho, impedindo venda acima do saldo quando o mesmo lote se repete, preservando itens ilimitados/internos e arredondando `novaQtd` em 3 casas decimais (`.toFixed(3)`) para produtos de balança sem abater lote errado.

@@ -474,22 +474,33 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
     return `${y}-${m}-${d}`;
   }, []);
 
+  const bgColunaAnotaAi =
+    deliveryFilter === 'novo'
+      ? 'bg-[#fdeee9]'
+      : deliveryFilter === 'em_preparo'
+      ? 'bg-[#fff5e0]'
+      : deliveryFilter === 'a_caminho'
+      ? 'bg-[#e6f7ef]'
+      : deliveryFilter === 'cancelados'
+      ? 'bg-[#edf2f7]'
+      : 'bg-[#e6f4ff]';
+
   return (
-    <div className="bg-[#dce3ed] border border-[#cbd5e1] rounded-[14px] shadow-[0_4px_16px_rgba(15,23,42,0.07)] flex-1 flex flex-col text-slate-900 w-full min-w-0 lg:h-full lg:max-h-full overflow-hidden overscroll-contain">
-      {/* 1. Cabeçalho do Painel de Delivery */}
-      <div className="px-3 py-2.5 bg-[#e8eef5] border-b border-[#cbd5e1] flex items-center justify-between gap-2 shrink-0">
+    <div className="bg-[#e6f4ff] border border-[#b8dcff] rounded-[14px] shadow-[0_4px_16px_rgba(0,154,255,0.09)] flex-1 flex flex-col text-slate-900 w-full min-w-0 lg:h-full lg:max-h-full overflow-hidden overscroll-contain">
+      {/* 1. Cabeçalho estilo Anota AI (#009aff) */}
+      <div className="px-3 py-2.5 bg-gradient-to-r from-[#009aff] to-[#0082e6] border-b border-[#0077d4] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="w-7 h-7 rounded-lg bg-[#0284c7] text-white shadow-2xs flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-white/20 text-white border border-white/30 flex items-center justify-center shrink-0">
             <Bike className="w-4 h-4" />
           </div>
-          <span className="text-[0.9rem] font-extrabold text-[#0f172a] tracking-tight truncate">
+          <span className="text-[0.92rem] font-extrabold text-white tracking-tight truncate">
             Delivery
           </span>
           <span
             className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold shrink-0 ${
               countAtivosDelivery > 0
-                ? 'bg-[#dcfce7] text-[#166534] border border-[#86efac]'
-                : 'bg-[#cbd5e1]/80 text-[#334155]'
+                ? 'bg-[#2ecc71] text-white border border-white/40 shadow-2xs'
+                : 'bg-white/20 text-white border border-white/25'
             }`}
           >
             {countAtivosDelivery} {countAtivosDelivery === 1 ? 'ativo' : 'ativos'}
@@ -501,10 +512,10 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           <button
             type="button"
             onClick={() => tocarAlertaNovoPedidoDelivery()}
-            className="px-2.5 py-1.5 rounded-lg border border-[#cbd5e1] bg-white hover:bg-slate-50 text-[#334155] text-xs font-semibold shadow-2xs transition flex items-center gap-1 cursor-pointer active:scale-95"
+            className="px-2.5 py-1.5 rounded-lg border border-white/35 bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition flex items-center gap-1 cursor-pointer active:scale-95"
             title="Testar o toque sonoro e falado de Novo Pedido (Delivery!)"
           >
-            <Bell className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+            <Bell className="w-3.5 h-3.5 text-[#ffe066] shrink-0" />
             <span className="hidden sm:inline">Testar Toque</span>
           </button>
 
@@ -512,28 +523,28 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           <button
             type="button"
             onClick={handleCopyDeliveryLink}
-            className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold shadow-2xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-extrabold shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 ${
               copiedDeliveryLink
-                ? 'border-emerald-600 bg-emerald-600 text-white'
-                : 'border-[#0284c7] bg-[#0284c7] hover:bg-[#0369a1] text-white'
+                ? 'border-[#2ecc71] bg-[#2ecc71] text-white'
+                : 'border-white bg-white hover:bg-[#f0f8ff] text-[#0082e6]'
             }`}
             title="Copiar link do cardápio digital para o cliente"
           >
             {copiedDeliveryLink ? (
               <Check className="w-3.5 h-3.5 text-white shrink-0" />
             ) : (
-              <Share2 className="w-3.5 h-3.5 text-white shrink-0" />
+              <Share2 className="w-3.5 h-3.5 text-[#0082e6] shrink-0" />
             )}
             <span>{copiedDeliveryLink ? 'Copiado!' : 'Cardápio'}</span>
           </button>
         </div>
       </div>
 
-      {/* 2. Barra de Busca e Filtros de Status */}
-      <div className="px-2.5 py-2 bg-[#eff3f8] border-b border-[#cbd5e1] space-y-2 shrink-0">
+      {/* 2. Barra de Busca e Etapas estilo Gestor de Pedidos Anota AI */}
+      <div className="px-2.5 py-2 bg-[#f0f7ff] border-b border-[#c5e0ff] space-y-2 shrink-0">
         {/* Busca Rápida */}
         <div className="relative w-full">
-          <div className="absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-slate-400">
+          <div className="absolute left-2.5 top-1/2 -translate-y-1/2 flex items-center pointer-events-none text-[#5b86b5]">
             <Search className="w-3.5 h-3.5" />
           </div>
           <input
@@ -552,44 +563,44 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
             value={deliverySearch}
             onChange={(e) => setDeliverySearch(e.target.value)}
             placeholder="Buscar cliente, rua, fone ou #pedido..."
-            className="w-full pl-8 pr-7 py-1.5 bg-white border border-[#cbd5e1] rounded-lg text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-[#0284c7] focus:ring-2 focus:ring-[#0284c7]/15 shadow-2xs transition"
+            className="w-full pl-8 pr-7 py-1.5 bg-white border border-[#bcdbff] rounded-lg text-xs text-[#0b1d3a] placeholder:text-[#7a9cc2] focus:outline-none focus:border-[#009aff] focus:ring-2 focus:ring-[#009aff]/20 shadow-2xs transition"
           />
           {deliverySearch && (
             <button
               type="button"
               onClick={() => setDeliverySearch('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs cursor-pointer p-0.5"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#5b86b5] hover:text-[#0b1d3a] text-xs cursor-pointer p-0.5"
             >
               ✕
             </button>
           )}
         </div>
 
-        {/* Abas de Status em linha limpa */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-semibold">
-          {/* Ativos */}
+        {/* Etapas / Abas nas cores clássicas do Anota AI */}
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold">
+          {/* Ativos — Azul Anota AI */}
           <button
             type="button"
             onClick={() => setDeliveryFilter('ativos')}
-            className={`px-2 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
+            className={`px-2.5 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
               deliveryFilter === 'ativos'
-                ? 'bg-[#0284c7] border-[#0284c7] text-white shadow-2xs'
-                : 'bg-white border-[#cbd5e1] text-[#334155] hover:bg-slate-50'
+                ? 'bg-[#009aff] border-[#0088e6] text-white shadow-xs'
+                : 'bg-white border-[#c5e0ff] text-[#1e3a5f] hover:bg-[#e6f4ff]'
             }`}
           >
             Ativos ({countAtivosDelivery})
           </button>
 
-          {/* Novos */}
+          {/* Novos — Coral/Vermelho Em Análise */}
           <button
             type="button"
             onClick={() => setDeliveryFilter('novo')}
-            className={`px-2 py-1 rounded-md border transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
+            className={`px-2.5 py-1 rounded-md border transition flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
               deliveryFilter === 'novo'
-                ? 'bg-red-600 border-red-600 text-white shadow-2xs'
+                ? 'bg-[#f05a4f] border-[#e0483d] text-white shadow-xs'
                 : countNovosDelivery > 0
-                ? 'bg-red-50 border-red-300 text-red-700 hover:bg-red-100/70'
-                : 'bg-white border-[#cbd5e1] text-[#334155] hover:bg-slate-50'
+                ? 'bg-[#fff0ed] border-[#ffb8b0] text-[#d63b2f] hover:bg-[#ffe3de]'
+                : 'bg-white border-[#c5e0ff] text-[#1e3a5f] hover:bg-[#fff0ed]'
             }`}
           >
             <span
@@ -597,34 +608,34 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                 deliveryFilter === 'novo'
                   ? 'bg-white'
                   : countNovosDelivery > 0
-                  ? 'bg-red-500 animate-pulse'
-                  : 'bg-slate-400'
+                  ? 'bg-[#f05a4f] animate-pulse'
+                  : 'bg-[#f05a4f]/70'
               }`}
             />
             <span>Novos ({countNovosDelivery})</span>
           </button>
 
-          {/* Preparo */}
+          {/* Preparo — Amarelo/Laranja Em Produção */}
           <button
             type="button"
             onClick={() => setDeliveryFilter('em_preparo')}
-            className={`px-2 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
+            className={`px-2.5 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
               deliveryFilter === 'em_preparo'
-                ? 'bg-amber-500 border-amber-500 text-white shadow-2xs'
-                : 'bg-white border-[#cbd5e1] text-[#334155] hover:bg-slate-50'
+                ? 'bg-[#f59e0b] border-[#d97706] text-white shadow-xs'
+                : 'bg-white border-[#c5e0ff] text-[#1e3a5f] hover:bg-[#fff7e6]'
             }`}
           >
             Preparo{countPreparoDelivery > 0 ? ` (${countPreparoDelivery})` : ''}
           </button>
 
-          {/* A Caminho */}
+          {/* A Caminho — Verde Pronto p/ Entrega */}
           <button
             type="button"
             onClick={() => setDeliveryFilter('a_caminho')}
-            className={`px-2 py-1 rounded-md border transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
+            className={`px-2.5 py-1 rounded-md border transition cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap ${
               deliveryFilter === 'a_caminho'
-                ? 'bg-[#0284c7] border-[#0284c7] text-white shadow-2xs'
-                : 'bg-white border-[#cbd5e1] text-[#334155] hover:bg-slate-50'
+                ? 'bg-[#2ecc71] border-[#25b360] text-white shadow-xs'
+                : 'bg-white border-[#c5e0ff] text-[#1e3a5f] hover:bg-[#e8faef]'
             }`}
           >
             <Bike className="w-3 h-3 shrink-0" />
@@ -636,10 +647,10 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
             <button
               type="button"
               onClick={() => setDeliveryFilter('cancelados')}
-              className={`px-2 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
+              className={`px-2.5 py-1 rounded-md border transition cursor-pointer shrink-0 whitespace-nowrap ${
                 deliveryFilter === 'cancelados'
-                  ? 'bg-slate-700 border-slate-700 text-white shadow-2xs'
-                  : 'bg-white border-[#cbd5e1] text-[#475569] hover:bg-slate-50'
+                  ? 'bg-[#5a6c82] border-[#4a5a6e] text-white shadow-xs'
+                  : 'bg-white border-[#c5e0ff] text-[#5a6c82] hover:bg-slate-50'
               }`}
             >
               Cancelados ({countCanceladosDelivery})
@@ -648,17 +659,19 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
         </div>
       </div>
 
-      {/* 3. Lista de Cards de Pedidos (Fundo slate-azulado #dce3ed confortável sem excesso de branco) */}
-      <div className="bg-[#dce3ed] p-2.5 flex-1 min-h-0 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain flex flex-col gap-2.5">
+      {/* 3. Lista de Cards de Pedidos (Fundo na paleta Anota AI conforme a coluna selecionada) */}
+      <div
+        className={`${bgColunaAnotaAi} p-2.5 flex-1 min-h-0 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain flex flex-col gap-2.5 transition-colors duration-150`}
+      >
         {filteredOrders.length === 0 ? (
-          <div className="m-auto text-center px-5 py-7 max-w-[280px] rounded-xl bg-[#e8eef5]/90 border border-[#cbd5e1]">
-            <div className="w-11 h-11 mx-auto mb-2.5 rounded-xl bg-[#dbeafe] border border-[#bfdbfe] flex items-center justify-center text-[#0284c7]">
+          <div className="m-auto text-center px-5 py-7 max-w-[280px] rounded-2xl bg-white/95 border border-[#c5e0ff] shadow-[0_2px_10px_rgba(0,154,255,0.08)]">
+            <div className="w-11 h-11 mx-auto mb-2.5 rounded-xl bg-[#e6f4ff] border border-[#b8dcff] flex items-center justify-center text-[#009aff]">
               <Bike className="w-5 h-5" />
             </div>
-            <p className="text-[13px] font-bold text-[#1e293b] mb-1">
+            <p className="text-[13px] font-extrabold text-[#0b1d3a] mb-1">
               Nenhum pedido encontrado nesta aba
             </p>
-            <p className="text-xs text-[#475569] leading-relaxed">
+            <p className="text-xs text-[#4a6585] leading-relaxed">
               Novos pedidos feitos no cardápio do cliente tocarão alerta e aparecerão aqui em tempo real.
             </p>
           </div>
