@@ -530,7 +530,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'numeroPedido', 'lojaId', 'data', 'hora', 'timestamp', 'cliente',
           'enderecoEntrega', 'itens', 'subtotal', 'taxaEntrega', 'valorTotal',
-          'formaPagamento', 'trocoPara', 'status', 'tipo_pedido', 'mesaNumero',
+          'formaPagamento', 'pagamentoConfirmado', 'trocoPara', 'status', 'tipo_pedido', 'mesaNumero',
           'atendenteNome', 'observacao', 'codigoEntregaPin', 'pinTamanho',
           'tentativasPinEntrega', 'pinBloqueado', 'motivoCancelamento',
           'dataFinalizacao', 'horaFinalizacao', 'entregadorNome', 'motoboyToken',
@@ -567,6 +567,7 @@ service cloud.firestore {
         && isOptionalNonNegNumber(data, 'subtotal')
         && isOptionalNonNegNumber(data, 'taxaEntrega')
         && isOptionalString(data, 'formaPagamento', 50)
+        && isOptionalBool(data, 'pagamentoConfirmado')
         && isOptionalNonNegNumber(data, 'trocoPara')
         && (!('status' in data) || data.status == null || data.status in ['pendente', 'em_separacao', 'pronto', 'saiu_para_entrega', 'entregue', 'cancelado'])
         && isOptionalString(data, 'tipo_pedido', 32)

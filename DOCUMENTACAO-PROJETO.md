@@ -165,6 +165,13 @@ O **Estoque Mobile Multi-Supermercado** é uma aplicação web progressiva (PWA/
 
 ## 5. Histórico de Alterações (Changelog)
 
+### [2026-11-30 - Versão 222 - Indicação Clara de PIX Já Pago vs. Cobrar na Entrega para o Motoboy]
+- **Controle de PIX Confirmado e Exibição na Tela do Entregador (`src/types.ts`, `firestore.rules`, `api/motoboy.js`, `src/lib/authClient.ts`, `src/components/CaixaDeliveryPanel.tsx`, `src/components/GestaoDeliveryModal.tsx`, `src/components/MotoboyDeliveryView.tsx`):**
+  - Adicionado campo `pagamentoConfirmado?: boolean` em `PedidoDelivery` (validado em `firestore.rules` e sincronizado no servidor via ação `atualizar_pagamento_pedido` e `registrar_token_motoboy` em `/api/motoboy`).
+  - Lojista pode marcar com 1 clique no card do pedido (`⏳ Marcar PIX Pago` ↔ `✓ PIX JÁ PAGO`) ou no seletor dentro do modal **Link do Motoboy** (`Já Pago (Não cobrar)` vs `💰 Cobrar na Entrega`), atualizando inclusive links já enviados e a mensagem de WhatsApp.
+  - Em `MotoboyDeliveryView.tsx`, pedidos PIX confirmados exibem card verde de destaque **`PIX JÁ PAGO PELO CLIENTE — NÃO COBRAR / 🚫 Não cobrar`**, e pedidos não pagos exibem alerta claro **`PIX PENDENTE — COBRAR NA ENTREGA / 💰 Cobrar cliente`**, eliminando enganos na entrega.
+- **PWA Cache:** Atualizado para `estoque-mobile-pwa-v222` em `public/sw.js` e `src/main.tsx`.
+
 ### [2026-11-30 - Versão 221 - Paleta Oficial do Gestor de Pedidos Anota AI no Painel Lateral Delivery]
 - **Identidade Visual Anota AI (`src/components/CaixaDeliveryPanel.tsx`):**
   - Aplicado o esquema de cores do Gestor de Pedidos **Anota AI**: cabeçalho em azul vibrante `#009aff` -> `#0082e6` com textos e botões contrastantes, sub-barra em `#f0f7ff`, abas nas cores das etapas (`#009aff` Ativos, `#f05a4f` Novos, `#f59e0b` Preparo, `#2ecc71` A Caminho) e fundo luminoso de coluna (`#e6f4ff` em Ativos e tons suaves correspondentes por etapa), substituindo o cinza apagado `#dce3ed`.

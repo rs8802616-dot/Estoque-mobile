@@ -448,35 +448,81 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
           </div>
         </div>
 
-        {/* CARD 3: COBRANÇA COMPACTA */}
-        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-2xs shrink-0 flex items-center justify-between gap-2">
-          <div className="min-w-0 leading-tight">
-            <span className="text-[10px] font-black text-emerald-700 tracking-wider uppercase flex items-center gap-1">
-              <DollarSign className="w-3.5 h-3.5" />
-              <span>COBRANÇA</span>
-            </span>
-            <div className="flex items-baseline gap-2 mt-0.5">
-              <span className="text-xl font-black text-emerald-600 font-mono tracking-tight">
-                {formatCurrency(pedido.valorTotal)}
+        {/* CARD 3: COBRANÇA COMPACTA (DESTACA CLARAMENTE SE PIX JÁ FOI PAGO OU SE DEVE COBRAR) */}
+        {pedido.formaPagamento === 'pix' && pedido.pagamentoConfirmado ? (
+          <div className="bg-emerald-50 rounded-xl border-2 border-emerald-500 px-3 py-2 shadow-2xs shrink-0 flex items-center justify-between gap-2">
+            <div className="min-w-0 leading-tight">
+              <span className="text-[10px] font-black text-emerald-800 tracking-wider uppercase flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>PIX JÁ PAGO PELO CLIENTE</span>
               </span>
-              {pedido.trocoPara && pedido.formaPagamento === 'dinheiro' && (
-                <span className="text-[10px] text-amber-700 font-bold">
-                  Troco p/ {formatCurrency(pedido.trocoPara)}
+              <div className="flex items-baseline gap-1.5 mt-0.5 flex-wrap">
+                <span className="text-base font-black text-emerald-800 tracking-tight">
+                  NÃO COBRAR
                 </span>
-              )}
+                <span className="text-[11px] font-mono font-bold text-emerald-700">
+                  ({formatCurrency(pedido.valorTotal)} pago)
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <span className="bg-emerald-600 text-white text-[10px] font-black px-2 py-0.5 rounded-md uppercase flex items-center gap-1">
+                <Check className="w-3 h-3 stroke-[3]" />
+                <span>JÁ PAGO</span>
+              </span>
+              <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded-md uppercase">
+                🚫 Não cobrar
+              </span>
             </div>
           </div>
+        ) : (
+          <div
+            className={`rounded-xl px-3 py-2 shadow-2xs shrink-0 flex items-center justify-between gap-2 ${
+              pedido.formaPagamento === 'pix'
+                ? 'bg-amber-50/90 border-2 border-amber-400'
+                : 'bg-white border border-slate-200'
+            }`}
+          >
+            <div className="min-w-0 leading-tight">
+              <span
+                className={`text-[10px] font-black tracking-wider uppercase flex items-center gap-1 ${
+                  pedido.formaPagamento === 'pix' ? 'text-amber-800' : 'text-emerald-700'
+                }`}
+              >
+                <DollarSign className="w-3.5 h-3.5" />
+                <span>
+                  {pedido.formaPagamento === 'pix'
+                    ? 'PIX PENDENTE — COBRAR NA ENTREGA'
+                    : 'COBRAR NA ENTREGA'}
+                </span>
+              </span>
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span
+                  className={`text-xl font-black font-mono tracking-tight ${
+                    pedido.formaPagamento === 'pix' ? 'text-amber-900' : 'text-emerald-600'
+                  }`}
+                >
+                  {formatCurrency(pedido.valorTotal)}
+                </span>
+                {pedido.trocoPara && pedido.formaPagamento === 'dinheiro' && (
+                  <span className="text-[10px] text-amber-700 font-bold">
+                    Troco p/ {formatCurrency(pedido.trocoPara)}
+                  </span>
+                )}
+              </div>
+            </div>
 
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <span className="bg-slate-100 text-slate-800 text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-200 uppercase">
-              ◆ {(pedido.formaPagamento || 'não informado').toUpperCase()}
-            </span>
-            <span className="bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-md flex items-center gap-1">
-              <Check className="w-3 h-3 stroke-[3]" />
-              <span>A receber</span>
-            </span>
+            <div className="flex flex-col items-end gap-1 shrink-0">
+              <span className="bg-slate-100 text-slate-800 text-[10px] font-black px-2 py-0.5 rounded-md border border-slate-200 uppercase">
+                ◆ {(pedido.formaPagamento || 'não informado').toUpperCase()}
+              </span>
+              <span className="bg-amber-500 text-white text-[10px] font-black px-2 py-0.5 rounded-md flex items-center gap-1 uppercase">
+                <span>💰 Cobrar cliente</span>
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* CARD 4: ITENS DO PEDIDO (COMPACTO COM EXPANSÃO OPCIONAL) */}
         <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 space-y-1.5 shadow-2xs shrink-0">

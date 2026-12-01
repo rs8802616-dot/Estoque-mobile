@@ -642,6 +642,7 @@ export interface PedidoDelivery {
   taxaEntrega: number;
   valorTotal: number;
   formaPagamento: 'pix' | 'cartao_credito' | 'cartao_debito' | 'dinheiro';
+  pagamentoConfirmado?: boolean; // true quando o lojista confirma que o PIX já foi pago (motoboy não deve cobrar)
   trocoPara?: number;
   status: StatusPedidoDelivery;
   tipo_pedido?: 'delivery' | 'retirada' | 'mesa';

@@ -326,10 +326,16 @@ export default async function handler(req, res) {
         if (!autorizadoSessao && !autorizadoPorPin) {
           return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para alterar este pedido.' });
         }
-        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
+        const patchToken = {
           motoboyToken,
           motoboyTokenExpiraEm,
-        });
+          ...(typeof pedidoCompleto?.pagamentoConfirmado === 'boolean'
+            ? { pagamentoConfirmado: pedidoCompleto.pagamentoConfirmado }
+            : typeof body.pagamentoConfirmado === 'boolean'
+            ? { pagamentoConfirmado: body.pagamentoConfirmado }
+            : {}),
+        };
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, patchToken);
       } else if (pedidoCompleto) {
         const lojaPedido = String(pedidoCompleto.lojaId || sessao?.lojaId || '').trim();
         if (!lojaPedido) {
@@ -359,6 +365,69 @@ export default async function handler(req, res) {
       }
 
       return res.status(200).json({ configurado: true, sucesso: true });
+    }
+
+    if (acao === 'atualizar_pagamento_pedido') {
+      const sessao =
+        verificarCookieUsuarioAuth(req) || (await verificarFirebaseIdTokenBearer(req));
+      const pedidoId = String(body.pedidoId || '')
+        .trim()
+        .replace(/[\/\\]/g, '_')
+        .replace(/[\s\t\n#?\[\]]/g, '_');
+      const pagamentoConfirmado = Boolean(body.pagamentoConfirmado);
+      const pedidoCompleto =
+        body.pedidoCompleto && typeof body.pedidoCompleto === 'object' ? body.pedidoCompleto : null;
+      const pinProva = String(body.codigoEntregaPin || pedidoCompleto?.codigoEntregaPin || '').trim();
+
+      if (!pedidoId) {
+        return res.status(400).json({ configurado: true, sucesso: false, erro: 'pedidoId obrigatório.' });
+      }
+
+      const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
+      const existente = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+      if (existente) {
+        const autorizadoSessao = Boolean(
+          sessao?.is_master || (sessao?.lojaId && String(existente.lojaId || '') === String(sessao.lojaId))
+        );
+        const pinExistente = String(existente.codigoEntregaPin || '').trim();
+        const autorizadoPorPin = Boolean(
+          pinProva && pinExistente && compararTempoConstante(pinProva, pinExistente)
+        );
+        if (!autorizadoSessao && !autorizadoPorPin) {
+          return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para alterar pagamento deste pedido.' });
+        }
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, { pagamentoConfirmado });
+      } else if (pedidoCompleto) {
+        const lojaPedido = String(pedidoCompleto.lojaId || sessao?.lojaId || '').trim();
+        if (!lojaPedido) {
+          return res.status(400).json({ configurado: true, sucesso: false, erro: 'lojaId ausente no pedido.' });
+        }
+        const autorizadoSessao = Boolean(
+          sessao?.is_master || (sessao?.lojaId && lojaPedido === String(sessao.lojaId))
+        );
+        if (!autorizadoSessao) {
+          if (pinProva.length < 4) {
+            return res.status(401).json({ configurado: true, sucesso: false, erro: 'Sessão ou PIN do pedido obrigatório.' });
+          }
+          const lojaDoc = await lerDocFirestoreAdmin(
+            projectId,
+            accessToken,
+            `supermercados/${encodeURIComponent(lojaPedido)}`
+          ).catch(() => null);
+          if (!lojaDoc) {
+            return res.status(403).json({ configurado: true, sucesso: false, erro: 'Loja não localizada.' });
+          }
+        }
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
+          ...pedidoCompleto,
+          lojaId: lojaPedido,
+          pagamentoConfirmado,
+        });
+      } else {
+        return res.status(404).json({ configurado: true, sucesso: false, erro: 'Pedido não encontrado.' });
+      }
+
+      return res.status(200).json({ configurado: true, sucesso: true, pagamentoConfirmado });
     }
 
     if (acao === 'buscar_pedido') {

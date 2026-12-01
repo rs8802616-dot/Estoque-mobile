@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
-import { registrarTokenMotoboyServidor } from '../lib/authClient';
+import { atualizarPagamentoPedidoServidor, registrarTokenMotoboyServidor } from '../lib/authClient';
 import {
   PedidoDelivery,
   ConfiguracaoDelivery,
@@ -501,20 +501,44 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     setTimeout(() => setCopiouLinkMotoboy(false), 2500);
   };
 
+  const handleDefinirPagamentoPix = async (pedido: PedidoDelivery, pago: boolean) => {
+    const atualizado: PedidoDelivery = {
+      ...pedido,
+      pagamentoConfirmado: pago,
+    };
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? atualizado : prev));
+    onAtualizarPedido?.(atualizado);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`motoboy_pedido_${atualizado.numeroPedido}`, JSON.stringify(atualizado));
+      } catch {}
+    }
+    try {
+      await salvarPedidoDeliveryFirestore(atualizado);
+    } catch {}
+    void atualizarPagamentoPedidoServidor(atualizado, pago);
+  };
+
   const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
     const link = construirLinkMotoboyCompleto(pedido, token);
     const end = pedido.enderecoEntrega;
     const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' - ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
+    const linhaCobranca =
+      pedido.formaPagamento === 'pix' && pedido.pagamentoConfirmado
+        ? `✅ *PAGAMENTO:* JÁ PAGO NO PIX — *NÃO COBRAR O CLIENTE* (${formatCurrency(pedido.valorTotal)})\n`
+        : `💰 *Total a Cobrar na Entrega:* ${formatCurrency(pedido.valorTotal)}\n` +
+          `💳 *Forma de Pgto:* ${(pedido.formaPagamento || '').toUpperCase()}${
+            pedido.formaPagamento === 'pix' ? ' (PENDENTE — COBRAR)' : ''
+          }\n` +
+          (pedido.trocoPara ? `💵 *Troco para:* ${formatCurrency(pedido.trocoPara)}\n` : '');
     const texto =
       `🛵 *ENTREGA DE PEDIDO #${pedido.numeroPedido}*\n\n` +
       `👤 *Cliente:* ${pedido.cliente?.nome || 'Cliente'}\n` +
       `📱 *WhatsApp:* ${pedido.cliente?.telefone || '-'}\n` +
       `📍 *Endereço:* ${enderecoCompleto}\n` +
       (end?.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
-      `💰 *Total a Cobrar:* ${formatCurrency(pedido.valorTotal)}\n` +
-      `💳 *Forma de Pgto:* ${(pedido.formaPagamento || '').toUpperCase()}\n` +
-      (pedido.trocoPara ? `💵 *Troco para:* ${formatCurrency(pedido.trocoPara)}\n` : '') +
+      linhaCobranca +
       `\n📲 *ABRA O LINK DE ENTREGA COM GPS E DADOS COMPLETOS:*\n${link}`;
 
     const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
@@ -700,6 +724,34 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                   </span>
                 ) : null}
               </span>
+
+              {order.formaPagamento === 'pix' && !isCancelado && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleDefinirPagamentoPix(order, !Boolean(order.pagamentoConfirmado))
+                  }
+                  className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-bold text-[9px] border transition cursor-pointer active:scale-95 ${
+                    order.pagamentoConfirmado
+                      ? 'bg-emerald-600 text-white border-emerald-700 hover:bg-emerald-700'
+                      : 'bg-amber-50 text-amber-800 border-amber-300 hover:bg-emerald-50 hover:text-emerald-800 hover:border-emerald-300'
+                  }`}
+                  title={
+                    order.pagamentoConfirmado
+                      ? 'PIX já confirmado! O motoboy verá "NÃO COBRAR". Clique para desmarcar se necessário.'
+                      : 'Clique se o cliente já pagou no PIX para avisar o motoboy que JÁ ESTÁ PAGO'
+                  }
+                >
+                  {order.pagamentoConfirmado ? (
+                    <>
+                      <Check className="w-2.5 h-2.5 stroke-[3] shrink-0" />
+                      <span>PIX JÁ PAGO</span>
+                    </>
+                  ) : (
+                    <span>⏳ Marcar PIX Pago</span>
+                  )}
+                </button>
+              )}
 
               {Number(order.taxaEntrega) > 0 && (
                 <span className="inline-flex items-center px-1.5 py-0.2 rounded bg-slate-100 text-slate-600 font-medium border border-slate-200">
@@ -2702,6 +2754,40 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                   </li>
                 </ul>
               </div>
+
+              {/* Seletor claro para pedidos PIX: Já Pago vs Cobrar na Entrega */}
+              {pedidoLinkMotoboy.formaPagamento === 'pix' && (
+                <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+                  <span className="text-[11px] font-extrabold text-slate-800 block">
+                    ⚡ O cliente já realizou o pagamento via PIX?
+                  </span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleDefinirPagamentoPix(pedidoLinkMotoboy, true)}
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+                        pedidoLinkMotoboy.pagamentoConfirmado
+                          ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'
+                      }`}
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
+                      <span>Já Pago (Não cobrar)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDefinirPagamentoPix(pedidoLinkMotoboy, false)}
+                      className={`py-2 px-2.5 rounded-xl text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+                        !pedidoLinkMotoboy.pagamentoConfirmado
+                          ? 'bg-amber-500 border-amber-600 text-white shadow-xs'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'
+                      }`}
+                    >
+                      <span>💰 Cobrar na Entrega</span>
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Campo do Link com Botão Copiar */}
               <div className="space-y-1.5">

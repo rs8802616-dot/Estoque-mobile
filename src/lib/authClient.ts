@@ -583,6 +583,40 @@ export async function registrarTokenMotoboyServidor(
   }
 }
 
+export async function atualizarPagamentoPedidoServidor(
+  pedido: PedidoDelivery,
+  pagamentoConfirmado: boolean
+): Promise<{ ok: boolean; erro?: string }> {
+  if (typeof window === 'undefined' || !pedido?.id) {
+    return { ok: false, erro: 'Pedido inválido.' };
+  }
+  try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+    const resp = await fetch('/api/motoboy', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        acao: 'atualizar_pagamento_pedido',
+        pedidoId: pedido.id,
+        pagamentoConfirmado,
+        codigoEntregaPin: pedido.codigoEntregaPin || '',
+        pedidoCompleto: { ...pedido, pagamentoConfirmado },
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return {
+      ok: Boolean(resp.ok && data?.sucesso),
+      erro: data?.erro,
+    };
+  } catch (err: any) {
+    return { ok: false, erro: err?.message || 'Falha de rede ao atualizar pagamento.' };
+  }
+}
+
 export async function buscarPedidoMotoboyServidor(
   numeroPedido: string,
   motoboyToken: string,
