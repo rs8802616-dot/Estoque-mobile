@@ -8,7 +8,6 @@ import {
   ItemEstoque,
   Supermercado,
   TaxaBairro,
-  EntregadorDelivery,
   obterLinksExclusivosLoja,
 } from '../types';
 import { PixIcon } from './PixIcon';
@@ -60,7 +59,6 @@ import {
   Ban,
   MessageSquareText,
   Plus,
-  Navigation,
 } from 'lucide-react';
 
 interface GestaoDeliveryModalProps {
@@ -277,10 +275,6 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   }));
   const [novaRotaNome, setNovaRotaNome] = useState('');
   const [novaRotaTaxa, setNovaRotaTaxa] = useState('');
-  const [novaRotaTempo, setNovaRotaTempo] = useState('');
-  const [novoEntregadorNome, setNovoEntregadorNome] = useState('');
-  const [novoEntregadorWhatsApp, setNovoEntregadorWhatsApp] = useState('');
-  const [novoEntregadorVeiculo, setNovoEntregadorVeiculo] = useState('');
 
   // Monitora se o toque do sino está tocando no momento (permite silenciar com 1 clique)
   const [alertaSinoTocando, setAlertaSinoTocando] = useState(false);
@@ -2694,300 +2688,189 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     </div>
                   </div>
 
-                  {/* ROTAS DE ENTREGA, PONTO DE PARTIDA E ENTREGADORES */}
+                  {/* REGIÕES DE ENTREGA (NOME DA REGIÃO + TAXA) */}
                   <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
                     <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between gap-2">
                       <div>
                         <h4 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
-                          <Navigation className="w-4 h-4 text-sky-600" />
-                          <span>Rotas para Entregadores, Bairros &amp; Origem</span>
+                          <MapPin className="w-4 h-4 text-sky-600 shrink-0" />
+                          <span>Regiões de Entrega</span>
                         </h4>
                         <p className="text-xs text-slate-500">
-                          Cadastre o endereço base de saída, rotas por bairro/região e motoboys
+                          Cadastre o nome da região e a taxa de entrega cobrada no cardápio
                         </p>
                       </div>
-                      <span className="text-[11px] bg-sky-100 text-sky-800 font-bold px-2.5 py-0.5 rounded-full shrink-0">
-                        {(formConfig.taxasBairro || []).length} rota(s)
+                      <span className="text-[11px] bg-sky-50 text-sky-700 border border-sky-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">
+                        {(formConfig.taxasBairro || []).length}{' '}
+                        {(formConfig.taxasBairro || []).length === 1 ? 'região' : 'regiões'}
                       </span>
                     </div>
 
-                    {/* 1. Ponto de Partida das Rotas (Endereço da Loja) */}
-                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
-                      <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
-                        <MapPin className="w-3.5 h-3.5 text-sky-600" />
-                        <span>Ponto de Saída do Entregador (Endereço da Loja):</span>
-                      </span>
-                      <div className="grid grid-cols-3 gap-2">
-                        <input
-                          type="text"
-                          value={formConfig.enderecoLoja?.rua || ''}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              enderecoLoja: {
-                                rua: e.target.value,
-                                numero: prev.enderecoLoja?.numero || '',
-                                bairro: prev.enderecoLoja?.bairro || '',
-                                cidade: prev.enderecoLoja?.cidade || lojaAtual?.cidade || '',
-                                cep: prev.enderecoLoja?.cep || '',
-                              },
-                            }))
-                          }
-                          placeholder="Rua / Avenida da Loja"
-                          className="col-span-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                        <input
-                          type="text"
-                          value={formConfig.enderecoLoja?.numero || ''}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              enderecoLoja: {
-                                rua: prev.enderecoLoja?.rua || '',
-                                numero: e.target.value,
-                                bairro: prev.enderecoLoja?.bairro || '',
-                                cidade: prev.enderecoLoja?.cidade || lojaAtual?.cidade || '',
-                                cep: prev.enderecoLoja?.cep || '',
-                              },
-                            }))
-                          }
-                          placeholder="Nº"
-                          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          value={formConfig.enderecoLoja?.bairro || ''}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              enderecoLoja: {
-                                rua: prev.enderecoLoja?.rua || '',
-                                numero: prev.enderecoLoja?.numero || '',
-                                bairro: e.target.value,
-                                cidade: prev.enderecoLoja?.cidade || lojaAtual?.cidade || '',
-                                cep: prev.enderecoLoja?.cep || '',
-                              },
-                            }))
-                          }
-                          placeholder="Bairro da loja"
-                          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                        <input
-                          type="text"
-                          value={formConfig.enderecoLoja?.cidade || ''}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              enderecoLoja: {
-                                rua: prev.enderecoLoja?.rua || '',
-                                numero: prev.enderecoLoja?.numero || '',
-                                bairro: prev.enderecoLoja?.bairro || '',
-                                cidade: e.target.value,
-                                cep: prev.enderecoLoja?.cep || '',
-                              },
-                            }))
-                          }
-                          placeholder="Cidade / UF"
-                          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-                      <p className="text-[11px] text-slate-500 leading-snug">
-                        Usado como ponto de partida no Google Maps do entregador e exibido para clientes na retirada.
-                      </p>
-                    </div>
-
-                    {/* 2. Cadastro de Rotas / Bairros Atendidos */}
-                    <div className="space-y-2.5">
-                      <span className="font-bold text-xs text-slate-800 block">
-                        Rotas / Bairros Atendidos e Taxa por Rota:
-                      </span>
-                      <div className="grid grid-cols-12 gap-2">
+                    <div className="grid grid-cols-12 gap-3 items-end">
+                      <div className="col-span-12 sm:col-span-6">
+                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
+                          Nome da Região:
+                        </label>
                         <input
                           type="text"
                           value={novaRotaNome}
                           onChange={(e) => setNovaRotaNome(e.target.value)}
-                          placeholder="Bairro ou Rota (ex: Centro)"
-                          className="col-span-6 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const nomeLimpo = novaRotaNome.trim();
+                              if (!nomeLimpo) return;
+                              const valorTaxa = Number(
+                                novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
+                              );
+                              const novaRegiao: TaxaBairro = {
+                                id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                nome: nomeLimpo,
+                                bairro: nomeLimpo,
+                                taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+                                valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+                                ativo: true,
+                              };
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
+                              }));
+                              setNovaRotaNome('');
+                              setNovaRotaTaxa('');
+                            }
+                          }}
+                          placeholder="Ex: Centro, Zona Sul..."
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500"
                         />
+                      </div>
+
+                      <div className="col-span-7 sm:col-span-3">
+                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
+                          Taxa (R$):
+                        </label>
                         <input
                           type="number"
                           step="0.50"
                           min="0"
                           value={novaRotaTaxa}
                           onChange={(e) => setNovaRotaTaxa(e.target.value)}
-                          placeholder="Taxa R$"
-                          className="col-span-3 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-sky-500"
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              const nomeLimpo = novaRotaNome.trim();
+                              if (!nomeLimpo) return;
+                              const valorTaxa = Number(
+                                novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
+                              );
+                              const novaRegiao: TaxaBairro = {
+                                id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                nome: nomeLimpo,
+                                bairro: nomeLimpo,
+                                taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+                                valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+                                ativo: true,
+                              };
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
+                              }));
+                              setNovaRotaNome('');
+                              setNovaRotaTaxa('');
+                            }
+                          }}
+                          placeholder={String(formConfig.taxaEntregaFixa ?? 5)}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
                         />
+                      </div>
+
+                      <div className="col-span-5 sm:col-span-3">
                         <button
                           type="button"
                           onClick={() => {
                             const nomeLimpo = novaRotaNome.trim();
                             if (!nomeLimpo) return;
-                            const valorTaxa = Number(novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0);
-                            const novaRota: TaxaBairro = {
-                              id: `rota_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                            const valorTaxa = Number(
+                              novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
+                            );
+                            const novaRegiao: TaxaBairro = {
+                              id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                               nome: nomeLimpo,
                               bairro: nomeLimpo,
                               taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
                               valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                              tempoEstimado: novaRotaTempo.trim() || undefined,
                               ativo: true,
                             };
                             setFormConfig((prev) => ({
                               ...prev,
-                              taxasBairro: [...(prev.taxasBairro || []), novaRota],
+                              taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
                             }));
                             setNovaRotaNome('');
                             setNovaRotaTaxa('');
-                            setNovaRotaTempo('');
                           }}
-                          className="col-span-3 bg-sky-600 hover:bg-sky-700 text-white font-black text-xs rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 cursor-pointer transition shadow-2xs"
+                          className="w-full bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm rounded-xl p-3 flex items-center justify-center gap-1.5 cursor-pointer transition shadow-xs"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          <Plus className="w-4 h-4 shrink-0" />
                           <span>Adicionar</span>
                         </button>
                       </div>
+                    </div>
 
-                      {(formConfig.taxasBairro || []).length > 0 ? (
-                        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
-                          {(formConfig.taxasBairro || []).map((rota) => (
-                            <div
-                              key={rota.id}
-                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <span className="font-bold text-slate-900 truncate block">
-                                  {rota.nome || rota.bairro}
-                                </span>
-                                {rota.tempoEstimado && (
-                                  <span className="text-[10px] text-slate-500">{rota.tempoEstimado}</span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5 shrink-0">
+                    {(formConfig.taxasBairro || []).length > 0 ? (
+                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1 pt-1">
+                        {(formConfig.taxasBairro || []).map((regiao) => (
+                          <div
+                            key={regiao.id}
+                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                          >
+                            <span className="font-bold text-xs sm:text-sm text-slate-900 truncate flex-1">
+                              {regiao.nome || regiao.bairro}
+                            </span>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1">
                                 <span className="text-[11px] font-bold text-slate-500">R$</span>
                                 <input
                                   type="number"
                                   step="0.50"
                                   min="0"
-                                  value={rota.taxa ?? rota.valor ?? 0}
+                                  value={regiao.taxa ?? regiao.valor ?? 0}
                                   onChange={(e) => {
                                     const v = Number(e.target.value) || 0;
                                     setFormConfig((prev) => ({
                                       ...prev,
                                       taxasBairro: (prev.taxasBairro || []).map((r) =>
-                                        r.id === rota.id ? { ...r, taxa: v, valor: v } : r
+                                        r.id === regiao.id ? { ...r, taxa: v, valor: v } : r
                                       ),
                                     }));
                                   }}
-                                  className="w-16 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-mono font-bold text-emerald-700 text-right focus:outline-none focus:border-sky-500"
+                                  className="w-16 text-xs sm:text-sm font-mono font-bold text-emerald-700 text-right focus:outline-none"
                                 />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setFormConfig((prev) => ({
-                                      ...prev,
-                                      taxasBairro: (prev.taxasBairro || []).filter((r) => r.id !== rota.id),
-                                    }))
-                                  }
-                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer transition"
-                                  title="Remover rota"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
                               </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="p-2.5 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-[11px] text-slate-500 text-center">
-                          Nenhuma rota/bairro cadastrado ainda. Enquanto estiver vazio, será cobrada a Taxa Fixa acima.
-                        </div>
-                      )}
-                    </div>
 
-                    {/* 3. Cadastro de Entregadores (Motoboys) */}
-                    <div className="pt-2 border-t border-slate-100 space-y-2.5">
-                      <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
-                        <Bike className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Entregadores Cadastrados (para envio rápido da rota):</span>
-                      </span>
-                      <div className="grid grid-cols-12 gap-2">
-                        <input
-                          type="text"
-                          value={novoEntregadorNome}
-                          onChange={(e) => setNovoEntregadorNome(e.target.value)}
-                          placeholder="Nome do entregador"
-                          className="col-span-5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          value={novoEntregadorWhatsApp}
-                          onChange={(e) => setNovoEntregadorWhatsApp(mascaraTelefone(e.target.value))}
-                          placeholder="WhatsApp (DDD)"
-                          maxLength={15}
-                          className="col-span-4 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nomeEnt = novoEntregadorNome.trim();
-                            if (!nomeEnt) return;
-                            const novoEnt: EntregadorDelivery = {
-                              id: `ent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                              nome: nomeEnt,
-                              whatsapp: novoEntregadorWhatsApp.trim(),
-                              veiculo: novoEntregadorVeiculo.trim() || undefined,
-                              ativo: true,
-                            };
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              entregadores: [...(prev.entregadores || []), novoEnt],
-                            }));
-                            setNovoEntregadorNome('');
-                            setNovoEntregadorWhatsApp('');
-                            setNovoEntregadorVeiculo('');
-                          }}
-                          className="col-span-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 cursor-pointer transition shadow-2xs"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Salvar</span>
-                        </button>
-                      </div>
-
-                      {(formConfig.entregadores || []).length > 0 && (
-                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                          {(formConfig.entregadores || []).map((ent) => (
-                            <div
-                              key={ent.id}
-                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs"
-                            >
-                              <div className="min-w-0">
-                                <span className="font-bold text-slate-900 block truncate">{ent.nome}</span>
-                                <span className="text-[11px] text-slate-600 font-mono">
-                                  {ent.whatsapp || 'Sem WhatsApp cadastrado'}
-                                </span>
-                              </div>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setFormConfig((prev) => ({
                                     ...prev,
-                                    entregadores: (prev.entregadores || []).filter((item) => item.id !== ent.id),
+                                    taxasBairro: (prev.taxasBairro || []).filter(
+                                      (r) => r.id !== regiao.id
+                                    ),
                                   }))
                                 }
-                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer transition shrink-0"
-                                title="Remover entregador"
+                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition"
+                                title="Remover região"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <Trash2 className="w-4 h-4" />
                               </button>
                             </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500 text-center">
+                        Nenhuma região cadastrada. Enquanto estiver vazio, será aplicada a Taxa Fixa acima.
+                      </div>
+                    )}
                   </div>
 
                   {/* LINKS EXCLUSIVOS DA LOJA E CARDÁPIO DIGITAL */}

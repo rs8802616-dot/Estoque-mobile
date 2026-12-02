@@ -1921,7 +1921,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="text-stone-600 block mb-1 font-bold">
-                          Bairro (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
+                          {temTaxasPorBairro ? 'Região / Bairro' : 'Bairro'} (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
                         </label>
                         {temTaxasPorBairro ? (
                           <>
@@ -2121,32 +2121,6 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* Aviso de Regra de Cancelamento + Privacidade e Termos no Checkout */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
-                <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Regras do Pedido, Cancelamento &amp; Privacidade</span>
-                </div>
-                <p className="leading-relaxed">
-                  <strong>Cancelamento (padrão Zé Delivery):</strong> você pode cancelar direto pelo app antes de a loja aceitar o pedido. Após aceito (em preparo/entrega), o cancelamento é solicitado via WhatsApp da loja.
-                </p>
-                <p className="leading-relaxed">
-                  Ao confirmar, você concorda com os{' '}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAvisoPrivacidadeResultado(null);
-                      setConfirmandoExclusaoDados(false);
-                      setModalPrivacidadeVisivel(true);
-                    }}
-                    className="text-emerald-700 font-bold underline cursor-pointer"
-                  >
-                    Termos de Uso e Política de Privacidade (LGPD)
-                  </button>
-                  .
-                </p>
-              </div>
-
               {/* Botão de Finalizar Pedido */}
               <button
                 type="button"
@@ -2164,6 +2138,21 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   ? `CONFIRMAR PEDIDO (R$ ${valorTotalFinal.toFixed(2)})`
                   : `🚫 LOJA FECHADA (${statusLoja.horarioFormatado})`}
               </button>
+
+              {/* Link discreto de Termos abaixo do botão */}
+              <div className="text-center pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvisoPrivacidadeResultado(null);
+                    setConfirmandoExclusaoDados(false);
+                    setModalPrivacidadeVisivel(true);
+                  }}
+                  className="text-[11px] text-emerald-700 font-bold underline cursor-pointer hover:text-emerald-800"
+                >
+                  Termos de Uso e Política de Privacidade (LGPD)
+                </button>
+              </div>
             </div>
           )}
 
