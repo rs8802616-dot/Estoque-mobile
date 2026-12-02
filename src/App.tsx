@@ -8719,7 +8719,7 @@ export default function App() {
               }
             : l
         );
-        safeLocalStorageSet('supermercados_cadastrados', JSON.stringify(atualizada));
+        safeLocalStorageSet('lista_supermercados_app', JSON.stringify(atualizada));
         return atualizada;
       });
     }

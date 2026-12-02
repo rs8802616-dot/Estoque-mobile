@@ -1905,7 +1905,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="text-stone-600 block mb-1 font-bold">
-                          {temTaxasPorBairro ? 'Região / Bairro' : 'Bairro'} (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
+                          {temTaxasPorBairro ? 'Região de Entrega' : 'Região / Bairro'} (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
                         </label>
                         {temTaxasPorBairro ? (
                           <>
@@ -1927,7 +1927,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                 type="text"
                                 value={endereco.bairro}
                                 onChange={(e) => setEndereco({ ...endereco, bairro: e.target.value })}
-                                placeholder="Digite o nome do seu bairro"
+                                placeholder="Digite o nome do seu bairro ou região"
                                 className="mt-2 w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
                               />
                             )}
@@ -1937,7 +1937,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             type="text"
                             value={endereco.bairro}
                             onChange={(e) => setEndereco({ ...endereco, bairro: e.target.value })}
-                            placeholder="Digite o nome do seu bairro"
+                            placeholder="Ex: Centro, Vila Nova..."
                             className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
                           />
                         )}

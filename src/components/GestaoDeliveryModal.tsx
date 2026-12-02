@@ -593,6 +593,33 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     setNovaRotaTaxa('');
   };
 
+  const handleConfirmarSalvarConfig = () => {
+    const nomePendente = novaRotaNome.trim();
+    let configFinal = formConfig;
+    if (nomePendente) {
+      const valorTaxa = Number(
+        novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
+      );
+      const novaRegiao: TaxaBairro = {
+        id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        nome: nomePendente,
+        bairro: nomePendente,
+        taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+        valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+        ativo: true,
+      };
+      configFinal = {
+        ...formConfig,
+        taxasBairro: [...(formConfig.taxasBairro || []), novaRegiao],
+      };
+      setFormConfig(configFinal);
+      setNovaRotaNome('');
+      setNovaRotaTaxa('');
+    }
+    onSalvarConfig(configFinal);
+    setModalConfigAberta(false);
+  };
+
   const handleSelecionarEntregadorLink = async (pedido: PedidoDelivery, entregadorId: string) => {
     setEntregadorSelecionadoId(entregadorId);
     const ent = (configDelivery.entregadores || []).find((e) => e.id === entregadorId);
@@ -2263,10 +2290,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    onSalvarConfig(formConfig);
-                    setModalConfigAberta(false);
-                  }}
+                  onClick={handleConfirmarSalvarConfig}
                   className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm transition cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
@@ -2943,10 +2967,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  onSalvarConfig(formConfig);
-                  setModalConfigAberta(false);
-                }}
+                onClick={handleConfirmarSalvarConfig}
                 className="px-6 py-2.5 bg-sky-600 hover:bg-sky-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-sm cursor-pointer transition flex items-center gap-2"
               >
                 <Check className="w-4 h-4" />

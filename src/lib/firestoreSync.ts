@@ -1559,8 +1559,7 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
   }
 
   try {
-    // Espelha no documento da loja em 'supermercados' para compatibilidade total
-    const superRef = doc(db, 'supermercados', cleanLojaId);
+    // Espelha no documento da loja em 'supermercados' e 'lojas_publico' para compatibilidade total
     const enderecoObj = config.enderecoLoja;
     const enderecoFormatado =
       enderecoObj && (enderecoObj.rua || enderecoObj.bairro || enderecoObj.cidade)
@@ -1572,19 +1571,19 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
             .filter(Boolean)
             .join(' - ')
         : undefined;
-    await setDoc(
-      superRef,
-      limparUndefined({
-        taxa_entrega: config.taxaEntregaFixa,
-        tempo_estimado_entrega: `${config.tempoMinimoMinutos || 25}-${config.tempoMaximoMinutos || 45} min`,
-        taxas_bairro: Array.isArray(config.taxasBairro) ? config.taxasBairro : undefined,
-        ...(enderecoFormatado ? { endereco: enderecoFormatado } : {}),
-        ...(enderecoObj?.cidade ? { cidade: enderecoObj.cidade } : {}),
-      }),
-      { merge: true }
-    );
+    const dadosEspelho = limparUndefined({
+      taxa_entrega: config.taxaEntregaFixa,
+      tempo_estimado_entrega: `${config.tempoMinimoMinutos || 25}-${config.tempoMaximoMinutos || 45} min`,
+      taxas_bairro: Array.isArray(config.taxasBairro) ? config.taxasBairro : undefined,
+      ...(enderecoFormatado ? { endereco: enderecoFormatado } : {}),
+      ...(enderecoObj?.cidade ? { cidade: enderecoObj.cidade } : {}),
+    });
+    const superRef = doc(db, 'supermercados', cleanLojaId);
+    await setDoc(superRef, dadosEspelho, { merge: true }).catch(() => {});
+    const pubRef = doc(db, 'lojas_publico', cleanLojaId);
+    await setDoc(pubRef, dadosEspelho, { merge: true }).catch(() => {});
   } catch (err: any) {
-    console.warn('Aviso ao espelhar config de delivery em supermercados:', err);
+    console.warn('Aviso ao espelhar config de delivery em supermercados/lojas_publico:', err);
   }
 }
 
