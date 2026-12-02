@@ -2,12 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Ban,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   CreditCard,
   ExternalLink,
   FileCode2,
   FileText,
+  MessageCircle,
   Package,
   Printer,
   ReceiptText,
@@ -30,6 +33,8 @@ interface CupomVendaModalProps {
   onConsultarNfce?: (venda: Venda) => Promise<void> | void;
   onCancelarNfce?: (venda: Venda, justificativa: string) => Promise<void> | void;
   chavePix?: string;
+  telefoneCliente?: string;
+  nomeCliente?: string;
 }
 
 export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
@@ -41,12 +46,15 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
   onConsultarNfce,
   onCancelarNfce,
   chavePix,
+  telefoneCliente,
+  nomeCliente,
 }) => {
   const [larguraBobina, setLarguraBobina] = useState<'80mm' | '58mm'>('80mm');
   const [cpfInput, setCpfInput] = useState<string>('');
   const [processandoFiscal, setProcessandoFiscal] = useState<boolean>(false);
   const [exibirCancelarNfce, setExibirCancelarNfce] = useState<boolean>(false);
   const [justificativaCancelamento, setJustificativaCancelamento] = useState<string>('');
+  const [copiouCupomTexto, setCopiouCupomTexto] = useState<boolean>(false);
 
   useVoltarHierarquico(visivel && Boolean(venda), onFechar);
 
@@ -104,6 +112,62 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
   const totalUnidades = venda.itens.reduce((acc, it) => acc + (Number(it.quantidade) || 0), 0);
   const vendaCodigo = venda.id.slice(-8).toUpperCase();
   const formaPagamentoTexto = getFormaPagamentoTexto(venda.formaPagamento);
+
+  const gerarMensagemEnvioCliente = (): string => {
+    const linhasItens = (venda.itens || [])
+      .map(
+        (it) =>
+          `• ${it.quantidade}x ${it.nome} — R$ ${Number(it.subtotal || 0).toFixed(2)}`
+      )
+      .join('\n');
+    const clienteLabel = nomeCliente || venda.clienteFiadoNome || '';
+    const titulo = isNfceAutorizada
+      ? `🧾 *NOTA FISCAL (DANFE NFC-e) — #${vendaCodigo}*`
+      : `🧾 *COMPROVANTE DE VENDA #${vendaCodigo}*`;
+
+    return (
+      `${titulo}\n` +
+      `🏪 *Loja:* ${loja?.nome || 'Estabelecimento'}${loja?.cnpj ? ` (CNPJ: ${loja.cnpj})` : ''}\n` +
+      (clienteLabel ? `👤 *Cliente:* ${clienteLabel}\n` : '') +
+      `📅 *Data:* ${venda.data} às ${venda.hora}\n\n` +
+      `📦 *Itens:*\n${linhasItens}\n\n` +
+      (venda.taxaEntrega && venda.taxaEntrega > 0
+        ? `🛵 *Taxa de Entrega:* R$ ${venda.taxaEntrega.toFixed(2)}\n`
+        : '') +
+      (venda.desconto && venda.desconto > 0
+        ? `🏷️ *Desconto:* - R$ ${venda.desconto.toFixed(2)}\n`
+        : '') +
+      `💳 *Pagamento:* ${formaPagamentoTexto}\n` +
+      `💰 *Valor Total:* *R$ ${venda.valorTotal.toFixed(2)}*\n` +
+      (isNfceAutorizada && venda.nfce
+        ? `\n📄 *NFC-e Nº ${venda.nfce.numero || '—'} (Série ${venda.nfce.serie || '1'})*\n` +
+          (venda.nfce.chave ? `🔑 *Chave:* ${venda.nfce.chave}\n` : '') +
+          (venda.nfce.danfeUrl ? `🔗 *Link da Nota Fiscal (DANFE):* ${venda.nfce.danfeUrl}\n` : '')
+        : '') +
+      `\nObrigado pela preferência!`
+    );
+  };
+
+  const handleEnviarClienteWhatsApp = () => {
+    const msg = gerarMensagemEnvioCliente();
+    const foneLimpo = String(telefoneCliente || '').replace(/\D/g, '');
+    const phoneParam =
+      foneLimpo.length >= 10
+        ? `phone=${encodeURIComponent(foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`)}&`
+        : '';
+    window.open(
+      `https://api.whatsapp.com/send?${phoneParam}text=${encodeURIComponent(msg)}`,
+      '_blank',
+      'noopener,noreferrer'
+    );
+  };
+
+  const handleCopiarCupomCliente = () => {
+    const msg = gerarMensagemEnvioCliente();
+    navigator.clipboard?.writeText(msg).catch(() => {});
+    setCopiouCupomTexto(true);
+    setTimeout(() => setCopiouCupomTexto(false), 2200);
+  };
 
   return (
     <div
@@ -581,6 +645,68 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                     </p>
                   </div>
                 </div>
+              </div>
+
+              {/* AÇÃO RÁPIDA ABAIXO DO CUPOM: ENVIAR NOTA FISCAL / COMPROVANTE PARA O CLIENTE */}
+              <div
+                className="no-print"
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  paddingTop: '4px',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={handleEnviarClienteWhatsApp}
+                  style={{
+                    flex: 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '7px',
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    border: 'none',
+                    background: '#059669',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '0.8rem',
+                    cursor: 'pointer',
+                    boxShadow: '0 2px 8px rgba(5, 150, 105, 0.25)',
+                  }}
+                >
+                  <MessageCircle size={15} />
+                  <span>
+                    {isNfceAutorizada
+                      ? 'Enviar Nota Fiscal para o Cliente'
+                      : 'Enviar Cupom / Nota ao Cliente'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopiarCupomCliente}
+                  title="Copiar texto da nota/cupom"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '5px',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: copiouCupomTexto ? '#059669' : '#334155',
+                    fontWeight: 700,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {copiouCupomTexto ? <Check size={14} /> : <Copy size={14} />}
+                  <span>{copiouCupomTexto ? 'Copiado!' : 'Copiar'}</span>
+                </button>
               </div>
             </div>
 

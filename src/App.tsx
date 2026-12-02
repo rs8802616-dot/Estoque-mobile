@@ -16500,6 +16500,27 @@ export default function App() {
         onConsultarNfce={handleConsultarNfceParaVenda}
         onCancelarNfce={handleCancelarNfceParaVenda}
         chavePix={chavePixEfetiva}
+        telefoneCliente={(() => {
+          if (!vendaCupomVer) return undefined;
+          if (vendaCupomVer.pedidoDeliveryId) {
+            const ped = pedidosDelivery.find((p) => p.id === vendaCupomVer.pedidoDeliveryId);
+            if (ped?.cliente?.telefone) return ped.cliente.telefone;
+          }
+          if (vendaCupomVer.clienteFiadoId) {
+            const cli = clientesDevedores.find((c) => c.id === vendaCupomVer.clienteFiadoId);
+            if (cli?.telefone) return cli.telefone;
+          }
+          return undefined;
+        })()}
+        nomeCliente={(() => {
+          if (!vendaCupomVer) return undefined;
+          if (vendaCupomVer.clienteFiadoNome) return vendaCupomVer.clienteFiadoNome;
+          if (vendaCupomVer.pedidoDeliveryId) {
+            const ped = pedidosDelivery.find((p) => p.id === vendaCupomVer.pedidoDeliveryId);
+            if (ped?.cliente?.nome) return ped.cliente.nome;
+          }
+          return undefined;
+        })()}
       />
 
       {/* MODAL DE CONFIGURAÇÃO FISCAL (NFC-E / FOCUS NFE) */}
