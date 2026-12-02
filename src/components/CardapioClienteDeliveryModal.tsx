@@ -2241,7 +2241,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     <div>
                       <strong className="block">Aguardando aceite da loja</strong>
                       <span className="text-[11px] text-amber-800">
-                        Você pode cancelar grátis diretamente aqui antes da loja iniciar o preparo (regra Zé Delivery).
+                        Você pode cancelar grátis diretamente aqui antes da loja iniciar o preparo.
                       </span>
                     </div>
                   </div>
@@ -2263,7 +2263,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 pedidoAtivoRastreio.status === 'saiu_para_entrega') && (
                 <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl text-left space-y-2">
                   <div className="text-[11px] text-slate-700 leading-relaxed">
-                    <strong>Regra de Cancelamento (padrão Zé Delivery):</strong> seu pedido já foi aceito e está em preparo ou rota de entrega. Para cancelar ou ajustar, fale direto com a loja:
+                    <strong>Regra de Cancelamento:</strong> seu pedido já foi aceito e está em preparo ou rota de entrega. Para cancelar ou ajustar, fale direto com a loja:
                   </div>
                   <button
                     type="button"
@@ -2454,7 +2454,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     Cancelar Pedido #{formatarNumeroPedido(pedidoParaCancelarCliente.numeroPedido)}
                   </h3>
                   <p className="text-[11px] text-stone-500">
-                    Regra Zé Delivery: cancelamento imediato antes do preparo pela loja.
+                    Cancelamento imediato antes do preparo pela loja.
                   </p>
                 </div>
                 <button
@@ -2563,7 +2563,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 </section>
 
                 <section className="space-y-1.5">
-                  <h4 className="font-black text-stone-900 text-sm">2. Regra de Cancelamento (Padrão Zé Delivery)</h4>
+                  <h4 className="font-black text-stone-900 text-sm">2. Regra de Cancelamento</h4>
                   <ul className="list-disc pl-4 space-y-1">
                     <li>
                       <strong>Antes do aceite da loja (Em Análise):</strong> o cliente pode cancelar diretamente pelo botão <em>Cancelar</em> sem custos.

@@ -9,7 +9,7 @@
 - **Isolamento por loja (`lojaId`) e comprovante (`pedidoId + PIN`):** o cardápio público do cliente não assina nem carrega pedidos de terceiros, nem alterna contexto entre lojas diferentes. A consulta e o cancelamento no servidor (`/api/cliente-delivery`) exigem correspondência exata de `lojaId`, `pedidoId` e do PIN exclusivo do pedido.
 - **Links de entregador (motoboy):** usam rota com escopo da loja (`/p/<loja>/<numeroPedido>`), token aleatório com validade máxima de **12 horas** e desativação automática **5 minutos** após a entrega.
 
-## 3. Regra de Cancelamento (Padrão Zé Delivery)
+## 3. Regra de Cancelamento
 - **Antes do aceite pela loja (`pendente`):** o cliente pode cancelar o pedido diretamente pelo app informando o motivo.
 - **Após o aceite pela loja (`em_separacao`, `pronto`, `saiu_para_entrega`):** como o preparo/entrega já foi iniciado, o cancelamento deve ser solicitado diretamente pelo WhatsApp do estabelecimento.
 

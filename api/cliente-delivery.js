@@ -510,7 +510,7 @@ export default async function handler(req, res) {
         const msgStatus =
           doc.status === 'entregue'
             ? 'Este pedido já foi entregue e finalizado.'
-            : 'Seu pedido já foi aceito e está em preparo ou a caminho. Pela política de cancelamento (padrão Zé Delivery), entre em contato com a loja pelo WhatsApp para solicitar o cancelamento.';
+            : 'Seu pedido já foi aceito e está em preparo ou a caminho. Pela política de cancelamento da loja, entre em contato pelo WhatsApp para solicitar o cancelamento.';
         return res.status(409).json({
           configurado: true,
           sucesso: false,
