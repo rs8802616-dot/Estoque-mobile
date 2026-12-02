@@ -726,15 +726,16 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
               width: '72px',
               height: '72px',
               margin: '0 auto 14px auto',
-              background: isMasterMode ? 'rgba(0, 0, 0, 0.3)' : lojaComSenhaRevogada ? 'rgba(255, 255, 255, 0.2)' : '#000000',
+              background: isMasterMode ? 'rgba(0, 0, 0, 0.3)' : lojaComSenhaRevogada ? 'rgba(255, 255, 255, 0.2)' : '#ffffff',
               borderRadius: '20px',
-              border: isMasterMode ? '1.5px solid rgba(254, 243, 199, 0.5)' : '2px solid rgba(255, 255, 255, 0.35)',
+              border: isMasterMode ? '1.5px solid rgba(254, 243, 199, 0.5)' : '2px solid rgba(255, 255, 255, 0.55)',
+              padding: isMasterMode || lojaComSenhaRevogada ? 0 : '6px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '2.2rem',
               overflow: 'hidden',
-              boxShadow: '0 10px 24px rgba(0,0,0,0.28)',
+              boxShadow: '0 10px 24px rgba(0,0,0,0.22)',
             }}
           >
             {isMasterMode ? (
@@ -743,9 +744,9 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
               '🔑'
             ) : (
               <img
-                src="/icons/icon-192.png"
+                src="/icons/icon-192.png?v=236"
                 alt="Capa do Aplicativo"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
               />
             )}
           </div>

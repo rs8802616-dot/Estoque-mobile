@@ -4,20 +4,26 @@
   "description": "Aplicativo mobile de gestão de estoque, leitor de código de barras e PDV para supermercados",
   "icons": [
     {
-      "src": "/icons/icon-192.png?v=233",
+      "src": "/icons/icon-192.png?v=236",
       "type": "image/png",
       "sizes": "192x192",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png?v=233",
+      "src": "/icons/icon-512.png?v=236",
       "type": "image/png",
       "sizes": "512x512",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png?v=236",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "maskable"
     }
   ],
   "start_url": "/",
-  "background_color": "#000000",
+  "background_color": "#ffffff",
   "theme_color": "#0284c7",
   "display": "standalone",
   "orientation": "any"
