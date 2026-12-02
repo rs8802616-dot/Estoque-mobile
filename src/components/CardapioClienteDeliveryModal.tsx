@@ -1229,10 +1229,6 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   <Clock className="w-3 h-3 text-stone-400 shrink-0" />
                   <span>{loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}</span>
                 </span>
-                <span className="text-stone-300">•</span>
-                <span className="whitespace-nowrap font-medium text-stone-600">
-                  Taxa: R$ {taxaEntregaCalculada.toFixed(2)}
-                </span>
               </div>
             </div>
           </div>
