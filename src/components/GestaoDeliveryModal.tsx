@@ -278,21 +278,55 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   const [novaRotaNome, setNovaRotaNome] = useState('');
   const [novaRotaTaxa, setNovaRotaTaxa] = useState('');
   const [buscaItemVisibilidadeCardapio, setBuscaItemVisibilidadeCardapio] = useState('');
+  const [modalSeletorPdvCardapioAberto, setModalSeletorPdvCardapioAberto] = useState(false);
+  const [filtroStatusSeletorPdv, setFiltroStatusSeletorPdv] = useState<'todos' | 'visiveis' | 'ocultos'>('todos');
+  const [categoriaSeletorPdv, setCategoriaSeletorPdv] = useState<string>('todas');
 
   const itensCatalogoCardapioUnicos = useMemo(() => {
-    const mapa = new Map<string, { codigo: string; nome: string; categoria?: string; preco: number }>();
+    const mapa = new Map<
+      string,
+      {
+        codigo: string;
+        nome: string;
+        categoria?: string;
+        marca?: string;
+        foto?: string;
+        quantidade: number;
+        estoqueIlimitado?: boolean;
+        preco: number;
+      }
+    >();
     (estoque || []).forEach((item) => {
       if (!item) return;
       const codigo = String(item.codigo || item.codigo_barras || '').trim();
       const nome = String(item.nome || '').trim();
       if (!codigo && !nome) return;
       const chave = (codigo || nome).toLowerCase();
-      if (!mapa.has(chave)) {
+      const ilimitado = Boolean(item.estoqueIlimitado || item.tipoCadastro === 'interno');
+      const qtdItem = Math.max(0, Number(item.quantidade) || 0);
+      const existente = mapa.get(chave);
+      if (!existente) {
         mapa.set(chave, {
           codigo: codigo || nome,
           nome: nome || codigo,
           categoria: item.categoria,
+          marca: item.marca,
+          foto: item.foto,
+          quantidade: ilimitado ? 99999 : qtdItem,
+          estoqueIlimitado: ilimitado,
           preco: Number(item.preco_venda || 0),
+        });
+      } else {
+        mapa.set(chave, {
+          ...existente,
+          foto: existente.foto || item.foto,
+          categoria: existente.categoria || item.categoria,
+          marca: existente.marca || item.marca,
+          estoqueIlimitado: Boolean(existente.estoqueIlimitado || ilimitado),
+          quantidade:
+            existente.estoqueIlimitado || ilimitado
+              ? 99999
+              : existente.quantidade + qtdItem,
         });
       }
     });
@@ -375,6 +409,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     }
     if (comandaImpressao) {
       setComandaImpressao(null);
+      return;
+    }
+    if (modalSeletorPdvCardapioAberto) {
+      setModalSeletorPdvCardapioAberto(false);
       return;
     }
     if (modalConfigAberta) {
@@ -2621,121 +2659,35 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     </p>
                   </div>
 
-                  {/* Itens Ocultos no Cardápio Digital (Selecionar produtos que NÃO aparecem para o cliente) */}
+                  {/* Card Compacto para Abrir Tela do PDV e Selecionar Produtos do Cardápio Online */}
                   {(() => {
-                    const ocultosSet = new Set(
-                      (formConfig.codigosOcultosCardapio || []).map((c) => String(c || '').trim().toLowerCase())
-                    );
-                    const buscaLimpa = buscaItemVisibilidadeCardapio.trim().toLowerCase();
-                    const filtrados = itensCatalogoCardapioUnicos
-                      .filter(
-                        (it) =>
-                          !buscaLimpa ||
-                          it.nome.toLowerCase().includes(buscaLimpa) ||
-                          it.codigo.toLowerCase().includes(buscaLimpa) ||
-                          (it.categoria || '').toLowerCase().includes(buscaLimpa)
-                      )
-                      .sort((a, b) => {
-                        const aOc = ocultosSet.has(a.codigo.toLowerCase()) ? 0 : 1;
-                        const bOc = ocultosSet.has(b.codigo.toLowerCase()) ? 0 : 1;
-                        if (aOc !== bOc) return aOc - bOc;
-                        return a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base', numeric: true });
-                      });
-
+                    const ocultosCount = (formConfig.codigosOcultosCardapio || []).length;
+                    const visiveisCount = Math.max(0, itensCatalogoCardapioUnicos.length - ocultosCount);
                     return (
-                      <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-                          <div>
-                            <h4 className="font-black text-xs sm:text-sm text-slate-900 flex items-center gap-1.5">
-                              <EyeOff className="w-4 h-4 text-rose-500 shrink-0" />
-                              <span>Itens no Cardápio Online</span>
-                            </h4>
-                            <p className="text-xs text-slate-500 mt-0.5">
-                              Marque os itens do estoque que você NÃO quer enviar para o cardápio do cliente
-                            </p>
-                          </div>
-                          <span className="text-[11px] bg-slate-100 text-slate-700 border border-slate-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">
-                            {ocultosSet.size} oculto(s)
-                          </span>
+                      <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <h4 className="font-black text-xs sm:text-sm text-slate-900 flex items-center gap-1.5">
+                            <EyeOff className="w-4 h-4 text-rose-500 shrink-0" />
+                            <span>Itens no Cardápio Online</span>
+                          </h4>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            {visiveisCount} no cardápio • {ocultosCount} oculto(s) para os clientes
+                          </p>
                         </div>
 
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <input
-                            type="text"
-                            value={buscaItemVisibilidadeCardapio}
-                            onChange={(e) => setBuscaItemVisibilidadeCardapio(e.target.value)}
-                            placeholder="Buscar produto por nome ou código..."
-                            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-sky-500"
-                          />
-                        </div>
-
-                        {filtrados.length > 0 ? (
-                          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-                            {filtrados.map((prod) => {
-                              const codKey = prod.codigo.toLowerCase();
-                              const estaOculto = ocultosSet.has(codKey);
-                              return (
-                                <button
-                                  key={prod.codigo}
-                                  type="button"
-                                  onClick={() => {
-                                    setFormConfig((prev) => {
-                                      const atuais = prev.codigosOcultosCardapio || [];
-                                      const existe = atuais.some((c) => c.trim().toLowerCase() === codKey);
-                                      const proximos = existe
-                                        ? atuais.filter((c) => c.trim().toLowerCase() !== codKey)
-                                        : [...atuais, prod.codigo];
-                                      return {
-                                        ...prev,
-                                        codigosOcultosCardapio: proximos,
-                                      };
-                                    });
-                                  }}
-                                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
-                                    estaOculto
-                                      ? 'bg-rose-50/70 border-rose-200 text-rose-900'
-                                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <span className="font-bold text-xs block truncate">
-                                      {prod.nome}
-                                    </span>
-                                    <span className="text-[10px] text-slate-500 font-mono">
-                                      Cód: {prod.codigo} • R$ {prod.preco.toFixed(2)}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
-                                      estaOculto
-                                        ? 'bg-rose-600 text-white'
-                                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                                    }`}
-                                  >
-                                    {estaOculto ? (
-                                      <>
-                                        <EyeOff className="w-3 h-3" />
-                                        <span>Oculto</span>
-                                      </>
-                                    ) : (
-                                      <>
-                                        <Eye className="w-3 h-3" />
-                                        <span>No Cardápio</span>
-                                      </>
-                                    )}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500 text-center">
-                            {itensCatalogoCardapioUnicos.length === 0
-                              ? 'Nenhum produto cadastrado no estoque desta loja.'
-                              : 'Nenhum produto encontrado para essa busca.'}
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBuscaItemVisibilidadeCardapio('');
+                            setFiltroStatusSeletorPdv('todos');
+                            setCategoriaSeletorPdv('todas');
+                            setModalSeletorPdvCardapioAberto(true);
+                          }}
+                          className="px-4 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs transition cursor-pointer flex items-center gap-1.5 shadow-xs shrink-0"
+                        >
+                          <LayoutGrid className="w-4 h-4 shrink-0" />
+                          <span>Escolher Produtos (Tela PDV)</span>
+                        </button>
                       </div>
                     );
                   })()}
@@ -3125,6 +3077,271 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             </div>
           </div>
         )}
+
+        {/* MODAL EM TELA CHEIA ESTILO PDV PARA SELECIONAR QUAIS PRODUTOS VÃO PARA O CARDÁPIO */}
+        {modalSeletorPdvCardapioAberto && (() => {
+          const ocultosSet = new Set(
+            (formConfig.codigosOcultosCardapio || []).map((c) => String(c || '').trim().toLowerCase())
+          );
+          const categoriasPdv = Array.from(
+            new Set(
+              itensCatalogoCardapioUnicos
+                .map((p) => (p.categoria || '').trim())
+                .filter(Boolean)
+            )
+          ).sort();
+          const buscaLimpa = buscaItemVisibilidadeCardapio.trim().toLowerCase();
+          const itensFiltradosPdv = itensCatalogoCardapioUnicos.filter((prod) => {
+            const isOculto = ocultosSet.has(prod.codigo.toLowerCase());
+            if (filtroStatusSeletorPdv === 'visiveis' && isOculto) return false;
+            if (filtroStatusSeletorPdv === 'ocultos' && !isOculto) return false;
+            if (categoriaSeletorPdv !== 'todas' && (prod.categoria || '').trim() !== categoriaSeletorPdv) {
+              return false;
+            }
+            if (buscaLimpa) {
+              const okBusca =
+                prod.nome.toLowerCase().includes(buscaLimpa) ||
+                prod.codigo.toLowerCase().includes(buscaLimpa) ||
+                (prod.marca || '').toLowerCase().includes(buscaLimpa) ||
+                (prod.categoria || '').toLowerCase().includes(buscaLimpa);
+              if (!okBusca) return false;
+            }
+            return true;
+          });
+          const totalOcultosAtual = itensCatalogoCardapioUnicos.filter((p) =>
+            ocultosSet.has(p.codigo.toLowerCase())
+          ).length;
+          const totalVisiveisAtual = itensCatalogoCardapioUnicos.length - totalOcultosAtual;
+
+          const alternarProdutoCardapioPdv = (codigoProd: string) => {
+            const key = codigoProd.toLowerCase();
+            setFormConfig((prev) => {
+              const atuais = prev.codigosOcultosCardapio || [];
+              const existe = atuais.some((c) => String(c || '').trim().toLowerCase() === key);
+              const proximos = existe
+                ? atuais.filter((c) => String(c || '').trim().toLowerCase() !== key)
+                : [...atuais, codigoProd];
+              return { ...prev, codigosOcultosCardapio: proximos };
+            });
+          };
+
+          const aplicarTodosVisiveis = () => {
+            setFormConfig((prev) => ({ ...prev, codigosOcultosCardapio: [] }));
+          };
+
+          const aplicarTodosOcultos = () => {
+            setFormConfig((prev) => ({
+              ...prev,
+              codigosOcultosCardapio: itensCatalogoCardapioUnicos.map((p) => p.codigo),
+            }));
+          };
+
+          const concluirESalvarSelecaoPdv = () => {
+            onSalvarConfig(formConfig);
+            setModalSeletorPdvCardapioAberto(false);
+          };
+
+          return (
+            <div
+              className="fixed inset-0 w-screen h-screen bg-[#f1f5f9] flex flex-col overflow-hidden text-slate-800"
+              style={{ zIndex: 10000005 }}
+            >
+              {/* Cabeçalho PDV */}
+              <div className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-xs">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-sky-100 border border-sky-200 flex items-center justify-center text-sky-700 shrink-0">
+                    <LayoutGrid className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-base sm:text-lg font-black text-slate-900 truncate">
+                      Selecionar Produtos do Cardápio (Tela PDV)
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Toque no produto para alternar entre <strong className="text-emerald-700">No Cardápio</strong> e <strong className="text-rose-600">Oculto</strong>
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={aplicarTodosVisiveis}
+                    className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold cursor-pointer transition"
+                  >
+                    Liberar Todos ({itensCatalogoCardapioUnicos.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={aplicarTodosOcultos}
+                    className="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer transition"
+                  >
+                    Ocultar Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={concluirESalvarSelecaoPdv}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-black shadow-sm cursor-pointer transition flex items-center gap-1.5"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Concluir e Salvar</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Barra de Busca e Filtros igual PDV */}
+              <div className="bg-white/95 border-b border-slate-200 px-4 sm:px-6 py-3 space-y-2.5 shrink-0">
+                <div className="relative max-w-2xl">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={buscaItemVisibilidadeCardapio}
+                    onChange={(e) => setBuscaItemVisibilidadeCardapio(e.target.value)}
+                    placeholder="Buscar produto por nome, marca ou código de barras..."
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-10 pr-8 py-2.5 text-xs sm:text-sm text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white"
+                  />
+                  {buscaItemVisibilidadeCardapio && (
+                    <button
+                      type="button"
+                      onClick={() => setBuscaItemVisibilidadeCardapio('')}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setFiltroStatusSeletorPdv('todos')}
+                    className={`px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0 ${
+                      filtroStatusSeletorPdv === 'todos'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    Todos ({itensCatalogoCardapioUnicos.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFiltroStatusSeletorPdv('visiveis')}
+                    className={`px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0 ${
+                      filtroStatusSeletorPdv === 'visiveis'
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
+                    }`}
+                  >
+                    ✓ No Cardápio ({totalVisiveisAtual})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFiltroStatusSeletorPdv('ocultos')}
+                    className={`px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0 ${
+                      filtroStatusSeletorPdv === 'ocultos'
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-rose-50 text-rose-800 border border-rose-200 hover:bg-rose-100'
+                    }`}
+                  >
+                    ✕ Ocultos ({totalOcultosAtual})
+                  </button>
+
+                  {categoriasPdv.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() =>
+                        setCategoriaSeletorPdv((prev) => (prev === cat ? 'todas' : cat))
+                      }
+                      className={`px-3 py-1.5 rounded-xl transition cursor-pointer shrink-0 ${
+                        categoriaSeletorPdv === cat
+                          ? 'bg-sky-600 text-white'
+                          : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Grade de Produtos PDV */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+                {itensFiltradosPdv.length === 0 ? (
+                  <div className="max-w-md mx-auto mt-12 p-8 bg-white rounded-3xl border border-slate-200 text-center space-y-2 text-slate-500 text-sm">
+                    <p className="font-bold text-slate-800">Nenhum produto encontrado</p>
+                    <p className="text-xs">Tente limpar a busca ou trocar o filtro acima.</p>
+                  </div>
+                ) : (
+                  <div className="grid-produtos">
+                    {itensFiltradosPdv.map((prod) => {
+                      const estaOculto = ocultosSet.has(prod.codigo.toLowerCase());
+                      return (
+                        <div
+                          key={prod.codigo}
+                          onClick={() => alternarProdutoCardapioPdv(prod.codigo)}
+                          className={`card-produto cursor-pointer transition relative ${
+                            estaOculto
+                              ? '!border-2 !border-rose-400 !bg-rose-50/40'
+                              : '!border-2 !border-emerald-400'
+                          }`}
+                        >
+                          <div className={`foto-produto relative ${estaOculto ? 'opacity-50 grayscale' : ''}`}>
+                            {prod.foto ? (
+                              <img
+                                src={prod.foto}
+                                alt={prod.nome}
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                              />
+                            ) : (
+                              'Sem imagem'
+                            )}
+                            <div
+                              className={`absolute top-2 right-2 px-2 py-1 rounded-lg text-[10px] font-black shadow-sm flex items-center gap-1 ${
+                                estaOculto
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-emerald-600 text-white'
+                              }`}
+                            >
+                              {estaOculto ? (
+                                <>
+                                  <EyeOff className="w-3 h-3" />
+                                  <span>Oculto</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3 h-3" />
+                                  <span>No Cardápio</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="info-card">
+                            <div className={`nome-prod ${estaOculto ? 'line-through text-slate-500' : ''}`}>
+                              {prod.nome}
+                            </div>
+                            <div className="detalhe">
+                              {prod.categoria || prod.marca || `Cód: ${prod.codigo}`}
+                            </div>
+                            <div className="flex items-center justify-between gap-2 mt-2 pt-1.5 border-t border-slate-100">
+                              <span className="detalhe preco-destaque">
+                                R$ {prod.preco.toFixed(2)}
+                              </span>
+                              <span className="text-[11px] font-bold text-slate-500">
+                                {prod.estoqueIlimitado ? '♾️ Balcão' : `${prod.quantidade} un`}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* MODAL DE LINK DO MOTOBOY */}
         {pedidoLinkMotoboy && (
