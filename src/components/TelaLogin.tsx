@@ -723,20 +723,31 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         >
           <div
             style={{
-              width: '68px',
-              height: '68px',
+              width: '72px',
+              height: '72px',
               margin: '0 auto 14px auto',
-              background: isMasterMode ? 'rgba(0, 0, 0, 0.3)' : 'rgba(255, 255, 255, 0.2)',
+              background: isMasterMode ? 'rgba(0, 0, 0, 0.3)' : lojaComSenhaRevogada ? 'rgba(255, 255, 255, 0.2)' : '#000000',
               borderRadius: '20px',
-              border: isMasterMode ? '1.5px solid rgba(254, 243, 199, 0.5)' : 'none',
+              border: isMasterMode ? '1.5px solid rgba(254, 243, 199, 0.5)' : '2px solid rgba(255, 255, 255, 0.35)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: '2.2rem',
-              boxShadow: '0 10px 20px rgba(0,0,0,0.2)',
+              overflow: 'hidden',
+              boxShadow: '0 10px 24px rgba(0,0,0,0.28)',
             }}
           >
-            {isMasterMode ? '👑' : lojaComSenhaRevogada ? '🔑' : '🏪'}
+            {isMasterMode ? (
+              '👑'
+            ) : lojaComSenhaRevogada ? (
+              '🔑'
+            ) : (
+              <img
+                src="/icons/icon-192.png"
+                alt="Capa do Aplicativo"
+                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+              />
+            )}
           </div>
           <h2 style={{ fontSize: '1.45rem', fontWeight: 900, margin: 0, letterSpacing: '-0.02em' }}>
             {isMasterMode
