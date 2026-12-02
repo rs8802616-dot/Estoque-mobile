@@ -605,6 +605,7 @@ export interface ConfiguracaoDelivery {
   };
   taxasBairro?: TaxaBairro[];
   entregadores?: EntregadorDelivery[];
+  codigosOcultosCardapio?: string[];
 }
 
 export interface ItemPedidoDelivery {

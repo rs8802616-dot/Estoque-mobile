@@ -59,6 +59,8 @@ import {
   Ban,
   MessageSquareText,
   Plus,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 
 interface GestaoDeliveryModalProps {
@@ -275,6 +277,29 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   }));
   const [novaRotaNome, setNovaRotaNome] = useState('');
   const [novaRotaTaxa, setNovaRotaTaxa] = useState('');
+  const [buscaItemVisibilidadeCardapio, setBuscaItemVisibilidadeCardapio] = useState('');
+
+  const itensCatalogoCardapioUnicos = useMemo(() => {
+    const mapa = new Map<string, { codigo: string; nome: string; categoria?: string; preco: number }>();
+    (estoque || []).forEach((item) => {
+      if (!item) return;
+      const codigo = String(item.codigo || item.codigo_barras || '').trim();
+      const nome = String(item.nome || '').trim();
+      if (!codigo && !nome) return;
+      const chave = (codigo || nome).toLowerCase();
+      if (!mapa.has(chave)) {
+        mapa.set(chave, {
+          codigo: codigo || nome,
+          nome: nome || codigo,
+          categoria: item.categoria,
+          preco: Number(item.preco_venda || 0),
+        });
+      }
+    });
+    return Array.from(mapa.values()).sort((a, b) =>
+      a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base', numeric: true })
+    );
+  }, [estoque]);
 
   // Monitora se o toque do sino está tocando no momento (permite silenciar com 1 clique)
   const [alertaSinoTocando, setAlertaSinoTocando] = useState(false);
@@ -2325,27 +2350,32 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            setFormConfig((prev) => {
+                            const proximaConfig: ConfiguracaoDelivery = (() => {
                               if (!estaAberta) {
                                 const agora = new Date();
                                 const hhmm = formatarHoraMinutoLocal(agora);
-                                const inicio = prev.horarioAbertura || '08:00';
-                                const fim = prev.horarioFechamento || '23:00';
+                                const inicio = formConfig.horarioAbertura || '08:00';
+                                const fim = formConfig.horarioFechamento || '23:00';
                                 const dentroJanela =
                                   inicio <= fim
                                     ? hhmm >= inicio && hhmm <= fim
                                     : hhmm >= inicio || hhmm <= fim;
                                 return {
-                                  ...prev,
+                                  ...formConfig,
                                   ativo: true,
                                   aberturaForcadaAte: !dentroJanela
                                     ? Date.now() + 12 * 60 * 60 * 1000
                                     : undefined,
                                 };
-                              } else {
-                                return { ...prev, ativo: false, aberturaForcadaAte: undefined };
                               }
-                            });
+                              return {
+                                ...formConfig,
+                                ativo: false,
+                                aberturaForcadaAte: undefined,
+                              };
+                            })();
+                            setFormConfig(proximaConfig);
+                            onSalvarConfig(proximaConfig);
                           }}
                           className={`px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm transition cursor-pointer shrink-0 flex items-center gap-2 shadow-xs ${
                             estaAberta
@@ -2354,8 +2384,8 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                           }`}
                           title={
                             estaAberta
-                              ? 'Clique para fechar a loja manualmente'
-                              : 'Clique para abrir a loja agora'
+                              ? 'Clique para fechar a loja agora (salva automaticamente)'
+                              : 'Clique para abrir a loja agora (salva automaticamente)'
                           }
                         >
                           <span
@@ -2590,6 +2620,125 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                       online e verá o aviso de loja fechada.
                     </p>
                   </div>
+
+                  {/* Itens Ocultos no Cardápio Digital (Selecionar produtos que NÃO aparecem para o cliente) */}
+                  {(() => {
+                    const ocultosSet = new Set(
+                      (formConfig.codigosOcultosCardapio || []).map((c) => String(c || '').trim().toLowerCase())
+                    );
+                    const buscaLimpa = buscaItemVisibilidadeCardapio.trim().toLowerCase();
+                    const filtrados = itensCatalogoCardapioUnicos
+                      .filter(
+                        (it) =>
+                          !buscaLimpa ||
+                          it.nome.toLowerCase().includes(buscaLimpa) ||
+                          it.codigo.toLowerCase().includes(buscaLimpa) ||
+                          (it.categoria || '').toLowerCase().includes(buscaLimpa)
+                      )
+                      .sort((a, b) => {
+                        const aOc = ocultosSet.has(a.codigo.toLowerCase()) ? 0 : 1;
+                        const bOc = ocultosSet.has(b.codigo.toLowerCase()) ? 0 : 1;
+                        if (aOc !== bOc) return aOc - bOc;
+                        return a.nome.localeCompare(b.nome, 'pt-BR', { sensitivity: 'base', numeric: true });
+                      });
+
+                    return (
+                      <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                          <div>
+                            <h4 className="font-black text-xs sm:text-sm text-slate-900 flex items-center gap-1.5">
+                              <EyeOff className="w-4 h-4 text-rose-500 shrink-0" />
+                              <span>Itens no Cardápio Online</span>
+                            </h4>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              Marque os itens do estoque que você NÃO quer enviar para o cardápio do cliente
+                            </p>
+                          </div>
+                          <span className="text-[11px] bg-slate-100 text-slate-700 border border-slate-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">
+                            {ocultosSet.size} oculto(s)
+                          </span>
+                        </div>
+
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={buscaItemVisibilidadeCardapio}
+                            onChange={(e) => setBuscaItemVisibilidadeCardapio(e.target.value)}
+                            placeholder="Buscar produto por nome ou código..."
+                            className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+
+                        {filtrados.length > 0 ? (
+                          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                            {filtrados.map((prod) => {
+                              const codKey = prod.codigo.toLowerCase();
+                              const estaOculto = ocultosSet.has(codKey);
+                              return (
+                                <button
+                                  key={prod.codigo}
+                                  type="button"
+                                  onClick={() => {
+                                    setFormConfig((prev) => {
+                                      const atuais = prev.codigosOcultosCardapio || [];
+                                      const existe = atuais.some((c) => c.trim().toLowerCase() === codKey);
+                                      const proximos = existe
+                                        ? atuais.filter((c) => c.trim().toLowerCase() !== codKey)
+                                        : [...atuais, prod.codigo];
+                                      return {
+                                        ...prev,
+                                        codigosOcultosCardapio: proximos,
+                                      };
+                                    });
+                                  }}
+                                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition cursor-pointer ${
+                                    estaOculto
+                                      ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                                      : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <span className="font-bold text-xs block truncate">
+                                      {prod.nome}
+                                    </span>
+                                    <span className="text-[10px] text-slate-500 font-mono">
+                                      Cód: {prod.codigo} • R$ {prod.preco.toFixed(2)}
+                                    </span>
+                                  </div>
+                                  <span
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                                      estaOculto
+                                        ? 'bg-rose-600 text-white'
+                                        : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                    }`}
+                                  >
+                                    {estaOculto ? (
+                                      <>
+                                        <EyeOff className="w-3 h-3" />
+                                        <span>Oculto</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="w-3 h-3" />
+                                        <span>No Cardápio</span>
+                                      </>
+                                    )}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500 text-center">
+                            {itensCatalogoCardapioUnicos.length === 0
+                              ? 'Nenhum produto cadastrado no estoque desta loja.'
+                              : 'Nenhum produto encontrado para essa busca.'}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* COLUNA 2: Card Único Redesenhado — Taxas, Regiões, Tempos & Pagamento + Links da Loja */}

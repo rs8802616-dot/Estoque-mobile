@@ -491,9 +491,22 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       });
     });
 
+    const codigosOcultosSet = new Set(
+      (configDelivery?.codigosOcultosCardapio || [])
+        .map((c) => String(c || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+
     estoque.forEach((p) => {
       if (!p) return;
       const codLimpo = String(p.codigo || p.codigo_barras || '').trim();
+      const codBarrasLimpo = String(p.codigo_barras || '').trim().toLowerCase();
+      if (
+        (codLimpo && codigosOcultosSet.has(codLimpo.toLowerCase())) ||
+        (codBarrasLimpo && codigosOcultosSet.has(codBarrasLimpo))
+      ) {
+        return;
+      }
       const nomeResolvido = (obterNomeProduto ? obterNomeProduto(codLimpo, p.nome) : p.nome || '').trim();
       const fotoResolvida = (obterFotoProduto ? obterFotoProduto(codLimpo, p.foto) : p.foto || '').trim();
       const nomeChave = nomeResolvido.toLowerCase();
@@ -562,7 +575,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       .sort((a, b) =>
         (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
       );
-  }, [estoque, pedidosExistentes, loja?.id, obterFotoProduto, obterNomeProduto]);
+  }, [estoque, pedidosExistentes, loja?.id, obterFotoProduto, obterNomeProduto, configDelivery?.codigosOcultosCardapio]);
 
   // Categorias únicas baseadas no estoque real
   const categoriasDisponiveis = useMemo(() => {
@@ -575,16 +588,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     return Array.from(setCat).sort();
   }, [estoqueAgrupado]);
 
-  // Contadores por tipo no estilo do PDV
-  const countInternos = useMemo(() => {
-    return estoqueAgrupado.filter((p) => p.tipoCadastro === 'interno' || p.estoqueIlimitado).length;
-  }, [estoqueAgrupado]);
-
-  const countPadrao = useMemo(() => {
-    return estoqueAgrupado.filter((p) => p.tipoCadastro !== 'interno' && !p.estoqueIlimitado).length;
-  }, [estoqueAgrupado]);
-
-  // Filtragem de produtos idêntica ao PDV
+  // Filtragem de produtos
   const produtosDisponiveis = useMemo(() => {
     return estoqueAgrupado.filter((p) => {
       // Busca
@@ -600,14 +604,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         }
       }
 
-      // Filtro de Categoria / Tipo (Igual ao PDV)
       if (categoriaSelecionada === 'todos') return true;
-      if (categoriaSelecionada === 'interno') {
-        return p.tipoCadastro === 'interno' || p.estoqueIlimitado;
-      }
-      if (categoriaSelecionada === 'padrao') {
-        return p.tipoCadastro !== 'interno' && !p.estoqueIlimitado;
-      }
       return p.categoria === categoriaSelecionada;
     });
   }, [estoqueAgrupado, busca, categoriaSelecionada]);
@@ -1362,63 +1359,27 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* PILLS DE FILTROS IDÊNTICAS AO PDV */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
-                <button
-                  type="button"
-                  onClick={() => setCategoriaSelecionada('todos')}
-                  className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
-                    categoriaSelecionada === 'todos'
-                      ? 'bg-stone-900 text-white shadow-xs'
-                      : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
-                  }`}
-                >
-                  📦 Todos ({estoqueAgrupado.length})
-                </button>
-
-                {countInternos > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setCategoriaSelecionada('interno')}
-                    className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
-                      categoriaSelecionada === 'interno'
-                        ? 'bg-amber-600 text-white shadow-xs'
-                        : 'bg-amber-50 border border-amber-200 text-amber-900 hover:bg-amber-100'
-                    }`}
-                  >
-                    🍢 Balcão & Adega ({countInternos})
-                  </button>
-                )}
-
-                {countPadrao > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setCategoriaSelecionada('padrao')}
-                    className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
-                      categoriaSelecionada === 'padrao'
-                        ? 'bg-sky-600 text-white shadow-xs'
-                        : 'bg-sky-50 border border-sky-200 text-sky-900 hover:bg-sky-100'
-                    }`}
-                  >
-                    🏷️ Industrial / EAN ({countPadrao})
-                  </button>
-                )}
-
-                {categoriasDisponiveis.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoriaSelecionada(cat)}
-                    className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
-                      categoriaSelecionada === cat
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                ))}
-              </div>
+              {/* CATEGORIAS DO CARDÁPIO (SEM FILTROS TODOS / INDUSTRIAL EAN) */}
+              {categoriasDisponiveis.length > 0 && (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
+                  {categoriasDisponiveis.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() =>
+                        setCategoriaSelecionada((prev) => (prev === cat ? 'todos' : cat))
+                      }
+                      className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
+                        categoriaSelecionada === cat
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* GRID DE PRODUTOS IDÊNTICO AO FORMATO DO PDV (.grid-produtos / .card-produto) */}
               <div className="grid-produtos">
@@ -2105,23 +2066,32 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* Botão de Finalizar Pedido */}
-              <button
-                type="button"
-                onClick={handleFinalizarPedido}
-                disabled={!statusLoja.aberta || enviandoPedido}
-                className={`w-full py-4 text-white font-black text-base rounded-2xl shadow-xl transition transform active:scale-98 ${
-                  statusLoja.aberta && !enviandoPedido
-                    ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
-                    : 'bg-rose-600 opacity-90 cursor-not-allowed'
-                }`}
-              >
-                {enviandoPedido
-                  ? 'ENVIANDO PEDIDO...'
-                  : statusLoja.aberta
-                  ? `CONFIRMAR PEDIDO (R$ ${valorTotalFinal.toFixed(2)})`
-                  : `🚫 LOJA FECHADA (${statusLoja.horarioFormatado})`}
-              </button>
+              {/* Botão de Finalizar Pedido (ou aviso cinza sem ação quando loja fechada) */}
+              {!statusLoja.aberta ? (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className="w-full py-4 bg-stone-300 text-stone-600 border border-stone-300 font-black text-base rounded-2xl shadow-none cursor-not-allowed pointer-events-none select-none"
+                >
+                  🚫 LOJA FECHADA ({statusLoja.horarioFormatado})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleFinalizarPedido}
+                  disabled={enviandoPedido}
+                  className={`w-full py-4 text-white font-black text-base rounded-2xl shadow-xl transition transform active:scale-98 ${
+                    !enviandoPedido
+                      ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
+                      : 'bg-emerald-600/80 cursor-wait'
+                  }`}
+                >
+                  {enviandoPedido
+                    ? 'ENVIANDO PEDIDO...'
+                    : `CONFIRMAR PEDIDO (R$ ${valorTotalFinal.toFixed(2)})`}
+                </button>
+              )}
 
               {/* Link discreto de Termos abaixo do botão */}
               <div className="text-center pt-0.5">
