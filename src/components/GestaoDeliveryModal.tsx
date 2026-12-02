@@ -571,6 +571,28 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     void atualizarPagamentoPedidoServidor(atualizado, pago);
   };
 
+  const handleAdicionarRegiaoEntrega = () => {
+    const nomeLimpo = novaRotaNome.trim();
+    if (!nomeLimpo) return;
+    const valorTaxa = Number(
+      novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
+    );
+    const novaRegiao: TaxaBairro = {
+      id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      nome: nomeLimpo,
+      bairro: nomeLimpo,
+      taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+      valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+      ativo: true,
+    };
+    setFormConfig((prev) => ({
+      ...prev,
+      taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
+    }));
+    setNovaRotaNome('');
+    setNovaRotaTaxa('');
+  };
+
   const handleSelecionarEntregadorLink = async (pedido: PedidoDelivery, entregadorId: string) => {
     setEntregadorSelecionadoId(entregadorId);
     const ent = (configDelivery.entregadores || []).find((e) => e.id === entregadorId);
@@ -2546,158 +2568,18 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                   </div>
                 </div>
 
-                {/* COLUNA 2: Taxas, Tempos, PIX, WhatsApp e Links da Loja */}
+                {/* COLUNA 2: Card Único Redesenhado — Taxas, Regiões, Tempos & Pagamento + Links da Loja */}
                 <div className="space-y-5">
-                  <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
-                    <div className="border-b border-slate-100 pb-2.5">
-                      <h4 className="font-black text-sm text-slate-900">
-                        Taxas de Entrega, Tempos &amp; Pagamento
-                      </h4>
-                      <p className="text-xs text-slate-500">
-                        Defina valores de entrega, tempo médio estimado e dados de contato da loja
-                      </p>
-                    </div>
-
-                    {/* Taxa de Entrega e Raio */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-5">
+                    {/* Cabeçalho Unificado */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
                       <div>
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Taxa de Entrega Fixa (R$):
-                        </label>
-                        <input
-                          type="number"
-                          step="0.50"
-                          value={formConfig.taxaEntregaFixa}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              taxaEntregaFixa: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Raio Máximo Atendido (km):
-                        </label>
-                        <input
-                          type="number"
-                          value={formConfig.raioMaximoKm}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              raioMaximoKm: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Tempos Estimados e Pedido Mínimo */}
-                    <div className="grid grid-cols-3 gap-3">
-                      <div>
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Tempo Mín (min):
-                        </label>
-                        <input
-                          type="number"
-                          value={formConfig.tempoMinimoMinutos}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              tempoMinimoMinutos: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Tempo Máx (min):
-                        </label>
-                        <input
-                          type="number"
-                          value={formConfig.tempoMaximoMinutos}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              tempoMaximoMinutos: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Ped. Mínimo (R$):
-                        </label>
-                        <input
-                          type="number"
-                          value={formConfig.valorMinimoPedido}
-                          onChange={(e) =>
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              valorMinimoPedido: Number(e.target.value),
-                            }))
-                          }
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
-                    </div>
-
-                    {/* Chave PIX da Loja */}
-                    <div>
-                      <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                        Chave PIX da Loja (para pagamentos online):
-                      </label>
-                      <input
-                        type="text"
-                        value={formConfig.chavePix || ''}
-                        onChange={(e) =>
-                          setFormConfig((prev) => ({ ...prev, chavePix: e.target.value }))
-                        }
-                        placeholder="CNPJ, E-mail, Celular ou Chave Aleatória"
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                      />
-                    </div>
-
-                      {/* Telefone / WhatsApp da Loja */}
-                    <div>
-                      <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                        WhatsApp da Loja para Suporte:
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        value={formConfig.telefoneContatoLoja || ''}
-                        onChange={(e) =>
-                          setFormConfig((prev) => ({
-                            ...prev,
-                            telefoneContatoLoja: mascaraTelefone(e.target.value),
-                          }))
-                        }
-                        placeholder="(00) 90000-0000"
-                        maxLength={15}
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500"
-                      />
-                    </div>
-                  </div>
-
-                  {/* REGIÕES DE ENTREGA (NOME DA REGIÃO + TAXA) */}
-                  <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
-                    <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between gap-2">
-                      <div>
-                        <h4 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                        <h4 className="font-black text-sm sm:text-base text-slate-900 flex items-center gap-2">
                           <MapPin className="w-4 h-4 text-sky-600 shrink-0" />
-                          <span>Regiões de Entrega</span>
+                          <span>Taxas, Regiões de Entrega, Tempos &amp; Pagamento</span>
                         </h4>
-                        <p className="text-xs text-slate-500">
-                          Cadastre o nome da região e a taxa de entrega cobrada no cardápio
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Configure valores gerais, taxas por região, chave PIX e suporte da loja
                         </p>
                       </div>
                       <span className="text-[11px] bg-sky-50 text-sky-700 border border-sky-200 font-bold px-2.5 py-0.5 rounded-full shrink-0">
@@ -2706,11 +2588,128 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-12 gap-3 items-end">
-                      <div className="col-span-12 sm:col-span-6">
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Nome da Região:
+                    {/* Bloco 1: Parâmetros Numéricos Compactos com Unidade Integrada */}
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                      <div>
+                        <label className="text-slate-600 block mb-1 font-bold text-[11px]">
+                          Taxa Fixa
                         </label>
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-sky-500 focus-within:bg-white transition">
+                          <span className="text-[11px] font-bold text-slate-400 mr-1.5 shrink-0">R$</span>
+                          <input
+                            type="number"
+                            step="0.50"
+                            min="0"
+                            value={formConfig.taxaEntregaFixa}
+                            onChange={(e) =>
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                taxaEntregaFixa: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full bg-transparent text-sm font-black text-slate-900 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-slate-600 block mb-1 font-bold text-[11px]">
+                          Raio Máx.
+                        </label>
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-sky-500 focus-within:bg-white transition">
+                          <input
+                            type="number"
+                            min="0"
+                            value={formConfig.raioMaximoKm}
+                            onChange={(e) =>
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                raioMaximoKm: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full bg-transparent text-sm font-black text-slate-900 focus:outline-none"
+                          />
+                          <span className="text-[11px] font-bold text-slate-400 ml-1 shrink-0">km</span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-slate-600 block mb-1 font-bold text-[11px]">
+                          Tempo Mín.
+                        </label>
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-sky-500 focus-within:bg-white transition">
+                          <input
+                            type="number"
+                            min="0"
+                            value={formConfig.tempoMinimoMinutos}
+                            onChange={(e) =>
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                tempoMinimoMinutos: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full bg-transparent text-sm font-black text-slate-900 focus:outline-none"
+                          />
+                          <span className="text-[11px] font-bold text-slate-400 ml-1 shrink-0">min</span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-slate-600 block mb-1 font-bold text-[11px]">
+                          Tempo Máx.
+                        </label>
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-sky-500 focus-within:bg-white transition">
+                          <input
+                            type="number"
+                            min="0"
+                            value={formConfig.tempoMaximoMinutos}
+                            onChange={(e) =>
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                tempoMaximoMinutos: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full bg-transparent text-sm font-black text-slate-900 focus:outline-none"
+                          />
+                          <span className="text-[11px] font-bold text-slate-400 ml-1 shrink-0">min</span>
+                        </div>
+                      </div>
+
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="text-slate-600 block mb-1 font-bold text-[11px]">
+                          Ped. Mínimo
+                        </label>
+                        <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-sky-500 focus-within:bg-white transition">
+                          <span className="text-[11px] font-bold text-slate-400 mr-1.5 shrink-0">R$</span>
+                          <input
+                            type="number"
+                            min="0"
+                            value={formConfig.valorMinimoPedido}
+                            onChange={(e) =>
+                              setFormConfig((prev) => ({
+                                ...prev,
+                                valorMinimoPedido: Number(e.target.value),
+                              }))
+                            }
+                            className="w-full bg-transparent text-sm font-black text-slate-900 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bloco 2: Regiões de Entrega Integrado no Mesmo Card */}
+                    <div className="p-3.5 rounded-xl bg-sky-50/50 border border-sky-200/80 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-black text-xs text-sky-950 flex items-center gap-1.5">
+                          <MapPin className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                          <span>Regiões de Entrega</span>
+                        </span>
+                        <span className="text-[11px] text-sky-800/80">
+                          Opcional — se vazio, usa a Taxa Fixa acima
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2">
                         <input
                           type="text"
                           value={novaRotaNome}
@@ -2718,159 +2717,137 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
-                              const nomeLimpo = novaRotaNome.trim();
-                              if (!nomeLimpo) return;
-                              const valorTaxa = Number(
-                                novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
-                              );
-                              const novaRegiao: TaxaBairro = {
-                                id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                                nome: nomeLimpo,
-                                bairro: nomeLimpo,
-                                taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                                valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                                ativo: true,
-                              };
-                              setFormConfig((prev) => ({
-                                ...prev,
-                                taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
-                              }));
-                              setNovaRotaNome('');
-                              setNovaRotaTaxa('');
+                              handleAdicionarRegiaoEntrega();
                             }
                           }}
-                          placeholder="Ex: Centro, Zona Sul..."
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                          placeholder="Nome da região (ex: Centro, Zona Sul...)"
+                          className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500"
                         />
-                      </div>
 
-                      <div className="col-span-7 sm:col-span-3">
-                        <label className="text-slate-700 block mb-1.5 font-bold text-xs">
-                          Taxa (R$):
-                        </label>
-                        <input
-                          type="number"
-                          step="0.50"
-                          min="0"
-                          value={novaRotaTaxa}
-                          onChange={(e) => setNovaRotaTaxa(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              const nomeLimpo = novaRotaNome.trim();
-                              if (!nomeLimpo) return;
-                              const valorTaxa = Number(
-                                novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
-                              );
-                              const novaRegiao: TaxaBairro = {
-                                id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                                nome: nomeLimpo,
-                                bairro: nomeLimpo,
-                                taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                                valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                                ativo: true,
-                              };
-                              setFormConfig((prev) => ({
-                                ...prev,
-                                taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
-                              }));
-                              setNovaRotaNome('');
-                              setNovaRotaTaxa('');
-                            }
-                          }}
-                          placeholder={String(formConfig.taxaEntregaFixa ?? 5)}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-bold text-slate-900 focus:outline-none focus:border-sky-500"
-                        />
-                      </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center bg-white border border-slate-200 rounded-xl px-2.5 py-2 focus-within:border-sky-500">
+                            <span className="text-[11px] font-bold text-slate-400 mr-1">R$</span>
+                            <input
+                              type="number"
+                              step="0.50"
+                              min="0"
+                              value={novaRotaTaxa}
+                              onChange={(e) => setNovaRotaTaxa(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAdicionarRegiaoEntrega();
+                                }
+                              }}
+                              placeholder={String(formConfig.taxaEntregaFixa ?? 5)}
+                              className="w-16 bg-transparent text-xs sm:text-sm font-bold text-slate-900 focus:outline-none"
+                            />
+                          </div>
 
-                      <div className="col-span-5 sm:col-span-3">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nomeLimpo = novaRotaNome.trim();
-                            if (!nomeLimpo) return;
-                            const valorTaxa = Number(
-                              novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0
-                            );
-                            const novaRegiao: TaxaBairro = {
-                              id: `reg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                              nome: nomeLimpo,
-                              bairro: nomeLimpo,
-                              taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                              valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
-                              ativo: true,
-                            };
-                            setFormConfig((prev) => ({
-                              ...prev,
-                              taxasBairro: [...(prev.taxasBairro || []), novaRegiao],
-                            }));
-                            setNovaRotaNome('');
-                            setNovaRotaTaxa('');
-                          }}
-                          className="w-full bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm rounded-xl p-3 flex items-center justify-center gap-1.5 cursor-pointer transition shadow-xs"
-                        >
-                          <Plus className="w-4 h-4 shrink-0" />
-                          <span>Adicionar</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {(formConfig.taxasBairro || []).length > 0 ? (
-                      <div className="space-y-2 max-h-52 overflow-y-auto pr-1 pt-1">
-                        {(formConfig.taxasBairro || []).map((regiao) => (
-                          <div
-                            key={regiao.id}
-                            className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200"
+                          <button
+                            type="button"
+                            onClick={handleAdicionarRegiaoEntrega}
+                            className="bg-sky-600 hover:bg-sky-700 text-white font-black text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-1 cursor-pointer transition shadow-2xs shrink-0"
                           >
-                            <span className="font-bold text-xs sm:text-sm text-slate-900 truncate flex-1">
-                              {regiao.nome || regiao.bairro}
-                            </span>
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Adicionar</span>
+                          </button>
+                        </div>
+                      </div>
 
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2.5 py-1">
-                                <span className="text-[11px] font-bold text-slate-500">R$</span>
-                                <input
-                                  type="number"
-                                  step="0.50"
-                                  min="0"
-                                  value={regiao.taxa ?? regiao.valor ?? 0}
-                                  onChange={(e) => {
-                                    const v = Number(e.target.value) || 0;
+                      {(formConfig.taxasBairro || []).length > 0 && (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-0.5">
+                          {(formConfig.taxasBairro || []).map((regiao) => (
+                            <div
+                              key={regiao.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-sky-200/80 shadow-2xs"
+                            >
+                              <span className="font-bold text-xs text-slate-900 truncate flex-1">
+                                {regiao.nome || regiao.bairro}
+                              </span>
+
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <div className="flex items-center gap-0.5 bg-slate-50 border border-slate-200 rounded-lg px-2 py-0.5">
+                                  <span className="text-[10px] font-bold text-slate-400">R$</span>
+                                  <input
+                                    type="number"
+                                    step="0.50"
+                                    min="0"
+                                    value={regiao.taxa ?? regiao.valor ?? 0}
+                                    onChange={(e) => {
+                                      const v = Number(e.target.value) || 0;
+                                      setFormConfig((prev) => ({
+                                        ...prev,
+                                        taxasBairro: (prev.taxasBairro || []).map((r) =>
+                                          r.id === regiao.id ? { ...r, taxa: v, valor: v } : r
+                                        ),
+                                      }));
+                                    }}
+                                    className="w-12 bg-transparent text-xs font-mono font-bold text-emerald-700 text-right focus:outline-none"
+                                  />
+                                </div>
+
+                                <button
+                                  type="button"
+                                  onClick={() =>
                                     setFormConfig((prev) => ({
                                       ...prev,
-                                      taxasBairro: (prev.taxasBairro || []).map((r) =>
-                                        r.id === regiao.id ? { ...r, taxa: v, valor: v } : r
+                                      taxasBairro: (prev.taxasBairro || []).filter(
+                                        (r) => r.id !== regiao.id
                                       ),
-                                    }));
-                                  }}
-                                  className="w-16 text-xs sm:text-sm font-mono font-bold text-emerald-700 text-right focus:outline-none"
-                                />
+                                    }))
+                                  }
+                                  className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition"
+                                  title="Remover região"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
                               </div>
-
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setFormConfig((prev) => ({
-                                    ...prev,
-                                    taxasBairro: (prev.taxasBairro || []).filter(
-                                      (r) => r.id !== regiao.id
-                                    ),
-                                  }))
-                                }
-                                className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer transition"
-                                title="Remover região"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
                             </div>
-                          </div>
-                        ))}
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bloco 3: Chave PIX e WhatsApp lado a lado */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 border-t border-slate-100">
+                      <div>
+                        <label className="text-slate-700 flex items-center gap-1.5 mb-1.5 font-bold text-xs">
+                          <PixIcon className="w-3.5 h-3.5 shrink-0" />
+                          <span>Chave PIX da Loja:</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={formConfig.chavePix || ''}
+                          onChange={(e) =>
+                            setFormConfig((prev) => ({ ...prev, chavePix: e.target.value }))
+                          }
+                          placeholder="CNPJ, E-mail, Celular ou Aleatória"
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white transition"
+                        />
                       </div>
-                    ) : (
-                      <div className="p-3 rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs text-slate-500 text-center">
-                        Nenhuma região cadastrada. Enquanto estiver vazio, será aplicada a Taxa Fixa acima.
+
+                      <div>
+                        <label className="text-slate-700 flex items-center gap-1.5 mb-1.5 font-bold text-xs">
+                          <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>WhatsApp de Suporte:</span>
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formConfig.telefoneContatoLoja || ''}
+                          onChange={(e) =>
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              telefoneContatoLoja: mascaraTelefone(e.target.value),
+                            }))
+                          }
+                          placeholder="(00) 90000-0000"
+                          maxLength={15}
+                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500 focus:bg-white transition"
+                        />
                       </div>
-                    )}
+                    </div>
                   </div>
 
                   {/* LINKS EXCLUSIVOS DA LOJA E CARDÁPIO DIGITAL */}

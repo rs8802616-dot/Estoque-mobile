@@ -48,7 +48,6 @@ import {
   Send,
   Lock,
   AlertTriangle,
-  FileText,
   Trash2,
 } from 'lucide-react';
 
@@ -1242,21 +1241,6 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Política de Privacidade, Uso e Exclusão de Dados (LGPD) */}
-            <button
-              type="button"
-              onClick={() => {
-                setAvisoPrivacidadeResultado(null);
-                setConfirmandoExclusaoDados(false);
-                setModalPrivacidadeVisivel(true);
-              }}
-              title="Política de Privacidade, Termos de Uso e Exclusão de Dados (LGPD)"
-              className="h-9 px-2.5 rounded-xl border border-stone-200 bg-white hover:bg-stone-50 text-stone-700 text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="hidden md:inline">Privacidade</span>
-            </button>
-
             {/* Meus Pedidos */}
             <button
               type="button"
@@ -2474,12 +2458,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
         </div>
 
-        {/* RODAPÉ DISCRETO COM POLÍTICA DE PRIVACIDADE, TERMOS DE USO E EXCLUSÃO LGPD (OCULTO EM DADOS PARA ENTREGA) */}
+        {/* RODAPÉ DISCRETO APENAS COM O LINK DE TERMOS & PRIVACIDADE (OCULTO EM DADOS PARA ENTREGA) */}
         {etapa !== 'checkout' && (
-        <footer className="bg-white border-t border-stone-200 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500 shrink-0">
-          <span className="truncate">
-            🔒 Dados protegidos e isolados por loja • {loja?.marca || loja?.nome || 'Estabelecimento'}
-          </span>
+        <footer className="bg-white border-t border-stone-200 px-3 py-2 flex items-center justify-center text-[11px] shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -2487,10 +2468,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               setConfirmandoExclusaoDados(false);
               setModalPrivacidadeVisivel(true);
             }}
-            className="text-emerald-700 hover:underline font-bold cursor-pointer inline-flex items-center gap-1"
+            className="text-emerald-700 hover:underline font-bold cursor-pointer"
           >
-            <FileText className="w-3.5 h-3.5 shrink-0" />
-            <span>Privacidade, Termos &amp; Excluir Dados</span>
+            Termos de Uso e Política de Privacidade (LGPD)
           </button>
         </footer>
         )}
