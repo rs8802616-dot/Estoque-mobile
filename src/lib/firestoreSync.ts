@@ -33,6 +33,10 @@ import {
   PedidoDelivery,
   ConfiguracaoDelivery,
 } from '../types';
+import {
+  atualizarCodigosOcultosCardapio,
+  montarEstoqueConvertidoSemCodigoBarras,
+} from '../utils/produtoSemCodigoBarras';
 
 // Real-time listener for Supermercados (reflete deleções e adições instantaneamente)
 export function extrairDadosPublicosLoja(loja: Supermercado): Partial<Supermercado> {
@@ -1696,4 +1700,178 @@ export function subscribeComandasLocais(lojaId: string, callback: (comandas: Com
       } catch {}
     }
   );
+}
+
+// =========================================================================
+// CONVERSÃO SEGURA DE PRODUTO DA LOJA PARA "SEM CÓDIGO DE BARRAS" (MASTER)
+// =========================================================================
+
+export async function buscarEstoqueLojaMasterFirestore(lojaId: string): Promise<ItemEstoque[]> {
+  const cleanLojaId = String(lojaId || '').trim();
+  if (!cleanLojaId) return [];
+
+  const lerLocal = (): ItemEstoque[] => {
+    try {
+      const raw = localStorage.getItem(`estoque_${cleanLojaId}`);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((x) => x && (x.codigo || x.codigo_barras)).map(sanitizarItemEstoque)
+        : [];
+    } catch {
+      return [];
+    }
+  };
+
+  try {
+    const q = query(collection(db, 'estoque'), where('lojaId', '==', cleanLojaId));
+    const snap = await getDocs(q);
+    const itens: ItemEstoque[] = [];
+    snap.forEach((docSnap) => {
+      const d = docSnap.data() as ItemEstoque;
+      if (d && (d.codigo || d.codigo_barras)) {
+        itens.push({ ...sanitizarItemEstoque(d), firestoreDocId: docSnap.id });
+      }
+    });
+    if (itens.length > 0) {
+      safeLocalStorageSet(`estoque_${cleanLojaId}`, JSON.stringify(itens));
+      return itens;
+    }
+    return lerLocal();
+  } catch (err) {
+    console.warn('Aviso ao buscar estoque da loja no Firestore (usando cache local):', err);
+    return lerLocal();
+  }
+}
+
+export async function diagnosticarUsoCodigoOutrasLojasFirestore(
+  codigo: string,
+  lojaAtualId?: string
+): Promise<{ outrasLojasIds: string[]; todasLojasComCodigo: string[] }> {
+  const cleanCod = String(codigo || '').trim();
+  const cleanLojaAtual = String(lojaAtualId || '').trim();
+  if (!cleanCod) return { outrasLojasIds: [], todasLojasComCodigo: [] };
+
+  try {
+    const snap = await getDocs(query(collection(db, 'estoque'), where('codigo', '==', cleanCod)));
+    const todasSet = new Set<string>();
+    snap.forEach((d) => {
+      const lId = String((d.data() as ItemEstoque)?.lojaId || '').trim();
+      if (lId) todasSet.add(lId);
+    });
+    const todasLojasComCodigo = Array.from(todasSet);
+    const outrasLojasIds = todasLojasComCodigo.filter((id) => id !== cleanLojaAtual);
+    return { outrasLojasIds, todasLojasComCodigo };
+  } catch {
+    return { outrasLojasIds: [], todasLojasComCodigo: [] };
+  }
+}
+
+export async function converterProdutoLojaParaSemCodigoBarrasFirestore(params: {
+  lojaId: string;
+  codigoOrigem: string;
+  codigoDestino: string;
+  mesclarNoDestino?: boolean;
+  estoqueIlimitado?: boolean;
+  categoria?: string;
+  marca?: string;
+  nome?: string;
+  removerDoCatalogoGlobalSeSemUso?: boolean;
+}): Promise<{
+  estoqueAtualizado: ItemEstoque[];
+  qtdLotesConvertidos: number;
+  removidoCatalogoGlobal: boolean;
+}> {
+  const lojaId = String(params.lojaId || '').trim();
+  const codigoOrigem = String(params.codigoOrigem || '').trim();
+  const codigoDestino = String(params.codigoDestino || '').trim();
+  if (!lojaId || !codigoOrigem || !codigoDestino) {
+    throw new Error('Loja, código atual e código interno de destino são obrigatórios.');
+  }
+
+  const estoqueAtualLoja = await buscarEstoqueLojaMasterFirestore(lojaId);
+  const { estoqueAtualizado, lotesOriginaisRemovidos, lotesConvertidosSalvos } =
+    montarEstoqueConvertidoSemCodigoBarras(estoqueAtualLoja, {
+      codigoOrigem,
+      codigoDestino,
+      mesclarNoDestino: params.mesclarNoDestino,
+      estoqueIlimitado: params.estoqueIlimitado,
+      categoria: params.categoria,
+      marca: params.marca,
+      nome: params.nome,
+      lojaId,
+    });
+
+  // 1. Excluir TODOS os documentos antigos do código original no Firestore e limpar cache otimista
+  for (const loteAntigo of lotesOriginaisRemovidos) {
+    await excluirItemEstoqueFirestore(
+      loteAntigo.codigo,
+      loteAntigo.validade,
+      loteAntigo.lote || '',
+      lojaId
+    );
+    if (loteAntigo.firestoreDocId) {
+      await deleteDoc(doc(db, 'estoque', loteAntigo.firestoreDocId)).catch(() => {});
+    }
+  }
+  await excluirTodosLotesProdutoEstoqueFirestore(codigoOrigem, lojaId).catch(() => {});
+
+  // 2. Gravar os itens convertidos (com firestoreDocId limpo e sem codigo_barras)
+  for (const loteNovo of lotesConvertidosSalvos) {
+    await salvarItemEstoqueFirestore(loteNovo, lojaId);
+  }
+
+  // 3. Persistir lista final deduplicada no cache local e notificar listeners da loja
+  safeLocalStorageSet(`estoque_${lojaId}`, JSON.stringify(estoqueAtualizado));
+  notificarListenersEstoqueImediato(lojaId);
+
+  // 4. Atualizar lista de ocultos do cardápio caso o código antigo estivesse oculto
+  if (codigoOrigem !== codigoDestino) {
+    try {
+      const safeLojaId = sanitizarIdDoc(lojaId);
+      let cfg: ConfiguracaoDelivery | null = null;
+      const rawCfg = localStorage.getItem(`config_delivery_${safeLojaId}`);
+      if (rawCfg) {
+        cfg = JSON.parse(rawCfg) as ConfiguracaoDelivery;
+      } else {
+        const cfgSnap = await getDoc(doc(db, 'config_delivery', safeLojaId));
+        if (cfgSnap.exists()) cfg = cfgSnap.data() as ConfiguracaoDelivery;
+      }
+      if (cfg && Array.isArray(cfg.codigosOcultosCardapio)) {
+        const { atualizado, alterou } = atualizarCodigosOcultosCardapio(
+          cfg.codigosOcultosCardapio,
+          codigoOrigem,
+          codigoDestino
+        );
+        if (alterou) {
+          await salvarConfigDeliveryFirestore(lojaId, {
+            ...cfg,
+            codigosOcultosCardapio: atualizado,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('Aviso ao atualizar códigos ocultos do cardápio após conversão:', err);
+    }
+  }
+
+  // 5. Se solicitado e nenhuma outra loja usar o código antigo, remover do Catálogo Global Master
+  let removidoCatalogoGlobal = false;
+  if (params.removerDoCatalogoGlobalSeSemUso) {
+    try {
+      const diag = await diagnosticarUsoCodigoOutrasLojasFirestore(codigoOrigem, lojaId);
+      if (diag.outrasLojasIds.length === 0) {
+        await excluirProdutoCatalogoFirestore(codigoOrigem);
+        removidoCatalogoGlobal = true;
+      }
+    } catch (err) {
+      console.warn('Aviso ao limpar código antigo do catálogo global:', err);
+    }
+  }
+
+  return {
+    estoqueAtualizado,
+    qtdLotesConvertidos: lotesConvertidosSalvos.length,
+    removidoCatalogoGlobal,
+  };
 }

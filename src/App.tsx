@@ -284,7 +284,15 @@ import {
   obterQuantidadeTotalCatalogoFirestore,
   verificarTermoAceitoFirestore,
   salvarTermoAceitoFirestore,
+  buscarEstoqueLojaMasterFirestore,
+  diagnosticarUsoCodigoOutrasLojasFirestore,
+  converterProdutoLojaParaSemCodigoBarrasFirestore,
 } from './lib/firestoreSync';
+import {
+  analisarConversaoParaSemCodigoBarras,
+  gerarCodigoInternoUnicoParaLoja,
+  isItemSemCodigoBarras,
+} from './utils/produtoSemCodigoBarras';
 import {
   gerarSessaoToken,
   obterUserKey,
@@ -1163,6 +1171,27 @@ export default function App() {
   const [buscaMasterBd, setBuscaMasterBd] = useState<string>('');
   const [filtroMasterOrigem, setFiltroMasterOrigem] = useState<'todos' | 'catalogo' | 'estoque'>('todos');
   const [paginaMasterBd, setPaginaMasterBd] = useState<number>(1);
+  const [lojaInspecionadaMasterId, setLojaInspecionadaMasterId] = useState<string>('');
+  const [estoqueLojaMaster, setEstoqueLojaMaster] = useState<ItemEstoque[]>([]);
+  const [carregandoEstoqueLojaMaster, setCarregandoEstoqueLojaMaster] = useState<boolean>(false);
+  const [msgConversaoMaster, setMsgConversaoMaster] = useState<string>('');
+  const [modalConverterSemCodigo, setModalConverterSemCodigo] = useState<{
+    lojaId: string;
+    lojaNome: string;
+    item: ItemEstoque;
+    lotesCount: number;
+    totalUnidades: number;
+    codigoOrigem: string;
+    novoCodigo: string;
+    prefixoSelecionado: string;
+    estoqueIlimitado: boolean;
+    removerDoCatalogoGlobal: boolean;
+    mesclarComExistenteCodigo: string | null;
+    outrasLojasCount: number | null;
+    existeNoCatalogoGlobal: boolean;
+    salvando: boolean;
+    erro: string;
+  } | null>(null);
   const [limiteRelatorioCatalogo, setLimiteRelatorioCatalogo] = useState<number>(50);
 
   // Carregamento progressivo sob demanda na rolagem (Lazy Load / Infinite Scroll) do PDV
@@ -2654,12 +2683,37 @@ export default function App() {
       if (buscaMasterBd && (buscaMasterBd.toLowerCase().includes('rodrigo.souza') || buscaMasterBd.toLowerCase() === 'rodrigo')) {
         setBuscaMasterBd('');
       }
+      if (!lojaInspecionadaMasterId) {
+        const fallbackId = supermercadoAtual || listaSupermercados[0]?.id || '';
+        if (fallbackId) setLojaInspecionadaMasterId(fallbackId);
+      }
     }
-  }, [modalSupermercadoVisivel, abaDonaApp]);
+  }, [modalSupermercadoVisivel, abaDonaApp, lojaInspecionadaMasterId, supermercadoAtual, listaSupermercados]);
+
+  useEffect(() => {
+    if (!modalSupermercadoVisivel || abaDonaApp !== 'banco_dados' || !lojaInspecionadaMasterId) return;
+    if (lojaInspecionadaMasterId === supermercadoAtual) {
+      setEstoqueLojaMaster(estoque);
+      setCarregandoEstoqueLojaMaster(false);
+      return;
+    }
+    let cancelado = false;
+    setCarregandoEstoqueLojaMaster(true);
+    buscarEstoqueLojaMasterFirestore(lojaInspecionadaMasterId)
+      .then((itens) => {
+        if (!cancelado) setEstoqueLojaMaster(itens);
+      })
+      .finally(() => {
+        if (!cancelado) setCarregandoEstoqueLojaMaster(false);
+      });
+    return () => {
+      cancelado = true;
+    };
+  }, [modalSupermercadoVisivel, abaDonaApp, lojaInspecionadaMasterId, supermercadoAtual, estoque]);
 
   useEffect(() => {
     setPaginaMasterBd(1);
-  }, [buscaMasterBd, filtroMasterOrigem]);
+  }, [buscaMasterBd, filtroMasterOrigem, lojaInspecionadaMasterId]);
 
   useEffect(() => {
     setLimiteRelatorioCatalogo(50);
@@ -3727,8 +3781,157 @@ export default function App() {
         setEstoque(novoEstoque);
         safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(novoEstoque));
       }
+      if (lojaId === lojaInspecionadaMasterId) {
+        setEstoqueLojaMaster((prev) => {
+          const filtrado = prev.filter(
+            (p) => !(p.codigo === codigo && p.validade === validade && p.lote === lote)
+          );
+          safeLocalStorageSet(`estoque_${lojaId}`, JSON.stringify(filtrado));
+          return filtrado;
+        });
+      }
       await excluirItemEstoqueFirestore(codigo, validade, lote, lojaId);
       alert('🗑️ Item removido do estoque da loja!');
+    }
+  };
+
+  const abrirConversorSemCodigoBarras = async (item: ItemEstoque, lojaIdAlvo: string) => {
+    const lojaId = String(lojaIdAlvo || supermercadoAtual || '').trim();
+    if (!lojaId) return;
+    const lojaNome = listaSupermercados.find((l) => l.id === lojaId)?.nome || lojaId;
+    const baseEstoque =
+      lojaId === supermercadoAtual
+        ? estoque
+        : estoqueLojaMaster.length > 0 && lojaId === lojaInspecionadaMasterId
+        ? estoqueLojaMaster
+        : await buscarEstoqueLojaMasterFirestore(lojaId);
+
+    const codOrig = String(item.codigo || '').trim();
+    const codigoSugerido = gerarCodigoInternoUnicoParaLoja(baseEstoque, 'BAL', codOrig);
+    const analise = analisarConversaoParaSemCodigoBarras(baseEstoque, codOrig, codigoSugerido);
+    const existeNoCatGlobal = catalogoGlobal.some((c) => String(c.codigo || '').trim() === codOrig);
+
+    setModalConverterSemCodigo({
+      lojaId,
+      lojaNome,
+      item: analise.lotesOrigem[0] || item,
+      lotesCount: Math.max(1, analise.lotesOrigem.length),
+      totalUnidades: analise.totalUnidades || Number(item.quantidade) || 0,
+      codigoOrigem: codOrig,
+      novoCodigo: codigoSugerido,
+      prefixoSelecionado: 'BAL',
+      estoqueIlimitado: Boolean(item.estoqueIlimitado),
+      removerDoCatalogoGlobal: false,
+      mesclarComExistenteCodigo: null,
+      outrasLojasCount: null,
+      existeNoCatalogoGlobal: existeNoCatGlobal,
+      salvando: false,
+      erro: '',
+    });
+
+    if (existeNoCatGlobal) {
+      diagnosticarUsoCodigoOutrasLojasFirestore(codOrig, lojaId).then((diag) => {
+        setModalConverterSemCodigo((prev) => {
+          if (!prev || prev.codigoOrigem !== codOrig || prev.lojaId !== lojaId) return prev;
+          return {
+            ...prev,
+            outrasLojasCount: diag.outrasLojasIds.length,
+            removerDoCatalogoGlobal: diag.outrasLojasIds.length === 0,
+          };
+        });
+      });
+    } else {
+      setModalConverterSemCodigo((prev) => (prev ? { ...prev, outrasLojasCount: 0 } : prev));
+    }
+  };
+
+  const abrirConversorSemCodigoPorCatalogo = async (cat: ProdutoCatalogo) => {
+    const cod = String(cat.codigo || '').trim();
+    const lojaPref = lojaInspecionadaMasterId || supermercadoAtual || listaSupermercados[0]?.id || '';
+    const basePref = lojaPref === supermercadoAtual ? estoque : estoqueLojaMaster;
+    const itemLocal = basePref.find((p) => String(p.codigo || '').trim() === cod);
+    if (itemLocal && lojaPref) {
+      await abrirConversorSemCodigoBarras(itemLocal, lojaPref);
+      return;
+    }
+
+    const diag = await diagnosticarUsoCodigoOutrasLojasFirestore(cod, '');
+    const lojaEncontradaId = diag.todasLojasComCodigo[0];
+    if (!lojaEncontradaId) {
+      alert(
+        `Nenhuma loja cadastrada possui o item "${cat.nome}" (${cod}) no estoque ativo no momento.\n\nSe ele foi cadastrado por engano sem código de barras e não está mais em nenhuma loja, você pode clicar em "Excluir" no Catálogo Global.`
+      );
+      return;
+    }
+    const estoqueDaLoja = await buscarEstoqueLojaMasterFirestore(lojaEncontradaId);
+    const itemLoja = estoqueDaLoja.find((p) => String(p.codigo || '').trim() === cod);
+    if (!itemLoja) {
+      alert(`Não foi possível localizar o item "${cat.nome}" no estoque da loja ${lojaEncontradaId}.`);
+      return;
+    }
+    setLojaInspecionadaMasterId(lojaEncontradaId);
+    setEstoqueLojaMaster(estoqueDaLoja);
+    await abrirConversorSemCodigoBarras(itemLoja, lojaEncontradaId);
+  };
+
+  const confirmarConversaoSemCodigoBarras = async () => {
+    if (!modalConverterSemCodigo || modalConverterSemCodigo.salvando) return;
+    const {
+      lojaId,
+      lojaNome,
+      item,
+      codigoOrigem,
+      novoCodigo,
+      mesclarComExistenteCodigo,
+      estoqueIlimitado,
+      removerDoCatalogoGlobal,
+    } = modalConverterSemCodigo;
+
+    const codigoDestinoFinal = (mesclarComExistenteCodigo || novoCodigo || '').trim();
+    if (!codigoDestinoFinal) {
+      setModalConverterSemCodigo((prev) => (prev ? { ...prev, erro: 'Informe um código interno válido.' } : prev));
+      return;
+    }
+
+    setModalConverterSemCodigo((prev) => (prev ? { ...prev, salvando: true, erro: '' } : prev));
+    try {
+      const resultado = await converterProdutoLojaParaSemCodigoBarrasFirestore({
+        lojaId,
+        codigoOrigem,
+        codigoDestino: codigoDestinoFinal,
+        mesclarNoDestino: Boolean(mesclarComExistenteCodigo),
+        estoqueIlimitado,
+        categoria: item.categoria || '🍢 Balcão / Sem Código',
+        marca: item.marca || 'Produção Própria / Balcão',
+        nome: item.nome,
+        removerDoCatalogoGlobalSeSemUso: removerDoCatalogoGlobal,
+      });
+
+      if (lojaId === supermercadoAtual) {
+        setEstoque(resultado.estoqueAtualizado);
+        safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(resultado.estoqueAtualizado));
+      }
+      if (lojaId === lojaInspecionadaMasterId) {
+        setEstoqueLojaMaster(resultado.estoqueAtualizado);
+      }
+      if (resultado.removidoCatalogoGlobal) {
+        setCatalogoGlobal((prev) => {
+          const novo = prev.filter((c) => String(c.codigo || '').trim() !== codigoOrigem);
+          safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(novo));
+          return novo;
+        });
+      }
+
+      setModalConverterSemCodigo(null);
+      setMsgConversaoMaster(
+        `✅ "${item.nome}" na loja "${lojaNome}" foi convertido para Sem Código de Barras (${codigoDestinoFinal}) — ${resultado.qtdLotesConvertidos} lote(s) atualizados sem duplicar!` +
+          (resultado.removidoCatalogoGlobal ? ' Código antigo removido do Catálogo Global.' : '')
+      );
+      setTimeout(() => setMsgConversaoMaster(''), 7000);
+    } catch (err: any) {
+      setModalConverterSemCodigo((prev) =>
+        prev ? { ...prev, salvando: false, erro: err?.message || 'Erro ao converter produto.' } : prev
+      );
     }
   };
 
@@ -12460,6 +12663,367 @@ export default function App() {
       </div>
       )}
 
+      {/* MODAL CONVERTER PRODUTO DA LOJA PARA SEM CÓDIGO DE BARRAS (EXCLUSIVO DONA DO APP) */}
+      {perfilAtivo === 'dona_app' && modalConverterSemCodigo && (() => {
+        const estoqueBaseConv =
+          modalConverterSemCodigo.lojaId === supermercadoAtual
+            ? estoque
+            : estoqueLojaMaster;
+        const analiseAtual = analisarConversaoParaSemCodigoBarras(
+          estoqueBaseConv,
+          modalConverterSemCodigo.codigoOrigem,
+          modalConverterSemCodigo.mesclarComExistenteCodigo || modalConverterSemCodigo.novoCodigo
+        );
+        const colisaoBloqueante =
+          Boolean(analiseAtual.colisaoCodigo) && !modalConverterSemCodigo.mesclarComExistenteCodigo;
+
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15, 23, 42, 0.72)',
+              backdropFilter: 'blur(4px)',
+              zIndex: 1000020,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+            }}
+          >
+            <div
+              style={{
+                background: '#ffffff',
+                width: '100%',
+                maxWidth: '540px',
+                maxHeight: '92vh',
+                overflowY: 'auto',
+                borderRadius: '16px',
+                border: '1px solid #cbd5e1',
+                boxShadow: '0 24px 60px rgba(0,0,0,0.35)',
+                display: 'flex',
+                flexDirection: 'column',
+              }}
+            >
+              <div
+                style={{
+                  background: '#0f172a',
+                  color: '#ffffff',
+                  padding: '14px 18px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '10px',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.98rem', fontWeight: 800 }}>
+                    Converter Produto para Sem Código de Barras
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                    Conversão segura sem duplicar o item na loja nem no catálogo
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={modalConverterSemCodigo.salvando}
+                  onClick={() => setModalConverterSemCodigo(null)}
+                  style={{
+                    background: 'rgba(255,255,255,0.15)',
+                    border: 'none',
+                    color: '#ffffff',
+                    width: '30px',
+                    height: '30px',
+                    borderRadius: '50%',
+                    cursor: 'pointer',
+                    fontWeight: 800,
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                <div
+                  style={{
+                    background: '#f8fafc',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '10px',
+                    padding: '10px 12px',
+                    fontSize: '0.8rem',
+                  }}
+                >
+                  <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.88rem' }}>
+                    {modalConverterSemCodigo.item.nome}
+                  </div>
+                  <div style={{ color: '#475569', marginTop: '4px' }}>
+                    Loja: <b>{modalConverterSemCodigo.lojaNome}</b> • Código atual:{' '}
+                    <code>{modalConverterSemCodigo.codigoOrigem}</code>
+                  </div>
+                  <div style={{ color: '#64748b', marginTop: '2px', fontSize: '0.75rem' }}>
+                    {modalConverterSemCodigo.lotesCount} lote(s) encontrado(s) ({modalConverterSemCodigo.totalUnidades} un) — todos os lotes serão convertidos em uma única operação sem gerar cópias.
+                  </div>
+                </div>
+
+                {analiseAtual.duplicatasNomeInterno.length > 0 && (
+                  <div
+                    style={{
+                      background: '#fffbeb',
+                      border: '1px solid #fde68a',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      fontSize: '0.78rem',
+                      color: '#92400e',
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, marginBottom: '4px' }}>
+                      Já existe produto Sem Código de Barras com nome igual nesta loja:
+                    </div>
+                    {analiseAtual.duplicatasNomeInterno.map((dup) => {
+                      const selecionado = modalConverterSemCodigo.mesclarComExistenteCodigo === dup.codigo;
+                      return (
+                        <label
+                          key={dup.codigo}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            marginTop: '6px',
+                            cursor: 'pointer',
+                            fontWeight: 700,
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selecionado}
+                            onChange={(e) =>
+                              setModalConverterSemCodigo((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      mesclarComExistenteCodigo: e.target.checked ? dup.codigo : null,
+                                      erro: '',
+                                    }
+                                  : prev
+                              )
+                            }
+                          />
+                          <span>
+                            Mesclar no item existente <code>{dup.codigo}</code> ({dup.nome} • {dup.quantidade} un) para não duplicar na loja
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {!modalConverterSemCodigo.mesclarComExistenteCodigo && (
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Novo Código Interno Único na Loja
+                    </label>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '8px' }}>
+                      {['BAL', 'ESP', 'DOS', 'GEL', 'ASS', 'COK', 'INT'].map((pref) => {
+                        const ativo = modalConverterSemCodigo.prefixoSelecionado === pref;
+                        return (
+                          <button
+                            key={pref}
+                            type="button"
+                            onClick={() => {
+                              const cod = gerarCodigoInternoUnicoParaLoja(
+                                estoqueBaseConv,
+                                pref,
+                                modalConverterSemCodigo.codigoOrigem
+                              );
+                              setModalConverterSemCodigo((prev) =>
+                                prev ? { ...prev, prefixoSelecionado: pref, novoCodigo: cod, erro: '' } : prev
+                              );
+                            }}
+                            style={{
+                              padding: '4px 9px',
+                              borderRadius: '6px',
+                              border: ativo ? '1px solid #d97706' : '1px solid #cbd5e1',
+                              background: ativo ? '#d97706' : '#f8fafc',
+                              color: ativo ? '#ffffff' : '#334155',
+                              fontSize: '0.73rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {pref}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setModalConverterSemCodigo((prev) =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  novoCodigo: prev.codigoOrigem,
+                                  erro: '',
+                                }
+                              : prev
+                          )
+                        }
+                        style={{
+                          padding: '4px 9px',
+                          borderRadius: '6px',
+                          border:
+                            modalConverterSemCodigo.novoCodigo === modalConverterSemCodigo.codigoOrigem
+                              ? '1px solid #0284c7'
+                              : '1px solid #cbd5e1',
+                          background:
+                            modalConverterSemCodigo.novoCodigo === modalConverterSemCodigo.codigoOrigem
+                              ? '#e0f2fe'
+                              : '#ffffff',
+                          color: '#0369a1',
+                          fontSize: '0.73rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Manter código ({modalConverterSemCodigo.codigoOrigem})
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      className="input-modal"
+                      style={{ marginBottom: 0, fontWeight: 700 }}
+                      value={modalConverterSemCodigo.novoCodigo}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setModalConverterSemCodigo((prev) => (prev ? { ...prev, novoCodigo: val, erro: '' } : prev));
+                      }}
+                      placeholder="Ex: BAL-01"
+                    />
+                    {colisaoBloqueante && analiseAtual.colisaoCodigo && (
+                      <div style={{ marginTop: '6px', fontSize: '0.75rem', fontWeight: 700, color: '#dc2626' }}>
+                        Este código já pertence a "{analiseAtual.colisaoCodigo.nome}" nesta loja. Gere outro código para evitar duplicidade.
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {modalConverterSemCodigo.existeNoCatalogoGlobal && (
+                  <div
+                    style={{
+                      background: '#f0f9ff',
+                      border: '1px solid #bae6fd',
+                      borderRadius: '10px',
+                      padding: '10px 12px',
+                      fontSize: '0.77rem',
+                      color: '#0c4a6e',
+                    }}
+                  >
+                    {modalConverterSemCodigo.outrasLojasCount === null ? (
+                      <span>Verificando se outras lojas utilizam este código no Catálogo Global...</span>
+                    ) : modalConverterSemCodigo.outrasLojasCount === 0 ? (
+                      <label style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', cursor: 'pointer', fontWeight: 700 }}>
+                        <input
+                          type="checkbox"
+                          checked={modalConverterSemCodigo.removerDoCatalogoGlobal}
+                          onChange={(e) =>
+                            setModalConverterSemCodigo((prev) =>
+                              prev ? { ...prev, removerDoCatalogoGlobal: e.target.checked } : prev
+                            )
+                          }
+                        />
+                        <span>
+                          Remover código antigo ({modalConverterSemCodigo.codigoOrigem}) do Catálogo Global Master (nenhuma outra loja usa)
+                        </span>
+                      </label>
+                    ) : (
+                      <span>
+                        ℹ️ <b>{modalConverterSemCodigo.outrasLojasCount} outra(s) loja(s)</b> utilizam o código{' '}
+                        <code>{modalConverterSemCodigo.codigoOrigem}</code>. O Catálogo Global será preservado para não afetar essas lojas.
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    fontSize: '0.78rem',
+                    fontWeight: 600,
+                    color: '#334155',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={modalConverterSemCodigo.estoqueIlimitado}
+                    onChange={(e) =>
+                      setModalConverterSemCodigo((prev) =>
+                        prev ? { ...prev, estoqueIlimitado: e.target.checked } : prev
+                      )
+                    }
+                  />
+                  <span>Marcar como Estoque Ilimitado (desmarque para manter a quantidade atual de {modalConverterSemCodigo.totalUnidades} un)</span>
+                </label>
+
+                {modalConverterSemCodigo.erro && (
+                  <div
+                    style={{
+                      background: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {modalConverterSemCodigo.erro}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '4px' }}>
+                  <button
+                    type="button"
+                    disabled={modalConverterSemCodigo.salvando}
+                    onClick={() => setModalConverterSemCodigo(null)}
+                    style={{
+                      background: '#f1f5f9',
+                      color: '#334155',
+                      border: '1px solid #cbd5e1',
+                      borderRadius: '8px',
+                      padding: '8px 14px',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={modalConverterSemCodigo.salvando || colisaoBloqueante}
+                    onClick={confirmarConversaoSemCodigoBarras}
+                    style={{
+                      background: colisaoBloqueante ? '#94a3b8' : '#d97706',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '8px',
+                      padding: '8px 16px',
+                      fontSize: '0.8rem',
+                      fontWeight: 800,
+                      cursor: modalConverterSemCodigo.salvando || colisaoBloqueante ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    {modalConverterSemCodigo.salvando ? 'Convertendo...' : 'Confirmar Conversão'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* CAMERA BARCODE SCANNER & AI VISION SCREEN */}
       <div
         className="leitor-tela"
@@ -13801,6 +14365,33 @@ export default function App() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                 <button
                                   type="button"
+                                  onClick={() => {
+                                    setLojaInspecionadaMasterId(loja.id);
+                                    setFiltroMasterOrigem('estoque');
+                                    setBuscaMasterBd('');
+                                    setAbaDonaApp('banco_dados');
+                                  }}
+                                  style={{
+                                    background: '#fffbeb',
+                                    color: '#b45309',
+                                    border: '1px solid #fde68a',
+                                    borderRadius: '7px',
+                                    padding: '5px 9px',
+                                    fontSize: '0.73rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                  }}
+                                  title="Ver produtos desta loja e converter itens sem código de barras"
+                                >
+                                  <Package size={13} />
+                                  <span>Produtos / Sem Cód.</span>
+                                </button>
+
+                                <button
+                                  type="button"
                                   onClick={() => alternarExtensaoDeliveryLoja(loja.id)}
                                   style={{
                                     background: '#ffffff',
@@ -14040,8 +14631,25 @@ export default function App() {
                     >
                       <option value="todos">Origem: Todos os Itens</option>
                       <option value="catalogo">Catálogo Global ({catalogoGlobal.length})</option>
-                      <option value="estoque">Estoque Local ({estoque.length})</option>
+                      <option value="estoque">
+                        Estoque da Loja ({(lojaInspecionadaMasterId === supermercadoAtual ? estoque : estoqueLojaMaster).length})
+                      </option>
                     </select>
+                    {listaSupermercados.length > 0 && filtroMasterOrigem !== 'catalogo' && (
+                      <select
+                        className="input-modal"
+                        style={{ marginBottom: 0, width: 'auto', minWidth: '170px', padding: '8px 10px', borderRadius: '8px', background: '#f0f9ff', border: '1px solid #bae6fd', color: '#0369a1', fontSize: '0.82rem', fontWeight: 700 }}
+                        value={lojaInspecionadaMasterId || supermercadoAtual || listaSupermercados[0]?.id || ''}
+                        onChange={(e) => setLojaInspecionadaMasterId(e.target.value)}
+                        title="Escolher qual loja inspecionar para gerenciar ou converter produtos sem código de barras"
+                      >
+                        {listaSupermercados.map((l) => (
+                          <option key={l.id} value={l.id}>
+                            🏪 {l.nome}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
 
                   <button
@@ -14065,6 +14673,22 @@ export default function App() {
                     <span>Cadastrar Novo Item</span>
                   </button>
                 </div>
+
+                {msgConversaoMaster && (
+                  <div
+                    style={{
+                      padding: '9px 12px',
+                      background: '#f0fdf4',
+                      color: '#15803d',
+                      border: '1px solid #bbf7d0',
+                      borderRadius: '8px',
+                      fontSize: '0.8rem',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {msgConversaoMaster}
+                  </div>
+                )}
 
                 {/* BARRA SÓBRIA DE IMPORTAÇÃO DE PACKS DE PRODUTOS */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', paddingTop: '10px', borderTop: '1px solid #f1f5f9' }}>
@@ -14109,13 +14733,25 @@ export default function App() {
               <div className="tabela-relatorio">
                 {(() => {
                   const termo = buscaMasterBd.trim().toLowerCase();
+                  const lojaExibidaId = lojaInspecionadaMasterId || supermercadoAtual || listaSupermercados[0]?.id || '';
+                  const estoqueExibidoMaster = lojaExibidaId === supermercadoAtual ? estoque : estoqueLojaMaster;
+                  const nomeLojaExibida =
+                    listaSupermercados.find((l) => l.id === lojaExibidaId)?.nome || 'Loja Selecionada';
+
+                  if (carregandoEstoqueLojaMaster && filtroMasterOrigem === 'estoque') {
+                    return (
+                      <div style={{ textAlign: 'center', padding: '32px', color: '#0369a1', background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', fontWeight: 700 }}>
+                        Carregando produtos da loja {nomeLojaExibida}...
+                      </div>
+                    );
+                  }
 
                   const catalogoFiltrado = catalogoGlobal.filter((c) => {
                     if (filtroMasterOrigem === 'estoque') return false;
                     return correspondeBusca(termo, c.codigo, c.nome, c.marca, c.categoria);
                   });
 
-                  const estoqueFiltrado = estoque.filter((p) => {
+                  const estoqueFiltrado = estoqueExibidoMaster.filter((p) => {
                     if (filtroMasterOrigem === 'catalogo') return false;
                     return correspondeBusca(termo, p.codigo, p.codigo_barras, p.nome, p.lote, p.marca, p.categoria);
                   });
@@ -14185,6 +14821,9 @@ export default function App() {
                       {itensPaginados.map((entry, idx) => {
                         if (entry.tipo === 'catalogo') {
                           const cat = entry.item;
+                          const itemNaLojaInspecionada = estoqueExibidoMaster.find(
+                            (e) => String(e.codigo || '').trim() === String(cat.codigo || '').trim()
+                          );
                           return (
                             <div
                               key={`cat_cons_${cat.codigo}_${idx}`}
@@ -14194,7 +14833,7 @@ export default function App() {
                               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
                                 <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: '#f1f5f9', border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#94a3b8' }}>
                                   {(() => {
-                                    const imgCat = cat.imagem || estoque.find((e) => e.codigo === cat.codigo && e.foto)?.foto || '';
+                                    const imgCat = cat.imagem || estoqueExibidoMaster.find((e) => e.codigo === cat.codigo && e.foto)?.foto || '';
                                     return imgCat ? (
                                       <img src={otimizarUrlImagem(imgCat)} alt={cat.nome} referrerPolicy="no-referrer" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                     ) : (
@@ -14223,6 +14862,18 @@ export default function App() {
                               <div className="acoes-relatorio" style={{ gap: '6px' }}>
                                 <button
                                   type="button"
+                                  style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.74rem', fontWeight: 700, padding: '6px 9px', borderRadius: '7px', cursor: 'pointer' }}
+                                  onClick={() => abrirConversorSemCodigoPorCatalogo(cat)}
+                                  title={
+                                    itemNaLojaInspecionada
+                                      ? `Converter "${cat.nome}" na loja ${nomeLojaExibida} para Sem Código de Barras sem duplicar`
+                                      : 'Localizar loja que cadastrou este item e converter para Sem Código de Barras'
+                                  }
+                                >
+                                  Sem Cód. na Loja
+                                </button>
+                                <button
+                                  type="button"
                                   style={{ background: '#0284c7', color: '#ffffff', border: '1px solid #0369a1', fontSize: '0.75rem', fontWeight: 700, padding: '6px 10px', borderRadius: '7px', cursor: 'pointer' }}
                                   onClick={() => abrirCadastroComProdutoCatalogo(cat)}
                                 >
@@ -14247,13 +14898,19 @@ export default function App() {
                           );
                         } else {
                           const p = entry.item;
-                          const nomeLoja = listaSupermercados.find((l) => l.id === supermercadoAtual)?.nome || 'Loja Atual';
+                          const isSemCodigo = isItemSemCodigoBarras(p);
                           const nomeExibicao = obterNomeProduto(p.codigo, p.nome);
                           return (
                             <div
                               key={`est_cons_${p.codigo}_${p.validade}_${p.lote}_${idx}`}
                               className="relatorio-linha-cheia"
-                              style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderLeft: '3px solid #16a34a', borderRadius: '10px', padding: '10px 14px' }}
+                              style={{
+                                background: '#ffffff',
+                                border: '1px solid #e2e8f0',
+                                borderLeft: isSemCodigo ? '3px solid #d97706' : '3px solid #16a34a',
+                                borderRadius: '10px',
+                                padding: '10px 14px',
+                              }}
                             >
                               <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: 1, minWidth: 0 }}>
                                 <div style={{ width: '44px', height: '44px', borderRadius: '8px', background: '#f1f5f9', border: '1px solid #e2e8f0', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#94a3b8' }}>
@@ -14270,8 +14927,17 @@ export default function App() {
                                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                                     <b style={{ fontSize: '0.9rem', color: '#0f172a' }}>{nomeExibicao}</b>
                                     <span style={{ background: '#dcfce7', color: '#15803d', fontSize: '0.68rem', padding: '1px 8px', borderRadius: '999px', fontWeight: 700 }}>
-                                      Estoque ({nomeLoja})
+                                      Estoque ({nomeLojaExibida})
                                     </span>
+                                    {isSemCodigo ? (
+                                      <span style={{ background: '#fef3c7', color: '#92400e', fontSize: '0.68rem', padding: '1px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                                        Sem Cód. Barras
+                                      </span>
+                                    ) : (
+                                      <span style={{ background: '#f1f5f9', color: '#475569', fontSize: '0.68rem', padding: '1px 8px', borderRadius: '999px', fontWeight: 600 }}>
+                                        Com Cód. Barras
+                                      </span>
+                                    )}
                                   </div>
                                   <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '2px' }}>
                                     Cód: <b>{p.codigo}</b> • Qtd: <b style={{ color: '#0f172a' }}>{p.quantidade} un</b> • Venda: <b style={{ color: '#15803d' }}>R$ {Number(p.preco_venda || 0).toFixed(2)}</b> • Validade: <b>{p.validade || 'N/A'}</b>
@@ -14280,17 +14946,29 @@ export default function App() {
                               </div>
 
                               <div className="acoes-relatorio" style={{ gap: '6px' }}>
-                                <button
-                                  type="button"
-                                  style={{ background: '#ffffff', color: '#334155', border: '1px solid #cbd5e1', fontSize: '0.75rem', fontWeight: 600, padding: '6px 10px', borderRadius: '7px', cursor: 'pointer' }}
-                                  onClick={() => editarProduto(p.codigo, p.validade, p.lote || '')}
-                                >
-                                  Editar
-                                </button>
+                                {!isSemCodigo && (
+                                  <button
+                                    type="button"
+                                    style={{ background: '#fffbeb', color: '#b45309', border: '1px solid #fde68a', fontSize: '0.75rem', fontWeight: 700, padding: '6px 10px', borderRadius: '7px', cursor: 'pointer' }}
+                                    onClick={() => abrirConversorSemCodigoBarras(p, lojaExibidaId)}
+                                    title="Converter este produto da loja para Sem Código de Barras sem duplicar"
+                                  >
+                                    Mudar p/ Sem Cód.
+                                  </button>
+                                )}
+                                {lojaExibidaId === supermercadoAtual && (
+                                  <button
+                                    type="button"
+                                    style={{ background: '#ffffff', color: '#334155', border: '1px solid #cbd5e1', fontSize: '0.75rem', fontWeight: 600, padding: '6px 10px', borderRadius: '7px', cursor: 'pointer' }}
+                                    onClick={() => editarProduto(p.codigo, p.validade, p.lote || '')}
+                                  >
+                                    Editar
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   style={{ background: '#ffffff', color: '#dc2626', border: '1px solid #fecaca', fontSize: '0.75rem', fontWeight: 600, padding: '6px 10px', borderRadius: '7px', cursor: 'pointer' }}
-                                  onClick={() => excluirItemEstoqueMaster(p.codigo, p.validade, p.lote || '', supermercadoAtual)}
+                                  onClick={() => excluirItemEstoqueMaster(p.codigo, p.validade, p.lote || '', lojaExibidaId)}
                                 >
                                   Excluir
                                 </button>
