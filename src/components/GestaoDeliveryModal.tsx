@@ -7,8 +7,11 @@ import {
   StatusPedidoDelivery,
   ItemEstoque,
   Supermercado,
+  TaxaBairro,
+  EntregadorDelivery,
   obterLinksExclusivosLoja,
 } from '../types';
+import { PixIcon } from './PixIcon';
 import {
   tocarAlertaNovoPedidoDelivery,
   pararAlertaNovoPedidoDelivery,
@@ -56,6 +59,8 @@ import {
   Trash2,
   Ban,
   MessageSquareText,
+  Plus,
+  Navigation,
 } from 'lucide-react';
 
 interface GestaoDeliveryModalProps {
@@ -244,6 +249,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   // Modal do Link do Motoboy com token exclusivo
   const [pedidoLinkMotoboy, setPedidoLinkMotoboy] = useState<PedidoDelivery | null>(null);
   const [copiouLinkMotoboy, setCopiouLinkMotoboy] = useState(false);
+  const [entregadorSelecionadoId, setEntregadorSelecionadoId] = useState<string>('');
 
   // Modal de Cancelamento de Pedido pelo Lojista
   const [pedidoParaCancelar, setPedidoParaCancelar] = useState<PedidoDelivery | null>(null);
@@ -257,7 +263,24 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   } | null>(null);
 
   // Formulário de configurações da loja
-  const [formConfig, setFormConfig] = useState<ConfiguracaoDelivery>(configDelivery);
+  const [formConfig, setFormConfig] = useState<ConfiguracaoDelivery>(() => ({
+    ...configDelivery,
+    taxasBairro: configDelivery.taxasBairro ?? lojaAtual?.taxas_bairro ?? [],
+    entregadores: configDelivery.entregadores ?? [],
+    enderecoLoja: configDelivery.enderecoLoja ?? {
+      rua: '',
+      numero: '',
+      bairro: '',
+      cidade: lojaAtual?.cidade || '',
+      cep: '',
+    },
+  }));
+  const [novaRotaNome, setNovaRotaNome] = useState('');
+  const [novaRotaTaxa, setNovaRotaTaxa] = useState('');
+  const [novaRotaTempo, setNovaRotaTempo] = useState('');
+  const [novoEntregadorNome, setNovoEntregadorNome] = useState('');
+  const [novoEntregadorWhatsApp, setNovoEntregadorWhatsApp] = useState('');
+  const [novoEntregadorVeiculo, setNovoEntregadorVeiculo] = useState('');
 
   // Monitora se o toque do sino está tocando no momento (permite silenciar com 1 clique)
   const [alertaSinoTocando, setAlertaSinoTocando] = useState(false);
@@ -274,8 +297,37 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   }, [visivel]);
 
   useEffect(() => {
-    setFormConfig(configDelivery);
-  }, [configDelivery]);
+    setFormConfig({
+      ...configDelivery,
+      taxasBairro: configDelivery.taxasBairro ?? lojaAtual?.taxas_bairro ?? [],
+      entregadores: configDelivery.entregadores ?? [],
+      enderecoLoja: configDelivery.enderecoLoja ?? {
+        rua: '',
+        numero: '',
+        bairro: '',
+        cidade: lojaAtual?.cidade || '',
+        cep: '',
+      },
+    });
+  }, [configDelivery, lojaAtual]);
+
+  useEffect(() => {
+    if (!pedidoLinkMotoboy) {
+      setEntregadorSelecionadoId('');
+      return;
+    }
+    const listaEnt = configDelivery.entregadores || [];
+    if (pedidoLinkMotoboy.entregadorNome) {
+      const match = listaEnt.find(
+        (e) => e.nome.trim().toLowerCase() === pedidoLinkMotoboy.entregadorNome?.trim().toLowerCase()
+      );
+      if (match) {
+        setEntregadorSelecionadoId(match.id);
+        return;
+      }
+    }
+    setEntregadorSelecionadoId('');
+  }, [pedidoLinkMotoboy?.id, configDelivery.entregadores]);
 
   const hojeFormatado = useMemo(() => {
     const agora = new Date();
@@ -525,11 +577,52 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     void atualizarPagamentoPedidoServidor(atualizado, pago);
   };
 
+  const handleSelecionarEntregadorLink = async (pedido: PedidoDelivery, entregadorId: string) => {
+    setEntregadorSelecionadoId(entregadorId);
+    const ent = (configDelivery.entregadores || []).find((e) => e.id === entregadorId);
+    const atualizado: PedidoDelivery = {
+      ...pedido,
+      entregadorNome: ent ? ent.nome : undefined,
+    };
+    setPedidoLinkMotoboy(atualizado);
+    onAtualizarPedido?.(atualizado);
+    try {
+      await salvarPedidoDeliveryFirestore(atualizado);
+    } catch {}
+    if (atualizado.motoboyToken) {
+      void registrarTokenMotoboyServidor(
+        atualizado,
+        atualizado.motoboyToken,
+        atualizado.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000
+      );
+    }
+  };
+
   const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
-    const token = await obterOuGerarTokenMotoboy(pedido);
-    const link = construirLinkMotoboyCompleto(pedido, token);
+    const entregadorObj = (configDelivery.entregadores || []).find(
+      (e) =>
+        (entregadorSelecionadoId && e.id === entregadorSelecionadoId) ||
+        (pedido.entregadorNome && e.nome.trim().toLowerCase() === pedido.entregadorNome.trim().toLowerCase())
+    );
+    const pedidoComEntregador: PedidoDelivery = entregadorObj
+      ? { ...pedido, entregadorNome: entregadorObj.nome }
+      : pedido;
+    const token = await obterOuGerarTokenMotoboy(pedidoComEntregador);
+    const link = construirLinkMotoboyCompleto(pedidoComEntregador, token);
     const end = pedido.enderecoEntrega;
-    const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' - ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
+    const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' - ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}${end?.cidade ? `, ${end.cidade}` : ''}`;
+    const origemLojaStr = configDelivery.enderecoLoja?.rua
+      ? [
+          [configDelivery.enderecoLoja.rua, configDelivery.enderecoLoja.numero].filter(Boolean).join(', '),
+          configDelivery.enderecoLoja.bairro,
+          configDelivery.enderecoLoja.cidade,
+        ]
+          .filter(Boolean)
+          .join(' - ')
+      : lojaAtual?.endereco || '';
+    const linkMapsDireto = end?.logradouro
+      ? `https://www.google.com/maps/dir/?api=1${origemLojaStr ? `&origin=${encodeURIComponent(origemLojaStr)}` : ''}&destination=${encodeURIComponent(enderecoCompleto)}`
+      : '';
     const linhaCobranca =
       pedido.formaPagamento === 'pix' && pedido.pagamentoConfirmado
         ? `✅ *PAGAMENTO:* JÁ PAGO NO PIX — *NÃO COBRAR O CLIENTE* (${formatCurrency(pedido.valorTotal)})\n`
@@ -539,15 +632,23 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
           }\n` +
           (pedido.trocoPara ? `💵 *Troco para:* ${formatCurrency(pedido.trocoPara)}\n` : '');
     const texto =
-      `🛵 *ENTREGA DE PEDIDO #${pedido.numeroPedido}*\n\n` +
+      `🛵 *ENTREGA DE PEDIDO #${formatarNumeroPedido(pedido.numeroPedido)}*\n` +
+      (entregadorObj ? `🪪 *Entregador:* ${entregadorObj.nome}\n` : '') +
+      `\n` +
       `👤 *Cliente:* ${pedido.cliente?.nome || 'Cliente'}\n` +
       `📱 *WhatsApp:* ${pedido.cliente?.telefone || '-'}\n` +
       `📍 *Endereço:* ${enderecoCompleto}\n` +
       (end?.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
+      (linkMapsDireto ? `🗺️ *Rota GPS:* ${linkMapsDireto}\n` : '') +
       linhaCobranca +
       `\n📲 *ABRA O LINK DE ENTREGA COM GPS E DADOS COMPLETOS:*\n${link}`;
 
-    const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
+    const foneLimpo = (entregadorObj?.whatsapp || '').replace(/\D/g, '');
+    const phoneParam =
+      foneLimpo.length >= 10
+        ? `phone=${encodeURIComponent(foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`)}&`
+        : '';
+    const url = `https://api.whatsapp.com/send?${phoneParam}text=${encodeURIComponent(texto)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -2571,7 +2672,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                       />
                     </div>
 
-                    {/* Telefone / WhatsApp da Loja */}
+                      {/* Telefone / WhatsApp da Loja */}
                     <div>
                       <label className="text-slate-700 block mb-1.5 font-bold text-xs">
                         WhatsApp da Loja para Suporte:
@@ -2590,6 +2691,302 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                         maxLength={15}
                         className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm font-medium text-slate-900 focus:outline-none focus:border-sky-500"
                       />
+                    </div>
+                  </div>
+
+                  {/* ROTAS DE ENTREGA, PONTO DE PARTIDA E ENTREGADORES */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-white border border-slate-200 shadow-xs space-y-4">
+                    <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-black text-sm text-slate-900 flex items-center gap-1.5">
+                          <Navigation className="w-4 h-4 text-sky-600" />
+                          <span>Rotas para Entregadores, Bairros &amp; Origem</span>
+                        </h4>
+                        <p className="text-xs text-slate-500">
+                          Cadastre o endereço base de saída, rotas por bairro/região e motoboys
+                        </p>
+                      </div>
+                      <span className="text-[11px] bg-sky-100 text-sky-800 font-bold px-2.5 py-0.5 rounded-full shrink-0">
+                        {(formConfig.taxasBairro || []).length} rota(s)
+                      </span>
+                    </div>
+
+                    {/* 1. Ponto de Partida das Rotas (Endereço da Loja) */}
+                    <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+                      <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-sky-600" />
+                        <span>Ponto de Saída do Entregador (Endereço da Loja):</span>
+                      </span>
+                      <div className="grid grid-cols-3 gap-2">
+                        <input
+                          type="text"
+                          value={formConfig.enderecoLoja?.rua || ''}
+                          onChange={(e) =>
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              enderecoLoja: {
+                                rua: e.target.value,
+                                numero: prev.enderecoLoja?.numero || '',
+                                bairro: prev.enderecoLoja?.bairro || '',
+                                cidade: prev.enderecoLoja?.cidade || lojaAtual?.cidade || '',
+                                cep: prev.enderecoLoja?.cep || '',
+                              },
+                            }))
+                          }
+                          placeholder="Rua / Avenida da Loja"
+                          className="col-span-2 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                        <input
+                          type="text"
+                          value={formConfig.enderecoLoja?.numero || ''}
+                          onChange={(e) =>
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              enderecoLoja: {
+                                rua: prev.enderecoLoja?.rua || '',
+                                numero: e.target.value,
+                                bairro: prev.enderecoLoja?.bairro || '',
+                                cidade: prev.enderecoLoja?.cidade || lojaAtual?.cidade || '',
+                                cep: prev.enderecoLoja?.cep || '',
+                              },
+                            }))
+                          }
+                          placeholder="Nº"
+                          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={formConfig.enderecoLoja?.bairro || ''}
+                          onChange={(e) =>
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              enderecoLoja: {
+                                rua: prev.enderecoLoja?.rua || '',
+                                numero: prev.enderecoLoja?.numero || '',
+                                bairro: e.target.value,
+                                cidade: prev.enderecoLoja?.cidade || lojaAtual?.cidade || '',
+                                cep: prev.enderecoLoja?.cep || '',
+                              },
+                            }))
+                          }
+                          placeholder="Bairro da loja"
+                          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                        <input
+                          type="text"
+                          value={formConfig.enderecoLoja?.cidade || ''}
+                          onChange={(e) =>
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              enderecoLoja: {
+                                rua: prev.enderecoLoja?.rua || '',
+                                numero: prev.enderecoLoja?.numero || '',
+                                bairro: prev.enderecoLoja?.bairro || '',
+                                cidade: e.target.value,
+                                cep: prev.enderecoLoja?.cep || '',
+                              },
+                            }))
+                          }
+                          placeholder="Cidade / UF"
+                          className="bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-snug">
+                        Usado como ponto de partida no Google Maps do entregador e exibido para clientes na retirada.
+                      </p>
+                    </div>
+
+                    {/* 2. Cadastro de Rotas / Bairros Atendidos */}
+                    <div className="space-y-2.5">
+                      <span className="font-bold text-xs text-slate-800 block">
+                        Rotas / Bairros Atendidos e Taxa por Rota:
+                      </span>
+                      <div className="grid grid-cols-12 gap-2">
+                        <input
+                          type="text"
+                          value={novaRotaNome}
+                          onChange={(e) => setNovaRotaNome(e.target.value)}
+                          placeholder="Bairro ou Rota (ex: Centro)"
+                          className="col-span-6 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                        <input
+                          type="number"
+                          step="0.50"
+                          min="0"
+                          value={novaRotaTaxa}
+                          onChange={(e) => setNovaRotaTaxa(e.target.value)}
+                          placeholder="Taxa R$"
+                          className="col-span-3 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nomeLimpo = novaRotaNome.trim();
+                            if (!nomeLimpo) return;
+                            const valorTaxa = Number(novaRotaTaxa !== '' ? novaRotaTaxa : formConfig.taxaEntregaFixa || 0);
+                            const novaRota: TaxaBairro = {
+                              id: `rota_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                              nome: nomeLimpo,
+                              bairro: nomeLimpo,
+                              taxa: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+                              valor: Number.isFinite(valorTaxa) && valorTaxa >= 0 ? valorTaxa : 0,
+                              tempoEstimado: novaRotaTempo.trim() || undefined,
+                              ativo: true,
+                            };
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              taxasBairro: [...(prev.taxasBairro || []), novaRota],
+                            }));
+                            setNovaRotaNome('');
+                            setNovaRotaTaxa('');
+                            setNovaRotaTempo('');
+                          }}
+                          className="col-span-3 bg-sky-600 hover:bg-sky-700 text-white font-black text-xs rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 cursor-pointer transition shadow-2xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Adicionar</span>
+                        </button>
+                      </div>
+
+                      {(formConfig.taxasBairro || []).length > 0 ? (
+                        <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                          {(formConfig.taxasBairro || []).map((rota) => (
+                            <div
+                              key={rota.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-bold text-slate-900 truncate block">
+                                  {rota.nome || rota.bairro}
+                                </span>
+                                {rota.tempoEstimado && (
+                                  <span className="text-[10px] text-slate-500">{rota.tempoEstimado}</span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <span className="text-[11px] font-bold text-slate-500">R$</span>
+                                <input
+                                  type="number"
+                                  step="0.50"
+                                  min="0"
+                                  value={rota.taxa ?? rota.valor ?? 0}
+                                  onChange={(e) => {
+                                    const v = Number(e.target.value) || 0;
+                                    setFormConfig((prev) => ({
+                                      ...prev,
+                                      taxasBairro: (prev.taxasBairro || []).map((r) =>
+                                        r.id === rota.id ? { ...r, taxa: v, valor: v } : r
+                                      ),
+                                    }));
+                                  }}
+                                  className="w-16 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-mono font-bold text-emerald-700 text-right focus:outline-none focus:border-sky-500"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFormConfig((prev) => ({
+                                      ...prev,
+                                      taxasBairro: (prev.taxasBairro || []).filter((r) => r.id !== rota.id),
+                                    }))
+                                  }
+                                  className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer transition"
+                                  title="Remover rota"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-[11px] text-slate-500 text-center">
+                          Nenhuma rota/bairro cadastrado ainda. Enquanto estiver vazio, será cobrada a Taxa Fixa acima.
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 3. Cadastro de Entregadores (Motoboys) */}
+                    <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                      <span className="font-bold text-xs text-slate-800 flex items-center gap-1.5">
+                        <Bike className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Entregadores Cadastrados (para envio rápido da rota):</span>
+                      </span>
+                      <div className="grid grid-cols-12 gap-2">
+                        <input
+                          type="text"
+                          value={novoEntregadorNome}
+                          onChange={(e) => setNovoEntregadorNome(e.target.value)}
+                          placeholder="Nome do entregador"
+                          className="col-span-5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={novoEntregadorWhatsApp}
+                          onChange={(e) => setNovoEntregadorWhatsApp(mascaraTelefone(e.target.value))}
+                          placeholder="WhatsApp (DDD)"
+                          maxLength={15}
+                          className="col-span-4 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:border-sky-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nomeEnt = novoEntregadorNome.trim();
+                            if (!nomeEnt) return;
+                            const novoEnt: EntregadorDelivery = {
+                              id: `ent_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                              nome: nomeEnt,
+                              whatsapp: novoEntregadorWhatsApp.trim(),
+                              veiculo: novoEntregadorVeiculo.trim() || undefined,
+                              ativo: true,
+                            };
+                            setFormConfig((prev) => ({
+                              ...prev,
+                              entregadores: [...(prev.entregadores || []), novoEnt],
+                            }));
+                            setNovoEntregadorNome('');
+                            setNovoEntregadorWhatsApp('');
+                            setNovoEntregadorVeiculo('');
+                          }}
+                          className="col-span-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl px-2.5 py-2 flex items-center justify-center gap-1 cursor-pointer transition shadow-2xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Salvar</span>
+                        </button>
+                      </div>
+
+                      {(formConfig.entregadores || []).length > 0 && (
+                        <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                          {(formConfig.entregadores || []).map((ent) => (
+                            <div
+                              key={ent.id}
+                              className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs"
+                            >
+                              <div className="min-w-0">
+                                <span className="font-bold text-slate-900 block truncate">{ent.nome}</span>
+                                <span className="text-[11px] text-slate-600 font-mono">
+                                  {ent.whatsapp || 'Sem WhatsApp cadastrado'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFormConfig((prev) => ({
+                                    ...prev,
+                                    entregadores: (prev.entregadores || []).filter((item) => item.id !== ent.id),
+                                  }))
+                                }
+                                className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 cursor-pointer transition shrink-0"
+                                title="Remover entregador"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2764,8 +3161,9 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               {/* Seletor claro para pedidos PIX: Já Pago vs Cobrar na Entrega */}
               {pedidoLinkMotoboy.formaPagamento === 'pix' && (
                 <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
-                  <span className="text-[11px] font-extrabold text-slate-800 block">
-                    ⚡ O cliente já realizou o pagamento via PIX?
+                  <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                    <PixIcon className="w-4 h-4 shrink-0" />
+                    <span>O cliente já realizou o pagamento via PIX?</span>
                   </span>
                   <div className="grid grid-cols-2 gap-2">
                     <button
@@ -2792,6 +3190,27 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                       <span>💰 Cobrar na Entrega</span>
                     </button>
                   </div>
+                </div>
+              )}
+
+              {/* Selecionar entregador cadastrado para esta rota */}
+              {(configDelivery.entregadores || []).length > 0 && (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700 block">
+                    Entregador / Motoboy da Rota:
+                  </label>
+                  <select
+                    value={entregadorSelecionadoId}
+                    onChange={(e) => void handleSelecionarEntregadorLink(pedidoLinkMotoboy, e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer"
+                  >
+                    <option value="">Escolher contato manualmente no WhatsApp</option>
+                    {(configDelivery.entregadores || []).map((ent) => (
+                      <option key={ent.id} value={ent.id}>
+                        {ent.nome}{ent.whatsapp ? ` (${ent.whatsapp})` : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               )}
 

@@ -136,6 +136,17 @@ export interface TaxaBairro {
   nome?: string;
   valor?: number;
   taxa?: number;
+  tempoEstimado?: string;
+  ativo?: boolean;
+}
+
+export interface EntregadorDelivery {
+  id: string;
+  nome: string;
+  whatsapp: string;
+  veiculo?: string;
+  placa?: string;
+  ativo?: boolean;
 }
 
 export interface ConfigFiscalLoja {
@@ -592,6 +603,8 @@ export interface ConfiguracaoDelivery {
     cidade: string;
     cep?: string;
   };
+  taxasBairro?: TaxaBairro[];
+  entregadores?: EntregadorDelivery[];
 }
 
 export interface ItemPedidoDelivery {

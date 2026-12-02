@@ -29,13 +29,15 @@ import {
   ExternalLink,
   Copy,
 } from 'lucide-react';
-import { ItemEstoque, PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
+import { ConfiguracaoDelivery, ItemEstoque, PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
 import { formatarNumeroPedido, formatCurrency } from '../utils/formatters';
 import { pararAlertaNovoPedidoDelivery, tocarAlertaNovoPedidoDelivery } from '../lib/soundUtils';
+import { PixIcon } from './PixIcon';
 
 interface CaixaDeliveryPanelProps {
   pedidos: PedidoDelivery[];
   loja: Supermercado | null;
+  configDelivery?: ConfiguracaoDelivery;
   estoque?: ItemEstoque[];
   onAtualizarStatus: (
     id: string,
@@ -167,6 +169,7 @@ function formatarEnderecoResumoCard(order: PedidoDelivery): string {
 export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   pedidos,
   loja,
+  configDelivery,
   estoque,
   onAtualizarStatus,
   onAtualizarPedido,
@@ -188,6 +191,25 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   // Modal de Link do Motoboy com token exclusivo
   const [pedidoLinkMotoboy, setPedidoLinkMotoboy] = useState<PedidoDelivery | null>(null);
   const [copiouLinkMotoboy, setCopiouLinkMotoboy] = useState(false);
+  const [entregadorSelecionadoId, setEntregadorSelecionadoId] = useState<string>('');
+
+  useEffect(() => {
+    if (!pedidoLinkMotoboy) {
+      setEntregadorSelecionadoId('');
+      return;
+    }
+    const listaEnt = configDelivery?.entregadores || [];
+    if (pedidoLinkMotoboy.entregadorNome) {
+      const match = listaEnt.find(
+        (e) => e.nome.trim().toLowerCase() === pedidoLinkMotoboy.entregadorNome?.trim().toLowerCase()
+      );
+      if (match) {
+        setEntregadorSelecionadoId(match.id);
+        return;
+      }
+    }
+    setEntregadorSelecionadoId('');
+  }, [pedidoLinkMotoboy?.id, configDelivery?.entregadores]);
 
   // Modal de Cancelamento de Pedido pelo Lojista
   const [pedidoParaCancelar, setPedidoParaCancelar] = useState<PedidoDelivery | null>(null);
@@ -319,11 +341,56 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
     void atualizarPagamentoPedidoServidor(atualizado, pago);
   };
 
+  const obterEnderecoOrigemLoja = (): string => {
+    const endCfg = configDelivery?.enderecoLoja;
+    if (endCfg && (endCfg.rua || endCfg.bairro || endCfg.cidade)) {
+      return [
+        [endCfg.rua, endCfg.numero].filter(Boolean).join(', '),
+        endCfg.bairro,
+        endCfg.cidade,
+      ]
+        .filter(Boolean)
+        .join(' - ');
+    }
+    return loja?.endereco || '';
+  };
+
+  const handleSelecionarEntregadorLink = async (pedido: PedidoDelivery, entregadorId: string) => {
+    setEntregadorSelecionadoId(entregadorId);
+    const ent = (configDelivery?.entregadores || []).find((e) => e.id === entregadorId);
+    const atualizado: PedidoDelivery = {
+      ...pedido,
+      entregadorNome: ent ? ent.nome : undefined,
+    };
+    setPedidoLinkMotoboy(atualizado);
+    onAtualizarPedido?.(atualizado);
+    try {
+      await salvarPedidoDeliveryFirestore(atualizado);
+    } catch {}
+    if (atualizado.motoboyToken) {
+      void registrarTokenMotoboyServidor(
+        atualizado,
+        atualizado.motoboyToken,
+        atualizado.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000
+      );
+    }
+  };
+
   const handleEnviarWhatsAppMotoboyModal = async (pedido: PedidoDelivery) => {
-    const token = await obterOuGerarTokenMotoboy(pedido);
-    const link = construirLinkMotoboyCompleto(pedido, token);
+    const entObj = (configDelivery?.entregadores || []).find(
+      (e) =>
+        (entregadorSelecionadoId && e.id === entregadorSelecionadoId) ||
+        (pedido.entregadorNome && e.nome.trim().toLowerCase() === pedido.entregadorNome.trim().toLowerCase())
+    );
+    const pedidoComEnt = entObj ? { ...pedido, entregadorNome: entObj.nome } : pedido;
+    const token = await obterOuGerarTokenMotoboy(pedidoComEnt);
+    const link = construirLinkMotoboyCompleto(pedidoComEnt, token);
     const end = pedido.enderecoEntrega;
     const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${end?.complemento ? ' ' + end.complemento : ''}${end?.bairro ? `, ${end.bairro}` : ''}`;
+    const origemLojaStr = obterEnderecoOrigemLoja();
+    const linkMaps = end?.logradouro
+      ? `https://www.google.com/maps/dir/?api=1${origemLojaStr ? `&origin=${encodeURIComponent(origemLojaStr)}` : ''}&destination=${encodeURIComponent(enderecoCompleto)}`
+      : '';
     const linhaCobranca =
       pedido.formaPagamento === 'pix' && pedido.pagamentoConfirmado
         ? `✅ *PAGAMENTO:* JÁ PAGO NO PIX — *NÃO COBRAR O CLIENTE* (${formatCurrency(pedido.valorTotal)})\n`
@@ -332,15 +399,23 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
             pedido.formaPagamento === 'pix' ? ' (PENDENTE — COBRAR)' : ''
           }\n` +
           (pedido.trocoPara ? `💵 *Troco para:* ${formatCurrency(pedido.trocoPara)}\n` : '');
-    const texto = `🛵 *ENTREGA DE PEDIDO #${pedido.numeroPedido}*\n\n` +
+    const texto = `🛵 *ENTREGA DE PEDIDO #${formatarNumeroPedido(pedido.numeroPedido)}*\n` +
+      (entObj ? `🪪 *Entregador:* ${entObj.nome}\n` : '') +
+      `\n` +
       `👤 *Cliente:* ${pedido.cliente?.nome || 'Cliente'}\n` +
       `📱 *WhatsApp:* ${pedido.cliente?.telefone || '-'}\n` +
       `📍 *Endereço:* ${enderecoCompleto}\n` +
       (end?.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
+      (linkMaps ? `🗺️ *Rota GPS:* ${linkMaps}\n` : '') +
       linhaCobranca +
       `\n📲 *ABRA O LINK DE ENTREGA COM GPS E DADOS COMPLETOS:*\n${link}`;
 
-    const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`;
+    const foneLimpo = (entObj?.whatsapp || '').replace(/\D/g, '');
+    const phoneParam =
+      foneLimpo.length >= 10
+        ? `phone=${encodeURIComponent(foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`)}&`
+        : '';
+    const url = `https://api.whatsapp.com/send?${phoneParam}text=${encodeURIComponent(texto)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -369,8 +444,9 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
         : pedido.tipo_pedido === 'retirada'
           ? 'Retirada no balcão da loja'
           : 'Endereço não informado';
+    const origemLojaStr = obterEnderecoOrigemLoja();
     const linkMaps = temEndereco
-      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoCompleto)}`
+      ? `https://www.google.com/maps/dir/?api=1${origemLojaStr ? `&origin=${encodeURIComponent(origemLojaStr)}` : ''}&destination=${encodeURIComponent(enderecoCompleto)}`
       : '';
 
     const listaItens = (pedido.itens || [])
@@ -1419,8 +1495,9 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
             {/* Seletor claro para pedidos PIX: Já Pago vs Cobrar na Entrega */}
             {pedidoLinkMotoboy.formaPagamento === 'pix' && (
               <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
-                <span className="text-[11px] font-extrabold text-slate-800 block">
-                  ⚡ O cliente já realizou o pagamento via PIX?
+                <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <PixIcon className="w-4 h-4 shrink-0" />
+                  <span>O cliente já realizou o pagamento via PIX?</span>
                 </span>
                 <div className="grid grid-cols-2 gap-2">
                   <button
@@ -1447,6 +1524,27 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                     <span>💰 Cobrar na Entrega</span>
                   </button>
                 </div>
+              </div>
+            )}
+
+            {/* Selecionar entregador cadastrado para esta rota */}
+            {(configDelivery?.entregadores || []).length > 0 && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Entregador / Motoboy da Rota:
+                </label>
+                <select
+                  value={entregadorSelecionadoId}
+                  onChange={(e) => void handleSelecionarEntregadorLink(pedidoLinkMotoboy, e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  <option value="">Escolher contato manualmente no WhatsApp</option>
+                  {(configDelivery?.entregadores || []).map((ent) => (
+                    <option key={ent.id} value={ent.id}>
+                      {ent.nome}{ent.whatsapp ? ` (${ent.whatsapp})` : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 

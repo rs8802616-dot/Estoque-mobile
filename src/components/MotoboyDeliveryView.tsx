@@ -108,7 +108,8 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
   };
 
   const handleAbrirGoogleMaps = () => {
-    const url = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(enderecoCompleto)}`;
+    const origemLoja = loja?.endereco ? `&origin=${encodeURIComponent(loja.endereco)}` : '';
+    const url = `https://www.google.com/maps/dir/?api=1${origemLoja}&destination=${encodeURIComponent(enderecoCompleto)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -303,6 +304,7 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
             </h1>
             <p className="text-[10px] text-slate-500 font-medium truncate">
               {loja?.nome || 'Loja'}
+              {pedido.entregadorNome ? ` • ${pedido.entregadorNome}` : ''}
             </p>
           </div>
         </div>

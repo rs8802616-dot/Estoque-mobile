@@ -8696,6 +8696,33 @@ export default function App() {
       safeLocalStorageSet(`config_delivery_${lojaObj.slug}`, JSON.stringify(novaConfig));
       salvarConfigDeliveryFirestore(lojaObj.slug, novaConfig);
     }
+
+    // Espelha taxas_bairro e endereço da loja também no objeto da loja em memória/localStorage
+    const endObj = novaConfig.enderecoLoja;
+    const enderecoFormatado =
+      endObj && (endObj.rua || endObj.bairro || endObj.cidade)
+        ? [[endObj.rua, endObj.numero].filter(Boolean).join(', '), endObj.bairro, endObj.cidade]
+            .filter(Boolean)
+            .join(' - ')
+        : undefined;
+    if (Array.isArray(novaConfig.taxasBairro) || enderecoFormatado || endObj?.cidade) {
+      setListaSupermercados((prev) => {
+        const atualizada = prev.map((l) =>
+          l.id === storeId || (lojaObj?.slug && l.slug === lojaObj.slug)
+            ? {
+                ...l,
+                ...(Array.isArray(novaConfig.taxasBairro) ? { taxas_bairro: novaConfig.taxasBairro } : {}),
+                ...(enderecoFormatado ? { endereco: enderecoFormatado } : {}),
+                ...(endObj?.cidade ? { cidade: endObj.cidade } : {}),
+                taxa_entrega: novaConfig.taxaEntregaFixa,
+                tempo_estimado_entrega: `${novaConfig.tempoMinimoMinutos || 25}-${novaConfig.tempoMaximoMinutos || 45} min`,
+              }
+            : l
+        );
+        safeLocalStorageSet('supermercados_cadastrados', JSON.stringify(atualizada));
+        return atualizada;
+      });
+    }
     notificarSincronizacao();
   };
 
@@ -12023,6 +12050,7 @@ export default function App() {
                         <CaixaDeliveryPanel
                           pedidos={pedidosDelivery}
                           loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || listaSupermercados[0] || null}
+                          configDelivery={configDelivery}
                           estoque={estoque}
                           onAtualizarStatus={handleAtualizarStatusPedidoDelivery}
                           onAtualizarPedido={handleAtualizarPedidoLocal}

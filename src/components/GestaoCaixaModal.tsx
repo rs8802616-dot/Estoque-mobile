@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
 import { SessaoCaixaTurno, MovimentacaoCaixa, Venda, Supermercado, OperadorCaixa } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
+import { PixIcon } from './PixIcon';
 
 interface GestaoCaixaModalProps {
   visivel: boolean;
@@ -672,8 +673,9 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
                   </div>
 
                   <div>
-                    <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px', color: '#1e293b' }}>
-                      ⚡ Total PIX do Turno (R$):
+                    <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', color: '#1e293b' }}>
+                      <PixIcon size={15} />
+                      <span>Total PIX do Turno (R$):</span>
                     </label>
                     <input
                       type="number"

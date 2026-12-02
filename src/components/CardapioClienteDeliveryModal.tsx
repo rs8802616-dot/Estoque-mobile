@@ -25,6 +25,7 @@ import {
   excluirMeusDadosClienteServidor,
 } from '../lib/authClient';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
+import { PixIcon } from './PixIcon';
 import {
   X,
   Search,
@@ -212,14 +213,24 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [busca, setBusca] = useState('');
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string>('todos');
 
-  // Lista de bairros disponíveis para cálculo de taxa
-  const temTaxasPorBairro = Boolean(loja?.taxas_bairro && loja.taxas_bairro.length > 0);
+  // Lista de bairros/rotas disponíveis para cálculo de taxa (prioriza rotas configuradas na loja)
+  const rotasConfiguradas = useMemo(() => {
+    if (Array.isArray(configDelivery?.taxasBairro) && configDelivery.taxasBairro.length > 0) {
+      return configDelivery.taxasBairro.filter((r) => r && r.ativo !== false);
+    }
+    if (Array.isArray(loja?.taxas_bairro) && loja.taxas_bairro.length > 0) {
+      return loja.taxas_bairro.filter((r) => r && r.ativo !== false);
+    }
+    return [];
+  }, [configDelivery?.taxasBairro, loja?.taxas_bairro]);
+
+  const temTaxasPorBairro = rotasConfiguradas.length > 0;
   const listaBairros = useMemo(() => {
     if (temTaxasPorBairro) {
-      return loja!.taxas_bairro!;
+      return rotasConfiguradas;
     }
     return BAIRROS_PADRAO;
-  }, [loja, temTaxasPorBairro]);
+  }, [temTaxasPorBairro, rotasConfiguradas]);
 
   // Bairro Selecionado (ID ou Nome) — isolado por loja
   const [bairroSelecionadoId, setBairroSelecionadoId] = useState<string>(() => {
@@ -272,6 +283,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   });
 
   const [observacaoGeral, setObservacaoGeral] = useState('');
+  const [extrasCheckoutAbertos, setExtrasCheckoutAbertos] = useState(false);
 
   // Carrinho do cliente
   const [carrinho, setCarrinho] = useState<Record<string, ItemCarrinhoCliente>>({});
@@ -1807,13 +1819,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           )}
 
           {/* ======================================================== */}
-          {/* ETAPA 3: CHECKOUT (ENDEREÇO & FORMA DE PAGAMENTO)         */}
+          {/* ETAPA 3: CHECKOUT COMPACTO MOBILE (ENDEREÇO & PAGAMENTO) */}
           {/* ======================================================== */}
           {etapa === 'checkout' && (
-            <div className="space-y-4 max-w-xl mx-auto">
-              <div className="flex items-center justify-between pb-2 border-b border-stone-200">
-                <h2 className="text-base sm:text-lg font-black text-stone-900 flex items-center gap-2">
-                  <MapPin className="w-5 h-5 text-emerald-600" />
+            <div className="space-y-2.5 max-w-xl mx-auto pb-1">
+              <div className="flex items-center justify-between pb-1.5 border-b border-stone-200">
+                <h2 className="text-sm sm:text-base font-black text-stone-900 flex items-center gap-1.5">
+                  <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>{tipoPedido === 'delivery' ? 'Dados para Entrega' : 'Dados para Retirada'}</span>
                 </h2>
                 <button
@@ -1825,22 +1837,23 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 </button>
               </div>
 
-              <div className="p-4 bg-white border border-stone-200 rounded-2xl space-y-3 text-xs shadow-2xs">
-                {/* Nome e WhatsApp */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-stone-600 block mb-1 font-bold">Seu Nome Completo:</label>
+              {/* Card 1: Identificação, Modalidade e Endereço Compacto */}
+              <div className="p-3 bg-white border border-stone-200 rounded-2xl space-y-2.5 text-xs shadow-2xs">
+                {/* Nome + WhatsApp lado a lado (inclusive no celular) */}
+                <div className="grid grid-cols-12 gap-2">
+                  <div className="col-span-7">
+                    <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Seu Nome:</label>
                     <input
                       type="text"
                       value={nomeCliente}
                       onChange={(e) => setNomeCliente(e.target.value)}
                       placeholder="Ex: Carlos Silva"
-                      className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
-                  <div>
-                    <label className="text-stone-600 block mb-1 font-bold">WhatsApp para Contato:</label>
+                  <div className="col-span-5">
+                    <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">WhatsApp:</label>
                     <input
                       type="text"
                       inputMode="numeric"
@@ -1848,19 +1861,19 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                       onChange={(e) => setTelefoneCliente(mascaraTelefone(e.target.value))}
                       placeholder="(00) 90000-0000"
                       maxLength={15}
-                      className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
 
-                {/* Seletor de Modalidade: Entrega vs Retirada no Balcão */}
-                <div className="grid grid-cols-2 gap-2">
+                {/* Modalidade: Entrega vs Retirada */}
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => setTipoPedido('delivery')}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all ${
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
                       tipoPedido === 'delivery'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-sm'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs'
                         : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
                     }`}
                   >
@@ -1869,9 +1882,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   <button
                     type="button"
                     onClick={() => setTipoPedido('retirada')}
-                    className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all ${
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
                       tipoPedido === 'retirada'
-                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-sm'
+                        ? 'bg-emerald-50 border-emerald-500 text-emerald-700 shadow-xs'
                         : 'bg-stone-50 border-stone-200 text-stone-600 hover:bg-stone-100'
                     }`}
                   >
@@ -1879,43 +1892,43 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   </button>
                 </div>
 
-                {/* Se for Delivery -> Campos de endereço */}
+                {/* Endereço compacto para Entrega */}
                 {tipoPedido === 'delivery' ? (
                   <>
-                    <div className="grid grid-cols-3 gap-2">
-                      <div className="col-span-2">
-                        <label className="text-stone-600 block mb-1 font-bold">Rua / Avenida:</label>
+                    <div className="grid grid-cols-12 gap-2">
+                      <div className="col-span-9">
+                        <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Rua / Avenida:</label>
                         <input
                           type="text"
                           value={endereco.logradouro}
                           onChange={(e) => setEndereco({ ...endereco, logradouro: e.target.value })}
                           placeholder="Ex: Rua das Flores"
-                          className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                          className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                         />
                       </div>
-                      <div>
-                        <label className="text-stone-600 block mb-1 font-bold">Número:</label>
+                      <div className="col-span-3">
+                        <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Número:</label>
                         <input
                           type="text"
                           value={endereco.numero}
                           onChange={(e) => setEndereco({ ...endereco, numero: e.target.value })}
                           placeholder="123"
-                          className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                          className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                         />
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-stone-600 block mb-1 font-bold">
-                          Bairro (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
+                        <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">
+                          Bairro/Rota (R$ {taxaEntregaCalculada.toFixed(2)}):
                         </label>
                         {temTaxasPorBairro ? (
                           <>
                             <select
                               value={bairroSelecionadoId}
                               onChange={(e) => handleAlterarBairro(e.target.value)}
-                              className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 font-bold focus:outline-none focus:border-emerald-500"
+                              className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2 py-2 text-xs text-stone-900 font-bold focus:outline-none focus:border-emerald-500"
                             >
                               {listaBairros.map((b) => (
                                 <option key={b.id} value={b.id}>
@@ -1930,8 +1943,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                 type="text"
                                 value={endereco.bairro}
                                 onChange={(e) => setEndereco({ ...endereco, bairro: e.target.value })}
-                                placeholder="Digite o nome do seu bairro"
-                                className="mt-2 w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                                placeholder="Nome do seu bairro"
+                                className="mt-1.5 w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-1.5 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                               />
                             )}
                           </>
@@ -1940,75 +1953,100 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             type="text"
                             value={endereco.bairro}
                             onChange={(e) => setEndereco({ ...endereco, bairro: e.target.value })}
-                            placeholder="Digite o nome do seu bairro"
-                            className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                            placeholder="Nome do seu bairro"
+                            className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                           />
                         )}
                       </div>
 
                       <div>
-                        <label className="text-stone-600 block mb-1 font-bold">Complemento / Apto:</label>
+                        <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Complemento / Apto:</label>
                         <input
                           type="text"
                           value={endereco.complemento}
                           onChange={(e) => setEndereco({ ...endereco, complemento: e.target.value })}
-                          placeholder="Apto 42 Bloco B"
-                          className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
+                          placeholder="Apto / Casa / Bloco"
+                          className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                         />
                       </div>
                     </div>
-
-                    <div>
-                      <label className="text-stone-600 block mb-1 font-bold">Ponto de Referência (opcional):</label>
-                      <input
-                        type="text"
-                        value={endereco.referencia}
-                        onChange={(e) => setEndereco({ ...endereco, referencia: e.target.value })}
-                        placeholder="Próximo à padaria, portão branco..."
-                        className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
                   </>
                 ) : (
-                  <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs flex items-center gap-2">
+                  <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-[11px] flex items-center gap-2">
                     <Store className="w-4 h-4 shrink-0 text-emerald-600" />
                     <span>
-                      Você escolheu <strong>Retirar no Balcão</strong> da loja ({loja?.nome || 'Loja Física'}). Seu pedido estará pronto em aproximadamente 15-20 minutos!
+                      <strong>Retirar na Loja</strong> ({loja?.nome || 'Loja Física'}
+                      {configDelivery.enderecoLoja?.rua
+                        ? ` — ${configDelivery.enderecoLoja.rua}, ${configDelivery.enderecoLoja.numero || 'S/N'}`
+                        : loja?.endereco
+                          ? ` — ${loja.endereco}`
+                          : ''}
+                      ). Pronto em ~15-20 min!
                     </span>
                   </div>
                 )}
 
-                <div>
-                  <label className="text-stone-600 block mb-1 font-bold">Observações do Pedido:</label>
-                  <input
-                    type="text"
-                    value={observacaoGeral}
-                    onChange={(e) => setObservacaoGeral(e.target.value)}
-                    placeholder="Ex: Não tocar campainha, ligar quando chegar..."
-                    className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
-                  />
-                </div>
+                {/* Campos opcionais recolhíveis para evitar rolagem excessiva no celular */}
+                {!(extrasCheckoutAbertos || endereco.referencia || observacaoGeral) ? (
+                  <button
+                    type="button"
+                    onClick={() => setExtrasCheckoutAbertos(true)}
+                    className="w-full py-1.5 px-2.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-dashed border-stone-300 text-[11px] font-bold text-stone-600 flex items-center justify-center gap-1 cursor-pointer transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>
+                      {tipoPedido === 'delivery'
+                        ? 'Adicionar ponto de referência ou observações (opcional)'
+                        : 'Adicionar observações do pedido (opcional)'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                    {tipoPedido === 'delivery' && (
+                      <div>
+                        <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Ponto de Referência:</label>
+                        <input
+                          type="text"
+                          value={endereco.referencia}
+                          onChange={(e) => setEndereco({ ...endereco, referencia: e.target.value })}
+                          placeholder="Próximo à padaria, portão branco..."
+                          className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
+                        />
+                      </div>
+                    )}
+                    <div className={tipoPedido === 'delivery' ? '' : 'sm:col-span-2'}>
+                      <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Observações do Pedido:</label>
+                      <input
+                        type="text"
+                        value={observacaoGeral}
+                        onChange={(e) => setObservacaoGeral(e.target.value)}
+                        placeholder="Ex: Não tocar campainha, ligar ao chegar..."
+                        className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
-              {/* Formas de Pagamento */}
-              <div className="p-4 bg-white border border-stone-200 rounded-2xl space-y-3 text-xs shadow-2xs">
-                <span className="font-bold text-sm text-stone-900 block">Forma de Pagamento:</span>
+              {/* Card 2: Formas de Pagamento Compactas */}
+              <div className="p-3 bg-white border border-stone-200 rounded-2xl space-y-2 text-xs shadow-2xs">
+                <span className="font-bold text-xs text-stone-900 block">Forma de Pagamento:</span>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {configDelivery.aceitaPix !== false && (
                     <button
                       type="button"
                       onClick={() => setFormaPagamento('pix')}
-                      className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                      className={`p-2 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
                         formaPagamento === 'pix'
                           ? 'bg-emerald-50 border-emerald-500 text-emerald-800 shadow-xs'
                           : 'bg-stone-50 border-stone-200 text-stone-700'
                       }`}
                     >
-                      <span className="text-base">⚡</span>
-                      <div>
-                        <div>PIX</div>
-                        <span className="text-[10px] font-normal text-stone-500">Chave na tela</span>
+                      <PixIcon className="w-5 h-5 shrink-0" />
+                      <div className="leading-tight min-w-0">
+                        <div className="text-xs font-black">PIX</div>
+                        <span className="text-[10px] font-normal text-stone-500 block truncate">Chave na tela</span>
                       </div>
                     </button>
                   )}
@@ -2018,32 +2056,32 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                       <button
                         type="button"
                         onClick={() => setFormaPagamento('cartao_credito')}
-                        className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                        className={`p-2 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
                           formaPagamento === 'cartao_credito'
                             ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
                             : 'bg-stone-50 border-stone-200 text-stone-700'
                         }`}
                       >
-                        <span className="text-base">💳</span>
-                        <div>
-                          <div>Cartão Crédito</div>
-                          <span className="text-[10px] font-normal text-stone-500">Na maquininha</span>
+                        <span className="text-base shrink-0">💳</span>
+                        <div className="leading-tight min-w-0">
+                          <div className="text-xs font-black">Crédito</div>
+                          <span className="text-[10px] font-normal text-stone-500 block truncate">Maquininha</span>
                         </div>
                       </button>
 
                       <button
                         type="button"
                         onClick={() => setFormaPagamento('cartao_debito')}
-                        className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                        className={`p-2 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
                           formaPagamento === 'cartao_debito'
                             ? 'bg-sky-50 border-sky-500 text-sky-800 shadow-xs'
                             : 'bg-stone-50 border-stone-200 text-stone-700'
                         }`}
                       >
-                        <span className="text-base">💳</span>
-                        <div>
-                          <div>Cartão Débito</div>
-                          <span className="text-[10px] font-normal text-stone-500">Na maquininha</span>
+                        <span className="text-base shrink-0">💳</span>
+                        <div className="leading-tight min-w-0">
+                          <div className="text-xs font-black">Débito</div>
+                          <span className="text-[10px] font-normal text-stone-500 block truncate">Maquininha</span>
                         </div>
                       </button>
                     </>
@@ -2053,44 +2091,47 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     <button
                       type="button"
                       onClick={() => setFormaPagamento('dinheiro')}
-                      className={`p-3 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
+                      className={`p-2 rounded-xl border text-left font-bold transition flex items-center gap-2 cursor-pointer ${
                         formaPagamento === 'dinheiro'
                           ? 'bg-amber-50 border-amber-500 text-amber-800 shadow-xs'
                           : 'bg-stone-50 border-stone-200 text-stone-700'
                       }`}
                     >
-                      <span className="text-base">💵</span>
-                      <div>
-                        <div>Dinheiro</div>
-                        <span className="text-[10px] font-normal text-stone-500">No ato da entrega</span>
+                      <span className="text-base shrink-0">💵</span>
+                      <div className="leading-tight min-w-0">
+                        <div className="text-xs font-black">Dinheiro</div>
+                        <span className="text-[10px] font-normal text-stone-500 block truncate">Na entrega</span>
                       </div>
                     </button>
                   )}
                 </div>
 
                 {formaPagamento === 'dinheiro' && (
-                  <div className="pt-2">
-                    <label className="text-stone-600 block mb-1 font-bold">Troco para quanto? (R$):</label>
+                  <div className="pt-1">
+                    <label className="text-stone-600 block mb-0.5 font-bold text-[11px]">Troco para quanto? (R$):</label>
                     <input
                       type="number"
                       value={trocoPara}
                       onChange={(e) => setTrocoPara(e.target.value)}
                       placeholder="Ex: 50.00 (deixe vazio se não precisar)"
-                      className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900"
+                      className="w-full bg-stone-50 border border-stone-200 rounded-xl px-2.5 py-2 text-xs text-stone-900 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 )}
 
                 {formaPagamento === 'pix' && configDelivery.chavePix && (
-                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-[10px] text-emerald-700 uppercase font-black">Chave PIX da Loja:</div>
-                      <span className="font-mono font-bold truncate block">{configDelivery.chavePix}</span>
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-2">
+                      <PixIcon className="w-4 h-4 shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-[10px] text-emerald-700 uppercase font-black">Chave PIX da Loja:</div>
+                        <span className="font-mono font-bold truncate block">{configDelivery.chavePix}</span>
+                      </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleCopiarPix(configDelivery.chavePix || '')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1 cursor-pointer shrink-0"
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
                     >
                       {pixCopiado ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                       <span>{pixCopiado ? 'Copiado!' : 'Copiar'}</span>
@@ -2099,17 +2140,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* Aviso de Regra de Cancelamento + Privacidade e Termos no Checkout */}
-              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 space-y-1.5">
-                <div className="font-bold text-slate-800 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>Regras do Pedido, Cancelamento &amp; Privacidade</span>
-                </div>
-                <p className="leading-relaxed">
-                  <strong>Cancelamento (padrão Zé Delivery):</strong> você pode cancelar direto pelo app antes de a loja aceitar o pedido. Após aceito (em preparo/entrega), o cancelamento é solicitado via WhatsApp da loja.
-                </p>
-                <p className="leading-relaxed">
-                  Ao confirmar, você concorda com os{' '}
+              {/* Aviso compacto de Cancelamento + Privacidade (LGPD) */}
+              <div className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-[11px] text-slate-600 flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="leading-snug">
+                  Cancelamento direto até a loja aceitar. Ao confirmar, você concorda com os{' '}
                   <button
                     type="button"
                     onClick={() => {
@@ -2119,29 +2154,31 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     }}
                     className="text-emerald-700 font-bold underline cursor-pointer"
                   >
-                    Termos de Uso e Política de Privacidade (LGPD)
+                    Termos e Privacidade (LGPD)
                   </button>
                   .
-                </p>
+                </span>
               </div>
 
-              {/* Botão de Finalizar Pedido */}
-              <button
-                type="button"
-                onClick={handleFinalizarPedido}
-                disabled={!statusLoja.aberta || enviandoPedido}
-                className={`w-full py-4 text-white font-black text-base rounded-2xl shadow-xl transition transform active:scale-98 ${
-                  statusLoja.aberta && !enviandoPedido
-                    ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
-                    : 'bg-rose-600 opacity-90 cursor-not-allowed'
-                }`}
-              >
-                {enviandoPedido
-                  ? 'ENVIANDO PEDIDO...'
-                  : statusLoja.aberta
-                  ? `CONFIRMAR PEDIDO (R$ ${valorTotalFinal.toFixed(2)})`
-                  : `🚫 LOJA FECHADA (${statusLoja.horarioFormatado})`}
-              </button>
+              {/* Barra Fixa de Confirmação no Celular (evita ter que rolar até o fim) */}
+              <div className="sticky bottom-0 z-20 pt-1 pb-1 bg-stone-50/95 backdrop-blur-xs">
+                <button
+                  type="button"
+                  onClick={handleFinalizarPedido}
+                  disabled={!statusLoja.aberta || enviandoPedido}
+                  className={`w-full py-3.5 text-white font-black text-sm sm:text-base rounded-2xl shadow-lg transition transform active:scale-98 ${
+                    statusLoja.aberta && !enviandoPedido
+                      ? 'bg-emerald-600 hover:bg-emerald-700 cursor-pointer'
+                      : 'bg-rose-600 opacity-90 cursor-not-allowed'
+                  }`}
+                >
+                  {enviandoPedido
+                    ? 'ENVIANDO PEDIDO...'
+                    : statusLoja.aberta
+                    ? `CONFIRMAR PEDIDO (R$ ${valorTotalFinal.toFixed(2)})`
+                    : `🚫 LOJA FECHADA (${statusLoja.horarioFormatado})`}
+                </button>
+              </div>
             </div>
           )}
 

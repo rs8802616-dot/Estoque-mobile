@@ -1561,11 +1561,25 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
   try {
     // Espelha no documento da loja em 'supermercados' para compatibilidade total
     const superRef = doc(db, 'supermercados', cleanLojaId);
+    const enderecoObj = config.enderecoLoja;
+    const enderecoFormatado =
+      enderecoObj && (enderecoObj.rua || enderecoObj.bairro || enderecoObj.cidade)
+        ? [
+            [enderecoObj.rua, enderecoObj.numero].filter(Boolean).join(', '),
+            enderecoObj.bairro,
+            enderecoObj.cidade,
+          ]
+            .filter(Boolean)
+            .join(' - ')
+        : undefined;
     await setDoc(
       superRef,
       limparUndefined({
         taxa_entrega: config.taxaEntregaFixa,
         tempo_estimado_entrega: `${config.tempoMinimoMinutos || 25}-${config.tempoMaximoMinutos || 45} min`,
+        taxas_bairro: Array.isArray(config.taxasBairro) ? config.taxasBairro : undefined,
+        ...(enderecoFormatado ? { endereco: enderecoFormatado } : {}),
+        ...(enderecoObj?.cidade ? { cidade: enderecoObj.cidade } : {}),
       }),
       { merge: true }
     );

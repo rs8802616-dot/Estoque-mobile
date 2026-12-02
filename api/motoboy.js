@@ -339,6 +339,11 @@ export default async function handler(req, res) {
         const patchToken = {
           motoboyToken,
           motoboyTokenExpiraEm,
+          ...(typeof pedidoCompleto?.entregadorNome === 'string' && pedidoCompleto.entregadorNome.trim()
+            ? { entregadorNome: pedidoCompleto.entregadorNome.trim().slice(0, 80) }
+            : typeof body.entregadorNome === 'string' && body.entregadorNome.trim()
+            ? { entregadorNome: body.entregadorNome.trim().slice(0, 80) }
+            : {}),
           ...(typeof pedidoCompleto?.pagamentoConfirmado === 'boolean'
             ? { pagamentoConfirmado: pedidoCompleto.pagamentoConfirmado }
             : typeof body.pagamentoConfirmado === 'boolean'
@@ -665,6 +670,8 @@ export default async function handler(req, res) {
               id: String(lojaDoc.id || pedido.lojaId),
               nome: String(lojaDoc.nome || 'Supermercado'),
               telefone: lojaDoc.telefone || '',
+              endereco: lojaDoc.endereco || '',
+              cidade: lojaDoc.cidade || '',
             };
           }
         } catch {}
