@@ -2296,27 +2296,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   <Clock className="w-5 h-5 text-emerald-600" />
                   <span>Meus Pedidos Nesta Loja</span>
                 </h2>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAvisoPrivacidadeResultado(null);
-                      setConfirmandoExclusaoDados(false);
-                      setModalPrivacidadeVisivel(true);
-                    }}
-                    className="px-3 py-1.5 bg-white hover:bg-red-50 text-red-600 border border-red-200 rounded-xl text-xs font-bold cursor-pointer flex items-center gap-1"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Privacidade / Excluir Dados</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEtapa('vitrine')}
-                    className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
-                  >
-                    Voltar ao Cardápio
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setEtapa('vitrine')}
+                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
+                >
+                  Voltar ao Cardápio
+                </button>
               </div>
 
               {pedidosDoCliente.length === 0 ? (
