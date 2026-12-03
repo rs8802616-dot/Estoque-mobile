@@ -28,7 +28,7 @@ export interface ResultadoMontagemConversaoSemCodigo {
 
 function chaveUnicaLote(codigo: string, validade?: string, lote?: string): string {
   const cod = String(codigo || '').trim().toLowerCase();
-  const val = String(validade || '2099-12-31').trim() || '2099-12-31';
+  const val = String(validade || '').trim();
   const lot = String(lote || '').trim();
   return `${cod}||${val}||${lot}`;
 }
@@ -193,7 +193,7 @@ export function montarEstoqueConvertidoSemCodigoBarras(
   }
 
   for (const loteOrig of lotesOriginaisRemovidos) {
-    const valLimpa = String(loteOrig.validade || '2099-12-31').trim() || '2099-12-31';
+    const valLimpa = String(loteOrig.validade || '').trim();
     const loteLimpo = String(loteOrig.lote || '').trim();
     const chaveDest = chaveUnicaLote(destTrim, valLimpa, loteLimpo);
     const existenteNoDestino = mapaFinal.get(chaveDest);

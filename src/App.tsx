@@ -6161,7 +6161,7 @@ export default function App() {
       setCadCategoria('🍢 Espetinhos & Churrasco');
       setCadMarca('Produção Própria / Adega');
       setCadQtd('99999');
-      setCadVal('2099-12-31');
+      setCadVal('');
       setCadLote('PROD_INTERNA');
     } else {
       setCadCod('');
@@ -6535,9 +6535,7 @@ export default function App() {
     setFotoTemp(cat.imagem || '');
     setCadQtd('1');
     setCadLote('');
-    const d = new Date();
-    d.setMonth(d.getMonth() + 6);
-    setCadVal(obterDataLocalISO(d));
+    setCadVal('');
     setCadCusto(cat.preco_custo !== undefined && cat.preco_custo !== null ? String(cat.preco_custo) : '');
     setCadPreco(cat.preco_venda !== undefined && cat.preco_venda !== null ? String(cat.preco_venda) : '');
     setMsgCad('');
@@ -6796,12 +6794,12 @@ export default function App() {
         ? 99999
         : Math.max(0, parseFloat(String(cadQtd).replace(',', '.').replace(/[^0-9.]/g, '')) || 0);
     const loteDigitado = cadLote.trim();
-    const valDigitada = cadVal.trim() || (isInterno ? '2099-12-31' : '');
+    const valDigitada = cadVal.trim();
     const custoDigitado = typeof cadCusto === 'string' ? (parseFloat(cadCusto.replace(',', '.')) || 0) : Number(cadCusto) || 0;
     const precoDigitado = typeof cadPreco === 'string' ? parseFloat(cadPreco.replace(',', '.')) : Number(cadPreco);
 
-    if (!codigoFinal || !nomeDigitado || qtdDigitada <= 0 || !valDigitada || isNaN(precoDigitado) || precoDigitado <= 0) {
-      setMsgCad(<span style={{ color: 'var(--erro)' }}>Preencha todos os campos obrigatórios (Código, Nome, Validade e Preço de Venda)!</span>);
+    if (!codigoFinal || !nomeDigitado || qtdDigitada <= 0 || isNaN(precoDigitado) || precoDigitado <= 0) {
+      setMsgCad(<span style={{ color: 'var(--erro)' }}>Preencha todos os campos obrigatórios (Código, Nome e Preço de Venda)!</span>);
       return;
     }
 
@@ -6877,8 +6875,8 @@ export default function App() {
               const pCod = String(p.codigo || '').trim();
               if (pCod !== codOriginalAlvo) return true; // outro produto, mantém
 
-              const pVal = String(p.validade || '2099-12-31').trim();
-              const alvoVal = valOriginalAlvo || '2099-12-31';
+              const pVal = String(p.validade || '').trim();
+              const alvoVal = valOriginalAlvo;
               const pLote = String(p.lote || '').trim();
               const alvoLote = loteOriginalAlvo;
 
@@ -6894,9 +6892,9 @@ export default function App() {
 
           const idx = lista.findIndex((p) => {
             const pCod = String(p.codigo || '').trim();
-            const pVal = String(p.validade || '2099-12-31').trim();
+            const pVal = String(p.validade || '').trim();
             const pLote = String(p.lote || '').trim();
-            return pCod === codigoFinal && pVal === (valDigitada || '2099-12-31') && pLote === loteDigitado;
+            return pCod === codigoFinal && pVal === valDigitada && pLote === loteDigitado;
           });
 
           const itemBasePreservado = (idx !== -1 ? lista[idx] : null) || codigoEditando || null;
@@ -6946,8 +6944,8 @@ export default function App() {
         const alterouChavePrimariaEdicao = Boolean(
           codigoEditando &&
           (String(codigoEditando.codigo || '').trim() !== codigoFinal ||
-            String(codigoEditando.validade || '2099-12-31').trim() !== (valDigitada || '2099-12-31').trim() ||
-            String(codigoEditando.lote || '').trim() !== (loteDigitado || '').trim())
+            String(codigoEditando.validade || '').trim() !== valDigitada ||
+            String(codigoEditando.lote || '').trim() !== loteDigitado)
         );
 
         if (alterouChavePrimariaEdicao && codigoEditando) {
@@ -7012,7 +7010,7 @@ export default function App() {
           const ehLoteAntigoEditado = Boolean(
             codigoEditando &&
             String(p.codigo || '').trim() === String(codigoEditando.codigo || '').trim() &&
-            String(p.validade || '2099-12-31').trim() === String(codigoEditando.validade || '2099-12-31').trim() &&
+            String(p.validade || '').trim() === String(codigoEditando.validade || '').trim() &&
             String(p.lote || '').trim() === String(codigoEditando.lote || '').trim()
           );
           if (ehLoteAntigoEditado) return;
@@ -7103,6 +7101,7 @@ export default function App() {
     if (!item) {
       // If specific batch not found, prioritize an unexpired batch with positive stock
       item = estoque.find((p) => {
+        if (!p.validade) return p.codigo === cod && p.quantidade > 0;
         const dt = new Date(p.validade + 'T00:00:00');
         return p.codigo === cod && dt.getTime() > hoje.getTime() && p.quantidade > 0;
       }) || estoque.find((p) => p.codigo === cod && p.quantidade > 0) || estoque.find((p) => p.codigo === cod);
@@ -7216,14 +7215,13 @@ export default function App() {
     let estoqueAtualizado = [...estoque];
     const hojeIso = obterDataLocalISO();
     const lotePadraoNF = `NF-${dadosNF.numeroNF || 'ENTRADA'}`;
-    const validadePadraoNF = obterDataLocalISO(new Date(Date.now() + 180 * 24 * 3600 * 1000));
 
     for (const item of itensEntrada) {
       const codItem = String(item.codigo || '').trim();
       const eanItem = String(item.codigo_barras || '').trim();
       const codExistente = String(item.produtoExistente?.codigo || '').trim();
       const loteEntrada = item.lote || lotePadraoNF;
-      const validadeEntrada = item.validade || validadePadraoNF;
+      const validadeEntrada = item.validade || '';
 
       // Propaga atualização de custo/venda/NCM para os lotes válidos do produto existente (sem misturar estoque novo em lote vencido)
       const indicesMesmoProduto: number[] = [];
@@ -12661,7 +12659,7 @@ export default function App() {
                           )}
                         </div>
                         <small style={{ color: 'var(--texto-secundario)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block', marginTop: '2px' }}>
-                          Cód: {p.codigo} • Lote: {p.lote || 'N/D'} • Val: {formatarData(p.validade)}
+                          Cód: {p.codigo} • Lote: {p.lote || 'N/D'} • Val: {formatarData(p.validade) || 'N/D'}
                           {precoCusto > 0 ? ` • Custo: R$ ${precoCusto.toFixed(2).replace('.', ',')}` : ''}
                         </small>
                       </div>
@@ -16444,7 +16442,6 @@ export default function App() {
                             className="input-modal"
                             value={cadVal}
                             onChange={(e) => setCadVal(e.target.value)}
-                            required
                           />
                         </div>
                       </div>
@@ -16667,7 +16664,7 @@ export default function App() {
                       🍢 Produto Interno / Adega • Cód: {prodAtual.codigo}
                     </span>
                   ) : (
-                    <>Cód: {prodAtual.codigo} | Lote: {prodAtual.lote || 'N/D'} | Val: {formatarData(prodAtual.validade)}</>
+                    <>Cód: {prodAtual.codigo} | Lote: {prodAtual.lote || 'N/D'} | Val: {formatarData(prodAtual.validade) || 'N/D'}</>
                   )}
                 </p>
                 <p style={{ fontSize: '0.85rem', margin: '4px 0' }}>
@@ -16720,7 +16717,7 @@ export default function App() {
                       >
                         {outrosLotes.map((l, lIdx) => (
                           <option key={`${l.validade}_${l.lote}_${lIdx}`} value={`${l.validade}_${l.lote}`}>
-                            Val: {formatarData(l.validade)} | Lote: {l.lote || 'N/D'} ({l.quantidade} un disp.)
+                            Val: {formatarData(l.validade) || 'N/D'} | Lote: {l.lote || 'N/D'} ({l.quantidade} un disp.)
                           </option>
                         ))}
                       </select>

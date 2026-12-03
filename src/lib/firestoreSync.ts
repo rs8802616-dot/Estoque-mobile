@@ -223,7 +223,7 @@ export function sanitizarItemEstoque(item: ItemEstoque): ItemEstoque {
     quantidade: Number.isFinite(Number(item?.quantidade)) ? Number(item.quantidade) : 0,
     preco_venda: Number.isFinite(Number(item?.preco_venda)) ? Number(item.preco_venda) : 0,
     preco_custo: Number.isFinite(Number(item?.preco_custo)) ? Number(item.preco_custo) : 0,
-    validade: String(item?.validade || '2099-12-31').trim(),
+    validade: String(item?.validade || '').trim(),
     lote: String(item?.lote || '').trim(),
   };
 }
@@ -653,7 +653,7 @@ export async function salvarItemEstoqueFirestore(item: ItemEstoque, lojaId: stri
         const idx = listaAtual.findIndex(
           (x) =>
             String(x?.codigo || '').trim() === itemLimpo.codigo &&
-            String(x?.validade || '2099-12-31').trim() === itemLimpo.validade &&
+            String(x?.validade || '').trim() === itemLimpo.validade &&
             String(x?.lote || '').trim() === itemLimpo.lote
         );
         if (idx !== -1) {
@@ -678,7 +678,7 @@ export async function salvarItemEstoqueFirestore(item: ItemEstoque, lojaId: stri
         for (const d of snapDup.docs) {
           if (d.id === targetDocId) continue;
           const dData = d.data() as ItemEstoque;
-          const dVal = String(dData.validade || '2099-12-31').trim();
+          const dVal = String(dData.validade || '').trim();
           const dLote = String(dData.lote || '').trim();
           if (dVal === itemLimpo.validade && dLote === itemLimpo.lote) {
             await deleteDoc(d.ref);
@@ -917,10 +917,10 @@ export async function excluirItemEstoqueFirestore(codigo: string, validade: stri
       const snap = await getDocs(q);
       for (const d of snap.docs) {
         const data = d.data() as ItemEstoque;
-        const dVal = String(data.validade || '2099-12-31').trim();
+        const dVal = String(data.validade || '').trim();
         const dLote = String(data.lote || '').trim();
-        const valAlvo = cleanVal || '2099-12-31';
-        if (dVal === valAlvo && dLote === cleanLote) {
+        const mesmVal = dVal === cleanVal || (!dVal && !cleanVal);
+        if (mesmVal && dLote === cleanLote) {
           await deleteDoc(d.ref);
         }
       }
