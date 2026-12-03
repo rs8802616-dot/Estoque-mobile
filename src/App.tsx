@@ -132,6 +132,7 @@ import {
   revogarLockoutLoja,
 } from './utils/security';
 import { correspondeBusca, pontuarRelevanciaBusca } from './utils/buscaUtils';
+import { resolverRotaPersistidaPwa } from './utils/pwaRotaPersistida';
 import { mesmoNumeroPedido } from './utils/formatters';
 import {
   criarDetectorBipHardware,
@@ -468,34 +469,7 @@ export default function App() {
       if (typeof window === 'undefined') return '';
       const rawSearch = window.location.search || '';
       const rawPath = window.location.pathname || '';
-      const params = new URLSearchParams(rawSearch);
-      const temParametroRota =
-        /^\/p\/([^/]+\/)?\d{1,12}\/?$/.test(rawPath) ||
-        params.has('portal') ||
-        params.has('loja') ||
-        params.has('loja_id') ||
-        params.has('painel') ||
-        params.has('motoboy') ||
-        params.has('p') ||
-        params.has('e') ||
-        params.has('delivery');
-      if (!temParametroRota) {
-        try {
-          const salvo = localStorage.getItem('ultimo_acesso_autorizado_v1');
-          if (salvo && salvo.startsWith('?')) {
-            return salvo;
-          }
-          const perfilSalvo = localStorage.getItem('perfilAtivoTipo');
-          const lojaSalva = localStorage.getItem('supermercadoAtualId');
-          if (perfilSalvo === 'dona_app') {
-            return '?portal=master';
-          }
-          if ((perfilSalvo === 'admin_loja' || perfilSalvo === 'caixa') && lojaSalva) {
-            return `?loja=${encodeURIComponent(lojaSalva)}&painel=admin`;
-          }
-        } catch {}
-      }
-      return rawSearch;
+      return resolverRotaPersistidaPwa(rawPath, rawSearch, window.localStorage);
     })()
   );
   const urlParamsAtivo = useMemo(
@@ -552,12 +526,14 @@ export default function App() {
     ? `${motoboyLojaRefParam ? `${motoboyLojaRefParam.toLowerCase()}_` : ''}${String(Number(motoboyPedidoParam) || motoboyPedidoParam.trim())}`
     : '';
   const chaveCachePedidoMotoboy = motoboyPedidoScopeKey ? `motoboy_pedido_${motoboyPedidoScopeKey}` : '';
+  // A. Cardápio Digital Público (Apenas ?loja=slug, sem painel, sem portal e sem token na URL)
+  const isModoCliente = Boolean(publicLojaSlugAtivo && !painelParamAtivo && !portalParamAtivo && !tokenUrlRaw && !isMotoboyUrlFlag);
   const chaveTokenSessao =
     portalParamAtivo === 'master'
       ? 'portal_master_token_sessao'
       : isMotoboyUrlFlag && motoboyPedidoScopeKey
         ? `motoboy_token_sessao_${motoboyPedidoScopeKey}`
-        : painelParamAtivo && publicLojaSlugAtivo
+        : publicLojaSlugAtivo && !isModoCliente
           ? `painel_token_sessao_${publicLojaSlugAtivo.trim().toLowerCase()}`
           : null;
   const isMotoboyLinkLimpoSemToken = Boolean(motoboyPathComLojaMatch || motoboyPathMatch || motoboyQueryCurtoMatch);
@@ -582,11 +558,16 @@ export default function App() {
         sessionStorage.setItem(chaveTokenSessao, tokenUrlRaw);
         safeLocalStorageSet(chaveTokenSessao, tokenUrlRaw);
       }
-      if (!isMotoboyUrlFlag && (portalParamAtivo === 'master' || (painelParamAtivo && publicLojaSlugAtivo))) {
+      if (
+        !isMotoboyUrlFlag &&
+        (portalParamAtivo === 'master' || (publicLojaSlugAtivo && !isModoCliente && (painelParamAtivo || tokenUrlRaw || tokenParamAtivo)))
+      ) {
         const paramsLimpos = new URLSearchParams();
         if (portalParamAtivo) paramsLimpos.set('portal', portalParamAtivo);
         if (publicLojaSlugAtivo) paramsLimpos.set('loja', publicLojaSlugAtivo);
-        if (painelParamAtivo) paramsLimpos.set('painel', painelParamAtivo);
+        if (painelParamAtivo || (publicLojaSlugAtivo && portalParamAtivo !== 'master')) {
+          paramsLimpos.set('painel', painelParamAtivo || 'admin');
+        }
         const searchSalvo = `?${paramsLimpos.toString()}`;
         safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
@@ -599,26 +580,45 @@ export default function App() {
         window.history.replaceState({}, '', novaUrl || '/');
       }
     } catch {}
-  }, [tokenUrlRaw, chaveTokenSessao, isMotoboyUrlFlag, portalParamAtivo, painelParamAtivo, publicLojaSlugAtivo]);
-
-  // A. Cardápio Digital Público (Apenas ?loja=slug, sem painel, sem portal e sem token na URL)
-  const isModoCliente = Boolean(publicLojaSlugAtivo && !painelParamAtivo && !portalParamAtivo && !tokenUrlRaw && !isMotoboyUrlFlag);
+  }, [tokenUrlRaw, tokenParamAtivo, chaveTokenSessao, isMotoboyUrlFlag, isModoCliente, portalParamAtivo, painelParamAtivo, publicLojaSlugAtivo]);
 
   // D. Link Secreto do Dono (?portal=master&token=...) validado exclusivamente no servidor (/api/auth + cookie HttpOnly)
   const isTentativaPortalMaster = portalParamAtivo === 'master';
   const [masterAutorizadoServidor, setMasterAutorizadoServidor] = useState<boolean>(false);
   const [checandoMasterServidor, setChecandoMasterServidor] = useState<boolean>(isTentativaPortalMaster);
+  const [erroRedeRota, setErroRedeRota] = useState<boolean>(false);
+  const [tentativaRevalidarRota, setTentativaRevalidarRota] = useState<number>(0);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onVoltarOnline = () => {
+      if (erroRedeRota) {
+        setTentativaRevalidarRota((n) => n + 1);
+      }
+    };
+    window.addEventListener('online', onVoltarOnline);
+    return () => window.removeEventListener('online', onVoltarOnline);
+  }, [erroRedeRota]);
 
   useEffect(() => {
     if (!isTentativaPortalMaster) return;
     let ativo = true;
     setChecandoMasterServidor(true);
-    validarSessaoMasterServidor(tokenUrlRaw)
-      .then((ok) => {
-        if (ativo) setMasterAutorizadoServidor(ok);
+    setErroRedeRota(false);
+    const tokenMasterValidar = tokenUrlRaw || tokenParamAtivo;
+    validarSessaoMasterServidor(tokenMasterValidar)
+      .then((res) => {
+        if (!ativo) return;
+        setMasterAutorizadoServidor(Boolean(res?.validado));
+        if (!res?.validado && res?.erroRede) {
+          setErroRedeRota(true);
+        }
       })
       .catch(() => {
-        if (ativo) setMasterAutorizadoServidor(false);
+        if (ativo) {
+          setMasterAutorizadoServidor(false);
+          setErroRedeRota(true);
+        }
       })
       .finally(() => {
         if (ativo) setChecandoMasterServidor(false);
@@ -626,7 +626,7 @@ export default function App() {
     return () => {
       ativo = false;
     };
-  }, [isTentativaPortalMaster, tokenUrlRaw]);
+  }, [isTentativaPortalMaster, tokenUrlRaw, tokenParamAtivo, tentativaRevalidarRota]);
 
   const isPortalMasterRoute = Boolean(isTentativaPortalMaster && masterAutorizadoServidor);
 
@@ -649,6 +649,7 @@ export default function App() {
     if (!isTentativaPainelLoja || !publicLojaSlugAtivo) return;
     let ativo = true;
     setChecandoPainelServidor(true);
+    setErroRedeRota(false);
     const tokenParaValidar = tokenUrlRaw || tokenParamAtivo;
     validarPainelLojaServidor(publicLojaSlugAtivo, tokenParaValidar)
       .then((res) => {
@@ -660,6 +661,7 @@ export default function App() {
         }
         if (res.validado && res.loja) {
           setPainelFallbackLocal(false);
+          setErroRedeRota(false);
           setPainelAutorizadoServidor({
             loja: res.loja,
             papelPermitido: res.papelPermitido || 'admin',
@@ -668,6 +670,13 @@ export default function App() {
           setNomeSupermercadoAtivo(res.loja.nome);
           safeLocalStorageSet('supermercadoAtualId', res.loja.id);
           safeLocalStorageSet('supermercadoNome', res.loja.nome);
+          if (tokenParaValidar) {
+            safeLocalStorageSet(`painel_token_sessao_${res.loja.id.trim().toLowerCase()}`, tokenParaValidar);
+          }
+          safeLocalStorageSet(
+            'ultimo_acesso_autorizado_v1',
+            `?loja=${encodeURIComponent(res.loja.id)}&painel=${encodeURIComponent(painelParamAtivo || res.papelPermitido || 'admin')}`
+          );
           setListaSupermercados((prev) => {
             const idx = prev.findIndex((l) => l.id === res.loja!.id);
             if (idx === -1) return [...prev, res.loja!];
@@ -677,6 +686,16 @@ export default function App() {
             copia[idx] = mesclada;
             return copia;
           });
+        } else if (res.erroRede) {
+          const jaAutenticadoLocal =
+            typeof window !== 'undefined' && localStorage.getItem('usuario_autenticado') === 'true';
+          if (jaAutenticadoLocal && tokenParaValidar) {
+            setPainelFallbackLocal(true);
+          } else {
+            setPainelFallbackLocal(false);
+            setErroRedeRota(true);
+          }
+          setPainelAutorizadoServidor(null);
         } else {
           setPainelFallbackLocal(false);
           setPainelAutorizadoServidor(null);
@@ -684,7 +703,14 @@ export default function App() {
       })
       .catch(() => {
         if (ativo) {
-          setPainelFallbackLocal(false);
+          const jaAutenticadoLocal =
+            typeof window !== 'undefined' && localStorage.getItem('usuario_autenticado') === 'true';
+          if (jaAutenticadoLocal && tokenParaValidar) {
+            setPainelFallbackLocal(true);
+          } else {
+            setPainelFallbackLocal(false);
+            setErroRedeRota(true);
+          }
           setPainelAutorizadoServidor(null);
         }
       })
@@ -694,7 +720,7 @@ export default function App() {
     return () => {
       ativo = false;
     };
-  }, [isTentativaPainelLoja, publicLojaSlugAtivo, tokenUrlRaw, tokenParamAtivo]);
+  }, [isTentativaPainelLoja, publicLojaSlugAtivo, painelParamAtivo, tokenUrlRaw, tokenParamAtivo, tentativaRevalidarRota]);
 
   // C. Link Exclusivo do Entregador/Motoboy (?motoboy=1&pedido=1042&token=mto_...#d=...)
   const isMotoboyRoute = isMotoboyUrlFlag;
@@ -1820,18 +1846,9 @@ export default function App() {
         'credenciais_dono_app',
         'senha_master_dono',
         'usuario_master_dono',
-        'supermercadoAtualId',
-        'supermercadoNome',
         'tela_ativa_sistema',
-        'ultimo_acesso_autorizado_v1',
-        'portal_master_token_sessao',
       ];
       chaves.forEach((k) => localStorage.removeItem(k));
-      Object.keys(localStorage).forEach((k) => {
-        if (k.startsWith('painel_token_sessao_') || k.startsWith('motoboy_token_sessao_')) {
-          localStorage.removeItem(k);
-        }
-      });
     } catch {}
     try {
       sessionStorage.removeItem('sessao_loja_ativa');
@@ -9974,6 +9991,25 @@ export default function App() {
       return (
         <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-sm font-semibold">
           Validando acesso ao painel da loja...
+        </div>
+      );
+    }
+    if ((isTentativaPortalMaster || isTentativaPainelLoja) && erroRedeRota) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+          <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 p-7 text-center space-y-4 shadow-2xl">
+            <h1 className="text-lg font-black text-white">Sem conexão com o servidor</h1>
+            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+              Não foi possível conectar ao servidor agora (internet desconectada ou inicializando). Assim que a conexão voltar, toque em tentar novamente.
+            </p>
+            <button
+              type="button"
+              onClick={() => setTentativaRevalidarRota((n) => n + 1)}
+              className="w-full py-2.5 px-4 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-sm font-bold cursor-pointer border-0"
+            >
+              Tentar Novamente
+            </button>
+          </div>
         </div>
       );
     }

@@ -591,8 +591,13 @@ function verificarCookieAssinado(cookieVal, secretHmac) {
   }
 }
 
+const TTL_COOKIE_GATE_MS = 30 * 24 * 60 * 60 * 1000;
+const TTL_COOKIE_GATE_SEC = 30 * 24 * 60 * 60;
+const TTL_COOKIE_USUARIO_MS = 7 * 24 * 60 * 60 * 1000;
+const TTL_COOKIE_USUARIO_SEC = 7 * 24 * 60 * 60;
+
 function criarCookieMasterAssinado(secretHmac) {
-  return criarCookieAssinado({ role: 'master', exp: Date.now() + 12 * 60 * 60 * 1000 }, secretHmac);
+  return criarCookieAssinado({ role: 'master', exp: Date.now() + TTL_COOKIE_GATE_MS }, secretHmac);
 }
 
 function verificarCookieMasterAssinado(cookieVal, secretHmac) {
@@ -609,7 +614,7 @@ function criarCookieUsuarioAuth(dados, secretHmac) {
       is_master: Boolean(dados.is_master),
       lojaId: dados.lojaId ? String(dados.lojaId) : null,
       operadorId: dados.operadorId ? String(dados.operadorId) : null,
-      exp: Date.now() + 12 * 60 * 60 * 1000,
+      exp: Date.now() + TTL_COOKIE_USUARIO_MS,
     },
     secretHmac
   );
@@ -621,11 +626,11 @@ function verificarCookieUsuarioAuth(cookieVal, secretHmac) {
   return parsed;
 }
 
-function definirCookieHttpOnly(req, res, nome, valor, maxAgeSec = 43200) {
+function definirCookieHttpOnly(req, res, nome, valor, maxAgeSec = TTL_COOKIE_USUARIO_SEC) {
   const isHttps =
     String(req.headers['x-forwarded-proto'] || '').includes('https') ||
     Boolean(process.env.VERCEL);
-  const flags = `HttpOnly; Path=/; Max-Age=${maxAgeSec}; SameSite=Strict${isHttps ? '; Secure' : ''}`;
+  const flags = `HttpOnly; Path=/; Max-Age=${maxAgeSec}; SameSite=Lax${isHttps ? '; Secure' : ''}`;
   const novoCookie = `${nome}=${encodeURIComponent(valor)}; ${flags}`;
   const existente = typeof res.getHeader === 'function' ? res.getHeader('Set-Cookie') : undefined;
   if (Array.isArray(existente)) {
@@ -686,13 +691,22 @@ export default async function handler(req, res) {
       return res.status(401).json({ validado: false, erro: 'Token master inválido.' });
     }
     const cookieVal = criarCookieMasterAssinado(hmacSecret);
-    definirCookieHttpOnly(req, res, 'em_master_sessao', cookieVal);
+    definirCookieHttpOnly(req, res, 'em_master_sessao', cookieVal, TTL_COOKIE_GATE_SEC);
     return res.status(200).json({ validado: true });
   }
 
   if (acao === 'checar_sessao_master') {
     const cookies = parseCookies(req);
     const ok = verificarCookieMasterAssinado(cookies.em_master_sessao, hmacSecret);
+    if (ok) {
+      definirCookieHttpOnly(
+        req,
+        res,
+        'em_master_sessao',
+        criarCookieMasterAssinado(hmacSecret),
+        TTL_COOKIE_GATE_SEC
+      );
+    }
     return res.status(ok ? 200 : 401).json({ validado: ok });
   }
 
@@ -706,6 +720,13 @@ export default async function handler(req, res) {
         erro: 'Sessão não autenticada no servidor.',
       });
     }
+    definirCookieHttpOnly(
+      req,
+      res,
+      'em_usuario_auth',
+      criarCookieUsuarioAuth(dados, hmacSecret),
+      TTL_COOKIE_USUARIO_SEC
+    );
     return res.status(200).json({
       configurado: true,
       autenticado: true,
@@ -897,6 +918,13 @@ export default async function handler(req, res) {
         sessaoId: crypto.randomUUID(),
       };
       const customToken = criarCustomTokenFirebase(serviceAccount, dados.uid, claims);
+      definirCookieHttpOnly(
+        req,
+        res,
+        'em_usuario_auth',
+        criarCookieUsuarioAuth(dados, hmacSecret),
+        TTL_COOKIE_USUARIO_SEC
+      );
       return res.status(200).json({
         configurado: true,
         autenticado: true,
@@ -953,11 +981,11 @@ export default async function handler(req, res) {
           lojaId: lojaSanitizada.id,
           lojaSlug: lojaSanitizada.slug || normalizarSlugLojaServer(lojaSlug),
           papelPermitido,
-          exp: Date.now() + 12 * 60 * 60 * 1000,
+          exp: Date.now() + TTL_COOKIE_GATE_MS,
         },
         hmacSecret
       );
-      definirCookieHttpOnly(req, res, 'em_painel_sessao', cookieVal);
+      definirCookieHttpOnly(req, res, 'em_painel_sessao', cookieVal, TTL_COOKIE_GATE_SEC);
 
       return res.status(200).json({
         configurado: true,
@@ -1003,6 +1031,18 @@ export default async function handler(req, res) {
       if (!correspondeSlug) {
         return res.status(403).json({ configurado: true, validado: false, erro: 'Sessão não corresponde a esta loja.' });
       }
+
+      const cookieRenovado = criarCookieAssinado(
+        {
+          type: 'painel',
+          lojaId: String(sessaoPainel.lojaId),
+          lojaSlug: String(sessaoPainel.lojaSlug || normalizarSlugLojaServer(lojaSlug)),
+          papelPermitido: String(sessaoPainel.papelPermitido || 'admin'),
+          exp: Date.now() + TTL_COOKIE_GATE_MS,
+        },
+        hmacSecret
+      );
+      definirCookieHttpOnly(req, res, 'em_painel_sessao', cookieRenovado, TTL_COOKIE_GATE_SEC);
 
       return res.status(200).json({
         configurado: true,

@@ -33,6 +33,7 @@ export async function validarPainelLojaServidor(
 ): Promise<{
   fallbackLocal?: boolean;
   validado: boolean;
+  erroRede?: boolean;
   loja?: Supermercado;
   papelPermitido?: string;
   erro?: string;
@@ -68,12 +69,14 @@ export async function validarPainelLojaServidor(
     return {
       fallbackLocal: false,
       validado: false,
+      erroRede: resp.status >= 500,
       erro: data?.erro || 'Link de acesso inválido.',
     };
   } catch {
     return {
       fallbackLocal: false,
       validado: false,
+      erroRede: true,
       erro: 'Falha de conexão com o servidor ao validar acesso.',
     };
   }
@@ -508,24 +511,29 @@ export async function renovarSessaoFirebaseServidor(): Promise<{
   }
 }
 
-export async function validarSessaoMasterServidor(tokenUrl?: string | null): Promise<boolean> {
-  if (typeof window === 'undefined') return false;
+export async function validarSessaoMasterServidor(
+  tokenUrl?: string | null
+): Promise<{ validado: boolean; erroRede?: boolean }> {
+  if (typeof window === 'undefined') return { validado: false };
   try {
+    const tokenLimpo = tokenUrl ? String(tokenUrl).trim() : '';
     const resp = await fetch('/api/auth', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(
-        tokenUrl
-          ? { acao: 'validar_master_token', token: tokenUrl }
+        tokenLimpo
+          ? { acao: 'validar_master_token', token: tokenLimpo }
           : { acao: 'checar_sessao_master' }
       ),
     });
-    if (!resp.ok) return false;
+    if (!resp.ok) {
+      return { validado: false, erroRede: resp.status >= 500 };
+    }
     const data = await resp.json().catch(() => ({}));
-    return Boolean(data?.validado);
+    return { validado: Boolean(data?.validado) };
   } catch {
-    return false;
+    return { validado: false, erroRede: true };
   }
 }
 
