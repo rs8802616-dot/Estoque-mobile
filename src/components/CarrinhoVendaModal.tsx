@@ -1,5 +1,12 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
+import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
+import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
+import {
+  TipoDescontoVenda,
+  calcularDescontoVenda,
+  parseValorDescontoEntrada,
+} from '../lib/descontoVendaUtils';
 import { PixQrCodeBox } from './PixQrCodeBox';
 import { ItemCarrinho, ClienteDevedor, ItemEstoque } from '../types';
 import { processarCodigoBarraBalanca, localizarMelhorLoteEstoque } from '../lib/balancaUtils';
@@ -43,8 +50,15 @@ interface CarrinhoVendaModalProps {
   onAdicionarOutroProduto: () => void;
   onFinalizarVenda: (
     formaPagamento: 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado',
-    clienteFiadoId?: string
-  ) => void;
+    clienteFiadoId?: string,
+    opcoesFiscais?: {
+      emitirNfce?: boolean;
+      cpfNaNota?: string;
+      valorRecebido?: number;
+      troco?: number;
+      desconto?: number;
+    }
+  ) => Promise<boolean | void> | boolean | void;
   estoqueDisponivel: ItemEstoque[];
   onAdicionarItemRapido: (item: ItemEstoque, quantidade?: number) => void;
   clientesDevedores: ClienteDevedor[];
@@ -58,6 +72,7 @@ interface CarrinhoVendaModalProps {
   chavePix?: string;
   nomeLoja?: string;
   cidadeLoja?: string;
+  podeDarDesconto?: boolean;
 }
 
 export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
@@ -81,9 +96,12 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   chavePix,
   nomeLoja,
   cidadeLoja,
+  podeDarDesconto = true,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
+  const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
+  const [descontoInput, setDescontoInput] = useState<string>('');
   const [buscaRapida, setBuscaRapida] = useState<string>('');
   const [processando, setProcessando] = useState<boolean>(false);
   const [erroMsg, setErroMsg] = useState<string>('');
@@ -118,6 +136,12 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     }
   }, [visivel, abrirComCameraAberta]);
 
+  useEffect(() => {
+    if (carrinho.length === 0) {
+      setDescontoInput('');
+    }
+  }, [carrinho.length]);
+
   // Handle Camera Lifecycle
   useEffect(() => {
     if (!visivel) {
@@ -146,8 +170,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 
     // Prioriza itens com estoque disponível (> 0 ou ilimitado)
     matches.sort((a, b) => {
-      const aTem = a.quantidade > 0 || a.estoqueIlimitado || a.tipoCadastro === 'interno';
-      const bTem = b.quantidade > 0 || b.estoqueIlimitado || b.tipoCadastro === 'interno';
+      const aTem = a.quantidade > 0 || ehProdutoEstoqueIlimitado(a);
+      const bTem = b.quantidade > 0 || ehProdutoEstoqueIlimitado(b);
       if (aTem && !bTem) return -1;
       if (!aTem && bTem) return 1;
       return b.quantidade - a.quantidade;
@@ -413,12 +437,19 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     }
   };
 
-  const totalGeral = carrinho.reduce((acc, item) => acc + item.subtotal, 0);
+  const subtotalGeral = Number(carrinho.reduce((acc, item) => acc + item.subtotal, 0).toFixed(2));
+  const calculoDesconto = calcularDescontoVenda(
+    subtotalGeral,
+    tipoDesconto,
+    podeDarDesconto ? parseValorDescontoEntrada(descontoInput) : 0
+  );
+  const descontoAplicado = podeDarDesconto ? calculoDesconto.descontoAplicado : 0;
+  const totalGeral = podeDarDesconto ? calculoDesconto.valorFinal : subtotalGeral;
   const processarBipRef = useRef(processarBip);
   processarBipRef.current = processarBip;
   const totalItensQtd = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
 
-  const handleConfirmar = (e: React.FormEvent) => {
+  const handleConfirmar = async (e: React.FormEvent) => {
     e.preventDefault();
     setErroMsg('');
 
@@ -452,7 +483,14 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 
     setProcessando(true);
     try {
-      onFinalizarVenda(formaPagamento, formaPagamento === 'fiado' ? clienteFiadoId : undefined);
+      const resultado = await onFinalizarVenda(
+        formaPagamento,
+        formaPagamento === 'fiado' ? clienteFiadoId : undefined,
+        descontoAplicado > 0 ? { desconto: descontoAplicado } : undefined
+      );
+      if (resultado !== false) {
+        setDescontoInput('');
+      }
     } finally {
       setProcessando(false);
     }
@@ -987,6 +1025,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                 ) : (
                   produtosFiltrados.map((item, idx) => {
                     const fotoItem = obterFotoProduto(item.codigo, item.foto);
+                    const isIlimitadoBusca = ehProdutoEstoqueIlimitado(item);
                     return (
                       <div
                         key={`busca_rapida_${item.codigo}_${item.validade}_${item.lote}_${idx}`}
@@ -1031,7 +1070,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                               {item.nome}
                             </div>
                             <div style={{ fontSize: '0.7rem', color: '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              Cód: {item.codigo} • Val: {formatarData(item.validade)} • Disp: <b>{item.quantidade} un</b>
+                              Cód: {item.codigo} • Val: {formatarData(item.validade)} • Disp:{' '}
+                              <b>{isIlimitadoBusca ? '♾️ Ilimitado' : `${item.quantidade} un`}</b>
                             </div>
                           </div>
                         </div>
@@ -1127,6 +1167,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', width: '100%', boxSizing: 'border-box' }}>
                 {carrinho.map((item, index) => {
                   const fotoItem = obterFotoProduto(item.codigo, item.foto);
+                  const isIlimitadoCard = ehProdutoEstoqueIlimitado(item);
                   return (
                     <div
                       key={item.id || `${item.codigo}_${item.validade}_${index}`}
@@ -1215,7 +1256,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                         }}
                       >
                         <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                          Estoque disp: <b>{item.estoqueDisponivel} un</b>
+                          Estoque disp: <b>{isIlimitadoCard ? '♾️ Ilimitado' : `${item.estoqueDisponivel} un`}</b>
                         </span>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1245,7 +1286,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                             value={item.quantidade}
                             min="0.001"
                             step="any"
-                            max={item.estoqueDisponivel}
+                            max={isIlimitadoCard ? undefined : item.estoqueDisponivel}
                             onChange={(e) => {
                               const raw = e.target.value.replace(',', '.');
                               const v = parseFloat(raw);
@@ -1269,16 +1310,16 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onAlterarQuantidade(item.id, item.quantidade + 1)}
-                            disabled={item.quantidade >= item.estoqueDisponivel}
+                            disabled={!isIlimitadoCard && item.quantidade >= item.estoqueDisponivel}
                             style={{
                               width: '32px',
                               height: '32px',
                               borderRadius: '6px',
                               border: '1px solid #cbd5e1',
-                              background: item.quantidade >= item.estoqueDisponivel ? '#e2e8f0' : '#f8fafc',
+                              background: !isIlimitadoCard && item.quantidade >= item.estoqueDisponivel ? '#e2e8f0' : '#f8fafc',
                               fontWeight: 800,
                               fontSize: '1rem',
-                              cursor: item.quantidade >= item.estoqueDisponivel ? 'not-allowed' : 'pointer',
+                              cursor: !isIlimitadoCard && item.quantidade >= item.estoqueDisponivel ? 'not-allowed' : 'pointer',
                               color: '#334155',
                               display: 'flex',
                               alignItems: 'center',
@@ -1336,6 +1377,110 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                   <option value="fiado">📝 Compra em Fiado (Caderneta de Cliente)</option>
                 </select>
               </div>
+
+              {podeDarDesconto && (
+                <div
+                  style={{
+                    marginTop: '8px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '6px',
+                    padding: '7px 10px',
+                    borderRadius: '8px',
+                    background: descontoAplicado > 0 ? '#ecfdf5' : '#ffffff',
+                    border: `1px solid ${descontoAplicado > 0 ? '#86efac' : '#cbd5e1'}`,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#1e293b', whiteSpace: 'nowrap' }}>
+                    🏷️ Desconto na Venda
+                  </span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', marginLeft: 'auto' }}>
+                    <div
+                      style={{
+                        display: 'inline-flex',
+                        borderRadius: '6px',
+                        overflow: 'hidden',
+                        border: '1px solid #cbd5e1',
+                        background: '#f8fafc',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setTipoDesconto('valor')}
+                        style={{
+                          padding: '4px 8px',
+                          border: 'none',
+                          background: tipoDesconto === 'valor' ? '#0f172a' : 'transparent',
+                          color: tipoDesconto === 'valor' ? '#ffffff' : '#475569',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        R$
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTipoDesconto('percentual')}
+                        style={{
+                          padding: '4px 8px',
+                          border: 'none',
+                          background: tipoDesconto === 'percentual' ? '#0f172a' : 'transparent',
+                          color: tipoDesconto === 'percentual' ? '#ffffff' : '#475569',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        %
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      aria-label="Valor do desconto no carrinho"
+                      placeholder={tipoDesconto === 'percentual' ? '0%' : '0,00'}
+                      value={descontoInput}
+                      onChange={(e) => setDescontoInput(sanitizarEntradaDecimal(e.target.value, false))}
+                      style={{
+                        width: '78px',
+                        padding: '5px 8px',
+                        borderRadius: '6px',
+                        border: '1px solid #cbd5e1',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        textAlign: 'right',
+                        background: '#ffffff',
+                      }}
+                    />
+                    {descontoAplicado > 0 && (
+                      <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap' }}>
+                        -R$ {descontoAplicado.toFixed(2).replace('.', ',')}
+                      </span>
+                    )}
+                    {descontoInput && (
+                      <button
+                        type="button"
+                        onClick={() => setDescontoInput('')}
+                        title="Limpar desconto"
+                        style={{
+                          border: 'none',
+                          background: 'transparent',
+                          color: '#64748b',
+                          fontWeight: 800,
+                          fontSize: '0.8rem',
+                          cursor: 'pointer',
+                          padding: '0 3px',
+                        }}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {formaPagamento === 'pix' && (
                 <PixQrCodeBox
@@ -1430,6 +1575,11 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '10px' }}>
             <div>
               <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>Total a Pagar</div>
+              {descontoAplicado > 0 && (
+                <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#15803d', lineHeight: 1.15 }}>
+                  Sub: R$ {subtotalGeral.toFixed(2).replace('.', ',')} • Desc: -R$ {descontoAplicado.toFixed(2).replace('.', ',')}
+                </div>
+              )}
               <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#0f172a', lineHeight: 1.1 }}>
                 R$ {totalGeral.toFixed(2).replace('.', ',')}
               </div>

@@ -23,6 +23,7 @@ import {
   formatarHoraMinutoLocal,
   verificarStatusFuncionamentoDelivery,
 } from '../utils/deliveryHorarios';
+import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { mascaraTelefone } from '../lib/mascaras';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -302,7 +303,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
       const nome = String(item.nome || '').trim();
       if (!codigo && !nome) return;
       const chave = (codigo || nome).toLowerCase();
-      const ilimitado = Boolean(item.estoqueIlimitado || item.tipoCadastro === 'interno');
+      const ilimitado = ehProdutoEstoqueIlimitado(item);
       const qtdItem = Math.max(0, Number(item.quantidade) || 0);
       const existente = mapa.get(chave);
       if (!existente) {
@@ -317,16 +318,16 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
           preco: Number(item.preco_venda || 0),
         });
       } else {
+        const combinadoIlimitado = Boolean(existente.estoqueIlimitado || ilimitado);
         mapa.set(chave, {
           ...existente,
           foto: existente.foto || item.foto,
           categoria: existente.categoria || item.categoria,
           marca: existente.marca || item.marca,
-          estoqueIlimitado: Boolean(existente.estoqueIlimitado || ilimitado),
-          quantidade:
-            existente.estoqueIlimitado || ilimitado
-              ? 99999
-              : existente.quantidade + qtdItem,
+          estoqueIlimitado: combinadoIlimitado,
+          quantidade: combinadoIlimitado
+            ? 99999
+            : existente.quantidade + qtdItem,
         });
       }
     });
@@ -783,7 +784,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
           (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo)
       );
       const temIlimitado = lotesCorrespondentes.some(
-        (e) => e.estoqueIlimitado || e.tipoCadastro === 'interno'
+        (e) => ehProdutoEstoqueIlimitado(e)
       );
       if (temIlimitado) return false;
       const saldoTotal = lotesCorrespondentes.reduce(

@@ -13,6 +13,7 @@ import {
 } from '../utils/deliveryHorarios';
 import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
+import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -511,7 +512,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       const fotoResolvida = (obterFotoProduto ? obterFotoProduto(codLimpo, p.foto) : p.foto || '').trim();
       const nomeChave = nomeResolvido.toLowerCase();
 
-      const isIlimitado = Boolean(p.estoqueIlimitado || p.tipoCadastro === 'interno');
+      const isIlimitado = ehProdutoEstoqueIlimitado(p);
       // Se o lote estiver vencido (e não for produção contínua/ilimitado), não soma como saldo disponível para o cliente
       const loteVencido = !isIlimitado && p.validade && p.validade < hojeIso;
       const qtdValidaLote = loteVencido ? 0 : Math.max(0, Number(p.quantidade) || 0);
@@ -539,7 +540,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           mapaNomeParaChave.set(nomeChave, chave);
         }
       } else {
-        const ilimitadoCombinado = Boolean(existente.estoqueIlimitado || isIlimitado);
+        const ilimitadoCombinado = Boolean(ehProdutoEstoqueIlimitado(existente) || isIlimitado);
         mapaPorCodigo.set(chave, {
           ...existente,
           nome: existente.nome || nomeResolvido,
@@ -549,7 +550,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             ? 99999
             : (Number(existente.quantidade) || 0) + qtdValidaLote,
           estoqueIlimitado: ilimitadoCombinado,
-          tipoCadastro: ilimitadoCombinado ? 'interno' : existente.tipoCadastro,
+          tipoCadastro: existente.tipoCadastro || p.tipoCadastro,
         });
       }
     });
@@ -557,7 +558,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     // Subtrai reservas de pedidos pendentes e filtra produtos esgotados (saldo <= 0)
     return Array.from(mapaPorCodigo.values())
       .map((item) => {
-        const isIlimitado = Boolean(item.estoqueIlimitado || item.tipoCadastro === 'interno');
+        const isIlimitado = ehProdutoEstoqueIlimitado(item);
         if (isIlimitado) return item;
         const cod = String(item.codigo || '').trim();
         const nome = String(item.nome || '').trim().toLowerCase();
@@ -569,7 +570,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         };
       })
       .filter((item) => {
-        const isIlimitado = Boolean(item.estoqueIlimitado || item.tipoCadastro === 'interno');
+        const isIlimitado = ehProdutoEstoqueIlimitado(item);
         return isIlimitado || (Number(item.quantidade) || 0) > 0;
       })
       .sort((a, b) =>
@@ -648,7 +649,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   // Adicionar ao carrinho respeitando o estoque disponível somado dos lotes
   const adicionarAoCarrinho = (item: ItemEstoque) => {
-    const isIlimitado = Boolean(item.estoqueIlimitado || item.tipoCadastro === 'interno');
+    const isIlimitado = ehProdutoEstoqueIlimitado(item);
     const maxDisponivel = isIlimitado ? 99999 : (Number(item.quantidade) || 0);
     if (maxDisponivel <= 0) return;
 
@@ -760,7 +761,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
     // Validação estrita de estoque em tempo real no momento exato do envio (impede compra dupla da última unidade)
     for (const c of itensCarrinho) {
-      const isIlimitado = Boolean(c.item.estoqueIlimitado || c.item.tipoCadastro === 'interno');
+      const isIlimitado = ehProdutoEstoqueIlimitado(c.item);
       if (isIlimitado) continue;
 
       const codItem = String(c.item.codigo || '').trim();
@@ -1417,8 +1418,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 ) : (
                   produtosExibicao.map((prod, pIdx) => {
                     const qtdNoCarrinho = carrinho[obterChaveItemCarrinho(prod)]?.qtd || 0;
-                    const isInternoCard = prod.tipoCadastro === 'interno' || prod.estoqueIlimitado;
-                    const esgotado = !isInternoCard && (prod.quantidade || 0) <= 0;
+                    const isInternoCard = prod.tipoCadastro === 'interno';
+                    const isIlimitadoCard = ehProdutoEstoqueIlimitado(prod);
+                    const esgotado = !isIlimitadoCard && (prod.quantidade || 0) <= 0;
 
                     return (
                       <div
@@ -1515,7 +1517,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
                           <div style={{ marginTop: '4px' }}>
                             <div className="detalhe">
-                              {isInternoCard ? (
+                              {isIlimitadoCard ? (
                                 <span style={{ color: '#059669', fontWeight: 700 }}>
                                   ♾️ Disponível (Balcão)
                                 </span>

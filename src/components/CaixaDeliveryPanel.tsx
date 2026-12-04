@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
 import { atualizarPagamentoPedidoServidor, registrarTokenMotoboyServidor } from '../lib/authClient';
 import {
@@ -820,7 +821,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                         (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo)
                     );
                     const temIlimitado = lotesCorrespondentes.some(
-                      (e) => e.estoqueIlimitado || e.tipoCadastro === 'interno'
+                      (e) => ehProdutoEstoqueIlimitado(e)
                     );
                     if (temIlimitado) return false;
                     const saldoTotal = lotesCorrespondentes.reduce(

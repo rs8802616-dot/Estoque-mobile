@@ -1,4 +1,5 @@
 import { ItemEstoque } from '../types';
+import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 
 export interface ResultadoBalanca {
   isBalanca: boolean;
@@ -48,13 +49,13 @@ export function localizarMelhorLoteEstoque(
 
   // 2. Prioriza lotes com estoque disponível (> 0 ou ilimitado/interno)
   const comEstoque = correspondentes.filter(
-    (p) => p.quantidade > 0 || p.estoqueIlimitado || p.tipoCadastro === 'interno'
+    (p) => p.quantidade > 0 || ehProdutoEstoqueIlimitado(p)
   );
 
   if (comEstoque.length > 0) {
     // Ordena por FIFO (data de validade mais próxima mas não vencida primeiro)
     const validos = comEstoque.filter((p) => {
-      if (p.tipoCadastro === 'interno' || p.estoqueIlimitado) return true;
+      if (ehProdutoEstoqueIlimitado(p)) return true;
       if (!p.validade) return true;
       try {
         const dt = new Date(p.validade + 'T00:00:00');

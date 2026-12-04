@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
+import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { mascaraTelefone, mascaraCpfCnpj } from '../lib/mascaras';
 import { ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
@@ -136,7 +137,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
   const produtosFiltrados = useMemo(() => {
     const termo = buscaProduto.trim().toLowerCase();
-    const disponiveis = estoque.filter((p) => p.estoqueIlimitado || p.tipoCadastro === 'interno' || (p.quantidade || 0) > 0);
+    const disponiveis = estoque.filter((p) => ehProdutoEstoqueIlimitado(p) || (p.quantidade || 0) > 0);
     if (!termo) return disponiveis.slice(0, 12);
     return disponiveis
       .filter((p) => correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca))
@@ -185,7 +186,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const totalDisponivelItem = estoque
       .filter((p) => p.codigo === prod.codigo)
       .reduce((acc, p) => acc + Number(p.quantidade || 0), 0);
-    const ilimitadoProd = prod.estoqueIlimitado || prod.tipoCadastro === 'interno';
+    const ilimitadoProd = ehProdutoEstoqueIlimitado(prod);
 
     const novosItens = [...comandaAtiva.itens];
     if (jaExisteIdx >= 0) {
@@ -244,7 +245,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     }
 
     const lotesAlvo = estoque.filter((p) => p.codigo === alvo.codigo);
-    const temIlimitado = lotesAlvo.some((p) => p.estoqueIlimitado || p.tipoCadastro === 'interno');
+    const temIlimitado = lotesAlvo.some((p) => ehProdutoEstoqueIlimitado(p));
     const totalDisponivelAlvo = lotesAlvo.reduce((acc, p) => acc + Number(p.quantidade || 0), 0);
     if (lotesAlvo.length > 0 && !temIlimitado && novaQtd > totalDisponivelAlvo) {
       alert(`Estoque disponível máximo para "${alvo.nome}": ${totalDisponivelAlvo}`);

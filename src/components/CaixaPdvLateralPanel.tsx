@@ -1,5 +1,11 @@
 import React, { useState, useMemo } from 'react';
 import { mascaraCpfCnpj } from '../lib/mascaras';
+import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
+import {
+  TipoDescontoVenda,
+  calcularDescontoVenda,
+  parseValorDescontoEntrada,
+} from '../lib/descontoVendaUtils';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
 type FormaPagamentoPdv = 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
@@ -12,7 +18,13 @@ interface CaixaPdvLateralPanelProps {
   onFinalizarVenda: (
     formaPagamento: FormaPagamentoPdv,
     clienteFiadoId?: string,
-    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string; valorRecebido?: number; troco?: number }
+    opcoesFiscais?: {
+      emitirNfce?: boolean;
+      cpfNaNota?: string;
+      valorRecebido?: number;
+      troco?: number;
+      desconto?: number;
+    }
   ) => Promise<boolean | void> | boolean | void;
   clientesDevedores: ClienteDevedor[];
   onAbrirCadastroCliente: () => void;
@@ -28,6 +40,7 @@ interface CaixaPdvLateralPanelProps {
   chavePix?: string;
   nomeLoja?: string;
   cidadeLoja?: string;
+  podeDarDesconto?: boolean;
 }
 
 const FORMAS_PAGAMENTO: { id: FormaPagamentoPdv; label: string; icon: string }[] = [
@@ -58,18 +71,27 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   chavePix,
   nomeLoja,
   cidadeLoja,
+  podeDarDesconto = true,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoPdv>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
   const [buscaClienteFiado, setBuscaClienteFiado] = useState<string>('');
   const [listaFiadoAberta, setListaFiadoAberta] = useState<boolean>(false);
   const [valorRecebidoDinheiro, setValorRecebidoDinheiro] = useState<string>('');
+  const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
+  const [descontoInput, setDescontoInput] = useState<string>('');
   const [emitirNfce, setEmitirNfce] = useState<boolean>(nfceAutoPadrao);
   const [cpfNaNota, setCpfNaNota] = useState<string>('');
 
   React.useEffect(() => {
     setEmitirNfce(nfceAutoPadrao);
   }, [nfceAutoPadrao]);
+
+  React.useEffect(() => {
+    if (carrinho.length === 0) {
+      setDescontoInput('');
+    }
+  }, [carrinho.length]);
 
   const clienteFiadoSelecionado = useMemo(
     () => clientesDevedores.find((c) => c.id === clienteFiadoId) || null,
@@ -88,10 +110,28 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
     return base.sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }));
   }, [clientesDevedores, buscaClienteFiado]);
 
-  const totalVenda = useMemo(
-    () => carrinho.reduce((acc, item) => acc + (item.subtotal || item.preco_unitario * item.quantidade), 0),
+  const subtotalVenda = useMemo(
+    () =>
+      Number(
+        carrinho
+          .reduce((acc, item) => acc + (item.subtotal || item.preco_unitario * item.quantidade), 0)
+          .toFixed(2)
+      ),
     [carrinho]
   );
+
+  const calculoDesconto = useMemo(
+    () =>
+      calcularDescontoVenda(
+        subtotalVenda,
+        tipoDesconto,
+        podeDarDesconto ? parseValorDescontoEntrada(descontoInput) : 0
+      ),
+    [subtotalVenda, tipoDesconto, descontoInput, podeDarDesconto]
+  );
+
+  const descontoAplicado = podeDarDesconto ? calculoDesconto.descontoAplicado : 0;
+  const totalVenda = podeDarDesconto ? calculoDesconto.valorFinal : subtotalVenda;
 
   const totalUnidades = useMemo(
     () => carrinho.reduce((acc, item) => acc + item.quantidade, 0),
@@ -135,10 +175,12 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       {
         ...(nfceHabilitada ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
         ...(valorRecebidoFinal !== undefined ? { valorRecebido: valorRecebidoFinal, troco: trocoFinal } : {}),
+        ...(descontoAplicado > 0 ? { desconto: descontoAplicado } : {}),
       }
     );
     if (resultado !== false) {
       setValorRecebidoDinheiro('');
+      setDescontoInput('');
       setCpfNaNota('');
     }
   };
@@ -511,6 +553,109 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
           </div>
         </div>
 
+        {/* DESCONTO NA VENDA (TODAS AS FORMAS DE PAGAMENTO) */}
+        {carrinho.length > 0 && podeDarDesconto && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '6px',
+              padding: '6px 10px',
+              background: descontoAplicado > 0 ? '#ecfdf5' : '#f8fafc',
+              borderRadius: '8px',
+              border: `1px solid ${descontoAplicado > 0 ? '#86efac' : '#e2e8f0'}`,
+            }}
+          >
+            <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155', whiteSpace: 'nowrap' }}>
+              🏷️ Desconto
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}>
+              <div
+                style={{
+                  display: 'inline-flex',
+                  borderRadius: '6px',
+                  overflow: 'hidden',
+                  border: '1px solid #cbd5e1',
+                  background: '#ffffff',
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setTipoDesconto('valor')}
+                  style={{
+                    padding: '3px 7px',
+                    border: 'none',
+                    background: tipoDesconto === 'valor' ? '#0f172a' : 'transparent',
+                    color: tipoDesconto === 'valor' ? '#ffffff' : '#475569',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  R$
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTipoDesconto('percentual')}
+                  style={{
+                    padding: '3px 7px',
+                    border: 'none',
+                    background: tipoDesconto === 'percentual' ? '#0f172a' : 'transparent',
+                    color: tipoDesconto === 'percentual' ? '#ffffff' : '#475569',
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  %
+                </button>
+              </div>
+              <input
+                type="text"
+                inputMode="decimal"
+                aria-label="Valor do desconto"
+                placeholder={tipoDesconto === 'percentual' ? '0%' : '0,00'}
+                value={descontoInput}
+                onChange={(e) => setDescontoInput(sanitizarEntradaDecimal(e.target.value, false))}
+                style={{
+                  width: '70px',
+                  padding: '4px 7px',
+                  borderRadius: '6px',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  textAlign: 'right',
+                  background: '#ffffff',
+                }}
+              />
+              {descontoAplicado > 0 && (
+                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap' }}>
+                  -R$ {descontoAplicado.toFixed(2).replace('.', ',')}
+                </span>
+              )}
+              {descontoInput && (
+                <button
+                  type="button"
+                  onClick={() => setDescontoInput('')}
+                  title="Limpar desconto"
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#64748b',
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    cursor: 'pointer',
+                    padding: '0 2px',
+                  }}
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* TROCO OPCIONAL QUANDO DINHEIRO */}
         {formaPagamento === 'dinheiro' && carrinho.length > 0 && (
           <div
@@ -778,20 +923,29 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
         )}
 
         {/* RESUMO DO TOTAL */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            paddingTop: '2px',
-          }}
-        >
-          <span style={{ fontSize: '13px', fontWeight: 700, color: '#475569' }}>
-            Total ({Number.isInteger(totalUnidades) ? totalUnidades : totalUnidades.toFixed(2)} {totalUnidades === 1 ? 'item' : 'itens'})
-          </span>
-          <span style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a' }}>
-            R$ {totalVenda.toFixed(2).replace('.', ',')}
-          </span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', paddingTop: '2px' }}>
+          {descontoAplicado > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', fontWeight: 700, color: '#15803d' }}>
+              <span>Subtotal: R$ {subtotalVenda.toFixed(2).replace('.', ',')}</span>
+              <span>
+                Desconto: -R$ {descontoAplicado.toFixed(2).replace('.', ',')} ({calculoDesconto.percentualEfetivo.toFixed(1).replace('.', ',')}%)
+              </span>
+            </div>
+          )}
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'baseline',
+              justifyContent: 'space-between',
+            }}
+          >
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#475569' }}>
+              Total ({Number.isInteger(totalUnidades) ? totalUnidades : totalUnidades.toFixed(2)} {totalUnidades === 1 ? 'item' : 'itens'})
+            </span>
+            <span style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a' }}>
+              R$ {totalVenda.toFixed(2).replace('.', ',')}
+            </span>
+          </div>
         </div>
 
         {/* BOTÃO PRINCIPAL FINALIZAR / ABRIR CAIXA */}

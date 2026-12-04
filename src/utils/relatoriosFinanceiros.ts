@@ -179,8 +179,11 @@ export function parseDataVenda(
 /**
  * Identifica itens sob demanda / internos / de estoque contínuo (balcão, adega, etc.).
  */
-export function ehProdutoEstoqueIlimitado(item?: Partial<ItemEstoque> | null): boolean {
+export function ehProdutoEstoqueIlimitado(
+  item?: Partial<Pick<ItemEstoque, 'estoqueIlimitado' | 'tipoCadastro' | 'quantidade' | 'categoria'>> | null
+): boolean {
   if (!item) return false;
+  if (item.estoqueIlimitado === false) return false;
   if (item.estoqueIlimitado === true) return true;
   if (item.tipoCadastro === 'interno') return true;
   const qtd = Number(item.quantidade) || 0;

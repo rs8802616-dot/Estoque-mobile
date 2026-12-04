@@ -701,7 +701,32 @@ export default async function handler(req, res) {
           };
         });
         const totalProd = Number(itensLista.reduce((acc, i) => acc + i.prod.vProd, 0).toFixed(2));
-        const totalVenda = Number((Number(venda.valorTotal) || totalProd).toFixed(2));
+        const taxaEntregaNuvem = Math.max(0, Number(venda?.taxaEntrega || 0));
+        const totalVenda = Number(
+          (Number.isFinite(Number(venda.valorTotal)) ? Number(venda.valorTotal) : totalProd).toFixed(2)
+        );
+        const descontoExplicitoNuvem = Number(venda?.desconto);
+        const descontoCalculadoNuvem =
+          Number.isFinite(descontoExplicitoNuvem) && descontoExplicitoNuvem > 0
+            ? descontoExplicitoNuvem
+            : Math.max(0, totalProd + taxaEntregaNuvem - totalVenda);
+        const descontoTotalNuvem = Number(
+          Math.min(totalProd, Math.max(0, descontoCalculadoNuvem)).toFixed(2)
+        );
+
+        if (descontoTotalNuvem > 0 && totalProd > 0) {
+          let descontoAcumuladoNuvem = 0;
+          itensLista.forEach((itemDet, idx) => {
+            const isUltimo = idx === itensLista.length - 1;
+            const descItem = isUltimo
+              ? Number(Math.max(0, descontoTotalNuvem - descontoAcumuladoNuvem).toFixed(2))
+              : Number(((itemDet.prod.vProd / totalProd) * descontoTotalNuvem).toFixed(2));
+            descontoAcumuladoNuvem = Number((descontoAcumuladoNuvem + descItem).toFixed(2));
+            if (descItem > 0) {
+              itemDet.prod.vDesc = descItem;
+            }
+          });
+        }
         const docDest = limparDigitos(cpfNaNota);
         const formaMap = { dinheiro: '01', cartao_credito: '03', cartao_debito: '04', pix: '17', fiado: '05' };
         const tPag = formaMap[venda.formaPagamento] || '99';
@@ -770,13 +795,13 @@ export default async function handler(req, res) {
                 vProd: totalProd,
                 vFrete: 0,
                 vSeg: 0,
-                vDesc: Math.max(0, Number((totalProd + Math.max(0, Number(venda?.taxaEntrega || 0)) - totalVenda).toFixed(2))),
+                vDesc: descontoTotalNuvem,
                 vII: 0,
                 vIPI: 0,
                 vIPIDevol: 0,
                 vPIS: 0,
                 vCOFINS: 0,
-                vOutro: Number(Math.max(0, Number(venda?.taxaEntrega || 0)).toFixed(2)),
+                vOutro: Number(taxaEntregaNuvem.toFixed(2)),
                 vNF: totalVenda,
               },
             },
