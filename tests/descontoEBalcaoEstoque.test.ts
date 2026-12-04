@@ -5,7 +5,10 @@ import {
   parseValorDescontoEntrada,
   calcularDescontoVenda,
   validarDescontoVenda,
+  calcularDivisaoConta,
+  sanitizarQuantidadePessoasInput,
   LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL,
+  MAX_PESSOAS_DIVISAO,
 } from '../src/lib/descontoVendaUtils';
 import {
   ehProdutoEstoqueIlimitado,
@@ -182,4 +185,40 @@ test('validarDescontoVenda exige confirmação apenas quando desconto ultrapassa
   assert.equal(descIgualSubtotal.valido, true);
   assert.equal(descIgualSubtotal.calculo.valorFinal, 0);
   assert.equal(descIgualSubtotal.exigeConfirmacao, true);
+});
+
+test('calcularDivisaoConta divide corretamente com arredondamento e limites de pessoas', () => {
+  const exata = calcularDivisaoConta(172.34, 2);
+  assert.equal(exata.total, 172.34);
+  assert.equal(exata.pessoas, 2);
+  assert.equal(exata.valorPorPessoa, 86.17);
+
+  const arredondada = calcularDivisaoConta(100, 3);
+  assert.equal(arredondada.pessoas, 3);
+  assert.equal(arredondada.valorPorPessoa, 33.33);
+
+  const clampMin = calcularDivisaoConta(50, 0);
+  assert.equal(clampMin.pessoas, 1);
+  assert.equal(clampMin.valorPorPessoa, 50);
+
+  const clampMax = calcularDivisaoConta(500, 80);
+  assert.equal(clampMax.pessoas, MAX_PESSOAS_DIVISAO);
+  assert.equal(clampMax.valorPorPessoa, 10);
+
+  const totalZero = calcularDivisaoConta(0, 4);
+  assert.equal(totalZero.total, 0);
+  assert.equal(totalZero.valorPorPessoa, 0);
+
+  const totalNegativo = calcularDivisaoConta(-25, 2);
+  assert.equal(totalNegativo.total, 0);
+  assert.equal(totalNegativo.valorPorPessoa, 0);
+});
+
+test('sanitizarQuantidadePessoasInput mantém até 2 dígitos sem zero à esquerda e permite apagar', () => {
+  assert.equal(sanitizarQuantidadePessoasInput(''), '');
+  assert.equal(sanitizarQuantidadePessoasInput('abc'), '');
+  assert.equal(sanitizarQuantidadePessoasInput('0'), '');
+  assert.equal(sanitizarQuantidadePessoasInput('03'), '3');
+  assert.equal(sanitizarQuantidadePessoasInput('2a4b9'), '24');
+  assert.equal(sanitizarQuantidadePessoasInput('12'), '12');
 });

@@ -5,8 +5,12 @@ import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
 import {
   TipoDescontoVenda,
   LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL,
+  MIN_PESSOAS_DIVISAO,
+  MAX_PESSOAS_DIVISAO,
   parseValorDescontoEntrada,
   validarDescontoVenda,
+  calcularDivisaoConta,
+  sanitizarQuantidadePessoasInput,
 } from '../lib/descontoVendaUtils';
 import { PixQrCodeBox } from './PixQrCodeBox';
 import { ItemCarrinho, ClienteDevedor, ItemEstoque } from '../types';
@@ -107,6 +111,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
   const [descontoInput, setDescontoInput] = useState<string>('');
   const descontoInputRef = useRef<HTMLInputElement | null>(null);
+  const [divisaoAberta, setDivisaoAberta] = useState<boolean>(false);
+  const [pessoasDivisaoInput, setPessoasDivisaoInput] = useState<string>('2');
   const [buscaRapida, setBuscaRapida] = useState<string>('');
   const [processando, setProcessando] = useState<boolean>(false);
   const [erroMsg, setErroMsg] = useState<string>('');
@@ -145,6 +151,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     if (carrinho.length === 0) {
       setDescontoInput('');
       setDescontoAberto(false);
+      setDivisaoAberta(false);
+      setPessoasDivisaoInput('2');
     }
   }, [carrinho.length]);
 
@@ -455,6 +463,14 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     podeDarDesconto && descontoAberto && validacaoDesconto.valido
       ? validacaoDesconto.calculo.valorFinal
       : subtotalGeral;
+  const pessoasDivisaoNum = Math.max(
+    MIN_PESSOAS_DIVISAO,
+    Math.min(MAX_PESSOAS_DIVISAO, parseInt(pessoasDivisaoInput, 10) || MIN_PESSOAS_DIVISAO)
+  );
+  const divisaoConta = useMemo(
+    () => calcularDivisaoConta(totalGeral, pessoasDivisaoNum),
+    [totalGeral, pessoasDivisaoNum]
+  );
   const processarBipRef = useRef(processarBip);
   processarBipRef.current = processarBip;
   const totalItensQtd = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
@@ -512,6 +528,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
       if (resultado !== false) {
         setDescontoInput('');
         setDescontoAberto(false);
+        setDivisaoAberta(false);
+        setPessoasDivisaoInput('2');
       }
     } finally {
       setProcessando(false);
@@ -1665,9 +1683,154 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 
         {/* RODAPÉ COM TOTAL E BOTÃO DE FINALIZAR RESPONSIVO */}
         <div className="carrinho-footer">
+          {divisaoAberta && carrinho.length > 0 && totalGeral > 0 && (
+            <div
+              style={{
+                width: '100%',
+                boxSizing: 'border-box',
+                background: '#eff6ff',
+                border: '1px solid #bfdbfe',
+                borderRadius: '8px',
+                padding: '6px 9px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '6px',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <button
+                  type="button"
+                  disabled={pessoasDivisaoNum <= MIN_PESSOAS_DIVISAO}
+                  onClick={() => setPessoasDivisaoInput(String(Math.max(MIN_PESSOAS_DIVISAO, pessoasDivisaoNum - 1)))}
+                  aria-label="Diminuir quantidade de pessoas"
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    background: pessoasDivisaoNum <= MIN_PESSOAS_DIVISAO ? '#e2e8f0' : '#ffffff',
+                    color: '#334155',
+                    fontWeight: 800,
+                    fontSize: '0.82rem',
+                    cursor: pessoasDivisaoNum <= MIN_PESSOAS_DIVISAO ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  −
+                </button>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  aria-label="Quantidade de pessoas para dividir a conta"
+                  value={pessoasDivisaoInput}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => setPessoasDivisaoInput(sanitizarQuantidadePessoasInput(e.target.value))}
+                  onBlur={() => setPessoasDivisaoInput(String(pessoasDivisaoNum))}
+                  style={{
+                    width: '34px',
+                    height: '24px',
+                    textAlign: 'center',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    color: '#1e3a8a',
+                    background: '#ffffff',
+                    border: '1px solid #93c5fd',
+                    borderRadius: '6px',
+                    boxSizing: 'border-box',
+                  }}
+                />
+                <button
+                  type="button"
+                  disabled={pessoasDivisaoNum >= MAX_PESSOAS_DIVISAO}
+                  onClick={() => setPessoasDivisaoInput(String(Math.min(MAX_PESSOAS_DIVISAO, pessoasDivisaoNum + 1)))}
+                  aria-label="Aumentar quantidade de pessoas"
+                  style={{
+                    width: '24px',
+                    height: '24px',
+                    borderRadius: '6px',
+                    border: '1px solid #cbd5e1',
+                    background: pessoasDivisaoNum >= MAX_PESSOAS_DIVISAO ? '#e2e8f0' : '#ffffff',
+                    color: '#334155',
+                    fontWeight: 800,
+                    fontSize: '0.82rem',
+                    cursor: pessoasDivisaoNum >= MAX_PESSOAS_DIVISAO ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  +
+                </button>
+                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>
+                  pessoas
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#1d4ed8', whiteSpace: 'nowrap' }}>
+                  R$ {divisaoConta.valorPorPessoa.toFixed(2).replace('.', ',')} / pessoa
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDivisaoAberta(false);
+                    setPessoasDivisaoInput('2');
+                  }}
+                  title="Fechar divisão de conta"
+                  aria-label="Fechar divisão de conta"
+                  style={{
+                    border: 'none',
+                    background: 'transparent',
+                    color: '#64748b',
+                    fontWeight: 800,
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                    padding: '0 2px',
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+          )}
+
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '10px' }}>
             <div>
-              <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>Total a Pagar</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>Total a Pagar</span>
+                {carrinho.length > 0 && totalGeral > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!divisaoAberta) {
+                        const parsed = parseInt(pessoasDivisaoInput, 10);
+                        if (!parsed || parsed < MIN_PESSOAS_DIVISAO) {
+                          setPessoasDivisaoInput(String(MIN_PESSOAS_DIVISAO));
+                        }
+                      }
+                      setDivisaoAberta((prev) => !prev);
+                    }}
+                    title={divisaoAberta ? 'Ocultar divisão por pessoas' : 'Dividir valor por quantidade de pessoas'}
+                    style={{
+                      padding: '1px 7px',
+                      borderRadius: '999px',
+                      border: `1px solid ${divisaoAberta ? '#93c5fd' : '#cbd5e1'}`,
+                      background: divisaoAberta ? '#eff6ff' : '#ffffff',
+                      color: divisaoAberta ? '#1d4ed8' : '#475569',
+                      fontSize: '0.68rem',
+                      fontWeight: 700,
+                      lineHeight: 1.4,
+                      whiteSpace: 'nowrap',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {divisaoAberta ? `👥 ${pessoasDivisaoNum}x` : '👥 Dividir'}
+                  </button>
+                )}
+              </div>
               {descontoAplicado > 0 && (
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#15803d', lineHeight: 1.15 }}>
                   Sub: R$ {subtotalGeral.toFixed(2).replace('.', ',')} • Desc: -R$ {descontoAplicado.toFixed(2).replace('.', ',')}

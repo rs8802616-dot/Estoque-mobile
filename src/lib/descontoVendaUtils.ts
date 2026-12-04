@@ -192,3 +192,46 @@ export function validarDescontoVenda(
     calculo,
   };
 }
+
+export const MIN_PESSOAS_DIVISAO = 2;
+export const MAX_PESSOAS_DIVISAO = 50;
+
+export interface CalculoDivisaoConta {
+  total: number;
+  pessoas: number;
+  valorPorPessoa: number;
+}
+
+/**
+ * Calcula a divisão igualitária do valor total da venda pela quantidade de pessoas.
+ */
+export function calcularDivisaoConta(
+  total: number,
+  qtdPessoas: number
+): CalculoDivisaoConta {
+  const totalSeguro =
+    Number.isFinite(total) && total > 0 ? Number(total.toFixed(2)) : 0;
+  const pessoas = Math.max(
+    1,
+    Math.min(MAX_PESSOAS_DIVISAO, Math.floor(Number(qtdPessoas) || 1))
+  );
+  const valorPorPessoa =
+    totalSeguro > 0 ? Number((totalSeguro / pessoas).toFixed(2)) : 0;
+
+  return {
+    total: totalSeguro,
+    pessoas,
+    valorPorPessoa,
+  };
+}
+
+/**
+ * Sanitiza texto digitado no campo de quantidade de pessoas:
+ * aceita somente dígitos (máx. 2), remove zeros à esquerda (ex: "02" -> "2")
+ * e permite string vazia ao apagar sem travar o cursor.
+ */
+export function sanitizarQuantidadePessoasInput(valorBruto: string): string {
+  const digitos = String(valorBruto ?? '').replace(/\D/g, '').slice(0, 2);
+  if (!digitos) return '';
+  return digitos.replace(/^0+/, '');
+}
