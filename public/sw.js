@@ -1,7 +1,7 @@
 // Service Worker para Estoque Mobile Multi-Supermercado
 // Permite funcionamento 100% offline mesmo ao recarregar a página (F5 ou abrir app sem conexão)
 
-const CACHE_NAME = 'estoque-mobile-pwa-v240';
+const CACHE_NAME = 'estoque-mobile-pwa-v241';
 
 const ASSETS_PARA_CACHE_INICIAL = [
   '/',

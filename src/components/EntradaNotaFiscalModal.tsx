@@ -18,6 +18,13 @@ import {
   parseTextoNotaFiscal,
   MAPA_UF_BRASIL,
 } from '../lib/pdfInvoiceParser';
+import {
+  localizarProdutoExistenteParaNota,
+  calcularPrecificacaoInicialItemNota,
+  sanitizarEntradaDecimal,
+  parseEntradaDecimal,
+  formatarValorNumericoCampo,
+} from '../lib/entradaNotaFiscalUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 
 export interface ItemNotaProcessado {
@@ -32,12 +39,76 @@ export interface ItemNotaProcessado {
   vUnCom: number;
   vProd: number;
   produtoExistente?: ItemEstoque;
+  saldoEstoqueAtual?: number;
+  precoVendaEstoqueOriginal?: number;
+  precoMantidoDoEstoque?: boolean;
   selecionado: boolean;
   quantidadeEntrada: number;
   precoCustoFinal: number;
   margemLucroPorcentagem: number;
   precoVendaSugerido: number;
 }
+
+interface CampoNumericoEditavelProps {
+  valor: number;
+  onAlterar: (novoValor: number) => void;
+  casasDecimais?: number;
+  permitirNegativo?: boolean;
+  placeholder?: string;
+  style?: React.CSSProperties;
+  ariaLabel?: string;
+}
+
+const CampoNumericoEditavel: React.FC<CampoNumericoEditavelProps> = ({
+  valor,
+  onAlterar,
+  casasDecimais,
+  permitirNegativo = false,
+  placeholder,
+  style,
+  ariaLabel,
+}) => {
+  const [focado, setFocado] = useState(false);
+  const [texto, setTexto] = useState(() => formatarValorNumericoCampo(valor, casasDecimais));
+
+  useEffect(() => {
+    if (!focado) {
+      setTexto(formatarValorNumericoCampo(valor, casasDecimais));
+    }
+  }, [valor, casasDecimais, focado]);
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      value={texto}
+      onFocus={() => {
+        setFocado(true);
+        if (valor === 0) {
+          setTexto('');
+        }
+      }}
+      onChange={(e) => {
+        const sanitizado = sanitizarEntradaDecimal(e.target.value, permitirNegativo);
+        setTexto(sanitizado);
+        const parsed = parseEntradaDecimal(sanitizado, permitirNegativo);
+        onAlterar(parsed ?? 0);
+      }}
+      onBlur={() => {
+        setFocado(false);
+        const parsed = parseEntradaDecimal(texto, permitirNegativo);
+        const finalVal = parsed ?? 0;
+        if (parsed === null || Math.abs(finalVal - valor) > 1e-9) {
+          onAlterar(finalVal);
+        }
+        setTexto(formatarValorNumericoCampo(finalVal, casasDecimais));
+      }}
+      style={style}
+    />
+  );
+};
 
 export interface DadosNotaFiscal {
   numeroNF: string;
@@ -315,23 +386,20 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           raw && raw !== 'SEM GTIN' && raw !== 'SEM_GTIN' && /^\d+$/.test(raw) ? raw : '';
         const cEANLimpo = limparGtin(cEANRaw) || limparGtin(cEANTribRaw);
 
-        const produtoExistente = estoque.find((e) => {
-          const codE = String(e.codigo || '').trim();
-          const codB = String(e.codigo_barras || '').trim();
-          if (cEANLimpo && (codE === cEANLimpo || codB === cEANLimpo)) return true;
-          // Evita colisão de cProd genérico curto ('1', '001') quando o item veio SEM GTIN
-          if (!cEANLimpo && cProd.length >= 4 && codE === cProd) return true;
-          return false;
+        const { produtoExistente, precoVendaExistente, saldoTotalEstoque } =
+          localizarProdutoExistenteParaNota(estoque, cEANLimpo, cProd);
+
+        const {
+          margemLucroPorcentagem: margem,
+          precoVendaSugerido,
+          precoVendaEstoqueOriginal,
+          precoMantidoDoEstoque,
+        } = calcularPrecificacaoInicialItemNota({
+          custoUnitario: custoUnitarioReal,
+          margemPadraoGlobal,
+          produtoExistente,
+          precoVendaExistente,
         });
-
-        const margem = produtoExistente && produtoExistente.preco_custo && produtoExistente.preco_venda && produtoExistente.preco_custo > 0
-          ? Number((((produtoExistente.preco_venda - produtoExistente.preco_custo) / produtoExistente.preco_custo) * 100).toFixed(1))
-          : margemPadraoGlobal;
-
-        const precoVendaSugerido =
-          produtoExistente && produtoExistente.preco_venda > 0 && (custoUnitarioReal <= 0 || !produtoExistente.preco_custo)
-            ? produtoExistente.preco_venda
-            : Number((custoUnitarioReal * (1 + margem / 100)).toFixed(2));
 
         return {
           id: `item_nfe_${index}_${cProd}`,
@@ -347,6 +415,9 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           loteXml: loteXml || undefined,
           validadeXml: /^\d{4}-\d{2}-\d{2}$/.test(validadeXml) ? validadeXml : undefined,
           produtoExistente,
+          saldoEstoqueAtual: produtoExistente ? saldoTotalEstoque : undefined,
+          precoVendaEstoqueOriginal,
+          precoMantidoDoEstoque,
           selecionado: true,
           quantidadeEntrada: qCom,
           precoCustoFinal: custoUnitarioReal,
@@ -494,19 +565,21 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       }
 
         const itensProcessados: ItemNotaProcessado[] = notaExtraida.itens.map((it, idx) => {
-          const produtoExistente = estoque.find((e) => {
-            const codE = String(e.codigo || '').trim();
-            const codB = String(e.codigo_barras || '').trim();
-            if (it.cEAN && (codE === it.cEAN || codB === it.cEAN)) return true;
-            if (!it.cEAN && it.cProd && it.cProd.length >= 4 && codE === it.cProd) return true;
-            return false;
+          const { produtoExistente, precoVendaExistente, saldoTotalEstoque } =
+            localizarProdutoExistenteParaNota(estoque, it.cEAN, it.cProd);
+
+          const custoItem = it.vUnCom || 0;
+          const {
+            margemLucroPorcentagem: margem,
+            precoVendaSugerido,
+            precoVendaEstoqueOriginal,
+            precoMantidoDoEstoque,
+          } = calcularPrecificacaoInicialItemNota({
+            custoUnitario: custoItem,
+            margemPadraoGlobal,
+            produtoExistente,
+            precoVendaExistente,
           });
-
-          const margem = produtoExistente && produtoExistente.preco_custo && produtoExistente.preco_venda && produtoExistente.preco_custo > 0
-            ? Number((((produtoExistente.preco_venda - produtoExistente.preco_custo) / produtoExistente.preco_custo) * 100).toFixed(1))
-            : margemPadraoGlobal;
-
-          const precoVendaSugerido = Number((it.vUnCom * (1 + margem / 100)).toFixed(2));
 
           return {
             id: `item_pdf_${idx}_${Date.now()}`,
@@ -517,12 +590,15 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
             ncm: it.ncm || '',
             uCom: it.uCom || 'UN',
             qCom: it.qCom || 1,
-            vUnCom: it.vUnCom || 0,
+            vUnCom: custoItem,
             vProd: it.vProd || 0,
             produtoExistente,
+            saldoEstoqueAtual: produtoExistente ? saldoTotalEstoque : undefined,
+            precoVendaEstoqueOriginal,
+            precoMantidoDoEstoque,
             selecionado: true,
             quantidadeEntrada: it.qCom || 1,
-            precoCustoFinal: it.vUnCom || 0,
+            precoCustoFinal: custoItem,
             margemLucroPorcentagem: margem,
             precoVendaSugerido,
           };
@@ -575,12 +651,24 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
   const handleAdicionarProdutoNaNota = (prod: ItemEstoque) => {
     if (!dadosNota) return;
 
-    const margem = prod.preco_custo && prod.preco_venda && prod.preco_custo > 0
-      ? Number((((prod.preco_venda - prod.preco_custo) / prod.preco_custo) * 100).toFixed(1))
-      : margemPadraoGlobal;
-
     const custo = prod.preco_custo || 0;
-    const precoVenda = prod.preco_venda || Number((custo * (1 + margem / 100)).toFixed(2));
+    const { precoVendaExistente, saldoTotalEstoque } = localizarProdutoExistenteParaNota(
+      estoque,
+      prod.codigo_barras || prod.codigo,
+      prod.codigo
+    );
+    const precoBase = precoVendaExistente || Number(prod.preco_venda) || 0;
+    const {
+      margemLucroPorcentagem: margem,
+      precoVendaSugerido: precoVenda,
+      precoVendaEstoqueOriginal,
+      precoMantidoDoEstoque,
+    } = calcularPrecificacaoInicialItemNota({
+      custoUnitario: custo,
+      margemPadraoGlobal,
+      produtoExistente: prod,
+      precoVendaExistente: precoBase,
+    });
 
     const novoItemNota: ItemNotaProcessado = {
       id: `manual_${Date.now()}_${prod.codigo}`,
@@ -594,6 +682,9 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       vUnCom: custo,
       vProd: custo,
       produtoExistente: prod,
+      saldoEstoqueAtual: saldoTotalEstoque || Number(prod.quantidade) || 0,
+      precoVendaEstoqueOriginal,
+      precoMantidoDoEstoque,
       selecionado: true,
       quantidadeEntrada: 1,
       precoCustoFinal: custo,
@@ -636,23 +727,33 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
     const novoCusto = Number.isFinite(novoCustoRaw) ? Math.max(0, novoCustoRaw) : 0;
     setDadosNota({
       ...dadosNota,
-      itens: dadosNota.itens.map((it, idx) =>
-        idx === index
-          ? {
-              ...it,
-              precoCustoFinal: novoCusto,
-              precoVendaSugerido: Number(
-                (novoCusto * (1 + it.margemLucroPorcentagem / 100)).toFixed(2)
-              ),
-            }
-          : it
-      ),
+      itens: dadosNota.itens.map((it, idx) => {
+        if (idx !== index) return it;
+        if (it.precoMantidoDoEstoque && it.precoVendaSugerido > 0) {
+          const novaMargem =
+            novoCusto > 0
+              ? Number((((it.precoVendaSugerido - novoCusto) / novoCusto) * 100).toFixed(1))
+              : 0;
+          return {
+            ...it,
+            precoCustoFinal: novoCusto,
+            margemLucroPorcentagem: novaMargem,
+          };
+        }
+        return {
+          ...it,
+          precoCustoFinal: novoCusto,
+          precoVendaSugerido: Number(
+            (novoCusto * (1 + it.margemLucroPorcentagem / 100)).toFixed(2)
+          ),
+        };
+      }),
     });
   };
 
   const alterarMargemItem = (index: number, novaMargemRaw: number) => {
     if (!dadosNota) return;
-    const novaMargem = Number.isFinite(novaMargemRaw) ? Math.max(0, novaMargemRaw) : 0;
+    const novaMargem = Number.isFinite(novaMargemRaw) ? Math.max(-99.9, novaMargemRaw) : 0;
     setDadosNota({
       ...dadosNota,
       itens: dadosNota.itens.map((it, idx) =>
@@ -660,7 +761,11 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           ? {
               ...it,
               margemLucroPorcentagem: novaMargem,
-              precoVendaSugerido: Number((it.precoCustoFinal * (1 + novaMargem / 100)).toFixed(2)),
+              precoVendaSugerido: Math.max(
+                0,
+                Number((it.precoCustoFinal * (1 + novaMargem / 100)).toFixed(2))
+              ),
+              precoMantidoDoEstoque: false,
             }
           : it
       ),
@@ -675,26 +780,35 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       itens: dadosNota.itens.map((it, idx) => {
         if (idx !== index) return it;
         const margem =
-          it.precoCustoFinal > 0
+          it.precoCustoFinal > 0 && novoPreco > 0
             ? Number((((novoPreco - it.precoCustoFinal) / it.precoCustoFinal) * 100).toFixed(1))
-            : it.margemLucroPorcentagem;
+            : 0;
+        const mantevePrecoOriginal = Boolean(
+          it.precoVendaEstoqueOriginal && Math.abs(novoPreco - it.precoVendaEstoqueOriginal) < 0.005
+        );
         return {
           ...it,
           precoVendaSugerido: novoPreco,
           margemLucroPorcentagem: margem,
+          precoMantidoDoEstoque: mantevePrecoOriginal,
         };
       }),
     });
   };
 
-  const aplicarMargemGlobal = (margem: number) => {
+  const aplicarMargemGlobal = (margem: number, apenasNovos = false) => {
     if (!dadosNota) return;
     const novos = dadosNota.itens.map((it) => {
-      const precoVendaSugerido = Number((it.precoCustoFinal * (1 + margem / 100)).toFixed(2));
+      if (apenasNovos && it.precoMantidoDoEstoque) return it;
+      const precoVendaSugerido = Math.max(
+        0,
+        Number((it.precoCustoFinal * (1 + margem / 100)).toFixed(2))
+      );
       return {
         ...it,
         margemLucroPorcentagem: margem,
         precoVendaSugerido,
+        precoMantidoDoEstoque: false,
       };
     });
     setDadosNota({ ...dadosNota, itens: novos });
@@ -1185,23 +1299,50 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
               </div>
 
               {/* APLICAÇÃO DE MARGEM GLOBAL */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '0.78rem', color: '#166534', fontWeight: 600 }}>Margem Padrão:</span>
-                <input
-                  type="number"
-                  value={margemPadraoGlobal}
-                  onChange={(e) => setMargemPadraoGlobal(Number(e.target.value) || 0)}
-                  style={{ width: '55px', padding: '3px 4px', borderRadius: '4px', border: '1px solid #86efac', fontWeight: 700, textAlign: 'center', fontSize: '0.82rem' }}
-                />
-                <span style={{ fontWeight: 700, color: '#166534', fontSize: '0.82rem' }}>%</span>
-                <button
-                  type="button"
-                  onClick={() => aplicarMargemGlobal(margemPadraoGlobal)}
-                  style={{ background: '#16a34a', color: '#ffffff', border: 'none', padding: '4px 8px', borderRadius: '4px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  Aplicar em Todos
-                </button>
-              </div>
+              {(() => {
+                const temMantidosDoEstoque = dadosNota.itens.some((it) => it.precoMantidoDoEstoque);
+                const temSemPrecoEstoque = dadosNota.itens.some((it) => !it.precoMantidoDoEstoque);
+                return (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.78rem', color: '#166534', fontWeight: 600 }}>Margem Padrão:</span>
+                    <CampoNumericoEditavel
+                      valor={margemPadraoGlobal}
+                      casasDecimais={1}
+                      onAlterar={(v) => setMargemPadraoGlobal(Math.max(0, v))}
+                      ariaLabel="Margem padrão global"
+                      style={{ width: '55px', padding: '3px 4px', borderRadius: '4px', border: '1px solid #86efac', fontWeight: 700, textAlign: 'center', fontSize: '0.82rem' }}
+                    />
+                    <span style={{ fontWeight: 700, color: '#166534', fontSize: '0.82rem' }}>%</span>
+                    {temMantidosDoEstoque && temSemPrecoEstoque ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => aplicarMargemGlobal(margemPadraoGlobal, true)}
+                          style={{ background: '#16a34a', color: '#ffffff', border: 'none', padding: '4px 8px', borderRadius: '4px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Aplicar nos Novos
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => aplicarMargemGlobal(margemPadraoGlobal, false)}
+                          title="Aplicar também nos produtos que já tinham preço no estoque"
+                          style={{ background: '#ffffff', color: '#166534', border: '1px solid #86efac', padding: '4px 8px', borderRadius: '4px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                        >
+                          Todos
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => aplicarMargemGlobal(margemPadraoGlobal, false)}
+                        style={{ background: '#16a34a', color: '#ffffff', border: 'none', padding: '4px 8px', borderRadius: '4px', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}
+                      >
+                        Aplicar em Todos
+                      </button>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             {/* RESULTADOS DA BUSCA AVULSA DE PRODUTO */}
@@ -1283,7 +1424,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                           <td style={{ textAlign: 'center', padding: '6px' }}>
                             {isExistente ? (
                               <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '2px 6px', borderRadius: '10px', fontSize: '0.68rem', fontWeight: 700 }}>
-                                Estoque: {item.produtoExistente?.quantidade || 0}
+                                Estoque: {item.saldoEstoqueAtual ?? item.produtoExistente?.quantidade ?? 0}
                               </span>
                             ) : (
                               <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 6px', borderRadius: '10px', fontSize: '0.68rem', fontWeight: 700 }}>
@@ -1292,44 +1433,76 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                             )}
                           </td>
                           <td style={{ textAlign: 'center', padding: '4px' }}>
-                            <input
-                              type="number"
-                              min="0.01"
-                              step="0.01"
-                              value={item.quantidadeEntrada}
-                              onChange={(e) => alterarQtdEntrada(index, parseFloat(e.target.value) || 0)}
+                            <CampoNumericoEditavel
+                              valor={item.quantidadeEntrada}
+                              onAlterar={(v) => alterarQtdEntrada(index, v)}
+                              ariaLabel={`Quantidade de entrada de ${item.xProd}`}
                               style={{ width: '55px', padding: '3px', textAlign: 'center', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
                             />
                           </td>
                           <td style={{ textAlign: 'right', padding: '4px 6px' }}>
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={item.precoCustoFinal}
-                              onChange={(e) => alterarCustoItem(index, parseFloat(e.target.value) || 0)}
+                            <CampoNumericoEditavel
+                              valor={item.precoCustoFinal}
+                              casasDecimais={2}
+                              onAlterar={(v) => alterarCustoItem(index, v)}
+                              ariaLabel={`Custo de ${item.xProd}`}
                               style={{ width: '65px', padding: '3px', textAlign: 'right', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: 600 }}
                             />
                           </td>
                           <td style={{ textAlign: 'center', padding: '4px' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px' }}>
-                              <input
-                                type="number"
-                                step="0.1"
-                                value={item.margemLucroPorcentagem}
-                                onChange={(e) => alterarMargemItem(index, parseFloat(e.target.value) || 0)}
-                                style={{ width: '48px', padding: '3px', textAlign: 'center', borderRadius: '4px', border: '1px solid #cbd5e1', fontSize: '0.78rem', fontWeight: 600 }}
+                              <CampoNumericoEditavel
+                                valor={item.margemLucroPorcentagem}
+                                casasDecimais={1}
+                                permitirNegativo
+                                onAlterar={(v) => alterarMargemItem(index, v)}
+                                ariaLabel={`Margem de ${item.xProd}`}
+                                style={{
+                                  width: '52px',
+                                  padding: '3px',
+                                  textAlign: 'center',
+                                  borderRadius: '4px',
+                                  border: '1px solid #cbd5e1',
+                                  fontSize: '0.78rem',
+                                  fontWeight: 600,
+                                  color: item.margemLucroPorcentagem < 0 ? '#dc2626' : '#0f172a',
+                                }}
                               />
                               <span>%</span>
                             </div>
                           </td>
                           <td style={{ textAlign: 'right', padding: '4px 6px' }}>
-                            <input
-                              type="number"
-                              step="0.01"
-                              value={item.precoVendaSugerido}
-                              onChange={(e) => alterarPrecoVendaItem(index, parseFloat(e.target.value) || 0)}
-                              style={{ width: '65px', padding: '3px', textAlign: 'right', borderRadius: '4px', border: '1.5px solid #16a34a', fontWeight: 700, color: '#166534', fontSize: '0.78rem' }}
-                            />
+                            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px' }}>
+                              <CampoNumericoEditavel
+                                valor={item.precoVendaSugerido}
+                                casasDecimais={2}
+                                onAlterar={(v) => alterarPrecoVendaItem(index, v)}
+                                ariaLabel={`Preço de venda de ${item.xProd}`}
+                                style={{ width: '68px', padding: '3px', textAlign: 'right', borderRadius: '4px', border: '1.5px solid #16a34a', fontWeight: 700, color: '#166534', fontSize: '0.78rem' }}
+                              />
+                              {item.precoMantidoDoEstoque ? (
+                                <span style={{ fontSize: '0.64rem', color: '#15803d', fontWeight: 600 }}>
+                                  Do estoque
+                                </span>
+                              ) : item.precoVendaEstoqueOriginal && item.precoVendaEstoqueOriginal > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => alterarPrecoVendaItem(index, item.precoVendaEstoqueOriginal!)}
+                                  style={{
+                                    background: 'transparent',
+                                    border: 'none',
+                                    padding: 0,
+                                    color: '#0284c7',
+                                    fontSize: '0.64rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    textDecoration: 'underline',
+                                  }}
+                                >
+                                  Usar R$ {formatarValorNumericoCampo(item.precoVendaEstoqueOriginal, 2)}
+                                </button>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       );
