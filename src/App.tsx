@@ -8621,6 +8621,14 @@ export default function App() {
 
     const subtotalCarrinho = Number(carrinho.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
     const descontoSolicitado = Number(opcoesFiscais?.desconto) || 0;
+    if (descontoSolicitado < 0 || descontoSolicitado > subtotalCarrinho + 0.001) {
+      alert(
+        descontoSolicitado < 0
+          ? '⚠️ O desconto não pode ser negativo.'
+          : `⚠️ O desconto (R$ ${descontoSolicitado.toFixed(2).replace('.', ',')}) não pode ser maior que o valor da compra (R$ ${subtotalCarrinho.toFixed(2).replace('.', ',')}).`
+      );
+      return false;
+    }
     if (descontoSolicitado > 0 && !temPermissaoOperador('dar_desconto', 'caixa')) {
       alert('⚠️ Seu perfil não possui permissão para conceder desconto na venda.');
       return false;

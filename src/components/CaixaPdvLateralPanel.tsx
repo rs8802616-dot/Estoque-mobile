@@ -1,10 +1,11 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { mascaraCpfCnpj } from '../lib/mascaras';
 import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
 import {
   TipoDescontoVenda,
-  calcularDescontoVenda,
+  LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL,
   parseValorDescontoEntrada,
+  validarDescontoVenda,
 } from '../lib/descontoVendaUtils';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
@@ -62,7 +63,6 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   sessaoCaixaAberta,
   onAbrirCaixaModal,
   obterFotoProduto,
-  onAbrirLeitorCameraContinuo,
   ultimoItemBipadoToast,
   nfceHabilitada = false,
   nfceAutoPadrao = false,
@@ -78,8 +78,10 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   const [buscaClienteFiado, setBuscaClienteFiado] = useState<string>('');
   const [listaFiadoAberta, setListaFiadoAberta] = useState<boolean>(false);
   const [valorRecebidoDinheiro, setValorRecebidoDinheiro] = useState<string>('');
+  const [descontoAberto, setDescontoAberto] = useState<boolean>(false);
   const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
   const [descontoInput, setDescontoInput] = useState<string>('');
+  const descontoInputRef = useRef<HTMLInputElement | null>(null);
   const [emitirNfce, setEmitirNfce] = useState<boolean>(nfceAutoPadrao);
   const [cpfNaNota, setCpfNaNota] = useState<string>('');
 
@@ -90,6 +92,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   React.useEffect(() => {
     if (carrinho.length === 0) {
       setDescontoInput('');
+      setDescontoAberto(false);
     }
   }, [carrinho.length]);
 
@@ -120,18 +123,22 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
     [carrinho]
   );
 
-  const calculoDesconto = useMemo(
-    () =>
-      calcularDescontoVenda(
-        subtotalVenda,
-        tipoDesconto,
-        podeDarDesconto ? parseValorDescontoEntrada(descontoInput) : 0
-      ),
-    [subtotalVenda, tipoDesconto, descontoInput, podeDarDesconto]
+  const valorEntradaDesconto =
+    podeDarDesconto && descontoAberto ? parseValorDescontoEntrada(descontoInput) : 0;
+
+  const validacaoDesconto = useMemo(
+    () => validarDescontoVenda(subtotalVenda, tipoDesconto, valorEntradaDesconto),
+    [subtotalVenda, tipoDesconto, valorEntradaDesconto]
   );
 
-  const descontoAplicado = podeDarDesconto ? calculoDesconto.descontoAplicado : 0;
-  const totalVenda = podeDarDesconto ? calculoDesconto.valorFinal : subtotalVenda;
+  const descontoAplicado =
+    podeDarDesconto && descontoAberto && validacaoDesconto.valido
+      ? validacaoDesconto.calculo.descontoAplicado
+      : 0;
+  const totalVenda =
+    podeDarDesconto && descontoAberto && validacaoDesconto.valido
+      ? validacaoDesconto.calculo.valorFinal
+      : subtotalVenda;
 
   const totalUnidades = useMemo(
     () => carrinho.reduce((acc, item) => acc + item.quantidade, 0),
@@ -147,6 +154,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   const podeFinalizar =
     sessaoCaixaAberta &&
     carrinho.length > 0 &&
+    validacaoDesconto.valido &&
     (formaPagamento !== 'fiado' || Boolean(clienteFiadoId));
 
   const handleFinalizar = async () => {
@@ -154,10 +162,19 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       onAbrirCaixaModal();
       return;
     }
+    if (!validacaoDesconto.valido) {
+      alert(`⚠️ ${validacaoDesconto.erro || 'Desconto inválido.'}`);
+      return;
+    }
     if (!podeFinalizar) return;
     if (formaPagamento === 'dinheiro' && valorRecebidoDinheiro.trim() !== '') {
       if (isNaN(valorRecebidoNum) || valorRecebidoNum < totalVenda - 0.009) {
         alert(`⚠️ Valor recebido em dinheiro (R$ ${(isNaN(valorRecebidoNum) ? 0 : valorRecebidoNum).toFixed(2).replace('.', ',')}) é menor que o total da venda (R$ ${totalVenda.toFixed(2).replace('.', ',')}).`);
+        return;
+      }
+    }
+    if (validacaoDesconto.exigeConfirmacao && validacaoDesconto.mensagemConfirmacao) {
+      if (!window.confirm(validacaoDesconto.mensagemConfirmacao)) {
         return;
       }
     }
@@ -181,6 +198,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
     if (resultado !== false) {
       setValorRecebidoDinheiro('');
       setDescontoInput('');
+      setDescontoAberto(false);
       setCpfNaNota('');
     }
   };
@@ -234,23 +252,31 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          {onAbrirLeitorCameraContinuo && (
+          {podeDarDesconto && (
             <button
               type="button"
-              onClick={onAbrirLeitorCameraContinuo}
-              title="Bipar produtos pela câmera"
+              onClick={() => {
+                if (descontoAberto) {
+                  setDescontoAberto(false);
+                  setDescontoInput('');
+                } else {
+                  setDescontoAberto(true);
+                  setTimeout(() => descontoInputRef.current?.focus(), 0);
+                }
+              }}
+              title={descontoAberto ? 'Ocultar e limpar desconto' : 'Aplicar desconto nesta venda'}
               style={{
                 padding: '5px 9px',
                 borderRadius: '8px',
-                border: '1px solid #cbd5e1',
-                background: '#ffffff',
-                color: '#0f172a',
+                border: `1px solid ${descontoAberto ? '#16a34a' : '#cbd5e1'}`,
+                background: descontoAberto ? '#ecfdf5' : '#ffffff',
+                color: descontoAberto ? '#15803d' : '#0f172a',
                 fontSize: '12px',
-                fontWeight: 600,
+                fontWeight: descontoAberto ? 700 : 600,
                 cursor: 'pointer',
               }}
             >
-              📷 Bipar
+              🏷️ Desconto
             </button>
           )}
           {carrinho.length > 0 && onEnviarParaComanda && (
@@ -554,91 +580,107 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
         </div>
 
         {/* DESCONTO NA VENDA (TODAS AS FORMAS DE PAGAMENTO) */}
-        {carrinho.length > 0 && podeDarDesconto && (
+        {carrinho.length > 0 && podeDarDesconto && descontoAberto && (
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '6px',
+              flexDirection: 'column',
+              gap: '4px',
               padding: '6px 10px',
-              background: descontoAplicado > 0 ? '#ecfdf5' : '#f8fafc',
+              background: !validacaoDesconto.valido
+                ? '#fef2f2'
+                : descontoAplicado > 0
+                ? '#ecfdf5'
+                : '#f8fafc',
               borderRadius: '8px',
-              border: `1px solid ${descontoAplicado > 0 ? '#86efac' : '#e2e8f0'}`,
+              border: `1px solid ${
+                !validacaoDesconto.valido
+                  ? '#f87171'
+                  : descontoAplicado > 0
+                  ? '#86efac'
+                  : '#e2e8f0'
+              }`,
             }}
           >
-            <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155', whiteSpace: 'nowrap' }}>
-              🏷️ Desconto
-            </span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}>
-              <div
-                style={{
-                  display: 'inline-flex',
-                  borderRadius: '6px',
-                  overflow: 'hidden',
-                  border: '1px solid #cbd5e1',
-                  background: '#ffffff',
-                }}
-              >
-                <button
-                  type="button"
-                  onClick={() => setTipoDesconto('valor')}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+              <span style={{ fontSize: '12px', fontWeight: 700, color: '#334155', whiteSpace: 'nowrap' }}>
+                🏷️ Desconto
+              </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginLeft: 'auto' }}>
+                <div
                   style={{
-                    padding: '3px 7px',
-                    border: 'none',
-                    background: tipoDesconto === 'valor' ? '#0f172a' : 'transparent',
-                    color: tipoDesconto === 'valor' ? '#ffffff' : '#475569',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    borderRadius: '6px',
+                    overflow: 'hidden',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
                   }}
                 >
-                  R$
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTipoDesconto('percentual')}
+                  <button
+                    type="button"
+                    onClick={() => setTipoDesconto('valor')}
+                    style={{
+                      padding: '3px 7px',
+                      border: 'none',
+                      background: tipoDesconto === 'valor' ? '#0f172a' : 'transparent',
+                      color: tipoDesconto === 'valor' ? '#ffffff' : '#475569',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    R$
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTipoDesconto('percentual')}
+                    style={{
+                      padding: '3px 7px',
+                      border: 'none',
+                      background: tipoDesconto === 'percentual' ? '#0f172a' : 'transparent',
+                      color: tipoDesconto === 'percentual' ? '#ffffff' : '#475569',
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    %
+                  </button>
+                </div>
+                <input
+                  ref={descontoInputRef}
+                  type="text"
+                  inputMode="decimal"
+                  aria-label="Valor do desconto"
+                  placeholder={tipoDesconto === 'percentual' ? '0%' : '0,00'}
+                  value={descontoInput}
+                  onChange={(e) => setDescontoInput(sanitizarEntradaDecimal(e.target.value, false))}
                   style={{
-                    padding: '3px 7px',
-                    border: 'none',
-                    background: tipoDesconto === 'percentual' ? '#0f172a' : 'transparent',
-                    color: tipoDesconto === 'percentual' ? '#ffffff' : '#475569',
-                    fontSize: '11px',
+                    width: '70px',
+                    padding: '4px 7px',
+                    borderRadius: '6px',
+                    border: `1px solid ${!validacaoDesconto.valido ? '#ef4444' : '#cbd5e1'}`,
+                    fontSize: '12.5px',
                     fontWeight: 700,
-                    cursor: 'pointer',
+                    textAlign: 'right',
+                    background: '#ffffff',
                   }}
-                >
-                  %
-                </button>
-              </div>
-              <input
-                type="text"
-                inputMode="decimal"
-                aria-label="Valor do desconto"
-                placeholder={tipoDesconto === 'percentual' ? '0%' : '0,00'}
-                value={descontoInput}
-                onChange={(e) => setDescontoInput(sanitizarEntradaDecimal(e.target.value, false))}
-                style={{
-                  width: '70px',
-                  padding: '4px 7px',
-                  borderRadius: '6px',
-                  border: '1px solid #cbd5e1',
-                  fontSize: '12.5px',
-                  fontWeight: 700,
-                  textAlign: 'right',
-                  background: '#ffffff',
-                }}
-              />
-              {descontoAplicado > 0 && (
-                <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap' }}>
-                  -R$ {descontoAplicado.toFixed(2).replace('.', ',')}
-                </span>
-              )}
-              {descontoInput && (
+                />
+                {descontoAplicado > 0 && (
+                  <span style={{ fontSize: '11.5px', fontWeight: 800, color: '#15803d', whiteSpace: 'nowrap' }}>
+                    -R$ {descontoAplicado.toFixed(2).replace('.', ',')}
+                  </span>
+                )}
                 <button
                   type="button"
-                  onClick={() => setDescontoInput('')}
-                  title="Limpar desconto"
+                  onClick={() => {
+                    if (descontoInput) {
+                      setDescontoInput('');
+                    } else {
+                      setDescontoAberto(false);
+                    }
+                  }}
+                  title={descontoInput ? 'Limpar desconto' : 'Fechar campo de desconto'}
                   style={{
                     border: 'none',
                     background: 'transparent',
@@ -651,8 +693,17 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
                 >
                   ✕
                 </button>
-              )}
+              </div>
             </div>
+            {!validacaoDesconto.valido && validacaoDesconto.erro ? (
+              <div style={{ fontSize: '11px', fontWeight: 700, color: '#dc2626' }}>
+                🚫 {validacaoDesconto.erro}
+              </div>
+            ) : validacaoDesconto.exigeConfirmacao ? (
+              <div style={{ fontSize: '11px', fontWeight: 600, color: '#b45309' }}>
+                ⚠️ Desconto acima de {LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL}% — será pedida confirmação ao finalizar.
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -928,7 +979,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11.5px', fontWeight: 700, color: '#15803d' }}>
               <span>Subtotal: R$ {subtotalVenda.toFixed(2).replace('.', ',')}</span>
               <span>
-                Desconto: -R$ {descontoAplicado.toFixed(2).replace('.', ',')} ({calculoDesconto.percentualEfetivo.toFixed(1).replace('.', ',')}%)
+                Desconto: -R$ {descontoAplicado.toFixed(2).replace('.', ',')} ({validacaoDesconto.calculo.percentualEfetivo.toFixed(1).replace('.', ',')}%)
               </span>
             </div>
           )}

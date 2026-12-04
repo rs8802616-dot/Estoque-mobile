@@ -4,6 +4,8 @@ import { ItemEstoque, Venda } from '../src/types';
 import {
   parseValorDescontoEntrada,
   calcularDescontoVenda,
+  validarDescontoVenda,
+  LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL,
 } from '../src/lib/descontoVendaUtils';
 import {
   ehProdutoEstoqueIlimitado,
@@ -130,4 +132,54 @@ test('calcularMetricasVenda calcula receita e lucro líquido considerando o desc
   assert.equal(metricas.valorTotal, 85);
   assert.equal(metricas.custoTotal, 50);
   assert.equal(metricas.lucroReal, 35);
+});
+
+test('validarDescontoVenda bloqueia desconto maior que subtotal, > 100% ou negativo sem negativar total', () => {
+  const descMaiorQueProduto = validarDescontoVenda(5, 'valor', 6);
+  assert.equal(descMaiorQueProduto.valido, false);
+  assert.equal(descMaiorQueProduto.calculo.valorFinal, 5);
+  assert.equal(descMaiorQueProduto.calculo.descontoAplicado, 0);
+  assert.ok(descMaiorQueProduto.erro);
+
+  const desc110Pct = validarDescontoVenda(50, 'percentual', 110);
+  assert.equal(desc110Pct.valido, false);
+  assert.equal(desc110Pct.calculo.valorFinal, 50);
+  assert.equal(desc110Pct.calculo.descontoAplicado, 0);
+  assert.ok(desc110Pct.erro);
+
+  const descNegativo = validarDescontoVenda(50, 'valor', -5);
+  assert.equal(descNegativo.valido, false);
+  assert.equal(descNegativo.calculo.valorFinal, 50);
+  assert.ok(descNegativo.erro);
+});
+
+test('validarDescontoVenda exige confirmação apenas quando desconto ultrapassa 5%', () => {
+  const exato5PctCentavos = validarDescontoVenda(33.33, 'percentual', LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL);
+  assert.equal(exato5PctCentavos.valido, true);
+  assert.equal(exato5PctCentavos.exigeConfirmacao, false);
+
+  const exato5Valor = validarDescontoVenda(100, 'valor', 5);
+  assert.equal(exato5Valor.valido, true);
+  assert.equal(exato5Valor.exigeConfirmacao, false);
+
+  const acima5Pct = validarDescontoVenda(100, 'percentual', 6);
+  assert.equal(acima5Pct.valido, true);
+  assert.equal(acima5Pct.exigeConfirmacao, true);
+  assert.ok(acima5Pct.mensagemConfirmacao);
+
+  const acima5Valor = validarDescontoVenda(5, 'valor', 1);
+  assert.equal(acima5Valor.valido, true);
+  assert.equal(acima5Valor.calculo.percentualEfetivo, 20);
+  assert.equal(acima5Valor.exigeConfirmacao, true);
+  assert.ok(acima5Valor.mensagemConfirmacao);
+
+  const desc100Pct = validarDescontoVenda(5, 'percentual', 100);
+  assert.equal(desc100Pct.valido, true);
+  assert.equal(desc100Pct.calculo.valorFinal, 0);
+  assert.equal(desc100Pct.exigeConfirmacao, true);
+
+  const descIgualSubtotal = validarDescontoVenda(5, 'valor', 5);
+  assert.equal(descIgualSubtotal.valido, true);
+  assert.equal(descIgualSubtotal.calculo.valorFinal, 0);
+  assert.equal(descIgualSubtotal.exigeConfirmacao, true);
 });
