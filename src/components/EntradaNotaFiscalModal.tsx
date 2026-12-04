@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
-import { ItemEstoque, Supermercado } from '../types';
+import { ItemEstoque, ProdutoCatalogo, Supermercado } from '../types';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
   obterStreamCameraOtimizado,
@@ -19,11 +19,23 @@ import {
   MAPA_UF_BRASIL,
 } from '../lib/pdfInvoiceParser';
 import {
+  buscarProdutoCatalogoFirestore,
+} from '../lib/firestoreSync';
+import {
+  consultarSI5GlobalCascata,
+  consultarProdutoBomJawaKitPorCodigo,
+} from '../lib/bomJawaKitApi';
+import {
   localizarProdutoExistenteParaNota,
   calcularPrecificacaoInicialItemNota,
   sanitizarEntradaDecimal,
   parseEntradaDecimal,
   formatarValorNumericoCampo,
+  OrigemEnriquecimentoNota,
+  isEanConsultavelNota,
+  buscarOpenFoodFactsPorEAN,
+  enriquecerListaEansNota,
+  aplicarEnriquecimentoEmItemNota,
 } from '../lib/entradaNotaFiscalUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 
@@ -33,11 +45,18 @@ export interface ItemNotaProcessado {
   cProd: string;
   cEAN: string;
   xProd: string;
+  nomeOriginalNota?: string;
   ncm: string;
   uCom: string;
   qCom: number;
   vUnCom: number;
   vProd: number;
+  marca?: string;
+  categoria?: string;
+  foto?: string;
+  origemEnriquecimento?: OrigemEnriquecimentoNota;
+  fonteEnriquecimento?: string;
+  buscandoDadosExternos?: boolean;
   produtoExistente?: ItemEstoque;
   saldoEstoqueAtual?: number;
   precoVendaEstoqueOriginal?: number;
@@ -48,6 +67,34 @@ export interface ItemNotaProcessado {
   margemLucroPorcentagem: number;
   precoVendaSugerido: number;
 }
+
+const MiniaturaProdutoNota: React.FC<{ src?: string; alt: string }> = ({ src, alt }) => {
+  const [falhou, setFalhou] = useState(false);
+
+  useEffect(() => {
+    setFalhou(false);
+  }, [src]);
+
+  if (!src || falhou) return null;
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFalhou(true)}
+      style={{
+        width: '34px',
+        height: '34px',
+        borderRadius: '6px',
+        objectFit: 'contain',
+        background: '#ffffff',
+        border: '1px solid #e2e8f0',
+        flexShrink: 0,
+      }}
+    />
+  );
+};
 
 interface CampoNumericoEditavelProps {
   valor: number;
@@ -129,6 +176,7 @@ interface EntradaNotaFiscalModalProps {
   onFechar: () => void;
   lojaAtual: Supermercado | null;
   estoque: ItemEstoque[];
+  catalogoGlobal?: ProdutoCatalogo[];
   onConfirmarEntradaEstoque: (
     itensEntrada: {
       codigo: string;
@@ -141,6 +189,10 @@ interface EntradaNotaFiscalModalProps {
       uCom?: string;
       lote?: string;
       validade?: string;
+      marca?: string;
+      categoria?: string;
+      foto?: string;
+      origemEnriquecimento?: OrigemEnriquecimentoNota;
       produtoExistente?: ItemEstoque;
     }[],
     dadosNF: {
@@ -162,6 +214,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
   onFechar,
   lojaAtual,
   estoque = [],
+  catalogoGlobal = [],
   onConfirmarEntradaEstoque,
 }) => {
   // Abas de entrada
@@ -189,9 +242,98 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
   const [margemPadraoGlobal, setMargemPadraoGlobal] = useState<number>(35);
   const [resumoSucesso, setResumoSucesso] = useState<{ atualizados: number; novos: number; totalItens: number } | null>(null);
 
+  // Enriquecimento assíncrono de produtos novos via Catálogo Global / Banco / APIs
+  const [enriquecendoProgresso, setEnriquecendoProgresso] = useState<{ atual: number; total: number } | null>(null);
+  const enriquecimentoRunIdRef = useRef(0);
+
   // Adicionar produto avulso à nota em revisão
   const [buscaProdAvulso, setBuscaProdAvulso] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const cancelarEnriquecimento = () => {
+    enriquecimentoRunIdRef.current += 1;
+    setEnriquecendoProgresso(null);
+  };
+
+  const iniciarEnriquecimentoItensNovos = async (itens: ItemNotaProcessado[]) => {
+    const eansUnicos = Array.from(
+      new Set(
+        itens
+          .filter((it) => !it.produtoExistente && isEanConsultavelNota(it.cEAN))
+          .map((it) => it.cEAN.trim().replace(/\D/g, ''))
+      )
+    );
+
+    if (eansUnicos.length === 0) {
+      cancelarEnriquecimento();
+      return;
+    }
+
+    const runId = ++enriquecimentoRunIdRef.current;
+    setEnriquecendoProgresso({ atual: 0, total: eansUnicos.length });
+
+    const buscarApisExternas = async (ean: string) => {
+      try {
+        const resSI5 = await consultarSI5GlobalCascata(ean);
+        if (resSI5 && (resSI5.nomeProduto || resSI5.fotoUrl || resSI5.marca || resSI5.categoria)) {
+          return resSI5;
+        }
+      } catch {}
+
+      try {
+        const resBomJawa = await consultarProdutoBomJawaKitPorCodigo(ean);
+        if (
+          resBomJawa &&
+          (resBomJawa.nomeProduto || resBomJawa.fotoUrl || resBomJawa.marca || resBomJawa.categoria)
+        ) {
+          return resBomJawa;
+        }
+      } catch {}
+
+      try {
+        const resOff = await buscarOpenFoodFactsPorEAN(ean);
+        if (resOff && (resOff.nomeProduto || resOff.fotoUrl || resOff.marca || resOff.categoria)) {
+          return resOff;
+        }
+      } catch {}
+
+      return null;
+    };
+
+    try {
+      await enriquecerListaEansNota(
+        eansUnicos,
+        {
+          catalogoLocal: catalogoGlobal,
+          buscarCatalogoBanco: buscarProdutoCatalogoFirestore,
+          buscarApisExternas,
+        },
+        {
+          concorrencia: 3,
+          deveCancelar: () => enriquecimentoRunIdRef.current !== runId,
+          onProgresso: (eanResolvido, dados, concluidos, total) => {
+            if (enriquecimentoRunIdRef.current !== runId) return;
+            setEnriquecendoProgresso(concluidos < total ? { atual: concluidos, total } : null);
+            setDadosNota((prev) => {
+              if (!prev) return prev;
+              let alterou = false;
+              const novosItens = prev.itens.map((it) => {
+                const eanItem = String(it.cEAN || '').trim().replace(/\D/g, '');
+                if (eanItem !== eanResolvido) return it;
+                alterou = true;
+                return aplicarEnriquecimentoEmItemNota(it, dados);
+              });
+              return alterou ? { ...prev, itens: novosItens } : prev;
+            });
+          },
+        }
+      );
+    } finally {
+      if (enriquecimentoRunIdRef.current === runId) {
+        setEnriquecendoProgresso(null);
+      }
+    }
+  };
 
   // Formatação visual da chave a cada 4 dígitos (até 50 dígitos)
   const formatarChaveVisual = (str: string) => {
@@ -299,7 +441,14 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
   };
 
   useEffect(() => {
+    if (!visivel) {
+      cancelarEnriquecimento();
+    }
+  }, [visivel]);
+
+  useEffect(() => {
     return () => {
+      enriquecimentoRunIdRef.current += 1;
       pararCamera();
     };
   }, []);
@@ -414,6 +563,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           vProd,
           loteXml: loteXml || undefined,
           validadeXml: /^\d{4}-\d{2}-\d{2}$/.test(validadeXml) ? validadeXml : undefined,
+          buscandoDadosExternos: !produtoExistente && isEanConsultavelNota(cEANLimpo),
           produtoExistente,
           saldoEstoqueAtual: produtoExistente ? saldoTotalEstoque : undefined,
           precoVendaEstoqueOriginal,
@@ -441,6 +591,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       });
 
       setEtapa('revisao');
+      void iniciarEnriquecimentoItensNovos(itensProcessados);
     } catch (err: any) {
       setErroMsg(err?.message || 'Falha ao processar o XML da nota fiscal.');
     } finally {
@@ -592,6 +743,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
             qCom: it.qCom || 1,
             vUnCom: custoItem,
             vProd: it.vProd || 0,
+            buscandoDadosExternos: !produtoExistente && isEanConsultavelNota(it.cEAN),
             produtoExistente,
             saldoEstoqueAtual: produtoExistente ? saldoTotalEstoque : undefined,
             precoVendaEstoqueOriginal,
@@ -621,6 +773,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
         });
 
         setEtapa('revisao');
+        void iniciarEnriquecimentoItensNovos(itensProcessados);
       } catch (err: any) {
         setErroMsg(err?.message || 'Falha ao processar o arquivo PDF da nota fiscal.');
       } finally {
@@ -835,6 +988,10 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
           uCom: it.uCom,
           lote: (itAny.loteXml as string) || undefined,
           validade: (itAny.validadeXml as string) || undefined,
+          marca: it.marca || undefined,
+          categoria: it.categoria || undefined,
+          foto: it.foto || undefined,
+          origemEnriquecimento: it.origemEnriquecimento,
           produtoExistente: it.produtoExistente,
         };
       });
@@ -878,6 +1035,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
   };
 
   const resetarModal = () => {
+    cancelarEnriquecimento();
     pararCamera();
     setDadosNota(null);
     setErroMsg(null);
@@ -894,6 +1052,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       return;
     }
     if (etapa === 'revisao') {
+      cancelarEnriquecimento();
       setEtapa('upload');
       return;
     }
@@ -1262,6 +1421,11 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                 ⚠️ {erroMsg}
               </div>
             )}
+            {enriquecendoProgresso && (
+              <div style={{ background: '#eff6ff', color: '#1d4ed8', padding: '7px 12px', borderRadius: '8px', border: '1px solid #bfdbfe', fontSize: '0.78rem', fontWeight: 600 }}>
+                🔍 Consultando banco de dados e APIs para {enriquecendoProgresso.total} produto(s) novo(s)... ({enriquecendoProgresso.atual}/{enriquecendoProgresso.total})
+              </div>
+            )}
             {/* CABEÇALHO RESUMO DA NOTA */}
             <div style={{ background: '#f8fafc', padding: '10px 14px', borderRadius: '8px', border: '1px solid #e2e8f0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px', fontSize: '0.8rem' }}>
               <div>
@@ -1416,9 +1580,27 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                             />
                           </td>
                           <td style={{ padding: '6px 8px' }}>
-                            <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.xProd}</div>
-                            <div style={{ fontSize: '0.68rem', color: '#64748b' }}>
-                              {item.cEAN ? `EAN: ${item.cEAN}` : `Cód: ${item.cProd}`} • Un: {item.uCom}
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <MiniaturaProdutoNota
+                                src={item.foto || item.produtoExistente?.foto}
+                                alt={item.xProd}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.xProd}</div>
+                                <div style={{ fontSize: '0.68rem', color: '#64748b' }}>
+                                  {item.cEAN ? `EAN: ${item.cEAN}` : `Cód: ${item.cProd}`} • Un: {item.uCom}
+                                </div>
+                                {(item.marca || item.categoria) && (
+                                  <div style={{ fontSize: '0.66rem', color: '#0369a1', fontWeight: 600 }}>
+                                    {[item.marca, item.categoria].filter(Boolean).join(' • ')}
+                                  </div>
+                                )}
+                                {item.nomeOriginalNota && item.nomeOriginalNota !== item.xProd && (
+                                  <div style={{ fontSize: '0.65rem', color: '#94a3b8' }}>
+                                    Nota: {item.nomeOriginalNota}
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </td>
                           <td style={{ textAlign: 'center', padding: '6px' }}>
@@ -1427,9 +1609,30 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                                 Estoque: {item.saldoEstoqueAtual ?? item.produtoExistente?.quantidade ?? 0}
                               </span>
                             ) : (
-                              <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 6px', borderRadius: '10px', fontSize: '0.68rem', fontWeight: 700 }}>
-                                🆕 Novo
-                              </span>
+                              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                                <span style={{ background: '#dcfce7', color: '#15803d', padding: '2px 6px', borderRadius: '10px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                  🆕 Novo
+                                </span>
+                                {item.buscandoDadosExternos ? (
+                                  <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '1px 5px', borderRadius: '8px', fontSize: '0.62rem', fontWeight: 600 }}>
+                                    🔍 Buscando...
+                                  </span>
+                                ) : (item.origemEnriquecimento === 'catalogo_local' || item.origemEnriquecimento === 'catalogo_banco') ? (
+                                  <span
+                                    title={item.fonteEnriquecimento}
+                                    style={{ background: '#f1f5f9', color: '#334155', padding: '1px 5px', borderRadius: '8px', fontSize: '0.62rem', fontWeight: 700 }}
+                                  >
+                                    📚 Banco
+                                  </span>
+                                ) : item.origemEnriquecimento === 'api' ? (
+                                  <span
+                                    title={item.fonteEnriquecimento}
+                                    style={{ background: '#fef3c7', color: '#92400e', padding: '1px 5px', borderRadius: '8px', fontSize: '0.62rem', fontWeight: 700 }}
+                                  >
+                                    🌐 API
+                                  </span>
+                                ) : null}
+                              </div>
                             )}
                           </td>
                           <td style={{ textAlign: 'center', padding: '4px' }}>
@@ -1516,7 +1719,10 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', borderTop: '1px solid #e2e8f0', paddingTop: '10px' }}>
               <button
                 type="button"
-                onClick={() => setEtapa('upload')}
+                onClick={() => {
+                  cancelarEnriquecimento();
+                  setEtapa('upload');
+                }}
                 style={{ padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#f1f5f9', color: '#475569', fontWeight: 600, fontSize: '0.82rem', cursor: 'pointer' }}
               >
                 ← Voltar

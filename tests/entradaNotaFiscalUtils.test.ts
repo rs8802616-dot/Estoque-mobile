@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ItemEstoque } from '../src/types';
+import { ItemEstoque, ProdutoCatalogo } from '../src/types';
 import {
+  ItemNotaEnriquecivel,
   localizarProdutoExistenteParaNota,
   calcularPrecificacaoInicialItemNota,
   sanitizarEntradaDecimal,
   parseEntradaDecimal,
   formatarValorNumericoCampo,
+  isEanConsultavelNota,
+  enriquecerItemNotaPorEAN,
+  enriquecerListaEansNota,
+  aplicarEnriquecimentoEmItemNota,
+  buscarOpenFoodFactsPorEAN,
 } from '../src/lib/entradaNotaFiscalUtils';
 
 function criarItem(overrides: Partial<ItemEstoque>): ItemEstoque {
@@ -150,4 +156,209 @@ test('formatarValorNumericoCampo formata valores inteiros e decimais para exibi�
   assert.equal(formatarValorNumericoCampo(35, 1), '35');
   assert.equal(formatarValorNumericoCampo(48), '48');
   assert.equal(formatarValorNumericoCampo(0, 2), '0,00');
+});
+
+test('isEanConsultavelNota valida formato GTIN/EAN e rejeita inválidos ou zerados', () => {
+  assert.equal(isEanConsultavelNota('7894900011517'), true);
+  assert.equal(isEanConsultavelNota('78912345'), true);
+  assert.equal(isEanConsultavelNota('07894900011517'), true);
+
+  assert.equal(isEanConsultavelNota(''), false);
+  assert.equal(isEanConsultavelNota('SEM GTIN'), false);
+  assert.equal(isEanConsultavelNota('00000000'), false);
+  assert.equal(isEanConsultavelNota('0000000000000'), false);
+  assert.equal(isEanConsultavelNota('1234567'), false);
+  assert.equal(isEanConsultavelNota('BEB001'), false);
+});
+
+test('enriquecerItemNotaPorEAN segue cascata Catálogo Local -> Banco -> APIs sem chamadas desnecessárias', async () => {
+  const catLocal: ProdutoCatalogo[] = [
+    {
+      codigo: '7894900011517',
+      nome: 'Refrigerante Coca-Cola 2L',
+      marca: 'Coca-Cola',
+      categoria: 'Bebidas Não Alcoólicas',
+      foto: 'https://cdn.exemplo/coca.png',
+    },
+  ];
+
+  let chamadasBanco = 0;
+  let chamadasApi = 0;
+
+  // 1. Encontra no catálogo local (inclusive com zero à esquerda) -> não chama banco nem API
+  const resLocal = await enriquecerItemNotaPorEAN('07894900011517', {
+    catalogoLocal: catLocal,
+    buscarCatalogoBanco: async () => {
+      chamadasBanco++;
+      return null;
+    },
+    buscarApisExternas: async () => {
+      chamadasApi++;
+      return null;
+    },
+  });
+  assert.equal(resLocal?.origem, 'catalogo_local');
+  assert.equal(resLocal?.marca, 'Coca-Cola');
+  assert.equal(resLocal?.foto, 'https://cdn.exemplo/coca.png');
+  assert.equal(chamadasBanco, 0);
+  assert.equal(chamadasApi, 0);
+
+  // 2. Não tem local, encontra no banco Firestore -> não chama API externa
+  const resBanco = await enriquecerItemNotaPorEAN('7891149103300', {
+    catalogoLocal: catLocal,
+    buscarCatalogoBanco: async (ean) =>
+      ean === '7891149103300'
+        ? {
+            codigo: ean,
+            nome: 'Cerveja Pilsen 350ml',
+            marca: 'Skol',
+            categoria: 'Cervejas',
+            imagem: 'https://cdn.exemplo/skol.jpg',
+          }
+        : null,
+    buscarApisExternas: async () => {
+      chamadasApi++;
+      return null;
+    },
+  });
+  assert.equal(resBanco?.origem, 'catalogo_banco');
+  assert.equal(resBanco?.marca, 'Skol');
+  assert.equal(resBanco?.categoria, 'Cervejas');
+  assert.equal(resBanco?.foto, 'https://cdn.exemplo/skol.jpg');
+  assert.equal(chamadasApi, 0);
+
+  // 3. Não tem local nem no banco -> busca nas APIs externas e retorna metadados
+  const resApi = await enriquecerItemNotaPorEAN('7896045506156', {
+    catalogoLocal: catLocal,
+    buscarCatalogoBanco: async () => null,
+    buscarApisExternas: async () => ({
+      nomeProduto: 'Cerveja Heineken Long Neck 330ml',
+      marca: 'Heineken',
+      categoria: 'Cervejas',
+      fotoUrl: 'https://cdn.exemplo/heineken.png',
+      ncm: '22030000',
+      fonte: 'API SI5 Global',
+    }),
+  });
+  assert.equal(resApi?.origem, 'api');
+  assert.equal(resApi?.nome, 'Cerveja Heineken Long Neck 330ml');
+  assert.equal(resApi?.marca, 'Heineken');
+  assert.equal(resApi?.categoria, 'Cervejas');
+  assert.equal(resApi?.foto, 'https://cdn.exemplo/heineken.png');
+  assert.equal(resApi?.fonteLabel, 'API SI5 Global');
+});
+
+test('enriquecerItemNotaPorEAN ignora nomes placeholder e trata falhas de rede sem lançar exceção', async () => {
+  const resPlaceholder = await enriquecerItemNotaPorEAN('7890000012345', {
+    catalogoLocal: [],
+    buscarCatalogoBanco: async () => {
+      throw new Error('offline');
+    },
+    buscarApisExternas: async () => ({
+      nomeProduto: 'Produto Sem Título',
+      fonte: 'API Teste',
+    }),
+  });
+  assert.equal(resPlaceholder, null);
+
+  const resErroApi = await enriquecerItemNotaPorEAN('7890000012345', {
+    catalogoLocal: [],
+    buscarCatalogoBanco: async () => null,
+    buscarApisExternas: async () => {
+      throw new Error('timeout');
+    },
+  });
+  assert.equal(resErroApi, null);
+});
+
+test('enriquecerListaEansNota deduplica EANs, respeita concorrência e suporta cancelamento', async () => {
+  const consultados: string[] = [];
+  let cancelado = false;
+  let progressos = 0;
+
+  const mapa = await enriquecerListaEansNota(
+    ['7891111111111', '7891111111111', 'SEM GTIN', '7892222222222', '7893333333333'],
+    {
+      catalogoLocal: [],
+      buscarCatalogoBanco: async () => null,
+      buscarApisExternas: async (ean) => {
+        consultados.push(ean);
+        if (consultados.length === 2) {
+          cancelado = true;
+        }
+        return {
+          nomeProduto: `Prod ${ean}`,
+          fonte: 'API Mock',
+        };
+      },
+    },
+    {
+      concorrencia: 1,
+      deveCancelar: () => cancelado,
+      onProgresso: () => {
+        progressos++;
+      },
+    }
+  );
+
+  assert.equal(consultados.length, 2);
+  assert.equal(progressos, 1);
+  assert.equal(mapa.has('7891111111111'), true);
+  assert.equal(mapa.has('7893333333333'), false);
+});
+
+test('aplicarEnriquecimentoEmItemNota preserva NCM fiscal da NF-e e guarda nomeOriginalNota', () => {
+  const itemBase: ItemNotaEnriquecivel = {
+    xProd: 'REFRIG COCA COLA PET 2L',
+    ncm: '22021000',
+    buscandoDadosExternos: true,
+  };
+
+  const enriquecido = aplicarEnriquecimentoEmItemNota(itemBase, {
+    nome: 'Refrigerante Coca-Cola Original 2L',
+    marca: 'Coca-Cola',
+    categoria: 'Bebidas Não Alcoólicas',
+    foto: 'https://cdn.exemplo/coca.png',
+    ncm: '99999999',
+    origem: 'api',
+    fonteLabel: 'Bluesoft Cosmos',
+  });
+
+  assert.equal(enriquecido.xProd, 'Refrigerante Coca-Cola Original 2L');
+  assert.equal(enriquecido.nomeOriginalNota, 'REFRIG COCA COLA PET 2L');
+  assert.equal(enriquecido.ncm, '22021000');
+  assert.equal(enriquecido.marca, 'Coca-Cola');
+  assert.equal(enriquecido.categoria, 'Bebidas Não Alcoólicas');
+  assert.equal(enriquecido.foto, 'https://cdn.exemplo/coca.png');
+  assert.equal(enriquecido.origemEnriquecimento, 'api');
+  assert.equal(enriquecido.fonteEnriquecimento, 'Bluesoft Cosmos');
+  assert.equal(enriquecido.buscandoDadosExternos, false);
+
+  const semDados = aplicarEnriquecimentoEmItemNota(itemBase, null);
+  assert.equal(semDados.xProd, 'REFRIG COCA COLA PET 2L');
+  assert.equal(semDados.buscandoDadosExternos, false);
+});
+
+test('buscarOpenFoodFactsPorEAN extrai nome, marca, categoria e foto quando API responde status 1', async () => {
+  const mockFetch = (async () =>
+    ({
+      ok: true,
+      json: async () => ({
+        status: 1,
+        product: {
+          product_name_pt: 'Biscoito Recheado Chocolate',
+          brands: 'Oreo',
+          quantity: '90g',
+          categories_tags: ['en:snacks', 'en:biscuits'],
+          image_front_url: 'https://images.openfoodfacts.org/oreo.jpg',
+        },
+      }),
+    }) as unknown as Response) as typeof fetch;
+
+  const res = await buscarOpenFoodFactsPorEAN('7622210615015', mockFetch);
+  assert.ok(res);
+  assert.equal(res.marca, 'Oreo');
+  assert.equal(res.categoria, 'Biscoitos & Snacks');
+  assert.equal(res.fotoUrl, 'https://images.openfoodfacts.org/oreo.jpg');
+  assert.equal(res.fonte, 'Open Food Facts');
 });

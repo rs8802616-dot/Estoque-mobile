@@ -7185,6 +7185,10 @@ export default function App() {
       uCom?: string;
       lote?: string;
       validade?: string;
+      marca?: string;
+      categoria?: string;
+      foto?: string;
+      origemEnriquecimento?: 'catalogo_local' | 'catalogo_banco' | 'api';
       produtoExistente?: ItemEstoque;
     }[],
     dadosNF: {
@@ -7215,6 +7219,16 @@ export default function App() {
     let estoqueAtualizado = [...estoque];
     const hojeIso = obterDataLocalISO();
     const lotePadraoNF = `NF-${dadosNF.numeroNF || 'ENTRADA'}`;
+
+    const codigosExistentesCat = new Set<string>();
+    catalogoGlobal.forEach((c) => {
+      const cod = String(c?.codigo || '').trim();
+      if (!cod) return;
+      codigosExistentesCat.add(cod);
+      const semZero = cod.replace(/^0+/, '');
+      if (semZero) codigosExistentesCat.add(semZero);
+    });
+    const novosNoCatalogoLocal: ProdutoCatalogo[] = [];
 
     for (const item of itensEntrada) {
       const codItem = String(item.codigo || '').trim();
@@ -7276,14 +7290,14 @@ export default function App() {
           codigo: baseExistente?.codigo || item.codigo,
           codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || (codItem.length >= 8 ? codItem : undefined),
           nome: baseExistente?.nome || item.nome,
-          marca: baseExistente?.marca,
-          foto: baseExistente?.foto,
+          marca: baseExistente?.marca || item.marca || undefined,
+          foto: baseExistente?.foto || item.foto || undefined,
           quantidade: item.quantidadeEntrada,
           preco_custo: item.precoCusto,
           preco_venda: item.precoVenda > 0 ? item.precoVenda : baseExistente?.preco_venda || 0,
           validade: validadeEntrada,
           lote: loteEntrada,
-          categoria: baseExistente?.categoria || 'Geral',
+          categoria: baseExistente?.categoria || item.categoria || 'Geral',
           tipoCadastro: baseExistente?.tipoCadastro || 'padrao',
           ncm: item.ncm || baseExistente?.ncm || undefined,
           unidade_medida: item.uCom || baseExistente?.unidade_medida || 'UN',
@@ -7293,10 +7307,57 @@ export default function App() {
           await salvarItemEstoqueFirestore(novoLote, supermercadoAtual);
         } catch {}
       }
+
+      const eanCatalogo = (eanItem || (/^\d{8,14}$/.test(codItem) ? codItem : '')).replace(/\D/g, '');
+      const eanCatalogoSemZero = eanCatalogo.replace(/^0+/, '');
+      if (
+        !baseExistente &&
+        /^\d{8,14}$/.test(eanCatalogo) &&
+        !/^0+$/.test(eanCatalogo) &&
+        !codigosExistentesCat.has(eanCatalogo) &&
+        (!eanCatalogoSemZero || !codigosExistentesCat.has(eanCatalogoSemZero))
+      ) {
+        codigosExistentesCat.add(eanCatalogo);
+        if (eanCatalogoSemZero) codigosExistentesCat.add(eanCatalogoSemZero);
+
+        const dadosGlobal: ProdutoCatalogo = {
+          codigo: eanCatalogo,
+          nome: item.nome,
+          marca: item.marca || undefined,
+          categoria: item.categoria || 'Geral',
+          unidade_medida: item.uCom || 'UN',
+          imagem: item.foto || undefined,
+          foto: item.foto || undefined,
+          ncm: item.ncm || undefined,
+          descricao: item.nome,
+          origem: item.origemEnriquecimento || 'nfe',
+        };
+        novosNoCatalogoLocal.push(dadosGlobal);
+
+        if (item.foto && item.foto.length > 10) {
+          salvarImagemIndexedDB(eanCatalogo, item.foto).catch(() => {});
+        }
+        if (item.origemEnriquecimento !== 'catalogo_banco') {
+          salvarProdutoCatalogoFirestore(dadosGlobal, false).catch(() => {});
+        }
+      }
     }
 
     setEstoque(estoqueAtualizado);
     safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(estoqueAtualizado));
+
+    if (novosNoCatalogoLocal.length > 0) {
+      setCatalogoGlobal((prev) => {
+        const atualizadoCat = [...prev, ...novosNoCatalogoLocal];
+        safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(atualizadoCat));
+        return atualizadoCat;
+      });
+      setTotalProdutosCadastrados((prev) => {
+        const totalNovo = prev + novosNoCatalogoLocal.length;
+        safeLocalStorageSet('total_produtos_catalogo_banco', String(totalNovo));
+        return totalNovo;
+      });
+    }
 
     // Salva histórico de notas fiscais importadas
     try {
@@ -17402,6 +17463,7 @@ export default function App() {
         onFechar={() => fecharAbaDefinitivo('xml')}
         lojaAtual={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
         estoque={estoque}
+        catalogoGlobal={catalogoGlobal}
         onConfirmarEntradaEstoque={handleConfirmarEntradaNotaFiscal}
       />
 

@@ -1,4 +1,4 @@
-import { ItemEstoque } from '../types';
+import { ItemEstoque, ProdutoCatalogo } from '../types';
 import { localizarMelhorLoteEstoque } from './balancaUtils';
 
 export interface MatchEstoqueNota {
@@ -188,4 +188,352 @@ export function formatarValorNumericoCampo(valor: number, casasDecimais?: number
     return String(valLimpo);
   }
   return valLimpo.toFixed(casasDecimais).replace('.', ',');
+}
+
+export type OrigemEnriquecimentoNota = 'catalogo_local' | 'catalogo_banco' | 'api';
+
+export interface DadosEnriquecimentoProdutoNota {
+  nome?: string;
+  marca?: string;
+  categoria?: string;
+  foto?: string;
+  ncm?: string;
+  origem: OrigemEnriquecimentoNota;
+  fonteLabel: string;
+}
+
+export interface ResultadoApiExternaNota {
+  nomeProduto?: string;
+  marca?: string;
+  categoria?: string;
+  fotoUrl?: string;
+  ncm?: string;
+  fonte?: string;
+}
+
+export interface FontesEnriquecimentoNota {
+  catalogoLocal: ProdutoCatalogo[];
+  buscarCatalogoBanco: (ean: string) => Promise<ProdutoCatalogo | null>;
+  buscarApisExternas: (ean: string) => Promise<ResultadoApiExternaNota | null>;
+}
+
+/**
+ * Valida se o código de barras possui formato GTIN/EAN consultável (8 a 14 dígitos não zerados).
+ */
+export function isEanConsultavelNota(cEAN?: string): boolean {
+  const digits = String(cEAN || '').trim().replace(/\D/g, '');
+  return /^\d{8,14}$/.test(digits) && !/^0+$/.test(digits);
+}
+
+function limparNomeValido(raw?: string): string | undefined {
+  const nome = String(raw || '').trim();
+  if (!nome) return undefined;
+  const norm = nome.toLowerCase();
+  if (norm === 'produto sem título' || norm === 'produto sem titulo' || norm === 'produto cadastrado') {
+    return undefined;
+  }
+  return nome;
+}
+
+function extrairFotoCatalogo(p: ProdutoCatalogo): string | undefined {
+  const foto = String(p.foto || p.foto_url || p.imagem || '').trim();
+  return foto || undefined;
+}
+
+function montarDeCatalogo(
+  prod: ProdutoCatalogo | null | undefined,
+  origem: 'catalogo_local' | 'catalogo_banco',
+  fonteLabel: string
+): DadosEnriquecimentoProdutoNota | null {
+  if (!prod) return null;
+  const nome = limparNomeValido(prod.nome);
+  const marca = String(prod.marca || '').trim() || undefined;
+  const categoria = String(prod.categoria || '').trim() || undefined;
+  const foto = extrairFotoCatalogo(prod);
+  const ncm = String(prod.ncm || '').trim() || undefined;
+  if (!nome && !foto && !marca && !categoria) return null;
+  return { nome, marca, categoria, foto, ncm, origem, fonteLabel };
+}
+
+function montarDeApiExterna(res: ResultadoApiExternaNota | null | undefined): DadosEnriquecimentoProdutoNota | null {
+  if (!res) return null;
+  const nome = limparNomeValido(res.nomeProduto);
+  const marca = String(res.marca || '').trim() || undefined;
+  const categoria = String(res.categoria || '').trim() || undefined;
+  const foto = String(res.fotoUrl || '').trim() || undefined;
+  const ncm = String(res.ncm || '').trim() || undefined;
+  if (!nome && !foto && !marca && !categoria) return null;
+  return {
+    nome,
+    marca,
+    categoria,
+    foto,
+    ncm,
+    origem: 'api',
+    fonteLabel: String(res.fonte || '').trim() || 'API Externa',
+  };
+}
+
+/**
+ * Consulta direta ao Open Food Facts (Brasil e Global) com timeout de 5s.
+ */
+export async function buscarOpenFoodFactsPorEAN(
+  ean: string,
+  fetchImpl: typeof fetch = fetch
+): Promise<ResultadoApiExternaNota | null> {
+  const cleanEan = String(ean || '').trim().replace(/\D/g, '');
+  if (!isEanConsultavelNota(cleanEan)) return null;
+
+  const urls = [
+    `https://br.openfoodfacts.org/api/v2/product/${cleanEan}.json`,
+    `https://world.openfoodfacts.org/api/v2/product/${cleanEan}.json`,
+  ];
+
+  for (const url of urls) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetchImpl(url, { signal: controller.signal });
+      if (!res.ok) continue;
+      const data: any = await res.json();
+      if (data?.status === 1 && data?.product) {
+        const prod = data.product;
+        const nomeBase = String(prod.product_name_pt || prod.product_name || '').trim();
+        const marca = String(prod.brands || '').trim();
+        const qtd = String(prod.quantity || '').trim();
+
+        let categoria = '';
+        if (typeof prod.categories_pt === 'string' && prod.categories_pt.trim()) {
+          const cats = prod.categories_pt.split(',').map((s: string) => s.trim()).filter(Boolean);
+          categoria = cats[cats.length - 1] || cats[0] || '';
+        } else if (typeof prod.categories === 'string' && prod.categories.trim()) {
+          const cats = prod.categories.split(',').map((s: string) => s.trim()).filter(Boolean);
+          categoria = cats[cats.length - 1] || cats[0] || '';
+        }
+        if (!categoria && Array.isArray(prod.categories_tags)) {
+          const catsStr = prod.categories_tags.join(' ').toLowerCase();
+          if (
+            catsStr.includes('beverage') ||
+            catsStr.includes('drink') ||
+            catsStr.includes('bebida') ||
+            catsStr.includes('juice') ||
+            catsStr.includes('soda')
+          ) {
+            categoria = 'Bebidas Não Alcoólicas';
+          } else if (
+            catsStr.includes('dairy') ||
+            catsStr.includes('milk') ||
+            catsStr.includes('leite') ||
+            catsStr.includes('cheese') ||
+            catsStr.includes('cream')
+          ) {
+            categoria = 'Laticínios & Frios';
+          } else if (
+            catsStr.includes('snack') ||
+            catsStr.includes('biscuit') ||
+            catsStr.includes('cookie') ||
+            catsStr.includes('biscoito')
+          ) {
+            categoria = 'Biscoitos & Snacks';
+          } else if (
+            catsStr.includes('cleaning') ||
+            catsStr.includes('detergent') ||
+            catsStr.includes('limpeza')
+          ) {
+            categoria = 'Limpeza Doméstica';
+          } else {
+            categoria = 'Mercearia';
+          }
+        }
+
+        const partes: string[] = [];
+        if (marca && nomeBase && !nomeBase.toLowerCase().includes(marca.toLowerCase())) {
+          partes.push(marca);
+        }
+        if (nomeBase) partes.push(nomeBase);
+        if (qtd && nomeBase && !nomeBase.toLowerCase().includes(qtd.toLowerCase())) {
+          partes.push(qtd);
+        }
+
+        const nomeProduto = partes.join(' ').trim() || nomeBase;
+        const fotoUrl = String(
+          prod.image_front_url ||
+            prod.image_url ||
+            prod.image_front_small_url ||
+            prod.image_small_url ||
+            ''
+        ).trim();
+
+        if (!nomeProduto && !fotoUrl && !marca) continue;
+
+        return {
+          nomeProduto: nomeProduto || undefined,
+          marca: marca || undefined,
+          categoria: categoria || (nomeProduto ? 'Mercearia' : undefined),
+          fotoUrl: fotoUrl || undefined,
+          fonte: 'Open Food Facts',
+        };
+      }
+    } catch {
+      // Ignora erro/timeout de uma base e tenta a próxima
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Busca enriquecimento em cascata para um EAN de produto novo na NF-e:
+ * 1º Catálogo Global local -> 2º Banco de Dados Firestore -> 3º APIs externas.
+ */
+export async function enriquecerItemNotaPorEAN(
+  cEAN: string,
+  fontes: FontesEnriquecimentoNota
+): Promise<DadosEnriquecimentoProdutoNota | null> {
+  const ean = String(cEAN || '').trim().replace(/\D/g, '');
+  if (!isEanConsultavelNota(ean)) return null;
+
+  const eanSemZeros = ean.replace(/^0+/, '');
+  const tentarSemZeros = Boolean(eanSemZeros && eanSemZeros !== ean && eanSemZeros.length >= 8);
+
+  // 1. Catálogo Global em memória
+  if (Array.isArray(fontes.catalogoLocal) && fontes.catalogoLocal.length > 0) {
+    const prodLocal = fontes.catalogoLocal.find((c) => c && codigoBate(c.codigo || '', ean));
+    const dadosLocal = montarDeCatalogo(prodLocal, 'catalogo_local', 'Catálogo Global');
+    if (dadosLocal) return dadosLocal;
+  }
+
+  // 2. Banco de Dados (Firestore catalogo_global)
+  try {
+    const prodBanco = await fontes.buscarCatalogoBanco(ean);
+    const dadosBanco = montarDeCatalogo(prodBanco, 'catalogo_banco', 'Banco de Dados');
+    if (dadosBanco) return dadosBanco;
+
+    if (tentarSemZeros) {
+      const prodBancoSemZero = await fontes.buscarCatalogoBanco(eanSemZeros);
+      const dadosBancoSemZero = montarDeCatalogo(prodBancoSemZero, 'catalogo_banco', 'Banco de Dados');
+      if (dadosBancoSemZero) return dadosBancoSemZero;
+    }
+  } catch {
+    // Segue para APIs externas caso o banco falhe ou esteja offline
+  }
+
+  // 3. APIs Externas (SI5 Global -> Cosmos/BomJawaKit/EAN Images -> Open Food Facts)
+  try {
+    const resApi = await fontes.buscarApisExternas(ean);
+    const dadosApi = montarDeApiExterna(resApi);
+    if (dadosApi) return dadosApi;
+
+    if (tentarSemZeros) {
+      const resApiSemZero = await fontes.buscarApisExternas(eanSemZeros);
+      const dadosApiSemZero = montarDeApiExterna(resApiSemZero);
+      if (dadosApiSemZero) return dadosApiSemZero;
+    }
+  } catch {
+    // Não interrompe importação se APIs externas estiverem indisponíveis
+  }
+
+  return null;
+}
+
+/**
+ * Executa o enriquecimento de uma lista de EANs únicos com limite de concorrência e cancelamento.
+ */
+export async function enriquecerListaEansNota(
+  eans: string[],
+  fontes: FontesEnriquecimentoNota,
+  opcoes?: {
+    concorrencia?: number;
+    onProgresso?: (
+      ean: string,
+      dados: DadosEnriquecimentoProdutoNota | null,
+      concluidos: number,
+      total: number
+    ) => void;
+    deveCancelar?: () => boolean;
+  }
+): Promise<Map<string, DadosEnriquecimentoProdutoNota | null>> {
+  const resultado = new Map<string, DadosEnriquecimentoProdutoNota | null>();
+  const vistos = new Set<string>();
+  const lista: string[] = [];
+
+  for (const raw of eans) {
+    const clean = String(raw || '').trim().replace(/\D/g, '');
+    if (isEanConsultavelNota(clean) && !vistos.has(clean)) {
+      vistos.add(clean);
+      lista.push(clean);
+    }
+  }
+
+  const total = lista.length;
+  if (total === 0) return resultado;
+
+  const numWorkers = Math.min(total, Math.max(1, opcoes?.concorrencia ?? 3));
+  let proximoIndice = 0;
+  let concluidos = 0;
+
+  const worker = async () => {
+    while (true) {
+      if (opcoes?.deveCancelar?.()) return;
+      const idx = proximoIndice++;
+      if (idx >= total) return;
+
+      const ean = lista[idx];
+      const dados = await enriquecerItemNotaPorEAN(ean, fontes);
+      if (opcoes?.deveCancelar?.()) return;
+
+      resultado.set(ean, dados);
+      concluidos++;
+      opcoes?.onProgresso?.(ean, dados, concluidos, total);
+    }
+  };
+
+  await Promise.all(Array.from({ length: numWorkers }, () => worker()));
+  return resultado;
+}
+
+export interface ItemNotaEnriquecivel {
+  xProd: string;
+  ncm: string;
+  nomeOriginalNota?: string;
+  marca?: string;
+  categoria?: string;
+  foto?: string;
+  origemEnriquecimento?: OrigemEnriquecimentoNota;
+  fonteEnriquecimento?: string;
+  buscandoDadosExternos?: boolean;
+}
+
+/**
+ * Aplica os metadados obtidos (foto, marca, categoria e nome comercial) mantendo
+ * o NCM original da NF-e como prioridade fiscal.
+ */
+export function aplicarEnriquecimentoEmItemNota<T extends ItemNotaEnriquecivel>(
+  item: T,
+  dados: DadosEnriquecimentoProdutoNota | null
+): T {
+  if (!dados) {
+    return {
+      ...item,
+      buscandoDadosExternos: false,
+    };
+  }
+
+  return {
+    ...item,
+    nomeOriginalNota:
+      dados.nome && dados.nome !== item.xProd
+        ? item.nomeOriginalNota || item.xProd
+        : item.nomeOriginalNota,
+    xProd: dados.nome || item.xProd,
+    marca: dados.marca || item.marca,
+    categoria: dados.categoria || item.categoria,
+    foto: dados.foto || item.foto,
+    ncm: item.ncm || dados.ncm || '',
+    origemEnriquecimento: dados.origem,
+    fonteEnriquecimento: dados.fonteLabel,
+    buscandoDadosExternos: false,
+  };
 }
