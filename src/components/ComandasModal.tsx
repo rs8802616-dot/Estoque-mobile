@@ -34,6 +34,7 @@ export interface ComandasPanelProps {
   onAbrirLeitorCamera?: () => void;
   voltarInternoRef?: React.MutableRefObject<(() => boolean) | null>;
   chavePix?: string;
+  permitirVendaSemEstoque?: boolean;
 }
 
 interface ComandasModalProps extends Omit<ComandasPanelProps, 'modoLateral' | 'onExpandir'> {
@@ -60,6 +61,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   onCancelarComanda,
   obterFotoProduto,
   chavePix,
+  permitirVendaSemEstoque,
   modoLateral = false,
   onExpandir,
   comandaSelecionadaId: comandaSelecionadaIdProp,
@@ -103,6 +105,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   // Impressão térmica
   const [larguraBobina] = useState<'80mm' | '58mm'>('80mm');
   const [mostrarPagParcial, setMostrarPagParcial] = useState<boolean>(false);
+  const permiteSemEstoque = Boolean(permitirVendaSemEstoque ?? loja?.permitirVendaSemEstoque);
 
   if (voltarInternoRef) {
     voltarInternoRef.current = () => {
@@ -137,12 +140,14 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
   const produtosFiltrados = useMemo(() => {
     const termo = buscaProduto.trim().toLowerCase();
-    const disponiveis = estoque.filter((p) => ehProdutoEstoqueIlimitado(p) || (p.quantidade || 0) > 0);
+    const disponiveis = estoque.filter(
+      (p) => ehProdutoEstoqueIlimitado(p) || permiteSemEstoque || (p.quantidade || 0) > 0
+    );
     if (!termo) return disponiveis.slice(0, 12);
     return disponiveis
       .filter((p) => correspondeBusca(termo, p.nome, p.codigo, p.codigo_barras, p.marca))
       .slice(0, 20);
-  }, [estoque, buscaProduto]);
+  }, [estoque, buscaProduto, permiteSemEstoque]);
 
   const totalAbertas = comandas.filter((c) => c.status === 'aberta').length;
 
@@ -192,7 +197,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     if (jaExisteIdx >= 0) {
       const atual = novosItens[jaExisteIdx];
       const novaQtd = atual.quantidade + 1;
-      if (!ilimitadoProd && novaQtd > totalDisponivelItem) {
+      if (!ilimitadoProd && !permiteSemEstoque && novaQtd > totalDisponivelItem) {
         alert(`Estoque disponível insuficiente para "${prod.nome}" (Máx: ${totalDisponivelItem}).`);
         return;
       }
@@ -202,7 +207,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
         subtotal: Number((novaQtd * atual.preco_unitario).toFixed(2)),
       };
     } else {
-      if (!ilimitadoProd && totalDisponivelItem < 1) {
+      if (!ilimitadoProd && !permiteSemEstoque && totalDisponivelItem < 1) {
         alert(`Estoque disponível insuficiente para "${prod.nome}" (Disponível: ${totalDisponivelItem}).`);
         return;
       }
@@ -247,7 +252,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const lotesAlvo = estoque.filter((p) => p.codigo === alvo.codigo);
     const temIlimitado = lotesAlvo.some((p) => ehProdutoEstoqueIlimitado(p));
     const totalDisponivelAlvo = lotesAlvo.reduce((acc, p) => acc + Number(p.quantidade || 0), 0);
-    if (lotesAlvo.length > 0 && !temIlimitado && novaQtd > totalDisponivelAlvo) {
+    if (lotesAlvo.length > 0 && !temIlimitado && !permiteSemEstoque && novaQtd > totalDisponivelAlvo) {
       alert(`Estoque disponível máximo para "${alvo.nome}": ${totalDisponivelAlvo}`);
       return;
     }

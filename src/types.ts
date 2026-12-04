@@ -227,6 +227,7 @@ export interface Supermercado {
   token_cozinha?: string;      // Token secreto exclusivo da Cozinha (KDS)
   token_caixa?: string;        // Token secreto exclusivo da Operação do Caixa e Fechamento
   chavePix?: string;           // Chave PIX da loja para QR Code no PDV e Cupom
+  permitirVendaSemEstoque?: boolean; // Permite vender e dar baixa no PDV mesmo com estoque zerado (0 un)
   configFiscal?: ConfigFiscalLoja;
 }
 
@@ -606,6 +607,7 @@ export interface ConfiguracaoDelivery {
   taxasBairro?: TaxaBairro[];
   entregadores?: EntregadorDelivery[];
   codigosOcultosCardapio?: string[];
+  permitirVendaSemEstoque?: boolean; // Espelho operacional por loja para sincronização em tempo real com operadores de caixa
 }
 
 export interface ItemPedidoDelivery {

@@ -119,6 +119,9 @@ export function subscribeSupermercados(
                 if (!remota.token_caixa && local.token_caixa) remota.token_caixa = local.token_caixa;
                 if (!remota.token_garcom && local.token_garcom) remota.token_garcom = local.token_garcom;
                 if (!remota.token_cozinha && local.token_cozinha) remota.token_cozinha = local.token_cozinha;
+                if (remota.permitirVendaSemEstoque === undefined && typeof local.permitirVendaSemEstoque === 'boolean') {
+                  remota.permitirVendaSemEstoque = local.permitirVendaSemEstoque;
+                }
               }
             });
           }
@@ -204,6 +207,9 @@ export function subscribeSupermercadoUnico(
             if (!remota.token_caixa && local.token_caixa) remota.token_caixa = local.token_caixa;
             if (!remota.token_garcom && local.token_garcom) remota.token_garcom = local.token_garcom;
             if (!remota.token_cozinha && local.token_cozinha) remota.token_cozinha = local.token_cozinha;
+            if (remota.permitirVendaSemEstoque === undefined && typeof local.permitirVendaSemEstoque === 'boolean') {
+              remota.permitirVendaSemEstoque = local.permitirVendaSemEstoque;
+            }
           }
         }
       } catch {}

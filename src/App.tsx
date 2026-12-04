@@ -220,6 +220,11 @@ import { decodificarPayloadMotoboyUrl } from './utils/motoboyLinkPayload';
 import { exportarEstoqueCSV } from './lib/exportUtils';
 import { processarCodigoBarraBalanca, localizarMelhorLoteEstoque } from './lib/balancaUtils';
 import {
+  resolverPermitirVendaSemEstoque,
+  calcularBaixaLoteEstoque,
+  aplicarBaixaFefoProduto,
+} from './lib/estoqueZeroUtils';
+import {
   obterVendasPendentesOffline,
   adicionarVendaFilaOffline,
   sincronizarVendasPendentesFirestore,
@@ -1445,6 +1450,9 @@ export default function App() {
   const [modalConfigPixVisivel, setModalConfigPixVisivel] = useState<boolean>(false);
   const [chavePixInput, setChavePixInput] = useState<string>('');
   const [salvandoConfigPix, setSalvandoConfigPix] = useState<boolean>(false);
+  const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
+  const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
+  const [salvandoConfigEstoque, setSalvandoConfigEstoque] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
   const [comandasLocais, setComandasLocais] = useState<ComandaLocal[]>([]);
   const [fotoTemp, setFotoTemp] = useState<string>('');
@@ -4594,6 +4602,7 @@ export default function App() {
   // Active Store and Operator Resolution
   const lojaAtualObj = listaSupermercados.find((l) => l.id === supermercadoAtual);
   const chavePixEfetiva = String(lojaAtualObj?.chavePix || configDelivery?.chavePix || '').trim();
+  const permitirVendaSemEstoque = resolverPermitirVendaSemEstoque(lojaAtualObj, configDelivery);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
 
   const abrirModalConfigPix = () => {
@@ -4626,6 +4635,47 @@ export default function App() {
       setModalConfigPixVisivel(false);
     } finally {
       setSalvandoConfigPix(false);
+    }
+  };
+
+  const abrirModalConfigEstoque = () => {
+    setPermitirVendaSemEstoqueInput(permitirVendaSemEstoque);
+    setModalConfigEstoqueVisivel(true);
+  };
+
+  const salvarConfigEstoqueLoja = async () => {
+    const storeId = supermercadoAtual || 'loja_matriz_01';
+    setSalvandoConfigEstoque(true);
+    try {
+      if (lojaAtualObj) {
+        const lojaAtualizada: Supermercado = {
+          ...lojaAtualObj,
+          permitirVendaSemEstoque: permitirVendaSemEstoqueInput,
+        };
+        const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualObj.id ? lojaAtualizada : l));
+        setListaSupermercados(novaLista);
+        safeLocalStorageSet('lista_supermercados_app', JSON.stringify(novaLista));
+        await salvarSupermercadoFirestore(lojaAtualizada);
+      }
+      const novaCfgDelivery: ConfiguracaoDelivery = {
+        ...configDelivery,
+        permitirVendaSemEstoque: permitirVendaSemEstoqueInput,
+      };
+      setConfigDelivery(novaCfgDelivery);
+      safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfgDelivery));
+      await salvarConfigDeliveryFirestore(storeId, novaCfgDelivery);
+      if (lojaAtualObj?.slug && lojaAtualObj.slug !== storeId) {
+        safeLocalStorageSet(`config_delivery_${lojaAtualObj.slug}`, JSON.stringify(novaCfgDelivery));
+        await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery);
+      }
+      registrarLogAuditoria(
+        'Configuração de Estoque Atualizada',
+        `Venda/baixa com estoque zerado ${permitirVendaSemEstoqueInput ? 'ATIVADA' : 'DESATIVADA'} na loja ${lojaAtualObj?.nome || storeId}`
+      );
+      notificarSincronizacao();
+      setModalConfigEstoqueVisivel(false);
+    } finally {
+      setSalvandoConfigEstoque(false);
     }
   };
   const opAtualLogado = perfilAtivo === 'caixa' ? listaOperadores.find((o) => o.id === operadorAtivoId) : null;
@@ -5018,6 +5068,7 @@ export default function App() {
       return;
     }
     if (e.key === 'Escape') {
+      if (modalConfigEstoqueVisivel && !salvandoConfigEstoque) { setModalConfigEstoqueVisivel(false); return; }
       if (modalVendaVisivel) { setModalVendaVisivel(false); return; }
       if (modalCarrinhoVisivel) { setModalCarrinhoVisivel(false); return; }
       if (modalCaixaVisivel) { setModalCaixaVisivel(false); return; }
@@ -6799,10 +6850,11 @@ export default function App() {
     const custoDigitado = typeof cadCusto === 'string' ? (parseFloat(cadCusto.replace(',', '.')) || 0) : Number(cadCusto) || 0;
     const precoDigitado = typeof cadPreco === 'string' ? parseFloat(cadPreco.replace(',', '.')) : Number(cadPreco);
 
-    if (!codigoFinal || !nomeDigitado || qtdDigitada <= 0 || isNaN(precoDigitado) || precoDigitado <= 0) {
+    const qtdInvalida = !cadEstoqueIlimitado && (permitirVendaSemEstoque ? qtdDigitada < 0 : qtdDigitada <= 0);
+    if (!codigoFinal || !nomeDigitado || qtdInvalida || isNaN(precoDigitado) || precoDigitado <= 0) {
       setMsgCad(
         <span style={{ color: 'var(--erro)' }}>
-          {!cadEstoqueIlimitado && qtdDigitada <= 0
+          {qtdInvalida
             ? 'Preencha todos os campos obrigatórios (Código, Nome, Quantidade e Preço de Venda)!'
             : 'Preencha todos os campos obrigatórios (Código, Nome e Preço de Venda)!'}
         </span>
@@ -7145,35 +7197,30 @@ export default function App() {
     motivoPerda: string = 'Produto Vencido'
   ) => {
     if (!verificarPermissaoOuAvisar('estoque', 'baixa_estoque', 'Dar Baixa por Perda')) return;
-    const item = estoque.find((p) => p.codigo === codigo && p.validade === validade && p.lote === lote);
-    if (!item) return;
+    const idxItem = estoque.findIndex((p) => p.codigo === codigo && p.validade === validade && p.lote === lote);
+    if (idxItem === -1) return;
+    const item = estoque[idxItem];
 
-    const qtdReal = Math.min(Math.max(1, qtdPerda), item.quantidade);
-    const novaQuantidade = item.quantidade - qtdReal;
-    let novoEstoque: ItemEstoque[];
+    const qtdReal =
+      item.quantidade <= 0 && permitirVendaSemEstoque
+        ? Math.max(1, qtdPerda)
+        : Math.min(Math.max(1, qtdPerda), item.quantidade);
 
-    if (novaQuantidade <= 0) {
-      novoEstoque = estoque.filter(
-        (p) => !(p.codigo === codigo && p.validade === validade && p.lote === lote)
-      );
+    const { novoEstoque, acao, itemAfetado } = calcularBaixaLoteEstoque(
+      estoque,
+      idxItem,
+      qtdReal,
+      permitirVendaSemEstoque
+    );
+
+    if (acao === 'excluir') {
       excluirItemEstoqueFirestore(codigo, validade, lote, supermercadoAtual).catch((err) => {
         console.warn('Aviso ao excluir item do Firestore:', err);
       });
-    } else {
-      novoEstoque = estoque.map((p) => {
-        if (p.codigo === codigo && p.validade === validade && p.lote === lote) {
-          return { ...p, quantidade: novaQuantidade };
-        }
-        return p;
+    } else if (acao === 'atualizar' && itemAfetado) {
+      salvarItemEstoqueFirestore(itemAfetado, supermercadoAtual).catch((err) => {
+        console.warn('Aviso ao sincronizar perda no Firestore:', err);
       });
-      const itemAtualizado = novoEstoque.find(
-        (p) => p.codigo === codigo && p.validade === validade && p.lote === lote
-      );
-      if (itemAtualizado) {
-        salvarItemEstoqueFirestore(itemAtualizado, supermercadoAtual).catch((err) => {
-          console.warn('Aviso ao sincronizar perda no Firestore:', err);
-        });
-      }
     }
 
     setEstoque(novoEstoque);
@@ -7553,36 +7600,30 @@ export default function App() {
             foto: primeiroLote.foto,
           });
 
-          let qtdRestante = Number(item.quantidade || 0);
-          for (const { item: loteAtual } of lotesCandidatos) {
-            if (qtdRestante <= 0) break;
-            if (ehProdutoEstoqueIlimitado(loteAtual)) {
-              qtdRestante = 0;
-              break;
-            }
-            const idxAtual = novoEstoque.findIndex(
-              (e) => e.codigo === loteAtual.codigo && e.validade === loteAtual.validade && e.lote === loteAtual.lote
+          const {
+            novoEstoque: estoqueAposFiado,
+            itensAtualizar,
+            itensExcluir,
+          } = aplicarBaixaFefoProduto(
+            novoEstoque,
+            { codigo: item.codigo, codigoBarrasFallback: true },
+            Number(item.quantidade || 0),
+            permitirVendaSemEstoque
+          );
+          novoEstoque = estoqueAposFiado;
+          itensExcluir.forEach((itemRemovido) => {
+            excluirItemEstoqueFirestore(
+              itemRemovido.codigo,
+              itemRemovido.validade,
+              itemRemovido.lote,
+              supermercadoAtual
+            ).catch((err) => console.warn('Aviso ao excluir item no Firestore:', err));
+          });
+          itensAtualizar.forEach((itemAtualizado) => {
+            salvarItemEstoqueFirestore(itemAtualizado, supermercadoAtual).catch((err) =>
+              console.warn('Aviso ao atualizar estoque no Firestore:', err)
             );
-            if (idxAtual === -1) continue;
-            const disponivel = Number(novoEstoque[idxAtual].quantidade || 0);
-            if (disponivel <= qtdRestante) {
-              qtdRestante = Number((qtdRestante - disponivel).toFixed(3));
-              const itemRemovido = novoEstoque[idxAtual];
-              novoEstoque.splice(idxAtual, 1);
-              excluirItemEstoqueFirestore(itemRemovido.codigo, itemRemovido.validade, itemRemovido.lote, supermercadoAtual).catch(
-                (err) => console.warn('Aviso ao excluir item no Firestore:', err)
-              );
-            } else {
-              novoEstoque[idxAtual] = {
-                ...novoEstoque[idxAtual],
-                quantidade: Number((disponivel - qtdRestante).toFixed(3)),
-              };
-              qtdRestante = 0;
-              salvarItemEstoqueFirestore(novoEstoque[idxAtual], supermercadoAtual).catch((err) =>
-                console.warn('Aviso ao atualizar estoque no Firestore:', err)
-              );
-            }
-          }
+          });
         } else {
           itensVendaParaRegistrar.push({
             codigo: item.codigo || 'MANUAL',
@@ -7679,12 +7720,16 @@ export default function App() {
       return;
     }
 
-    const itemEmEstoque = estoque.find(
+    const idxItemAlvo = estoque.findIndex(
       (p) => p.codigo === prodAtual.codigo && p.validade === prodAtual.validade && p.lote === prodAtual.lote
     );
+    const itemEmEstoque = idxItemAlvo >= 0 ? estoque[idxItemAlvo] : undefined;
 
     const isItemIlimitado = ehProdutoEstoqueIlimitado(itemEmEstoque);
-    if (!itemEmEstoque || (!isItemIlimitado && qtdNumerica > itemEmEstoque.quantidade)) {
+    if (
+      !itemEmEstoque ||
+      (!isItemIlimitado && !permitirVendaSemEstoque && qtdNumerica > itemEmEstoque.quantidade)
+    ) {
       setMsgVenda(<span style={{ color: 'var(--erro)' }}>Estoque insuficiente!</span>);
       return;
     }
@@ -7715,37 +7760,25 @@ export default function App() {
       }
     }
 
-    let novoEstoque: ItemEstoque[];
+    const {
+      novoEstoque,
+      acao,
+      itemAfetado,
+    } = calcularBaixaLoteEstoque(estoque, idxItemAlvo, qtdNumerica, permitirVendaSemEstoque);
 
-    if (ehProdutoEstoqueIlimitado(itemEmEstoque)) {
-      // Produto interno de produção contínua (ex: espetinhos, doses) - não reduz a zero nem exclui do estoque
-      novoEstoque = [...estoque];
-    } else {
-      const novaQuantidade = itemEmEstoque.quantidade - qtdNumerica;
-
-      if (novaQuantidade <= 0) {
-        novoEstoque = estoque.filter(
-          (p) => !(p.codigo === prodAtual.codigo && p.validade === prodAtual.validade && p.lote === prodAtual.lote)
-        );
-        excluirItemEstoqueFirestore(prodAtual.codigo, prodAtual.validade, prodAtual.lote, supermercadoAtual).catch((err) => {
-          console.warn('Aviso ao excluir item do Firestore:', err);
-        });
-      } else {
-        novoEstoque = estoque.map((p) => {
-          if (p.codigo === prodAtual.codigo && p.validade === prodAtual.validade && p.lote === prodAtual.lote) {
-            return { ...p, quantidade: novaQuantidade };
-          }
-          return p;
-        });
-        const itemAtualizado = novoEstoque.find(
-          (p) => p.codigo === prodAtual.codigo && p.validade === prodAtual.validade && p.lote === prodAtual.lote
-        );
-        if (itemAtualizado) {
-          salvarItemEstoqueFirestore(itemAtualizado, supermercadoAtual).catch((err) => {
-            console.warn('Aviso ao atualizar item no Firestore:', err);
-          });
-        }
-      }
+    if (acao === 'excluir' && itemAfetado) {
+      excluirItemEstoqueFirestore(
+        itemAfetado.codigo,
+        itemAfetado.validade,
+        itemAfetado.lote,
+        supermercadoAtual
+      ).catch((err) => {
+        console.warn('Aviso ao excluir item do Firestore:', err);
+      });
+    } else if (acao === 'atualizar' && itemAfetado) {
+      salvarItemEstoqueFirestore(itemAfetado, supermercadoAtual).catch((err) => {
+        console.warn('Aviso ao atualizar item no Firestore:', err);
+      });
     }
 
     // Determine cashier / seller name
@@ -7970,10 +8003,12 @@ export default function App() {
           }
         }
 
-        alert(
-          `⚠️ Quantidade limite atingida!\nO estoque disponível deste produto "${itemAlvo.nome}" é de ${estoqueTotalProduto} un. Você já colocou ${totalJaNoCarrinho} un no carrinho.`
-        );
-        return;
+        if (!permitirVendaSemEstoque) {
+          alert(
+            `⚠️ Quantidade limite atingida!\nO estoque disponível deste produto "${itemAlvo.nome}" é de ${estoqueTotalProduto} un. Você já colocou ${totalJaNoCarrinho} un no carrinho.`
+          );
+          return;
+        }
       }
 
       novoCarrinho[itemExistenteIndex] = {
@@ -7985,7 +8020,7 @@ export default function App() {
         estoqueIlimitado: isIlimitado,
       };
     } else {
-      if (!isIlimitado && quantidade > itemAlvo.quantidade) {
+      if (!isIlimitado && !permitirVendaSemEstoque && quantidade > itemAlvo.quantidade) {
         alert(`⚠️ Quantidade solicitada (${quantidade}) é maior que o estoque disponível (${itemAlvo.quantidade} un).`);
         return;
       }
@@ -8024,7 +8059,8 @@ export default function App() {
     const novoCarrinho = carrinho.map((c) => {
       if (c.id === itemId) {
         const isIlimitado = ehProdutoEstoqueIlimitado(c);
-        const qtdAjustada = isIlimitado ? novaQtd : Math.min(novaQtd, c.estoqueDisponivel);
+        const qtdAjustada =
+          isIlimitado || permitirVendaSemEstoque ? novaQtd : Math.min(novaQtd, c.estoqueDisponivel);
         return {
           ...c,
           quantidade: qtdAjustada,
@@ -8318,7 +8354,7 @@ export default function App() {
     }
 
     const isIlimitado = ehProdutoEstoqueIlimitado(prod);
-    if (!isIlimitado) {
+    if (!isIlimitado && !permitirVendaSemEstoque) {
       const codAlvo = String(prod.codigo || '').trim();
       const estoqueTotalProd = estoque
         .filter((e) => String(e.codigo || '').trim() === codAlvo)
@@ -8405,68 +8441,68 @@ export default function App() {
       return;
     }
 
-    // Valida disponibilidade de estoque antes de fechar a comanda
-    for (const itemCmd of comandaQuitada.itens) {
-      if (ehProdutoEstoqueIlimitado(itemCmd)) continue;
-      const codAlvo = String(itemCmd.codigo || '').trim();
-      const lotesCod = estoque.filter((e) => String(e.codigo || '').trim() === codAlvo);
-      const temIlimitado = lotesCod.some((e) => ehProdutoEstoqueIlimitado(e));
-      if (temIlimitado) continue;
-      const saldoTotal = lotesCod.reduce((acc, e) => acc + Math.max(0, Number(e.quantidade) || 0), 0);
-      if (saldoTotal + 0.0001 < Number(itemCmd.quantidade || 0)) {
-        alert(
-          `⚠️ Estoque insuficiente para fechar a comanda!\n\nProduto: ${itemCmd.nome}\nSolicitado: ${itemCmd.quantidade} | Disponível: ${saldoTotal}`
-        );
-        return;
+    // Valida disponibilidade de estoque antes de fechar a comanda (exceto se venda sem estoque estiver ativada)
+    if (!permitirVendaSemEstoque) {
+      for (const itemCmd of comandaQuitada.itens) {
+        if (ehProdutoEstoqueIlimitado(itemCmd)) continue;
+        const codAlvo = String(itemCmd.codigo || '').trim();
+        const lotesCod = estoque.filter((e) => String(e.codigo || '').trim() === codAlvo);
+        const temIlimitado = lotesCod.some((e) => ehProdutoEstoqueIlimitado(e));
+        if (temIlimitado) continue;
+        const saldoTotal = lotesCod.reduce((acc, e) => acc + Math.max(0, Number(e.quantidade) || 0), 0);
+        if (saldoTotal + 0.0001 < Number(itemCmd.quantidade || 0)) {
+          alert(
+            `⚠️ Estoque insuficiente para fechar a comanda!\n\nProduto: ${itemCmd.nome}\nSolicitado: ${itemCmd.quantidade} | Disponível: ${saldoTotal}`
+          );
+          return;
+        }
       }
     }
 
     // Baixa FEFO multi-lote no estoque dos itens consumidos na comanda
     let novoEstoque = [...estoque];
+    const itensAtualizarMap = new Map<string, ItemEstoque>();
+    const itensExcluirMap = new Map<string, ItemEstoque>();
+    const chaveLoteComanda = (e: Pick<ItemEstoque, 'codigo' | 'validade' | 'lote'>) =>
+      `${String(e.codigo || '').trim()}_${String(e.validade || '').trim()}_${String(e.lote || '').trim()}`;
+
     for (const itemCmd of comandaQuitada.itens) {
       if (ehProdutoEstoqueIlimitado(itemCmd)) continue;
       const codAlvo = String(itemCmd.codigo || '').trim();
-      let qtdRestante = Number(itemCmd.quantidade) || 0;
+      const qtdRestante = Number(itemCmd.quantidade) || 0;
       if (qtdRestante <= 0) continue;
 
-      const indicesLotes = novoEstoque
-        .map((e, idx) => ({ e, idx }))
-        .filter(({ e }) => String(e.codigo || '').trim() === codAlvo)
-        .sort((a, b) => {
-          if (itemCmd.lote) {
-            const aMatch = String(a.e.lote || '').trim() === String(itemCmd.lote).trim() ? 0 : 1;
-            const bMatch = String(b.e.lote || '').trim() === String(itemCmd.lote).trim() ? 0 : 1;
-            if (aMatch !== bMatch) return aMatch - bMatch;
-          }
-          return (a.e.validade || '9999-12-31').localeCompare(b.e.validade || '9999-12-31');
-        });
-
-      for (const { e, idx } of indicesLotes) {
-        if (qtdRestante <= 0) break;
-        if (ehProdutoEstoqueIlimitado(e)) {
-          qtdRestante = 0;
-          break;
-        }
-        const disp = Math.max(0, Number(e.quantidade) || 0);
-        if (disp <= 0) continue;
-        const abater = Math.min(disp, qtdRestante);
-        const novoSaldoLote = Number((disp - abater).toFixed(3));
-        qtdRestante = Number((qtdRestante - abater).toFixed(3));
-
-        novoEstoque[idx] = { ...novoEstoque[idx], quantidade: novoSaldoLote };
-        if (novoSaldoLote <= 0) {
-          if (navigator.onLine) {
-            excluirItemEstoqueFirestore(e.codigo, e.validade, e.lote, supermercadoAtual).catch(() => {});
-          }
-        } else if (navigator.onLine) {
-          salvarItemEstoqueFirestore(novoEstoque[idx], supermercadoAtual).catch(() => {});
-        }
-      }
+      const {
+        novoEstoque: estoqueAposComanda,
+        itensAtualizar,
+        itensExcluir,
+      } = aplicarBaixaFefoProduto(
+        novoEstoque,
+        { codigo: codAlvo, lotePreferencial: itemCmd.lote },
+        qtdRestante,
+        permitirVendaSemEstoque
+      );
+      novoEstoque = estoqueAposComanda;
+      itensAtualizar.forEach((it) => {
+        const k = chaveLoteComanda(it);
+        itensExcluirMap.delete(k);
+        itensAtualizarMap.set(k, it);
+      });
+      itensExcluir.forEach((it) => {
+        const k = chaveLoteComanda(it);
+        itensAtualizarMap.delete(k);
+        itensExcluirMap.set(k, it);
+      });
     }
 
-    novoEstoque = novoEstoque.filter(
-      (e) => ehProdutoEstoqueIlimitado(e) || (Number(e.quantidade) || 0) > 0
-    );
+    if (navigator.onLine) {
+      itensExcluirMap.forEach((e) => {
+        excluirItemEstoqueFirestore(e.codigo, e.validade, e.lote, supermercadoAtual).catch(() => {});
+      });
+      itensAtualizarMap.forEach((e) => {
+        salvarItemEstoqueFirestore(e, supermercadoAtual).catch(() => {});
+      });
+    }
 
     const agora = new Date();
     const dataLocalAgora = obterDataLocalISO(agora);
@@ -8646,26 +8682,28 @@ export default function App() {
       String(a.validade || '').trim() === String(b.validade || '').trim() &&
       String(a.lote || '').trim() === String(b.lote || '').trim();
 
-    // 1. Validar estoques de todos os itens do carrinho antes de processar
-    const reservadoPorLote = new Map<number, number>();
-    for (const itemCar of carrinho) {
-      if (ehProdutoEstoqueIlimitado(itemCar)) {
-        continue; // Produto com estoque ilimitado/contínuo nunca trava por falta de estoque
+    // 1. Validar estoques de todos os itens do carrinho antes de processar (exceto se venda sem estoque estiver ativada)
+    if (!permitirVendaSemEstoque) {
+      const reservadoPorLote = new Map<number, number>();
+      for (const itemCar of carrinho) {
+        if (ehProdutoEstoqueIlimitado(itemCar)) {
+          continue; // Produto com estoque ilimitado/contínuo nunca trava por falta de estoque
+        }
+        const idxEst = estoque.findIndex((p) => mesmaChaveLote(p, itemCar));
+        const itemEst = idxEst >= 0 ? estoque[idxEst] : undefined;
+        if (itemEst && ehProdutoEstoqueIlimitado(itemEst)) {
+          continue;
+        }
+        const jaReservado = idxEst >= 0 ? reservadoPorLote.get(idxEst) || 0 : 0;
+        const qtdPedida = jaReservado + Number(itemCar.quantidade || 0);
+        if (!itemEst || qtdPedida > Number(itemEst.quantidade || 0)) {
+          alert(
+            `⚠️ Estoque insuficiente para o produto "${itemCar.nome}"!\nDisponível: ${itemEst ? itemEst.quantidade : 0} un | No carrinho: ${qtdPedida} un.`
+          );
+          return false;
+        }
+        reservadoPorLote.set(idxEst, qtdPedida);
       }
-      const idxEst = estoque.findIndex((p) => mesmaChaveLote(p, itemCar));
-      const itemEst = idxEst >= 0 ? estoque[idxEst] : undefined;
-      if (itemEst && ehProdutoEstoqueIlimitado(itemEst)) {
-        continue;
-      }
-      const jaReservado = idxEst >= 0 ? reservadoPorLote.get(idxEst) || 0 : 0;
-      const qtdPedida = jaReservado + Number(itemCar.quantidade || 0);
-      if (!itemEst || qtdPedida > Number(itemEst.quantidade || 0)) {
-        alert(
-          `⚠️ Estoque insuficiente para o produto "${itemCar.nome}"!\nDisponível: ${itemEst ? itemEst.quantidade : 0} un | No carrinho: ${qtdPedida} un.`
-        );
-        return false;
-      }
-      reservadoPorLote.set(idxEst, qtdPedida);
     }
 
     // 2. Se for fiado, validar cliente
@@ -8695,6 +8733,10 @@ export default function App() {
 
     // 3. Atualizar estoque de cada item vendido
     let novoEstoque = [...estoque];
+    const itensAtualizarMap = new Map<string, ItemEstoque>();
+    const itensExcluirMap = new Map<string, ItemEstoque>();
+    const chaveLoteVenda = (e: Pick<ItemEstoque, 'codigo' | 'validade' | 'lote'>) =>
+      `${String(e.codigo || '').trim()}_${String(e.validade || '').trim()}_${String(e.lote || '').trim()}`;
 
     for (const itemCar of carrinho) {
       if (ehProdutoEstoqueIlimitado(itemCar)) {
@@ -8702,27 +8744,42 @@ export default function App() {
       }
       const idx = novoEstoque.findIndex((p) => mesmaChaveLote(p, itemCar));
       if (idx >= 0) {
-        if (ehProdutoEstoqueIlimitado(novoEstoque[idx])) {
-          // Produto interno de produção própria e contínua: não remove o item do estoque
-          continue;
-        }
-        const novaQtd = Number(
-          (Number(novoEstoque[idx].quantidade || 0) - Number(itemCar.quantidade || 0)).toFixed(3)
+        const {
+          novoEstoque: estoqueAposItem,
+          acao,
+          itemAfetado,
+        } = calcularBaixaLoteEstoque(
+          novoEstoque,
+          idx,
+          Number(itemCar.quantidade || 0),
+          permitirVendaSemEstoque
         );
-        if (novaQtd <= 0) {
-          const itemRemovido = novoEstoque[idx];
-          novoEstoque.splice(idx, 1);
-          excluirItemEstoqueFirestore(itemRemovido.codigo, itemRemovido.validade, itemRemovido.lote, supermercadoAtual).catch(
-            (err) => console.warn('Aviso ao excluir item no Firestore:', err)
-          );
-        } else {
-          novoEstoque[idx] = { ...novoEstoque[idx], quantidade: novaQtd };
-          salvarItemEstoqueFirestore(novoEstoque[idx], supermercadoAtual).catch((err) =>
-            console.warn('Aviso ao atualizar estoque no Firestore:', err)
-          );
+        novoEstoque = estoqueAposItem;
+        if (acao === 'excluir' && itemAfetado) {
+          const k = chaveLoteVenda(itemAfetado);
+          itensAtualizarMap.delete(k);
+          itensExcluirMap.set(k, itemAfetado);
+        } else if (acao === 'atualizar' && itemAfetado) {
+          const k = chaveLoteVenda(itemAfetado);
+          itensExcluirMap.delete(k);
+          itensAtualizarMap.set(k, itemAfetado);
         }
       }
     }
+
+    itensExcluirMap.forEach((itemRemovido) => {
+      excluirItemEstoqueFirestore(
+        itemRemovido.codigo,
+        itemRemovido.validade,
+        itemRemovido.lote,
+        supermercadoAtual
+      ).catch((err) => console.warn('Aviso ao excluir item no Firestore:', err));
+    });
+    itensAtualizarMap.forEach((itemAtualizado) => {
+      salvarItemEstoqueFirestore(itemAtualizado, supermercadoAtual).catch((err) =>
+        console.warn('Aviso ao atualizar estoque no Firestore:', err)
+      );
+    });
 
     // 4. Determinar operador
     const opAtivo = listaOperadores.find((op) => op.id === operadorAtivoId);
@@ -9018,35 +9075,39 @@ export default function App() {
   };
 
   const handleSalvarConfigDelivery = (novaConfig: ConfiguracaoDelivery) => {
-    setConfigDelivery(novaConfig);
+    const configFinal: ConfiguracaoDelivery = {
+      ...novaConfig,
+      permitirVendaSemEstoque: novaConfig.permitirVendaSemEstoque ?? configDelivery.permitirVendaSemEstoque,
+    };
+    setConfigDelivery(configFinal);
     const storeId = supermercadoAtual || 'loja_matriz_01';
-    safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaConfig));
-    salvarConfigDeliveryFirestore(storeId, novaConfig);
+    safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(configFinal));
+    salvarConfigDeliveryFirestore(storeId, configFinal);
     const lojaObj = listaSupermercados.find((l) => l.id === storeId);
     if (lojaObj?.slug && lojaObj.slug !== storeId) {
-      safeLocalStorageSet(`config_delivery_${lojaObj.slug}`, JSON.stringify(novaConfig));
-      salvarConfigDeliveryFirestore(lojaObj.slug, novaConfig);
+      safeLocalStorageSet(`config_delivery_${lojaObj.slug}`, JSON.stringify(configFinal));
+      salvarConfigDeliveryFirestore(lojaObj.slug, configFinal);
     }
 
     // Espelha taxas_bairro e endereço da loja também no objeto da loja em memória/localStorage
-    const endObj = novaConfig.enderecoLoja;
+    const endObj = configFinal.enderecoLoja;
     const enderecoFormatado =
       endObj && (endObj.rua || endObj.bairro || endObj.cidade)
         ? [[endObj.rua, endObj.numero].filter(Boolean).join(', '), endObj.bairro, endObj.cidade]
             .filter(Boolean)
             .join(' - ')
         : undefined;
-    if (Array.isArray(novaConfig.taxasBairro) || enderecoFormatado || endObj?.cidade) {
+    if (Array.isArray(configFinal.taxasBairro) || enderecoFormatado || endObj?.cidade) {
       setListaSupermercados((prev) => {
         const atualizada = prev.map((l) =>
           l.id === storeId || (lojaObj?.slug && l.slug === lojaObj.slug)
             ? {
                 ...l,
-                ...(Array.isArray(novaConfig.taxasBairro) ? { taxas_bairro: novaConfig.taxasBairro } : {}),
+                ...(Array.isArray(configFinal.taxasBairro) ? { taxas_bairro: configFinal.taxasBairro } : {}),
                 ...(enderecoFormatado ? { endereco: enderecoFormatado } : {}),
                 ...(endObj?.cidade ? { cidade: endObj.cidade } : {}),
-                taxa_entrega: novaConfig.taxaEntregaFixa,
-                tempo_estimado_entrega: `${novaConfig.tempoMinimoMinutos || 25}-${novaConfig.tempoMaximoMinutos || 45} min`,
+                taxa_entrega: configFinal.taxaEntregaFixa,
+                tempo_estimado_entrega: `${configFinal.tempoMinimoMinutos || 25}-${configFinal.tempoMaximoMinutos || 45} min`,
               }
             : l
         );
@@ -9126,58 +9187,50 @@ export default function App() {
 
       let novoEstoque = [...estoque];
       const loteRealPorItem = new Map<number, { lote?: string; validade?: string }>();
+      const itensAtualizarMap = new Map<string, ItemEstoque>();
+      const itensExcluirMap = new Map<string, ItemEstoque>();
+      const chaveLoteDelivery = (e: Pick<ItemEstoque, 'codigo' | 'validade' | 'lote'>) =>
+        `${String(e.codigo || '').trim()}_${String(e.validade || '').trim()}_${String(e.lote || '').trim()}`;
 
       pedidoAlvo.itens.forEach((it, itemIdx) => {
         const codAlvo = String(it.codigo || '').trim();
         const nomeAlvo = String(it.nome || '').trim().toLowerCase();
-        let qtdRestanteAbater = Number(it.quantidade) || 0;
+        const qtdRestanteAbater = Number(it.quantidade) || 0;
         if (qtdRestanteAbater <= 0) return;
 
-        // Localiza lotes válidos (não vencidos) ordenados pela validade mais próxima (FEFO)
-        const indicesLotes = novoEstoque
-          .map((e, idx) => ({ e, idx }))
-          .filter(({ e }) => {
-            const bate =
-              (codAlvo && String(e.codigo || '').trim() === codAlvo) ||
-              (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo);
-            if (!bate) return false;
-            const isIlim = ehProdutoEstoqueIlimitado(e);
-            if (!isIlim && e.validade && e.validade < hojeIso) return false;
-            return true;
-          })
-          .sort((a, b) => (a.e.validade || '9999-12-31').localeCompare(b.e.validade || '9999-12-31'));
-
-        for (const { e, idx } of indicesLotes) {
-          if (qtdRestanteAbater <= 0) break;
-          if (ehProdutoEstoqueIlimitado(e)) {
-            loteRealPorItem.set(itemIdx, { lote: e.lote, validade: e.validade });
-            qtdRestanteAbater = 0;
-            break;
-          }
-          const disponivelLote = Math.max(0, Number(e.quantidade) || 0);
-          if (disponivelLote <= 0) continue;
-
-          if (!loteRealPorItem.has(itemIdx)) {
-            loteRealPorItem.set(itemIdx, { lote: e.lote, validade: e.validade });
-          }
-
-          const abaterDesteLote = Math.min(disponivelLote, qtdRestanteAbater);
-          const novoSaldoLote = disponivelLote - abaterDesteLote;
-          qtdRestanteAbater -= abaterDesteLote;
-
-          novoEstoque[idx] = { ...novoEstoque[idx], quantidade: novoSaldoLote };
-          if (novoSaldoLote <= 0) {
-            excluirItemEstoqueFirestore(e.codigo, e.validade, e.lote, storeId).catch(() => {});
-          } else {
-            salvarItemEstoqueFirestore(novoEstoque[idx], storeId).catch(() => {});
-          }
+        const {
+          novoEstoque: estoqueAposDelivery,
+          itensAtualizar,
+          itensExcluir,
+          primeiroLoteUsado,
+        } = aplicarBaixaFefoProduto(
+          novoEstoque,
+          { codigo: codAlvo, nome: nomeAlvo, ignorarVencidos: true, hojeIso },
+          qtdRestanteAbater,
+          permitirVendaSemEstoque
+        );
+        novoEstoque = estoqueAposDelivery;
+        if (primeiroLoteUsado) {
+          loteRealPorItem.set(itemIdx, primeiroLoteUsado);
         }
+        itensAtualizar.forEach((itemAt) => {
+          const k = chaveLoteDelivery(itemAt);
+          itensExcluirMap.delete(k);
+          itensAtualizarMap.set(k, itemAt);
+        });
+        itensExcluir.forEach((itemEx) => {
+          const k = chaveLoteDelivery(itemEx);
+          itensAtualizarMap.delete(k);
+          itensExcluirMap.set(k, itemEx);
+        });
       });
 
-      // Remove do array em memória os lotes controlados que zeraram
-      novoEstoque = novoEstoque.filter(
-        (e) => ehProdutoEstoqueIlimitado(e) || (Number(e.quantidade) || 0) > 0
-      );
+      itensExcluirMap.forEach((e) => {
+        excluirItemEstoqueFirestore(e.codigo, e.validade, e.lote, storeId).catch(() => {});
+      });
+      itensAtualizarMap.forEach((e) => {
+        salvarItemEstoqueFirestore(e, storeId).catch(() => {});
+      });
 
       setEstoque(novoEstoque);
       safeLocalStorageSet(`estoque_${storeId}`, JSON.stringify(novoEstoque));
@@ -11603,6 +11656,35 @@ export default function App() {
                   </div>
                 )}
 
+                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      setMenuAtivo(false);
+                      abrirModalConfigEstoque();
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <Package size={15} style={{ color: '#ea580c', flexShrink: 0 }} />
+                      <span className="truncate">Venda com Estoque Zerado</span>
+                    </span>
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        padding: '2px 7px',
+                        borderRadius: '999px',
+                        background: permitirVendaSemEstoque ? '#dcfce7' : '#e2e8f0',
+                        color: permitirVendaSemEstoque ? '#15803d' : '#475569',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {permitirVendaSemEstoque ? 'Ativo' : 'Desativado'}
+                    </span>
+                  </div>
+                )}
+
                 {perfilAtivo === 'dona_app' && (
                   <div
                     className="sidebar-item"
@@ -12242,6 +12324,10 @@ export default function App() {
                               <span style={{ color: '#059669', fontWeight: 700 }}>
                                 ♾️ Produção Contínua (Balcão)
                               </span>
+                            ) : p.qtdTotal <= 0 ? (
+                              <span style={{ color: '#dc2626', fontWeight: 700 }}>
+                                Estoque Total: <b>0 un (Zerado)</b>
+                              </span>
                             ) : (
                               <>
                                 Estoque Total: <b>{p.qtdTotal} un</b>
@@ -12404,6 +12490,7 @@ export default function App() {
                           visaoLateral={comandaLateralAbertaNaTela ? 'detalhe' : 'lista'}
                           onChangeVisaoLateral={(v) => setComandaLateralAbertaNaTela(v === 'detalhe')}
                           onAbrirLeitorCamera={abrirLeitorCarrinho}
+                          permitirVendaSemEstoque={permitirVendaSemEstoque}
                         />
                       ) : (
                         <CaixaDeliveryPanel
@@ -12763,7 +12850,11 @@ export default function App() {
                               ⚠️ Vence em {diffDias}d
                             </span>
                           )}
-                          {estoqueBaixo && (
+                          {qtdNum <= 0 && !ehProdutoEstoqueIlimitado(p) ? (
+                            <span style={{ background: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca', fontSize: '0.7rem', fontWeight: 800, padding: '1px 7px', borderRadius: '999px' }}>
+                              🚫 Zerado
+                            </span>
+                          ) : estoqueBaixo && (
                             <span style={{ background: '#ffedd5', color: '#c2410c', border: '1px solid #fed7aa', fontSize: '0.7rem', fontWeight: 800, padding: '1px 7px', borderRadius: '999px' }}>
                               📉 Baixo
                             </span>
@@ -16869,9 +16960,18 @@ export default function App() {
                 </p>
                 <p style={{ fontSize: '0.85rem', margin: '4px 0' }}>
                   Venda: <b>R$ {Number(prodAtual.preco_venda || 0).toFixed(2)}</b> | Estoque:{' '}
-                  <b>
+                  <b
+                    style={{
+                      color:
+                        !ehProdutoEstoqueIlimitado(prodAtual) && (Number(prodAtual.quantidade) || 0) <= 0
+                          ? '#dc2626'
+                          : undefined,
+                    }}
+                  >
                     {ehProdutoEstoqueIlimitado(prodAtual)
                       ? '♾️ Ilimitado (Contínuo)'
+                      : (Number(prodAtual.quantidade) || 0) <= 0
+                      ? '0 un (Zerado)'
                       : `${prodAtual.quantidade} un`}
                   </b>
                 </p>
@@ -17029,7 +17129,11 @@ export default function App() {
                     style={{ textAlign: 'center', fontWeight: 700, fontSize: '1rem', margin: 0 }}
                     min="0.001"
                     step="any"
-                    max={prodAtual.quantidade}
+                    max={
+                      ehProdutoEstoqueIlimitado(prodAtual) || permitirVendaSemEstoque
+                        ? undefined
+                        : prodAtual.quantidade
+                    }
                     value={qtdBaixa === '' ? '' : qtdBaixa}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) => {
@@ -17052,7 +17156,10 @@ export default function App() {
                     onClick={() => {
                       const atual = typeof qtdBaixa === 'number' ? qtdBaixa : parseFloat(String(qtdBaixa).replace(',', '.')) || 1;
                       const ilimitado = ehProdutoEstoqueIlimitado(prodAtual);
-                      const maxQtd = ilimitado ? 9999 : Math.max(1, Number(prodAtual.quantidade) || 1);
+                      const maxQtd =
+                        ilimitado || permitirVendaSemEstoque
+                          ? 9999
+                          : Math.max(1, Number(prodAtual.quantidade) || 1);
                       setQtdBaixa(Math.min(maxQtd, atual + 1));
                     }}
                     style={{
@@ -17286,6 +17393,7 @@ export default function App() {
         nomeLoja={nomeSupermercadoAtivo}
         cidadeLoja={lojaAtualObj?.cidade || ''}
         podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
+        permitirVendaSemEstoque={permitirVendaSemEstoque}
       />
 
       {/* CENTRAL ÚNICA DE RELATÓRIOS & DESEMPENHO (VENDAS, LUCRO REAL, ESTOQUE & DELIVERY) */}
@@ -17516,6 +17624,96 @@ export default function App() {
         </div>
       )}
 
+      {/* MODAL DE CONFIGURAÇÃO DE ESTOQUE ZERADO */}
+      {modalConfigEstoqueVisivel && (
+        <div
+          className="fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !salvandoConfigEstoque && setModalConfigEstoqueVisivel(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-orange-50/80">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center">
+                  <Package size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Venda com Estoque Zerado</h3>
+                  <p className="text-[11px] text-slate-600">
+                    Loja: {nomeSupermercadoAtivo}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={salvandoConfigEstoque}
+                onClick={() => setModalConfigEstoqueVisivel(false)}
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 cursor-pointer"
+                aria-label="Fechar"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold text-slate-900">
+                    Permitir venda e baixa com estoque zerado
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                    {permitirVendaSemEstoqueInput
+                      ? 'Ativado: o PDV, carrinho, comandas e baixa manual podem vender e dar baixa mesmo quando o saldo chegar a 0 un.'
+                      : 'Desativado: vendas e baixas no PDV exigem saldo disponível em estoque.'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={permitirVendaSemEstoqueInput}
+                  disabled={salvandoConfigEstoque}
+                  onClick={() => setPermitirVendaSemEstoqueInput((prev) => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                    permitirVendaSemEstoqueInput ? 'bg-emerald-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                      permitirVendaSemEstoqueInput ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 leading-relaxed">
+                <b>Regra do Cardápio do Cliente (Delivery):</b> mesmo com esta opção ativada para o balcão/PDV, produtos com estoque zerado (<b>0 un</b>) continuam <b>sumindo automaticamente</b> do cardápio dos clientes no Delivery (exceto itens de balcão com estoque ilimitado).
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={salvandoConfigEstoque}
+                  onClick={() => setModalConfigEstoqueVisivel(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={salvandoConfigEstoque}
+                  onClick={salvarConfigEstoqueLoja}
+                  className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
+                >
+                  {salvandoConfigEstoque ? 'Salvando...' : 'Salvar Configuração'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
       <ComandasModal
         visivel={modalComandasVisivel}
@@ -17534,6 +17732,7 @@ export default function App() {
         onCancelarComanda={handleCancelarComandaLocal}
         obterFotoProduto={obterFotoProduto}
         chavePix={chavePixEfetiva}
+        permitirVendaSemEstoque={permitirVendaSemEstoque}
       />
 
       {/* MODAL DE IMPRESSÃO DE ETIQUETAS DE PRATELEIRA */}

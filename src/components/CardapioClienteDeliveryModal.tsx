@@ -14,6 +14,7 @@ import {
 import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
+import { filtrarProdutosVisiveisCardapioCliente } from '../lib/estoqueZeroUtils';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -556,26 +557,23 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     });
 
     // Subtrai reservas de pedidos pendentes e filtra produtos esgotados (saldo <= 0)
-    return Array.from(mapaPorCodigo.values())
-      .map((item) => {
-        const isIlimitado = ehProdutoEstoqueIlimitado(item);
-        if (isIlimitado) return item;
-        const cod = String(item.codigo || '').trim();
-        const nome = String(item.nome || '').trim().toLowerCase();
-        const reservado = (cod ? reservadoPendentePorCodigo.get(cod) : 0) || (nome ? reservadoPendentePorNome.get(nome) : 0) || 0;
-        const saldoLiquido = Math.max(0, (Number(item.quantidade) || 0) - reservado);
-        return {
-          ...item,
-          quantidade: saldoLiquido,
-        };
-      })
-      .filter((item) => {
-        const isIlimitado = ehProdutoEstoqueIlimitado(item);
-        return isIlimitado || (Number(item.quantidade) || 0) > 0;
-      })
-      .sort((a, b) =>
-        (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
-      );
+    // Regra absoluta: produtos zerados SEMPRE somem do cardápio do cliente, mesmo se a loja permitir venda sem estoque no PDV
+    const itensComSaldoLiquido = Array.from(mapaPorCodigo.values()).map((item) => {
+      const isIlimitado = ehProdutoEstoqueIlimitado(item);
+      if (isIlimitado) return item;
+      const cod = String(item.codigo || '').trim();
+      const nome = String(item.nome || '').trim().toLowerCase();
+      const reservado = (cod ? reservadoPendentePorCodigo.get(cod) : 0) || (nome ? reservadoPendentePorNome.get(nome) : 0) || 0;
+      const saldoLiquido = Math.max(0, (Number(item.quantidade) || 0) - reservado);
+      return {
+        ...item,
+        quantidade: saldoLiquido,
+      };
+    });
+
+    return filtrarProdutosVisiveisCardapioCliente(itensComSaldoLiquido).sort((a, b) =>
+      (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
+    );
   }, [estoque, pedidosExistentes, loja?.id, obterFotoProduto, obterNomeProduto, configDelivery?.codigosOcultosCardapio]);
 
   // Categorias únicas baseadas no estoque real

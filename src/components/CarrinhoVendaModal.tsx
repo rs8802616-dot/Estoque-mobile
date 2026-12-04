@@ -74,6 +74,7 @@ interface CarrinhoVendaModalProps {
   nomeLoja?: string;
   cidadeLoja?: string;
   podeDarDesconto?: boolean;
+  permitirVendaSemEstoque?: boolean;
 }
 
 export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
@@ -98,6 +99,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   nomeLoja,
   cidadeLoja,
   podeDarDesconto = true,
+  permitirVendaSemEstoque = false,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -1188,6 +1190,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                 {carrinho.map((item, index) => {
                   const fotoItem = obterFotoProduto(item.codigo, item.foto);
                   const isIlimitadoCard = ehProdutoEstoqueIlimitado(item);
+                  const semLimiteEstoqueCard = isIlimitadoCard || Boolean(permitirVendaSemEstoque);
+                  const qtdEstoqueCard = Number(item.estoqueDisponivel) || 0;
                   return (
                     <div
                       key={item.id || `${item.codigo}_${item.validade}_${index}`}
@@ -1276,7 +1280,14 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                         }}
                       >
                         <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
-                          Estoque disp: <b>{isIlimitadoCard ? '♾️ Ilimitado' : `${item.estoqueDisponivel} un`}</b>
+                          Estoque disp:{' '}
+                          <b style={{ color: !isIlimitadoCard && qtdEstoqueCard <= 0 ? '#dc2626' : undefined }}>
+                            {isIlimitadoCard
+                              ? '♾️ Ilimitado'
+                              : qtdEstoqueCard <= 0
+                              ? '0 un (zerado)'
+                              : `${qtdEstoqueCard} un`}
+                          </b>
                         </span>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1306,7 +1317,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                             value={item.quantidade}
                             min="0.001"
                             step="any"
-                            max={isIlimitadoCard ? undefined : item.estoqueDisponivel}
+                            max={semLimiteEstoqueCard ? undefined : item.estoqueDisponivel}
                             onChange={(e) => {
                               const raw = e.target.value.replace(',', '.');
                               const v = parseFloat(raw);
@@ -1330,16 +1341,16 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onAlterarQuantidade(item.id, item.quantidade + 1)}
-                            disabled={!isIlimitadoCard && item.quantidade >= item.estoqueDisponivel}
+                            disabled={!semLimiteEstoqueCard && item.quantidade >= item.estoqueDisponivel}
                             style={{
                               width: '32px',
                               height: '32px',
                               borderRadius: '6px',
                               border: '1px solid #cbd5e1',
-                              background: !isIlimitadoCard && item.quantidade >= item.estoqueDisponivel ? '#e2e8f0' : '#f8fafc',
+                              background: !semLimiteEstoqueCard && item.quantidade >= item.estoqueDisponivel ? '#e2e8f0' : '#f8fafc',
                               fontWeight: 800,
                               fontSize: '1rem',
-                              cursor: !isIlimitadoCard && item.quantidade >= item.estoqueDisponivel ? 'not-allowed' : 'pointer',
+                              cursor: !semLimiteEstoqueCard && item.quantidade >= item.estoqueDisponivel ? 'not-allowed' : 'pointer',
                               color: '#334155',
                               display: 'flex',
                               alignItems: 'center',
