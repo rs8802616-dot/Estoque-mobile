@@ -225,6 +225,13 @@ import {
   aplicarBaixaFefoProduto,
 } from './lib/estoqueZeroUtils';
 import {
+  BOTOES_CONFIGURAVEIS_PDV,
+  sanitizarBotoesOcultosPdv,
+  resolverBotoesOcultosPdv,
+  botaoPdvVisivel,
+  alternarBotaoOcultoPdv,
+} from './lib/definicoesPdvUtils';
+import {
   obterVendasPendentesOffline,
   adicionarVendaFilaOffline,
   sincronizarVendasPendentesFirestore,
@@ -239,6 +246,7 @@ import {
   LogAuditoria,
   CredenciaisDonoApp,
   TermoConcordanciaRegistro,
+  BotaoTopoPdvId,
 } from './types';
 import { safeLocalStorageSet, safeLocalStorageGet } from './lib/safeStorage';
 import {
@@ -1458,6 +1466,7 @@ export default function App() {
   const [salvandoConfigPix, setSalvandoConfigPix] = useState<boolean>(false);
   const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
   const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
+  const [botoesOcultosPdvInput, setBotoesOcultosPdvInput] = useState<BotaoTopoPdvId[]>([]);
   const [salvandoConfigEstoque, setSalvandoConfigEstoque] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
   const [comandasLocais, setComandasLocais] = useState<ComandaLocal[]>([]);
@@ -3639,6 +3648,10 @@ export default function App() {
         token_garcom: lojaExistente?.token_garcom,
         token_cozinha: lojaExistente?.token_cozinha,
         token_caixa: lojaExistente?.token_caixa,
+        chavePix: lojaExistente?.chavePix,
+        permitirVendaSemEstoque: lojaExistente?.permitirVendaSemEstoque,
+        botoesOcultosPdv: lojaExistente?.botoesOcultosPdv,
+        configFiscal: lojaExistente?.configFiscal,
       },
       !lojaExistente
     );
@@ -4753,7 +4766,15 @@ export default function App() {
   const lojaAtualObj = listaSupermercados.find((l) => l.id === supermercadoAtual);
   const chavePixEfetiva = String(lojaAtualObj?.chavePix || configDelivery?.chavePix || '').trim();
   const permitirVendaSemEstoque = resolverPermitirVendaSemEstoque(lojaAtualObj, configDelivery);
+  const botoesOcultosPdv = resolverBotoesOcultosPdv(lojaAtualObj, configDelivery);
+  const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
+
+  useEffect(() => {
+    if (!botaoPdvVisivel('filtros_tipo', botoesOcultosPdv) && filtroTipoProduto !== 'todos') {
+      setFiltroTipoProduto('todos');
+    }
+  }, [botoesOcultosPdv, filtroTipoProduto]);
 
   const abrirModalConfigPix = () => {
     setChavePixInput(String(lojaAtualObj?.chavePix || configDelivery?.chavePix || '').trim());
@@ -4790,26 +4811,31 @@ export default function App() {
 
   const abrirModalConfigEstoque = () => {
     setPermitirVendaSemEstoqueInput(permitirVendaSemEstoque);
+    setBotoesOcultosPdvInput(botoesOcultosPdv);
     setModalConfigEstoqueVisivel(true);
   };
 
   const salvarConfigEstoqueLoja = async () => {
     const storeId = supermercadoAtual || 'loja_matriz_01';
+    const botoesOcultosLimpos = sanitizarBotoesOcultosPdv(botoesOcultosPdvInput);
     setSalvandoConfigEstoque(true);
     try {
       if (lojaAtualObj) {
         const lojaAtualizada: Supermercado = {
           ...lojaAtualObj,
           permitirVendaSemEstoque: permitirVendaSemEstoqueInput,
+          botoesOcultosPdv: botoesOcultosLimpos,
         };
         const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualObj.id ? lojaAtualizada : l));
         setListaSupermercados(novaLista);
         safeLocalStorageSet('lista_supermercados_app', JSON.stringify(novaLista));
+        safeLocalStorageSet(`config_supermercado_${lojaAtualizada.id}`, JSON.stringify(lojaAtualizada));
         await salvarSupermercadoFirestore(lojaAtualizada);
       }
       const novaCfgDelivery: ConfiguracaoDelivery = {
         ...configDelivery,
         permitirVendaSemEstoque: permitirVendaSemEstoqueInput,
+        botoesOcultosPdv: botoesOcultosLimpos,
       };
       setConfigDelivery(novaCfgDelivery);
       safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfgDelivery));
@@ -4819,8 +4845,8 @@ export default function App() {
         await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery);
       }
       registrarLogAuditoria(
-        'Configuração de Estoque Atualizada',
-        `Venda/baixa com estoque zerado ${permitirVendaSemEstoqueInput ? 'ATIVADA' : 'DESATIVADA'} na loja ${lojaAtualObj?.nome || storeId}`
+        'Definições da Loja Atualizadas',
+        `Venda/baixa com estoque zerado ${permitirVendaSemEstoqueInput ? 'ATIVADA' : 'DESATIVADA'} • ${botoesOcultosLimpos.length} botão(ões) oculto(s) no PDV da loja ${lojaAtualObj?.nome || storeId}`
       );
       notificarSincronizacao();
       setModalConfigEstoqueVisivel(false);
@@ -9289,6 +9315,7 @@ export default function App() {
     const configFinal: ConfiguracaoDelivery = {
       ...novaConfig,
       permitirVendaSemEstoque: novaConfig.permitirVendaSemEstoque ?? configDelivery.permitirVendaSemEstoque,
+      botoesOcultosPdv: novaConfig.botoesOcultosPdv ?? configDelivery.botoesOcultosPdv,
     };
     setConfigDelivery(configFinal);
     const storeId = supermercadoAtual || 'loja_matriz_01';
@@ -10463,67 +10490,67 @@ export default function App() {
               />
             </form>
 
-            {temPermissaoOperador('cadastrar_produtos', 'estoque') && (
-              <>
-                <button
-                  className="btn btn-com-codigo-header"
-                  style={{
-                    background: '#15803d',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    fontSize: '0.82rem',
-                    height: '36px',
-                    padding: '0 12px',
-                    whiteSpace: 'nowrap',
-                    gap: '6px',
-                    borderRadius: '8px',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    flexShrink: 0,
-                    border: '1px solid rgba(255, 255, 255, 0.2)',
-                    cursor: 'pointer',
-                  }}
-                  onClick={() => {
-                    abrirCadastro('estoque', 'padrao');
-                  }}
-                  title="Cadastrar Produto com Código de Barras"
-                >
-                  <ScanBarcode size={16} strokeWidth={2.2} />
-                  <span className="texto-btn-header">Com Código</span>
-                </button>
-
-                <button
-                  className="btn btn-sem-codigo-header"
-                  style={{
-                    background: '#ffffff',
-                    color: '#0f172a',
-                    fontWeight: 700,
-                    fontSize: '0.82rem',
-                    height: '36px',
-                    padding: '0 12px',
-                    whiteSpace: 'nowrap',
-                    gap: '6px',
-                    borderRadius: '8px',
-                    boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    flexShrink: 0,
-                    border: '1px solid rgba(15, 23, 42, 0.08)',
-                    cursor: 'pointer',
-                  }}
-                  onClick={() => {
-                    abrirCadastro('estoque', 'interno');
-                  }}
-                  title="Cadastrar Produto sem Código de Barras (Balcão)"
-                >
-                  <Plus size={16} strokeWidth={2.4} color="#0284c7" />
-                  <span className="texto-btn-header">Balcão</span>
-                </button>
-              </>
+            {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarBotaoPdv('com_codigo') && (
+              <button
+                className="btn btn-com-codigo-header"
+                style={{
+                  background: '#15803d',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  whiteSpace: 'nowrap',
+                  gap: '6px',
+                  borderRadius: '8px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  cursor: 'pointer',
+                }}
+                onClick={() => {
+                  abrirCadastro('estoque', 'padrao');
+                }}
+                title="Cadastrar Produto com Código de Barras"
+              >
+                <ScanBarcode size={16} strokeWidth={2.2} />
+                <span className="texto-btn-header">Com Código</span>
+              </button>
             )}
 
-            {temPermissaoOperador('alertas_validade', 'alertas') && (
+            {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarBotaoPdv('balcao') && (
+              <button
+                className="btn btn-sem-codigo-header"
+                style={{
+                  background: '#ffffff',
+                  color: '#0f172a',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  whiteSpace: 'nowrap',
+                  gap: '6px',
+                  borderRadius: '8px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  border: '1px solid rgba(15, 23, 42, 0.08)',
+                  cursor: 'pointer',
+                }}
+                onClick={() => {
+                  abrirCadastro('estoque', 'interno');
+                }}
+                title="Cadastrar Produto sem Código de Barras (Balcão)"
+              >
+                <Plus size={16} strokeWidth={2.4} color="#0284c7" />
+                <span className="texto-btn-header">Balcão</span>
+              </button>
+            )}
+
+            {temPermissaoOperador('alertas_validade', 'alertas') && mostrarBotaoPdv('notificacoes') && (
               <button
                 className="btn btn-notif"
                 onClick={() => abrirNotificacoes(produtosEstoqueBaixoCount > 0 ? 'estoque_baixo' : 'validade')}
@@ -10556,7 +10583,7 @@ export default function App() {
             )}
 
             {/* BOTÃO DO CARRINHO DE COMPRAS COM CONTADOR */}
-            {temPermissaoOperador('vender', 'caixa') && (
+            {temPermissaoOperador('vender', 'caixa') && mostrarBotaoPdv('carrinho') && (
               <button
                 className="btn btn-carrinho-header"
                 onClick={() => setModalCarrinhoVisivel(true)}
@@ -10604,7 +10631,7 @@ export default function App() {
             )}
 
             {/* BOTÕES DA EXTENSÃO DE DELIVERY (EXIBIDOS SE A LOJA TIVER A EXTENSÃO ATIVA) */}
-            {temPermissaoOperador('gerenciar_delivery', 'delivery') && (
+            {temPermissaoOperador('gerenciar_delivery', 'delivery') && mostrarBotaoPdv('delivery') && (
               <>
                 <button
                   className="btn btn-delivery-header"
@@ -10652,7 +10679,7 @@ export default function App() {
               </>
             )}
 
-            {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && (
+            {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && mostrarBotaoPdv('painel_lateral') && (
               <button
                 className="btn btn-coluna-delivery"
                 onClick={() => {
@@ -10689,7 +10716,7 @@ export default function App() {
               </button>
             )}
 
-            {(perfilAtivo === 'dona_app' || temPermissaoLoja('ocr_ia') || temPermissaoLoja('caixa') || temPermissaoLoja('estoque')) && (
+            {(perfilAtivo === 'dona_app' || temPermissaoLoja('ocr_ia') || temPermissaoLoja('caixa') || temPermissaoLoja('estoque')) && mostrarBotaoPdv('camera') && (
               <button
                 className="btn btn-cam"
                 onClick={abrirLeitorGeral}
@@ -10762,27 +10789,29 @@ export default function App() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={handleLogout}
-              style={{
-                background: '#f1f5f9',
-                color: '#334155',
-                border: '1px solid #cbd5e1',
-                borderRadius: '6px',
-                padding: '4px 8px',
-                fontSize: '0.75rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '3px',
-              }}
-              title="Sair da sessão ou alternar usuário com login seguro"
-            >
-              <span>🚪</span>
-              <span>Trocar / Sair</span>
-            </button>
+            {mostrarBotaoPdv('trocar_sair') && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                style={{
+                  background: '#f1f5f9',
+                  color: '#334155',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '4px 8px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                }}
+                title="Sair da sessão ou alternar usuário com login seguro"
+              >
+                <span>🚪</span>
+                <span>Trocar / Sair</span>
+              </button>
+            )}
           </div>
 
           {!isModoCliente && !telaLoginVisivel && colunaDeliveryFixaVisivel && (temPermissaoOperador('vender', 'caixa') || temPermissaoOperador('gerenciar_delivery', 'delivery')) && (() => {
@@ -11070,6 +11099,7 @@ export default function App() {
         <div className="sidebar-menu">
           {/* 1. CAIXA & VENDAS */}
           {(temPermissaoOperador('gestao_caixa', 'gestao_caixa') ||
+            temPermissaoOperador('vender', 'caixa') ||
             temPermissaoOperador('gerenciar_devedores', 'devedores') ||
             temPermissaoOperador('ver_relatorios', 'relatorios')) && (
             <div
@@ -11233,6 +11263,72 @@ export default function App() {
                   {temPermissaoOperador('vender', 'caixa') && (
                     <div
                       className="sidebar-item"
+                      onClick={() => {
+                        fecharMenu();
+                        setModalCarrinhoVisivel(true);
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <ShoppingCart size={15} style={{ color: '#0f766e', flexShrink: 0 }} />
+                        <span>Carrinho de Compras</span>
+                      </span>
+                      {carrinho.length > 0 && (
+                        <span
+                          style={{
+                            fontSize: '0.65rem',
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: '9999px',
+                            whiteSpace: 'nowrap',
+                            background: '#ccfbf1',
+                            color: '#0f766e',
+                          }}
+                        >
+                          {carrinho.reduce((a, b) => a + b.quantidade, 0)} itens
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && (
+                    <div
+                      className="sidebar-item"
+                      onClick={() => {
+                        setColunaDeliveryFixaVisivel((prev) => {
+                          const next = !prev;
+                          localStorage.setItem('coluna_delivery_fixa_visivel', String(next));
+                          return next;
+                        });
+                        fecharMenu();
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {colunaDeliveryFixaVisivel ? (
+                          <PanelRightOpen size={15} style={{ color: '#4338ca', flexShrink: 0 }} />
+                        ) : (
+                          <PanelRightClose size={15} style={{ color: '#64748b', flexShrink: 0 }} />
+                        )}
+                        <span>Painel Lateral do PDV</span>
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.65rem',
+                          fontWeight: 700,
+                          padding: '2px 6px',
+                          borderRadius: '6px',
+                          whiteSpace: 'nowrap',
+                          background: colunaDeliveryFixaVisivel ? '#e0e7ff' : '#f1f5f9',
+                          color: colunaDeliveryFixaVisivel ? '#3730a3' : '#475569',
+                        }}
+                      >
+                        {colunaDeliveryFixaVisivel ? 'Aberto' : 'Oculto'}
+                      </span>
+                    </div>
+                  )}
+
+                  {temPermissaoOperador('vender', 'caixa') && (
+                    <div
+                      className="sidebar-item"
                       style={{ background: '#eff6ff', color: '#1e3a8a', border: '1px solid #bfdbfe' }}
                       onClick={() => abrirTelaPeloMenu('comandas', () => setModalComandasVisivel(true))}
                     >
@@ -11304,6 +11400,10 @@ export default function App() {
             temPermissaoOperador('ver_relatorios', 'relatorios') ||
             temPermissaoOperador('imprimir_etiquetas', 'etiquetas') ||
             temPermissaoOperador('catalogo_global', 'catalogo_global') ||
+            temPermissaoOperador('alertas_validade', 'alertas') ||
+            temPermissaoLoja('ocr_ia') ||
+            temPermissaoLoja('caixa') ||
+            temPermissaoLoja('estoque') ||
             perfilAtivo === 'dona_app') && (
             <div
               style={{
@@ -11384,6 +11484,66 @@ export default function App() {
                       <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <PlusCircle size={15} style={{ color: '#059669', flexShrink: 0 }} />
                         <span>Adicionar Item ao Estoque</span>
+                      </span>
+                    </div>
+                  )}
+
+                  {temPermissaoOperador('cadastrar_produtos', 'estoque') && (
+                    <div
+                      className="sidebar-item"
+                      onClick={() => abrirTelaPeloMenu('cadastro', () => abrirCadastro('estoque', 'interno'))}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Plus size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
+                        <span>Cadastrar Produto Balcão</span>
+                      </span>
+                    </div>
+                  )}
+
+                  {temPermissaoOperador('alertas_validade', 'alertas') && (
+                    <div
+                      className="sidebar-item"
+                      onClick={() => {
+                        fecharMenu();
+                        abrirNotificacoes(produtosEstoqueBaixoCount > 0 ? 'estoque_baixo' : 'validade');
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Bell size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+                        <span>Notificações & Alertas</span>
+                      </span>
+                      {totalNotificacoes > 0 && (
+                        <span
+                          style={{
+                            fontSize: '0.65rem',
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: '9999px',
+                            whiteSpace: 'nowrap',
+                            background: produtosEstoqueBaixoCount > 0 ? '#fee2e2' : '#fef3c7',
+                            color: produtosEstoqueBaixoCount > 0 ? '#dc2626' : '#b45309',
+                          }}
+                        >
+                          {totalNotificacoes}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {(perfilAtivo === 'dona_app' ||
+                    temPermissaoLoja('ocr_ia') ||
+                    temPermissaoLoja('caixa') ||
+                    temPermissaoLoja('estoque')) && (
+                    <div
+                      className="sidebar-item"
+                      onClick={() => {
+                        fecharMenu();
+                        abrirLeitorGeral();
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <Camera size={15} style={{ color: '#15803d', flexShrink: 0 }} />
+                        <span>Escanear Código (Câmera)</span>
                       </span>
                     </div>
                   )}
@@ -11877,22 +12037,40 @@ export default function App() {
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
                   >
                     <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <Package size={15} style={{ color: '#ea580c', flexShrink: 0 }} />
-                      <span className="truncate">Venda com Estoque Zerado</span>
+                      <Settings size={15} style={{ color: '#ea580c', flexShrink: 0 }} />
+                      <span>Definições</span>
                     </span>
-                    <span
-                      style={{
-                        fontSize: '10px',
-                        fontWeight: 800,
-                        padding: '2px 7px',
-                        borderRadius: '999px',
-                        background: permitirVendaSemEstoque ? '#dcfce7' : '#e2e8f0',
-                        color: permitirVendaSemEstoque ? '#15803d' : '#475569',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {permitirVendaSemEstoque ? 'Ativo' : 'Desativado'}
-                    </span>
+                    {botoesOcultosPdv.length > 0 ? (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: '#e2e8f0',
+                          color: '#334155',
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {botoesOcultosPdv.length} {botoesOcultosPdv.length === 1 ? 'oculto' : 'ocultos'}
+                      </span>
+                    ) : permitirVendaSemEstoque ? (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: '#dcfce7',
+                          color: '#15803d',
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        Ativo
+                      </span>
+                    ) : null}
                   </div>
                 )}
 
@@ -12246,6 +12424,7 @@ export default function App() {
                 }}
               >
                 {/* Quick Filter Pill Buttons */}
+                {mostrarBotaoPdv('filtros_tipo') && (
                 <div
                   className="barra-filtros-produtos-fixa"
                   style={{
@@ -12380,6 +12559,7 @@ export default function App() {
                 </button>
               )}
             </div>
+            )}
 
             <div className="grid-produtos" id="grid-produtos">
               {itensPdvPaginados.length === 0 ? (
@@ -17833,23 +18013,23 @@ export default function App() {
         </div>
       )}
 
-      {/* MODAL DE CONFIGURAÇÃO DE ESTOQUE ZERADO */}
+      {/* MODAL DE DEFINIÇÕES DA LOJA (ESTOQUE ZERADO E BOTÕES DO PDV) */}
       {modalConfigEstoqueVisivel && (
         <div
           className="fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !salvandoConfigEstoque && setModalConfigEstoqueVisivel(false)}
         >
           <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden"
+            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-orange-50/80">
+            <div className="shrink-0 px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-orange-50/80">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center">
-                  <Package size={18} />
+                  <Settings size={18} />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">Venda com Estoque Zerado</h3>
+                  <h3 className="text-sm font-black text-slate-900">Definições</h3>
                   <p className="text-[11px] text-slate-600">
                     Loja: {nomeSupermercadoAtivo}
                   </p>
@@ -17866,58 +18046,162 @@ export default function App() {
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-slate-900">
-                    Permitir venda e baixa com estoque zerado
-                  </div>
-                  <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                    {permitirVendaSemEstoqueInput
-                      ? 'Ativado: o PDV, carrinho, comandas e baixa manual podem vender e dar baixa mesmo quando o saldo chegar a 0 un.'
-                      : 'Desativado: vendas e baixas no PDV exigem saldo disponível em estoque.'}
-                  </div>
+            <div className="overflow-y-auto p-5 space-y-5">
+              {/* SEÇÃO 1: ESTOQUE & VENDAS */}
+              <div className="space-y-3">
+                <div className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                  Estoque & Vendas
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={permitirVendaSemEstoqueInput}
-                  disabled={salvandoConfigEstoque}
-                  onClick={() => setPermitirVendaSemEstoqueInput((prev) => !prev)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
-                    permitirVendaSemEstoqueInput ? 'bg-emerald-600' : 'bg-slate-300'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
-                      permitirVendaSemEstoqueInput ? 'translate-x-5' : 'translate-x-0'
+                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-slate-900">
+                      Permitir venda e baixa com estoque zerado
+                    </div>
+                    <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                      {permitirVendaSemEstoqueInput
+                        ? 'Ativado: o PDV, carrinho, comandas e baixa manual podem vender e dar baixa mesmo quando o saldo chegar a 0 un.'
+                        : 'Desativado: vendas e baixas no PDV exigem saldo disponível em estoque.'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={permitirVendaSemEstoqueInput}
+                    disabled={salvandoConfigEstoque}
+                    onClick={() => setPermitirVendaSemEstoqueInput((prev) => !prev)}
+                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                      permitirVendaSemEstoqueInput ? 'bg-emerald-600' : 'bg-slate-300'
                     }`}
-                  />
-                </button>
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                        permitirVendaSemEstoqueInput ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 leading-relaxed">
+                  <b>Regra do Cardápio do Cliente (Delivery):</b> mesmo com esta opção ativada para o balcão/PDV, produtos com estoque zerado (<b>0 un</b>) continuam <b>sumindo automaticamente</b> do cardápio dos clientes no Delivery (exceto itens de balcão com estoque ilimitado).
+                </div>
               </div>
 
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 leading-relaxed">
-                <b>Regra do Cardápio do Cliente (Delivery):</b> mesmo com esta opção ativada para o balcão/PDV, produtos com estoque zerado (<b>0 un</b>) continuam <b>sumindo automaticamente</b> do cardápio dos clientes no Delivery (exceto itens de balcão com estoque ilimitado).
-              </div>
+              {/* SEÇÃO 2: BOTÕES NA TELA DO PDV */}
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-black uppercase tracking-wider text-slate-500">
+                      Botões visíveis na tela do PDV
+                    </div>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Botões ocultos continuam disponíveis normalmente no menu lateral (☰).
+                    </p>
+                  </div>
+                  {botoesOcultosPdvInput.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={salvandoConfigEstoque}
+                      onClick={() => setBotoesOcultosPdvInput([])}
+                      className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+                    >
+                      Mostrar todos
+                    </button>
+                  )}
+                </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  disabled={salvandoConfigEstoque}
-                  onClick={() => setModalConfigEstoqueVisivel(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  type="button"
-                  disabled={salvandoConfigEstoque}
-                  onClick={salvarConfigEstoqueLoja}
-                  className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
-                >
-                  {salvandoConfigEstoque ? 'Salvando...' : 'Salvar Configuração'}
-                </button>
+                <div className="space-y-2">
+                  {/* Linha fixa obrigatória: Menu 3 traços */}
+                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-sky-200 bg-sky-50/70">
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                        <Lock size={13} className="text-sky-700 shrink-0" />
+                        <span>Menu lateral (3 traços ☰)</span>
+                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">
+                          Fixo
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                        Obrigatório — não pode ser ocultado para manter acesso às funções na lateral.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={true}
+                      disabled={true}
+                      title="O menu de 3 traços é fixo e não pode ser removido"
+                      className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed items-center rounded-full border-2 border-transparent bg-emerald-600/70 opacity-80"
+                    >
+                      <span className="pointer-events-none inline-block h-5 w-5 translate-x-5 transform rounded-full bg-white shadow" />
+                    </button>
+                  </div>
+
+                  {BOTOES_CONFIGURAVEIS_PDV.map((item) => {
+                    const visivel = !botoesOcultosPdvInput.includes(item.id);
+                    return (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50/70 transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
+                            <span>{item.nome}</span>
+                            {!visivel && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                                Oculto na tela
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
+                            {item.descricao}
+                          </div>
+                          <div className="text-[10px] font-semibold text-sky-700 mt-0.5">
+                            Lateral: {item.ondeNoMenuLateral}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={visivel}
+                          aria-label={`Exibir ${item.nome} na tela do PDV`}
+                          disabled={salvandoConfigEstoque}
+                          onClick={() =>
+                            setBotoesOcultosPdvInput((prev) => alternarBotaoOcultoPdv(prev, item.id))
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                            visivel ? 'bg-emerald-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                              visivel ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
+            </div>
+
+            <div className="shrink-0 px-5 py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={salvandoConfigEstoque}
+                onClick={() => setModalConfigEstoqueVisivel(false)}
+                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={salvandoConfigEstoque}
+                onClick={salvarConfigEstoqueLoja}
+                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
+              >
+                {salvandoConfigEstoque ? 'Salvando...' : 'Salvar Definições'}
+              </button>
             </div>
           </div>
         </div>

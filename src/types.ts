@@ -228,8 +228,20 @@ export interface Supermercado {
   token_caixa?: string;        // Token secreto exclusivo da Operação do Caixa e Fechamento
   chavePix?: string;           // Chave PIX da loja para QR Code no PDV e Cupom
   permitirVendaSemEstoque?: boolean; // Permite vender e dar baixa no PDV mesmo com estoque zerado (0 un)
+  botoesOcultosPdv?: BotaoTopoPdvId[]; // Botões da tela principal do PDV ocultos pelo Admin (mantém menu 3 traços fixo)
   configFiscal?: ConfigFiscalLoja;
 }
+
+export type BotaoTopoPdvId =
+  | 'com_codigo'
+  | 'balcao'
+  | 'notificacoes'
+  | 'carrinho'
+  | 'delivery'
+  | 'painel_lateral'
+  | 'camera'
+  | 'filtros_tipo'
+  | 'trocar_sair';
 
 export interface SessaoUsuario {
   tipo: 'dona_app' | 'admin_loja' | 'caixa';
@@ -608,6 +620,7 @@ export interface ConfiguracaoDelivery {
   entregadores?: EntregadorDelivery[];
   codigosOcultosCardapio?: string[];
   permitirVendaSemEstoque?: boolean; // Espelho operacional por loja para sincronização em tempo real com operadores de caixa
+  botoesOcultosPdv?: BotaoTopoPdvId[]; // Espelho operacional dos botões ocultos no PDV
 }
 
 export interface ItemPedidoDelivery {
