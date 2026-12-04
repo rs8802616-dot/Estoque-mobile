@@ -235,3 +235,11 @@ export function sanitizarQuantidadePessoasInput(valorBruto: string): string {
   if (!digitos) return '';
   return digitos.replace(/^0+/, '');
 }
+
+/**
+ * Define se a forma de pagamento selecionada permite exibir a divisão de conta por pessoas.
+ * Na venda em Fiado (caderneta de cliente), o botão de divisão não é exibido.
+ */
+export function permiteDivisaoContaPorFormaPagamento(formaPagamento?: string | null): boolean {
+  return String(formaPagamento || '').trim().toLowerCase() !== 'fiado';
+}

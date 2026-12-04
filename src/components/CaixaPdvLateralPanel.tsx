@@ -10,6 +10,7 @@ import {
   validarDescontoVenda,
   calcularDivisaoConta,
   sanitizarQuantidadePessoasInput,
+  permiteDivisaoContaPorFormaPagamento,
 } from '../lib/descontoVendaUtils';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
@@ -90,10 +91,18 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   const [cpfNaNota, setCpfNaNota] = useState<string>('');
   const [divisaoAberta, setDivisaoAberta] = useState<boolean>(false);
   const [pessoasDivisaoInput, setPessoasDivisaoInput] = useState<string>('2');
+  const permiteDividirConta = permiteDivisaoContaPorFormaPagamento(formaPagamento);
 
   React.useEffect(() => {
     setEmitirNfce(nfceAutoPadrao);
   }, [nfceAutoPadrao]);
+
+  React.useEffect(() => {
+    if (!permiteDividirConta) {
+      setDivisaoAberta(false);
+      setPessoasDivisaoInput('2');
+    }
+  }, [permiteDividirConta]);
 
   React.useEffect(() => {
     if (carrinho.length === 0) {
@@ -569,7 +578,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
             >
               Forma de Pagamento
             </span>
-            {carrinho.length > 0 && totalVenda > 0 && (
+            {carrinho.length > 0 && totalVenda > 0 && permiteDividirConta && (
               <button
                 type="button"
                 onClick={() => {
@@ -1055,7 +1064,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
             </span>
           </div>
 
-          {divisaoAberta && carrinho.length > 0 && totalVenda > 0 && (
+          {divisaoAberta && permiteDividirConta && carrinho.length > 0 && totalVenda > 0 && (
             <div
               style={{
                 background: '#eff6ff',

@@ -16,6 +16,7 @@ import { obterDataLocalISO } from '../lib/dateUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { filtrarProdutosVisiveisCardapioCliente } from '../lib/estoqueZeroUtils';
 import { ehUrlImagemExternaTerceiro } from '../lib/imageCompressor';
+import { agruparCategoriasUnicas, categoriaCorresponde } from '../utils/buscaUtils';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -578,16 +579,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     );
   }, [estoque, pedidosExistentes, loja?.id, obterFotoProduto, obterNomeProduto, configDelivery?.codigosOcultosCardapio]);
 
-  // Categorias únicas baseadas no estoque real
-  const categoriasDisponiveis = useMemo(() => {
-    const setCat = new Set<string>();
-    estoqueAgrupado.forEach((p) => {
-      if (p.categoria && p.categoria.trim()) {
-        setCat.add(p.categoria.trim());
-      }
-    });
-    return Array.from(setCat).sort();
-  }, [estoqueAgrupado]);
+  // Categorias únicas baseadas no estoque real (unificando maiúsculas/minúsculas e acentos)
+  const categoriasDisponiveis = useMemo(
+    () => agruparCategoriasUnicas(estoqueAgrupado.map((p) => p.categoria)),
+    [estoqueAgrupado]
+  );
 
   // Filtragem de produtos
   const produtosDisponiveis = useMemo(() => {
@@ -605,8 +601,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         }
       }
 
-      if (categoriaSelecionada === 'todos') return true;
-      return p.categoria === categoriaSelecionada;
+      return categoriaCorresponde(p.categoria, categoriaSelecionada);
     });
   }, [estoqueAgrupado, busca, categoriaSelecionada]);
 
@@ -1361,18 +1356,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
                   {categoriasDisponiveis.map((cat) => (
                     <button
-                      key={cat}
+                      key={cat.chave}
                       type="button"
                       onClick={() =>
-                        setCategoriaSelecionada((prev) => (prev === cat ? 'todos' : cat))
+                        setCategoriaSelecionada((prev) => (prev === cat.chave ? 'todos' : cat.chave))
                       }
                       className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
-                        categoriaSelecionada === cat
+                        categoriaSelecionada === cat.chave
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
                       }`}
                     >
-                      {cat}
+                      {cat.label}
                     </button>
                   ))}
                 </div>

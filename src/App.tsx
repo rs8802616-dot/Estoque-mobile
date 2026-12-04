@@ -131,7 +131,7 @@ import {
   sanitizeUserForSession,
   revogarLockoutLoja,
 } from './utils/security';
-import { correspondeBusca, pontuarRelevanciaBusca } from './utils/buscaUtils';
+import { correspondeBusca, pontuarRelevanciaBusca, agruparCategoriasUnicas } from './utils/buscaUtils';
 import { resolverRotaPersistidaPwa } from './utils/pwaRotaPersistida';
 import { mesmoNumeroPedido } from './utils/formatters';
 import {
@@ -16889,14 +16889,12 @@ export default function App() {
                           )}
                         </div>
                         <datalist id="lista-categorias-sugestoes">
-                          {Array.from(
-                            new Set([
-                              ...LISTA_CATEGORIAS,
-                              ...catalogoGlobal.map((c) => c.categoria).filter(Boolean),
-                              ...estoque.map((e) => e.categoria).filter(Boolean),
-                            ])
-                          ).map((cat) => (
-                            <option key={cat as string} value={cat as string} />
+                          {agruparCategoriasUnicas([
+                            ...LISTA_CATEGORIAS,
+                            ...catalogoGlobal.map((c) => c.categoria),
+                            ...estoque.map((e) => e.categoria),
+                          ]).map((cat) => (
+                            <option key={cat.chave} value={cat.label} />
                           ))}
                         </datalist>
                       </div>

@@ -7,6 +7,7 @@ import {
   validarDescontoVenda,
   calcularDivisaoConta,
   sanitizarQuantidadePessoasInput,
+  permiteDivisaoContaPorFormaPagamento,
   LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL,
   MAX_PESSOAS_DIVISAO,
 } from '../src/lib/descontoVendaUtils';
@@ -221,4 +222,13 @@ test('sanitizarQuantidadePessoasInput mantém até 2 dígitos sem zero à esquer
   assert.equal(sanitizarQuantidadePessoasInput('03'), '3');
   assert.equal(sanitizarQuantidadePessoasInput('2a4b9'), '24');
   assert.equal(sanitizarQuantidadePessoasInput('12'), '12');
+});
+
+test('permiteDivisaoContaPorFormaPagamento oculta divisão no Fiado e mantém nas demais formas', () => {
+  assert.equal(permiteDivisaoContaPorFormaPagamento('fiado'), false);
+  assert.equal(permiteDivisaoContaPorFormaPagamento(' FIADO '), false);
+  assert.equal(permiteDivisaoContaPorFormaPagamento('pix'), true);
+  assert.equal(permiteDivisaoContaPorFormaPagamento('dinheiro'), true);
+  assert.equal(permiteDivisaoContaPorFormaPagamento('cartao_credito'), true);
+  assert.equal(permiteDivisaoContaPorFormaPagamento('cartao_debito'), true);
 });

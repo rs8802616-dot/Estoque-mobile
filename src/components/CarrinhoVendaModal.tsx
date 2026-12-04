@@ -11,6 +11,7 @@ import {
   validarDescontoVenda,
   calcularDivisaoConta,
   sanitizarQuantidadePessoasInput,
+  permiteDivisaoContaPorFormaPagamento,
 } from '../lib/descontoVendaUtils';
 import { PixQrCodeBox } from './PixQrCodeBox';
 import { ItemCarrinho, ClienteDevedor, ItemEstoque } from '../types';
@@ -113,6 +114,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   const descontoInputRef = useRef<HTMLInputElement | null>(null);
   const [divisaoAberta, setDivisaoAberta] = useState<boolean>(false);
   const [pessoasDivisaoInput, setPessoasDivisaoInput] = useState<string>('2');
+  const permiteDividirConta = permiteDivisaoContaPorFormaPagamento(formaPagamento);
   const [buscaRapida, setBuscaRapida] = useState<string>('');
   const [processando, setProcessando] = useState<boolean>(false);
   const [erroMsg, setErroMsg] = useState<string>('');
@@ -155,6 +157,13 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
       setPessoasDivisaoInput('2');
     }
   }, [carrinho.length]);
+
+  useEffect(() => {
+    if (!permiteDividirConta) {
+      setDivisaoAberta(false);
+      setPessoasDivisaoInput('2');
+    }
+  }, [permiteDividirConta]);
 
   // Handle Camera Lifecycle
   useEffect(() => {
@@ -1408,7 +1417,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                     💳 Forma de Pagamento da Venda
                   </label>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {totalGeral > 0 && (
+                    {totalGeral > 0 && permiteDividirConta && (
                       <button
                         type="button"
                         onClick={() => {
@@ -1713,7 +1722,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 
         {/* RODAPÉ COM TOTAL E BOTÃO DE FINALIZAR RESPONSIVO */}
         <div className="carrinho-footer">
-          {divisaoAberta && carrinho.length > 0 && totalGeral > 0 && (
+          {divisaoAberta && permiteDividirConta && carrinho.length > 0 && totalGeral > 0 && (
             <div
               style={{
                 width: '100%',
