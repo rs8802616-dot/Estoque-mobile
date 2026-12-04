@@ -4,6 +4,7 @@ import {
   validarUrlImagemProdutoSegura,
   montarCandidatasImagemProduto,
   baixarImagemProdutoParaDataUrl,
+  detectarMimeImagemPorBytes,
 } from '../api/_baixarImagemProduto.js';
 import {
   ehUrlFirebaseStorageProprio,
@@ -57,8 +58,26 @@ test('montarCandidatasImagemProduto monta ordem correta com fallback Cosmos e Bo
   ]);
 });
 
+test('detectarMimeImagemPorBytes reconhece JPEG, PNG, GIF, WebP e AVIF e rejeita não-imagens', () => {
+  assert.equal(detectarMimeImagemPorBytes(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10])), 'image/jpeg');
+  assert.equal(
+    detectarMimeImagemPorBytes(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+    'image/png'
+  );
+  assert.equal(detectarMimeImagemPorBytes(Buffer.from('GIF89a......', 'ascii')), 'image/gif');
+  assert.equal(detectarMimeImagemPorBytes(Buffer.from('RIFF1234WEBP', 'ascii')), 'image/webp');
+  assert.equal(
+    detectarMimeImagemPorBytes(Buffer.from([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66])),
+    'image/avif'
+  );
+  assert.equal(detectarMimeImagemPorBytes(Buffer.from('<html>erro</html>', 'utf8')), null);
+});
+
 test('baixarImagemProdutoParaDataUrl faz fallback quando SI5 retorna 429 e devolve Data URL base64 válida', async () => {
-  const fakeJpeg = Buffer.alloc(320, 0xab);
+  const fakeJpeg = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+    Buffer.alloc(310, 0xab),
+  ]);
   const chamadas: string[] = [];
 
   const res = await baixarImagemProdutoParaDataUrl(
@@ -87,8 +106,40 @@ test('baixarImagemProdutoParaDataUrl faz fallback quando SI5 retorna 429 e devol
   assert.equal(res.dataUrl, `data:image/jpeg;base64,${fakeJpeg.toString('base64')}`);
 });
 
-test('baixarImagemProdutoParaDataUrl rejeita MIME inválido, SVG, payload pequeno/grande e redirect SSRF', async () => {
-  const bytesValidos = Buffer.alloc(400, 0x11);
+test('baixarImagemProdutoParaDataUrl aceita resposta do Cosmos sem header Content-Type quando magic bytes são JPEG válidos', async () => {
+  const cosmosJpeg = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]),
+    Buffer.alloc(340, 0xcd),
+  ]);
+
+  const res = await baixarImagemProdutoParaDataUrl(
+    {
+      url: 'https://cdn3.si5.com.br/img/962864351987587132289684684213/78/96/7896005401200.webp',
+      ean: '7896005401200',
+    },
+    {
+      fetchImpl: (async (target: string) => {
+        if (target.includes('si5.com.br')) {
+          return new Response(null, { status: 429 });
+        }
+        return new Response(cosmosJpeg, {
+          status: 200,
+        });
+      }) as typeof fetch,
+    }
+  );
+
+  assert.equal(res.ok, true);
+  assert.equal(res.mimeType, 'image/jpeg');
+  assert.equal(res.origemUrl, 'https://cdn-cosmos.bluesoft.com.br/products/7896005401200');
+  assert.equal(res.dataUrl, `data:image/jpeg;base64,${cosmosJpeg.toString('base64')}`);
+});
+
+test('baixarImagemProdutoParaDataUrl rejeita MIME inválido, HTML disfarçado, SVG, payload pequeno/grande e redirect SSRF', async () => {
+  const bytesValidos = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(392, 0x11),
+  ]);
 
   const resHtml = await baixarImagemProdutoParaDataUrl(
     { url: 'https://cdn3.si5.com.br/a.webp' },
@@ -101,6 +152,18 @@ test('baixarImagemProdutoParaDataUrl rejeita MIME inválido, SVG, payload pequen
     }
   );
   assert.equal(resHtml.ok, false);
+
+  const resSpoofedHtml = await baixarImagemProdutoParaDataUrl(
+    { url: 'https://cdn3.si5.com.br/spoof.jpg' },
+    {
+      fetchImpl: (async () =>
+        new Response('<html>not a jpeg</html>'.padEnd(300, ' '), {
+          status: 200,
+          headers: { 'content-type': 'image/jpeg' },
+        })) as typeof fetch,
+    }
+  );
+  assert.equal(resSpoofedHtml.ok, false);
 
   const resSvg = await baixarImagemProdutoParaDataUrl(
     { url: 'https://cdn3.si5.com.br/a.svg' },
@@ -118,10 +181,16 @@ test('baixarImagemProdutoParaDataUrl rejeita MIME inválido, SVG, payload pequen
     { url: 'https://cdn3.si5.com.br/tiny.png' },
     {
       fetchImpl: (async () =>
-        new Response(Buffer.alloc(50, 0x01), {
-          status: 200,
-          headers: { 'content-type': 'image/png' },
-        })) as typeof fetch,
+        new Response(
+          Buffer.concat([
+            Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            Buffer.alloc(42, 0x01),
+          ]),
+          {
+            status: 200,
+            headers: { 'content-type': 'image/png' },
+          }
+        )) as typeof fetch,
     }
   );
   assert.equal(resPequeno.ok, false);

@@ -22,6 +22,72 @@ export const ALLOWED_IMAGE_MIMES = [
   'image/avif',
 ];
 
+const FORBIDDEN_CONTENT_TYPES = [
+  'text/html',
+  'text/plain',
+  'text/xml',
+  'application/xml',
+  'application/json',
+  'image/svg+xml',
+];
+
+export function detectarMimeImagemPorBytes(buf) {
+  if (!buf || typeof buf.length !== 'number') return null;
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (
+    buf.length >= 6 &&
+    buf[0] === 0x47 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x38 &&
+    (buf[4] === 0x37 || buf[4] === 0x39) &&
+    buf[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  if (
+    buf.length >= 12 &&
+    buf[0] === 0x52 &&
+    buf[1] === 0x49 &&
+    buf[2] === 0x46 &&
+    buf[3] === 0x46 &&
+    buf[8] === 0x57 &&
+    buf[9] === 0x45 &&
+    buf[10] === 0x42 &&
+    buf[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  if (
+    buf.length >= 12 &&
+    buf[4] === 0x66 &&
+    buf[5] === 0x74 &&
+    buf[6] === 0x79 &&
+    buf[7] === 0x70
+  ) {
+    const marca = Buffer.from(buf.subarray(8, Math.min(buf.length, 32))).toString('ascii');
+    if (marca.startsWith('avif') || marca.startsWith('avis') || marca.includes('avif')) {
+      return 'image/avif';
+    }
+  }
+  return null;
+}
+
 const COSMOS_CDN_BASE = 'https://cdn-cosmos.bluesoft.com.br/products';
 const BOMJAWAKIT_R2_BASE = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
 
@@ -153,11 +219,19 @@ export async function baixarImagemProdutoParaDataUrl(
 
         const contentTypeRaw = String(res.headers?.get?.('content-type') || '');
         const mimeBruto = contentTypeRaw.split(';')[0].trim().toLowerCase();
-        if (!ALLOWED_IMAGE_MIMES.includes(mimeBruto)) {
+        if (mimeBruto && FORBIDDEN_CONTENT_TYPES.includes(mimeBruto)) {
           falhouCandidata = true;
           break;
         }
-        const mimeNormalizado = mimeBruto === 'image/jpg' ? 'image/jpeg' : mimeBruto;
+        const mimeCabecalhoPermitido =
+          !mimeBruto ||
+          mimeBruto === 'application/octet-stream' ||
+          mimeBruto === 'binary/octet-stream' ||
+          ALLOWED_IMAGE_MIMES.includes(mimeBruto);
+        if (!mimeCabecalhoPermitido) {
+          falhouCandidata = true;
+          break;
+        }
 
         const contentLengthHdr = Number(res.headers?.get?.('content-length') || 0);
         if (Number.isFinite(contentLengthHdr) && contentLengthHdr > maxBytes) {
@@ -172,10 +246,16 @@ export async function baixarImagemProdutoParaDataUrl(
           break;
         }
 
+        const mimeDetectado = detectarMimeImagemPorBytes(buf);
+        if (!mimeDetectado || !ALLOWED_IMAGE_MIMES.includes(mimeDetectado)) {
+          falhouCandidata = true;
+          break;
+        }
+
         return {
           ok: true,
-          dataUrl: `data:${mimeNormalizado};base64,${buf.toString('base64')}`,
-          mimeType: mimeNormalizado,
+          dataUrl: `data:${mimeDetectado};base64,${buf.toString('base64')}`,
+          mimeType: mimeDetectado,
           bytes: buf.length,
           origemUrl: urlAtual,
         };

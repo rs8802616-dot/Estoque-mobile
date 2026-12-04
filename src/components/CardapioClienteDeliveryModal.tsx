@@ -15,6 +15,7 @@ import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { filtrarProdutosVisiveisCardapioCliente } from '../lib/estoqueZeroUtils';
+import { ehUrlImagemExternaTerceiro } from '../lib/imageCompressor';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -149,7 +150,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [confirmandoExclusaoDados, setConfirmandoExclusaoDados] = useState(false);
   const [excluindoDadosCliente, setExcluindoDadosCliente] = useState(false);
   const [avisoPrivacidadeResultado, setAvisoPrivacidadeResultado] = useState<string | null>(null);
-  const [fotosFalhasCardapio, setFotosFalhasCardapio] = useState<Record<string, boolean>>({});
+  const [tentativaFotoCardapio, setTentativaFotoCardapio] = useState<Record<string, number>>({});
 
   const atualizarPedidosPropriosLocal = (lista: PedidoDelivery[]) => {
     const mapaComprovantes = new Map<string, string>();
@@ -1420,6 +1421,24 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     const isInternoCard = prod.tipoCadastro === 'interno';
                     const isIlimitadoCard = ehProdutoEstoqueIlimitado(prod);
                     const esgotado = !isIlimitadoCard && (prod.quantidade || 0) <= 0;
+                    const eanLimpoCard = !isInternoCard ? String(prod.codigo || '').replace(/\D/g, '') : '';
+                    const urlCosmosFallback =
+                      eanLimpoCard.length >= 8 && eanLimpoCard.length <= 14
+                        ? `https://cdn-cosmos.bluesoft.com.br/products/${eanLimpoCard}`
+                        : '';
+                    const podeTentarCosmosFallback =
+                      Boolean(prod.foto) &&
+                      Boolean(urlCosmosFallback) &&
+                      ehUrlImagemExternaTerceiro(prod.foto) &&
+                      prod.foto !== urlCosmosFallback;
+                    const chaveFotoCard = `${String(prod.codigo || '').trim()}_${String(prod.foto || '').trim()}`;
+                    const tentativaFoto = tentativaFotoCardapio[chaveFotoCard] || 0;
+                    const srcFotoExibicao =
+                      !prod.foto || tentativaFoto >= 2
+                        ? ''
+                        : tentativaFoto === 1 && podeTentarCosmosFallback
+                          ? urlCosmosFallback
+                          : prod.foto;
 
                     return (
                       <div
@@ -1432,16 +1451,19 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             if (!esgotado) adicionarAoCarrinho(prod);
                           }}
                         >
-                          {prod.foto && !fotosFalhasCardapio[prod.foto] ? (
+                          {srcFotoExibicao ? (
                             <img
-                              src={prod.foto}
+                              src={srcFotoExibicao}
                               alt={prod.nome}
                               referrerPolicy="no-referrer"
                               loading="lazy"
                               onError={() => {
-                                setFotosFalhasCardapio((prev) =>
-                                  prod.foto && !prev[prod.foto] ? { ...prev, [prod.foto]: true } : prev
-                                );
+                                setTentativaFotoCardapio((prev) => {
+                                  const atual = prev[chaveFotoCard] || 0;
+                                  const proximo = atual === 0 && podeTentarCosmosFallback ? 1 : 2;
+                                  if (atual === proximo) return prev;
+                                  return { ...prev, [chaveFotoCard]: proximo };
+                                });
                               }}
                             />
                           ) : (

@@ -2566,7 +2566,8 @@ export default function App() {
     if (
       isModoCliente ||
       telaLoginVisivel ||
-      (perfilAtivo !== 'admin_loja' && perfilAtivo !== 'dona_app') ||
+      !firebaseAuthUid ||
+      (perfilAtivo !== 'admin_loja' && perfilAtivo !== 'dona_app' && perfilAtivo !== 'caixa') ||
       !supermercadoAtual ||
       estoque.length === 0 ||
       migrandoFotosExternasRef.current
@@ -2587,6 +2588,8 @@ export default function App() {
     migrandoFotosExternasRef.current = true;
     const lojaAlvoSync = supermercadoAtual;
     const isDonaSync = perfilAtivo === 'dona_app';
+    const estoqueSnapshot = estoque;
+    const catalogoSnapshot = catalogoGlobal;
 
     candidatos.forEach((item) => {
       const chave = `${lojaAlvoSync}_${String(item.codigo || '').trim()}_${String(item.validade || '').trim()}_${String(item.lote || '').trim()}`;
@@ -2611,7 +2614,17 @@ export default function App() {
 
         if (atualizacoesPorChave.size === 0) return;
 
-        const itensParaSalvarFirestore: ItemEstoque[] = [];
+        const itensAtualizadosParaFirestore: ItemEstoque[] = [];
+        for (const itemOrig of estoqueSnapshot) {
+          const chave = `${lojaAlvoSync}_${String(itemOrig.codigo || '').trim()}_${String(itemOrig.validade || '').trim()}_${String(itemOrig.lote || '').trim()}`;
+          const novaFoto = atualizacoesPorChave.get(chave);
+          if (novaFoto && itemOrig.foto !== novaFoto) {
+            itensAtualizadosParaFirestore.push({ ...itemOrig, foto: novaFoto });
+          }
+        }
+
+        if (itensAtualizadosParaFirestore.length === 0) return;
+
         setEstoque((prev) => {
           let alterou = false;
           const proximo = prev.map((it) => {
@@ -2619,9 +2632,7 @@ export default function App() {
             const novaFoto = atualizacoesPorChave.get(chave);
             if (!novaFoto || it.foto === novaFoto) return it;
             alterou = true;
-            const atualizado: ItemEstoque = { ...it, foto: novaFoto };
-            itensParaSalvarFirestore.push(atualizado);
-            return atualizado;
+            return { ...it, foto: novaFoto };
           });
           if (alterou) {
             safeLocalStorageSet(`estoque_${lojaAlvoSync}`, JSON.stringify(proximo));
@@ -2630,46 +2641,66 @@ export default function App() {
           return prev;
         });
 
-        for (const itemAt of itensParaSalvarFirestore) {
-          salvarItemEstoqueFirestore(itemAt, lojaAlvoSync).catch(() => {});
+        for (const itemAt of itensAtualizadosParaFirestore) {
+          await salvarItemEstoqueFirestore(itemAt, lojaAlvoSync).catch(() => {});
         }
 
         if (isDonaSync) {
-          const atualizacoesCat: ProdutoCatalogo[] = [];
-          setCatalogoGlobal((prev) => {
-            let mudouCat = false;
-            const proxCat = prev.map((c) => {
-              const cCod = String(c.codigo || '').trim();
-              const matchEst = itensParaSalvarFirestore.find(
-                (it) => String(it.codigo || '').trim() === cCod
-              );
-              if (!matchEst?.foto) return c;
-              const fotoAtualCat = String(c.imagem || c.foto || '').trim();
-              if (fotoAtualCat && !ehUrlImagemExternaTerceiro(fotoAtualCat)) return c;
-              mudouCat = true;
-              const catAt: ProdutoCatalogo = {
-                ...c,
-                imagem: matchEst.foto,
-                foto: matchEst.foto,
-              };
-              atualizacoesCat.push(catAt);
-              return catAt;
-            });
-            if (mudouCat) {
-              safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(proxCat));
-              return proxCat;
+          const codigosAtualizados = new Map<string, string>();
+          for (const itemAt of itensAtualizadosParaFirestore) {
+            const cod = String(itemAt.codigo || '').trim();
+            if (cod && itemAt.foto) {
+              codigosAtualizados.set(cod, itemAt.foto);
             }
-            return prev;
-          });
-          for (const catAt of atualizacoesCat) {
-            salvarProdutoCatalogoFirestore(catAt, false).catch(() => {});
+          }
+
+          const atualizacoesCat: ProdutoCatalogo[] = [];
+          for (const c of catalogoSnapshot) {
+            const cCod = String(c.codigo || '').trim();
+            const novaFotoCat = codigosAtualizados.get(cCod);
+            if (!novaFotoCat) continue;
+            const fotoAtualCat = String(c.imagem || c.foto || '').trim();
+            if (fotoAtualCat && !ehUrlImagemExternaTerceiro(fotoAtualCat)) continue;
+            atualizacoesCat.push({
+              ...c,
+              imagem: novaFotoCat,
+              foto: novaFotoCat,
+            });
+          }
+
+          if (atualizacoesCat.length > 0) {
+            setCatalogoGlobal((prev) => {
+              let mudouCat = false;
+              const proxCat = prev.map((c) => {
+                const cCod = String(c.codigo || '').trim();
+                const novaFotoCat = codigosAtualizados.get(cCod);
+                if (!novaFotoCat) return c;
+                const fotoAtualCat = String(c.imagem || c.foto || '').trim();
+                if (fotoAtualCat && !ehUrlImagemExternaTerceiro(fotoAtualCat)) return c;
+                mudouCat = true;
+                return {
+                  ...c,
+                  imagem: novaFotoCat,
+                  foto: novaFotoCat,
+                };
+              });
+              if (mudouCat) {
+                safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(proxCat));
+                return proxCat;
+              }
+              return prev;
+            });
+
+            for (const catAt of atualizacoesCat) {
+              await salvarProdutoCatalogoFirestore(catAt, false).catch(() => {});
+            }
           }
         }
       } finally {
         migrandoFotosExternasRef.current = false;
       }
     })();
-  }, [estoque, supermercadoAtual, perfilAtivo, isModoCliente, telaLoginVisivel]);
+  }, [estoque, supermercadoAtual, perfilAtivo, isModoCliente, telaLoginVisivel, firebaseAuthUid]);
 
   // BroadcastChannel for Real-time Cross-Tab / Cross-Device Sync
   useEffect(() => {
