@@ -1154,6 +1154,20 @@ Retorne JSON com: "nomeProduto", "marca", "categoria", "fotoUrl", "descricao".`,
     }
   });
 
+  // Rota local/Express para baixar e converter imagens externas de produtos em Base64 seguro
+  app.all("/api/baixar-imagem-produto", async (req, res) => {
+    try {
+      const mod = await import(pathToFileURL(path.join(process.cwd(), "api", "baixar-imagem-produto.js")).href);
+      return await mod.default(req, res);
+    } catch (err: any) {
+      console.error("Erro ao processar /api/baixar-imagem-produto no servidor Express:", err);
+      return res.status(500).json({
+        ok: false,
+        erro: err?.message || "Erro interno na rota /api/baixar-imagem-produto.",
+      });
+    }
+  });
+
   // Rota local/Express de NFC-e (Focus NFe) delegando para api/nfce.js
   app.all("/api/nfce", async (req, res) => {
     try {

@@ -551,15 +551,53 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
         <div>
           <div
             style={{
-              fontSize: '11px',
-              fontWeight: 700,
-              color: '#475569',
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
               marginBottom: '6px',
             }}
           >
-            Forma de Pagamento
+            <span
+              style={{
+                fontSize: '11px',
+                fontWeight: 700,
+                color: '#475569',
+                textTransform: 'uppercase',
+                letterSpacing: '0.04em',
+              }}
+            >
+              Forma de Pagamento
+            </span>
+            {carrinho.length > 0 && totalVenda > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!divisaoAberta) {
+                    const parsed = parseInt(pessoasDivisaoInput, 10);
+                    if (!parsed || parsed < MIN_PESSOAS_DIVISAO) {
+                      setPessoasDivisaoInput(String(MIN_PESSOAS_DIVISAO));
+                    }
+                  }
+                  setDivisaoAberta((prev) => !prev);
+                }}
+                title={divisaoAberta ? 'Ocultar divisão por pessoas' : 'Dividir valor por quantidade de pessoas'}
+                style={{
+                  padding: '2px 8px',
+                  borderRadius: '999px',
+                  border: `1px solid ${divisaoAberta ? '#93c5fd' : '#cbd5e1'}`,
+                  background: divisaoAberta ? '#eff6ff' : '#f8fafc',
+                  color: divisaoAberta ? '#1d4ed8' : '#475569',
+                  fontSize: '11px',
+                  fontWeight: 700,
+                  lineHeight: 1.4,
+                  whiteSpace: 'nowrap',
+                  cursor: 'pointer',
+                }}
+              >
+                {divisaoAberta ? `👥 ${pessoasDivisaoNum}x` : '👥 Dividir'}
+              </button>
+            )}
           </div>
           <div
             style={{
@@ -1005,46 +1043,14 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
           <div
             style={{
               display: 'flex',
-              alignItems: 'center',
+              alignItems: 'baseline',
               justifyContent: 'space-between',
-              gap: '8px',
             }}
           >
-            <span style={{ fontSize: '13px', fontWeight: 700, color: '#475569', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '13px', fontWeight: 700, color: '#475569' }}>
               Total ({Number.isInteger(totalUnidades) ? totalUnidades : totalUnidades.toFixed(2)} {totalUnidades === 1 ? 'item' : 'itens'})
             </span>
-
-            {carrinho.length > 0 && totalVenda > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (!divisaoAberta) {
-                    const parsed = parseInt(pessoasDivisaoInput, 10);
-                    if (!parsed || parsed < MIN_PESSOAS_DIVISAO) {
-                      setPessoasDivisaoInput(String(MIN_PESSOAS_DIVISAO));
-                    }
-                  }
-                  setDivisaoAberta((prev) => !prev);
-                }}
-                title={divisaoAberta ? 'Ocultar divisão por pessoas' : 'Dividir valor por quantidade de pessoas'}
-                style={{
-                  padding: '2px 8px',
-                  borderRadius: '999px',
-                  border: `1px solid ${divisaoAberta ? '#93c5fd' : '#cbd5e1'}`,
-                  background: divisaoAberta ? '#eff6ff' : '#f8fafc',
-                  color: divisaoAberta ? '#1d4ed8' : '#475569',
-                  fontSize: '11px',
-                  fontWeight: 700,
-                  lineHeight: 1.4,
-                  whiteSpace: 'nowrap',
-                  cursor: 'pointer',
-                }}
-              >
-                {divisaoAberta ? `👥 ${pessoasDivisaoNum}x` : '👥 Dividir'}
-              </button>
-            )}
-
-            <span style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '22px', fontWeight: 900, color: '#0f172a' }}>
               R$ {totalVenda.toFixed(2).replace('.', ',')}
             </span>
           </div>

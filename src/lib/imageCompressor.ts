@@ -1,5 +1,29 @@
 // Utilities for compressing and optimizing images before storage or Firestore transmission
 
+const PREFIXO_FIREBASE_STORAGE_PROPRIO =
+  'https://firebasestorage.googleapis.com/v0/b/adega-delivery-pdv';
+
+/**
+ * Verifica se a URL pertence ao bucket próprio do Firebase Storage deste aplicativo.
+ */
+export function ehUrlFirebaseStorageProprio(url?: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  return url.trim().toLowerCase().startsWith(PREFIXO_FIREBASE_STORAGE_PROPRIO);
+}
+
+/**
+ * Verifica se a string é uma URL HTTP/HTTPS externa de terceiros (ex.: SI5, Cosmos, R2)
+ * que deve ser baixada e salva no banco próprio para evitar bloqueios 429/403 no aparelho do cliente.
+ */
+export function ehUrlImagemExternaTerceiro(url?: string): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const limpa = url.trim();
+  const lower = limpa.toLowerCase();
+  if (!(lower.startsWith('http://') || lower.startsWith('https://'))) return false;
+  if (lower.includes('data:image')) return false;
+  return !ehUrlFirebaseStorageProprio(limpa);
+}
+
 /**
  * Otimiza qualquer URL de imagem do Bing/CDN em tempo real
  * aplicando redimensionamento e compressão sem cortes (preserva 100% da garrafa/lata intacta).

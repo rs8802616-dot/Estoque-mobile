@@ -149,6 +149,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [confirmandoExclusaoDados, setConfirmandoExclusaoDados] = useState(false);
   const [excluindoDadosCliente, setExcluindoDadosCliente] = useState(false);
   const [avisoPrivacidadeResultado, setAvisoPrivacidadeResultado] = useState<string | null>(null);
+  const [fotosFalhasCardapio, setFotosFalhasCardapio] = useState<Record<string, boolean>>({});
 
   const atualizarPedidosPropriosLocal = (lista: PedidoDelivery[]) => {
     const mapaComprovantes = new Map<string, string>();
@@ -1431,14 +1432,16 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             if (!esgotado) adicionarAoCarrinho(prod);
                           }}
                         >
-                          {prod.foto ? (
+                          {prod.foto && !fotosFalhasCardapio[prod.foto] ? (
                             <img
                               src={prod.foto}
                               alt={prod.nome}
                               referrerPolicy="no-referrer"
                               loading="lazy"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).style.display = 'none';
+                              onError={() => {
+                                setFotosFalhasCardapio((prev) =>
+                                  prod.foto && !prev[prod.foto] ? { ...prev, [prod.foto]: true } : prev
+                                );
                               }}
                             />
                           ) : (

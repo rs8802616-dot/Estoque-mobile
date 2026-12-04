@@ -247,7 +247,13 @@ import {
   salvarImagemIndexedDB,
   subscreverCacheImagens,
 } from './lib/imageIndexedDB';
-import { comprimirImagemParaArmazenamento, calcularTamanhoImagemKB, otimizarUrlImagem } from './lib/imageCompressor';
+import {
+  comprimirImagemParaArmazenamento,
+  calcularTamanhoImagemKB,
+  otimizarUrlImagem,
+  ehUrlImagemExternaTerceiro,
+} from './lib/imageCompressor';
+import { materializarFotoProdutoParaBanco } from './lib/produtoFotoBanco';
 import { obterDataLocalISO, formatarDataIsoParaBr } from './lib/dateUtils';
 import { screenWakeLockManager } from './lib/screenWakeLock';
 import {
@@ -2551,6 +2557,119 @@ export default function App() {
 
   // Identificador único desta aba para evitar que BroadcastChannel sobrescreva o próprio estado recém-salvo na mesma aba
   const tabIdRef = useRef<string>(`tab_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`);
+  const fotosExternasMigradasRef = useRef<Set<string>>(new Set());
+  const migrandoFotosExternasRef = useRef<boolean>(false);
+
+  // Auto-reparo em segundo plano: converte fotos ainda apontando para CDNs externos de terceiros
+  // em imagens comprimidas salvas diretamente no banco da loja (evita bloqueios 429/403 no tablet/celular)
+  useEffect(() => {
+    if (
+      isModoCliente ||
+      telaLoginVisivel ||
+      (perfilAtivo !== 'admin_loja' && perfilAtivo !== 'dona_app') ||
+      !supermercadoAtual ||
+      estoque.length === 0 ||
+      migrandoFotosExternasRef.current
+    ) {
+      return;
+    }
+
+    const candidatos = estoque
+      .filter((item) => {
+        if (!item || !ehUrlImagemExternaTerceiro(item.foto)) return false;
+        const chave = `${supermercadoAtual}_${String(item.codigo || '').trim()}_${String(item.validade || '').trim()}_${String(item.lote || '').trim()}`;
+        return !fotosExternasMigradasRef.current.has(chave);
+      })
+      .slice(0, 8);
+
+    if (candidatos.length === 0) return;
+
+    migrandoFotosExternasRef.current = true;
+    const lojaAlvoSync = supermercadoAtual;
+    const isDonaSync = perfilAtivo === 'dona_app';
+
+    candidatos.forEach((item) => {
+      const chave = `${lojaAlvoSync}_${String(item.codigo || '').trim()}_${String(item.validade || '').trim()}_${String(item.lote || '').trim()}`;
+      fotosExternasMigradasRef.current.add(chave);
+    });
+
+    void (async () => {
+      try {
+        const atualizacoesPorChave = new Map<string, string>();
+
+        for (const item of candidatos) {
+          const codItem = String(item.codigo || item.codigo_barras || '').trim();
+          const fotoMaterializada = await materializarFotoProdutoParaBanco(item.foto, codItem);
+          if (fotoMaterializada && fotoMaterializada.toLowerCase().startsWith('data:image/')) {
+            const chave = `${lojaAlvoSync}_${String(item.codigo || '').trim()}_${String(item.validade || '').trim()}_${String(item.lote || '').trim()}`;
+            atualizacoesPorChave.set(chave, fotoMaterializada);
+            if (codItem) {
+              salvarImagemIndexedDB(codItem, fotoMaterializada).catch(() => {});
+            }
+          }
+        }
+
+        if (atualizacoesPorChave.size === 0) return;
+
+        const itensParaSalvarFirestore: ItemEstoque[] = [];
+        setEstoque((prev) => {
+          let alterou = false;
+          const proximo = prev.map((it) => {
+            const chave = `${lojaAlvoSync}_${String(it.codigo || '').trim()}_${String(it.validade || '').trim()}_${String(it.lote || '').trim()}`;
+            const novaFoto = atualizacoesPorChave.get(chave);
+            if (!novaFoto || it.foto === novaFoto) return it;
+            alterou = true;
+            const atualizado: ItemEstoque = { ...it, foto: novaFoto };
+            itensParaSalvarFirestore.push(atualizado);
+            return atualizado;
+          });
+          if (alterou) {
+            safeLocalStorageSet(`estoque_${lojaAlvoSync}`, JSON.stringify(proximo));
+            return proximo;
+          }
+          return prev;
+        });
+
+        for (const itemAt of itensParaSalvarFirestore) {
+          salvarItemEstoqueFirestore(itemAt, lojaAlvoSync).catch(() => {});
+        }
+
+        if (isDonaSync) {
+          const atualizacoesCat: ProdutoCatalogo[] = [];
+          setCatalogoGlobal((prev) => {
+            let mudouCat = false;
+            const proxCat = prev.map((c) => {
+              const cCod = String(c.codigo || '').trim();
+              const matchEst = itensParaSalvarFirestore.find(
+                (it) => String(it.codigo || '').trim() === cCod
+              );
+              if (!matchEst?.foto) return c;
+              const fotoAtualCat = String(c.imagem || c.foto || '').trim();
+              if (fotoAtualCat && !ehUrlImagemExternaTerceiro(fotoAtualCat)) return c;
+              mudouCat = true;
+              const catAt: ProdutoCatalogo = {
+                ...c,
+                imagem: matchEst.foto,
+                foto: matchEst.foto,
+              };
+              atualizacoesCat.push(catAt);
+              return catAt;
+            });
+            if (mudouCat) {
+              safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(proxCat));
+              return proxCat;
+            }
+            return prev;
+          });
+          for (const catAt of atualizacoesCat) {
+            salvarProdutoCatalogoFirestore(catAt, false).catch(() => {});
+          }
+        }
+      } finally {
+        migrandoFotosExternasRef.current = false;
+      }
+    })();
+  }, [estoque, supermercadoAtual, perfilAtivo, isModoCliente, telaLoginVisivel]);
 
   // BroadcastChannel for Real-time Cross-Tab / Cross-Device Sync
   useEffect(() => {
@@ -6098,6 +6217,15 @@ export default function App() {
             foto: prodEncontrado.fotoUrl,
           });
 
+          const fotoSalvaBanco = await materializarFotoProdutoParaBanco(prodEncontrado.fotoUrl, codLimpo);
+          if (buscaCodigoSeqRef.current === seqAtual && fotoSalvaBanco && fotoSalvaBanco !== prodEncontrado.fotoUrl) {
+            setFotoTemp(fotoSalvaBanco);
+          }
+
+          if (codLimpo && fotoSalvaBanco && fotoSalvaBanco.length > 10) {
+            salvarImagemIndexedDB(codLimpo, fotoSalvaBanco).catch(() => {});
+          }
+
           // Salva no cache local do dispositivo para que futuras buscas custem ZERO requisições
           const itemNovoCat: ProdutoCatalogo = {
             codigo: codLimpo,
@@ -6105,7 +6233,8 @@ export default function App() {
             marca: prodEncontrado.marca,
             categoria: prodEncontrado.categoria,
             unidade_medida: 'un',
-            imagem: prodEncontrado.fotoUrl,
+            imagem: fotoSalvaBanco,
+            foto: fotoSalvaBanco,
             descricao: prodEncontrado.nomeProduto,
             ncm: prodEncontrado.ncm || undefined,
           };
@@ -6687,8 +6816,8 @@ export default function App() {
       try {
         setMsgCad(<span style={{ color: 'var(--primario)' }}>⏳ Gravando diretamente no Banco de Dados Firestore...</span>);
         let fotoFinal = fotoTemp;
-        if (fotoFinal && (fotoFinal.startsWith('data:') || fotoFinal.length > 500)) {
-          fotoFinal = await comprimirImagemParaArmazenamento(fotoFinal, 300, 0.68);
+        if (fotoFinal) {
+          fotoFinal = await materializarFotoProdutoParaBanco(fotoFinal, codigoDigitado);
         }
 
         // Atualiza Catálogo Global
@@ -6866,8 +6995,8 @@ export default function App() {
       setMsgCad(<span style={{ color: 'var(--primario)' }}>⏳ Gravando diretamente no Banco de Dados Firestore...</span>);
       
       let fotoFinal = fotoTemp;
-      if (fotoFinal && (fotoFinal.startsWith('data:') || fotoFinal.length > 500)) {
-        fotoFinal = await comprimirImagemParaArmazenamento(fotoFinal, 300, 0.68);
+      if (fotoFinal) {
+        fotoFinal = await materializarFotoProdutoParaBanco(fotoFinal, codigoFinal);
       }
 
       // 1. Grava no Catálogo Global de Produtos se NÃO for produto exclusivamente interno ou se tiver código de barras padrão
@@ -6888,12 +7017,35 @@ export default function App() {
 
         if (indexCat !== -1) {
           // PRODUTO JÁ EXISTE NO CATÁLOGO MASTER:
-          // Preserva o nome oficial, marca, categoria e foto do Catálogo Global (bloqueado contra alterações por lojas)
+          // Preserva o nome oficial, marca, categoria e foto do Catálogo Global (materializando se houver apenas link externo instável)
           const catExistente = novoCatalogo[indexCat];
           nomeFinal = catExistente.nome || nomeFinal;
           marcaFinal = catExistente.marca || marcaFinal;
           categoriaFinal = catExistente.categoria || categoriaFinal;
-          fotoFinal = catExistente.imagem || catExistente.foto || fotoFinal;
+          const fotoCat = String(catExistente.imagem || catExistente.foto || '').trim();
+          if (fotoCat && !ehUrlImagemExternaTerceiro(fotoCat)) {
+            fotoFinal = fotoCat;
+          } else {
+            const fotoMelhorada =
+              fotoFinal && !ehUrlImagemExternaTerceiro(fotoFinal)
+                ? fotoFinal
+                : fotoCat
+                ? await materializarFotoProdutoParaBanco(fotoCat, codigoFinal)
+                : fotoFinal;
+            fotoFinal = fotoMelhorada || fotoFinal;
+            if (fotoFinal && !ehUrlImagemExternaTerceiro(fotoFinal)) {
+              novoCatalogo[indexCat] = {
+                ...catExistente,
+                imagem: fotoFinal,
+                foto: fotoFinal,
+              };
+              setCatalogoGlobal(novoCatalogo);
+              safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(novoCatalogo));
+              if (codigoFinal) {
+                salvarImagemIndexedDB(codigoFinal, fotoFinal).catch(() => {});
+              }
+            }
+          }
         } else {
           // Produto totalmente novo que ainda não existia no Catálogo Master: adiciona novo registro
           const dadosGlobal: ProdutoCatalogo = {
@@ -7322,11 +7474,30 @@ export default function App() {
       });
 
       const baseExistente = indicesMesmoProduto.length > 0 ? estoqueAtualizado[indicesMesmoProduto[0]] : null;
+      const eanCatalogo = (eanItem || (/^\d{8,14}$/.test(codItem) ? codItem : '')).replace(/\D/g, '');
+      const precisaMaterializarFotoNota = Boolean(
+        item.foto &&
+        (ehUrlImagemExternaTerceiro(item.foto) ||
+          (item.foto.startsWith('data:') && item.foto.length > 500)) &&
+        (!baseExistente?.foto || ehUrlImagemExternaTerceiro(baseExistente.foto))
+      );
+      const fotoItemMaterializada = item.foto
+        ? precisaMaterializarFotoNota
+          ? await materializarFotoProdutoParaBanco(item.foto, eanCatalogo || codItem)
+          : item.foto
+        : '';
 
       for (const idxProd of indicesMesmoProduto) {
         const ant = estoqueAtualizado[idxProd];
+        const fotoAtualizadaExistente =
+          (!ant.foto || ehUrlImagemExternaTerceiro(ant.foto)) &&
+          fotoItemMaterializada &&
+          !ehUrlImagemExternaTerceiro(fotoItemMaterializada)
+            ? fotoItemMaterializada
+            : ant.foto;
         estoqueAtualizado[idxProd] = {
           ...ant,
+          foto: fotoAtualizadaExistente,
           preco_custo: item.precoCusto > 0 ? item.precoCusto : ant.preco_custo,
           preco_venda: item.precoVenda > 0 ? item.precoVenda : ant.preco_venda,
           ncm: item.ncm || ant.ncm,
@@ -7343,19 +7514,29 @@ export default function App() {
         const antigo = estoqueAtualizado[idxMesmoLote];
         estoqueAtualizado[idxMesmoLote] = {
           ...antigo,
+          foto:
+            (!antigo.foto || ehUrlImagemExternaTerceiro(antigo.foto)) &&
+            fotoItemMaterializada &&
+            !ehUrlImagemExternaTerceiro(fotoItemMaterializada)
+              ? fotoItemMaterializada
+              : antigo.foto,
           quantidade: Number(((antigo.quantidade || 0) + item.quantidadeEntrada).toFixed(3)),
         };
         try {
           await salvarItemEstoqueFirestore(estoqueAtualizado[idxMesmoLote], supermercadoAtual);
         } catch {}
       } else {
+        const fotoLoteNovo =
+          baseExistente?.foto && !ehUrlImagemExternaTerceiro(baseExistente.foto)
+            ? baseExistente.foto
+            : fotoItemMaterializada || baseExistente?.foto || undefined;
         const novoLote: ItemEstoque = {
           lojaId: supermercadoAtual,
           codigo: baseExistente?.codigo || item.codigo,
           codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || (codItem.length >= 8 ? codItem : undefined),
           nome: baseExistente?.nome || item.nome,
           marca: baseExistente?.marca || item.marca || undefined,
-          foto: baseExistente?.foto || item.foto || undefined,
+          foto: fotoLoteNovo,
           quantidade: item.quantidadeEntrada,
           preco_custo: item.precoCusto,
           preco_venda: item.precoVenda > 0 ? item.precoVenda : baseExistente?.preco_venda || 0,
@@ -7372,7 +7553,6 @@ export default function App() {
         } catch {}
       }
 
-      const eanCatalogo = (eanItem || (/^\d{8,14}$/.test(codItem) ? codItem : '')).replace(/\D/g, '');
       const eanCatalogoSemZero = eanCatalogo.replace(/^0+/, '');
       if (
         !baseExistente &&
@@ -7390,16 +7570,16 @@ export default function App() {
           marca: item.marca || undefined,
           categoria: item.categoria || 'Geral',
           unidade_medida: item.uCom || 'UN',
-          imagem: item.foto || undefined,
-          foto: item.foto || undefined,
+          imagem: fotoItemMaterializada || undefined,
+          foto: fotoItemMaterializada || undefined,
           ncm: item.ncm || undefined,
           descricao: item.nome,
           origem: item.origemEnriquecimento || 'nfe',
         };
         novosNoCatalogoLocal.push(dadosGlobal);
 
-        if (item.foto && item.foto.length > 10) {
-          salvarImagemIndexedDB(eanCatalogo, item.foto).catch(() => {});
+        if (fotoItemMaterializada && fotoItemMaterializada.length > 10) {
+          salvarImagemIndexedDB(eanCatalogo, fotoItemMaterializada).catch(() => {});
         }
         if (item.origemEnriquecimento !== 'catalogo_banco') {
           salvarProdutoCatalogoFirestore(dadosGlobal, false).catch(() => {});

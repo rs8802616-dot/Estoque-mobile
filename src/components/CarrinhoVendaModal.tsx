@@ -1407,34 +1407,64 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                   >
                     💳 Forma de Pagamento da Venda
                   </label>
-                  {podeDarDesconto && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (descontoAberto) {
-                          setDescontoAberto(false);
-                          setDescontoInput('');
-                        } else {
-                          setDescontoAberto(true);
-                          setTimeout(() => descontoInputRef.current?.focus(), 0);
-                        }
-                      }}
-                      title={descontoAberto ? 'Ocultar e limpar desconto' : 'Aplicar desconto nesta venda'}
-                      style={{
-                        padding: '4px 8px',
-                        borderRadius: '6px',
-                        border: `1px solid ${descontoAberto ? '#16a34a' : '#cbd5e1'}`,
-                        background: descontoAberto ? '#ecfdf5' : '#ffffff',
-                        color: descontoAberto ? '#15803d' : '#0f172a',
-                        fontSize: '0.74rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      🏷️ Desconto
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {totalGeral > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!divisaoAberta) {
+                            const parsed = parseInt(pessoasDivisaoInput, 10);
+                            if (!parsed || parsed < MIN_PESSOAS_DIVISAO) {
+                              setPessoasDivisaoInput(String(MIN_PESSOAS_DIVISAO));
+                            }
+                          }
+                          setDivisaoAberta((prev) => !prev);
+                        }}
+                        title={divisaoAberta ? 'Ocultar divisão por pessoas' : 'Dividir valor por quantidade de pessoas'}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '999px',
+                          border: `1px solid ${divisaoAberta ? '#93c5fd' : '#cbd5e1'}`,
+                          background: divisaoAberta ? '#eff6ff' : '#ffffff',
+                          color: divisaoAberta ? '#1d4ed8' : '#475569',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {divisaoAberta ? `👥 ${pessoasDivisaoNum}x` : '👥 Dividir'}
+                      </button>
+                    )}
+                    {podeDarDesconto && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (descontoAberto) {
+                            setDescontoAberto(false);
+                            setDescontoInput('');
+                          } else {
+                            setDescontoAberto(true);
+                            setTimeout(() => descontoInputRef.current?.focus(), 0);
+                          }
+                        }}
+                        title={descontoAberto ? 'Ocultar e limpar desconto' : 'Aplicar desconto nesta venda'}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          border: `1px solid ${descontoAberto ? '#16a34a' : '#cbd5e1'}`,
+                          background: descontoAberto ? '#ecfdf5' : '#ffffff',
+                          color: descontoAberto ? '#15803d' : '#0f172a',
+                          fontSize: '0.74rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        🏷️ Desconto
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <select
                   className="input-modal"
@@ -1799,38 +1829,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '10px' }}>
             <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>Total a Pagar</span>
-                {carrinho.length > 0 && totalGeral > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!divisaoAberta) {
-                        const parsed = parseInt(pessoasDivisaoInput, 10);
-                        if (!parsed || parsed < MIN_PESSOAS_DIVISAO) {
-                          setPessoasDivisaoInput(String(MIN_PESSOAS_DIVISAO));
-                        }
-                      }
-                      setDivisaoAberta((prev) => !prev);
-                    }}
-                    title={divisaoAberta ? 'Ocultar divisão por pessoas' : 'Dividir valor por quantidade de pessoas'}
-                    style={{
-                      padding: '1px 7px',
-                      borderRadius: '999px',
-                      border: `1px solid ${divisaoAberta ? '#93c5fd' : '#cbd5e1'}`,
-                      background: divisaoAberta ? '#eff6ff' : '#ffffff',
-                      color: divisaoAberta ? '#1d4ed8' : '#475569',
-                      fontSize: '0.68rem',
-                      fontWeight: 700,
-                      lineHeight: 1.4,
-                      whiteSpace: 'nowrap',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {divisaoAberta ? `👥 ${pessoasDivisaoNum}x` : '👥 Dividir'}
-                  </button>
-                )}
-              </div>
+              <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 600 }}>Total a Pagar</div>
               {descontoAplicado > 0 && (
                 <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#15803d', lineHeight: 1.15 }}>
                   Sub: R$ {subtotalGeral.toFixed(2).replace('.', ',')} • Desc: -R$ {descontoAplicado.toFixed(2).replace('.', ',')}
