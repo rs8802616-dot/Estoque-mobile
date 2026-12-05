@@ -10093,6 +10093,9 @@ export default function App() {
   useVoltarHierarquico(modalOperadoresVisivel, fecharModalOperadores);
   useVoltarHierarquico(relatorioCheioVisivel, fecharRelatorio);
   useVoltarHierarquico(modalCadastroVisivel, () => fecharAbaDefinitivo('cadastro'));
+  useVoltarHierarquico(modalConfigEstoqueVisivel, () => {
+    if (!salvandoConfigEstoque) setModalConfigEstoqueVisivel(false);
+  });
 
   // Alertas unificados (exclui produtos internos/ilimitados e lotes sem saldo)
   const hoje = new Date();
@@ -18037,199 +18040,241 @@ export default function App() {
         </div>
       )}
 
-      {/* MODAL DE DEFINIÇÕES DA LOJA (ESTOQUE ZERADO E BOTÕES DO PDV) */}
-      {modalConfigEstoqueVisivel && (
-        <div
-          className="fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => !salvandoConfigEstoque && setModalConfigEstoqueVisivel(false)}
-        >
-          <div
-            className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="shrink-0 px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-orange-50/80">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center">
-                  <Settings size={18} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-black text-slate-900">Definições</h3>
-                  <p className="text-[11px] text-slate-600">
-                    Loja: {nomeSupermercadoAtivo}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                disabled={salvandoConfigEstoque}
-                onClick={() => setModalConfigEstoqueVisivel(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/60 cursor-pointer"
-                aria-label="Fechar"
-              >
-                <X size={18} />
-              </button>
-            </div>
+      {/* TELA DE DEFINIÇÕES DA LOJA EM TELA CHEIA (ESTOQUE ZERADO E BOTÕES DO PDV) */}
+      {modalConfigEstoqueVisivel && (() => {
+        const totalBotoesTela = BOTOES_CONFIGURAVEIS_PDV.length + 1;
+        const qtdBotoesVisiveis = totalBotoesTela - botoesOcultosPdvInput.length;
+        const iconePorBotao: Record<BotaoTopoPdvId, React.ReactNode> = {
+          com_codigo: <ScanBarcode size={15} className="text-emerald-700 shrink-0" />,
+          balcao: <Plus size={15} className="text-sky-600 shrink-0" />,
+          notificacoes: <Bell size={15} className="text-amber-600 shrink-0" />,
+          carrinho: <ShoppingCart size={15} className="text-teal-700 shrink-0" />,
+          delivery: <Bike size={15} className="text-orange-600 shrink-0" />,
+          painel_lateral: <PanelRightOpen size={15} className="text-indigo-700 shrink-0" />,
+          camera: <Camera size={15} className="text-emerald-600 shrink-0" />,
+          filtros_tipo: <Layers size={15} className="text-slate-700 shrink-0" />,
+          trocar_sair: <LogOut size={15} className="text-rose-600 shrink-0" />,
+        };
 
-            <div className="overflow-y-auto p-5 space-y-5">
-              {/* SEÇÃO 1: ESTOQUE & VENDAS */}
-              <div className="space-y-3">
-                <div className="text-[11px] font-black uppercase tracking-wider text-slate-500">
-                  Estoque & Vendas
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 bg-slate-50">
-                  <div className="min-w-0">
-                    <div className="text-xs font-extrabold text-slate-900">
-                      Permitir venda e baixa com estoque zerado
-                    </div>
-                    <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                      {permitirVendaSemEstoqueInput
-                        ? 'Ativado: o PDV, carrinho, comandas e baixa manual podem vender e dar baixa mesmo quando o saldo chegar a 0 un.'
-                        : 'Desativado: vendas e baixas no PDV exigem saldo disponível em estoque.'}
-                    </div>
+        return (
+          <div className="fixed inset-0 z-[95] bg-slate-50 flex flex-col">
+            {/* Cabeçalho fixo com ações */}
+            <div className="shrink-0 bg-white border-b border-slate-200 px-4 md:px-6 py-2.5">
+              <div className="max-w-[1440px] mx-auto w-full flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                    <Settings size={18} />
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={permitirVendaSemEstoqueInput}
-                    disabled={salvandoConfigEstoque}
-                    onClick={() => setPermitirVendaSemEstoqueInput((prev) => !prev)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
-                      permitirVendaSemEstoqueInput ? 'bg-emerald-600' : 'bg-slate-300'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
-                        permitirVendaSemEstoqueInput ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-900 leading-relaxed">
-                  <b>Regra do Cardápio do Cliente (Delivery):</b> mesmo com esta opção ativada para o balcão/PDV, produtos com estoque zerado (<b>0 un</b>) continuam <b>sumindo automaticamente</b> do cardápio dos clientes no Delivery (exceto itens de balcão com estoque ilimitado).
-                </div>
-              </div>
-
-              {/* SEÇÃO 2: BOTÕES NA TELA DO PDV */}
-              <div className="space-y-2.5 pt-2 border-t border-slate-100">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-[11px] font-black uppercase tracking-wider text-slate-500">
-                      Botões visíveis na tela do PDV
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-base font-black text-slate-900 leading-tight">Definições</h2>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-200 truncate max-w-[240px]">
+                        Loja: {nomeSupermercadoAtivo}
+                      </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
-                      Botões ocultos continuam disponíveis normalmente no menu lateral (☰).
+                    <p className="text-[11px] text-slate-500 hidden sm:block">
+                      Controle estoque zerado no balcão e escolha quais botões aparecem na tela principal do PDV.
                     </p>
                   </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap ml-auto">
+                  <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                    {qtdBotoesVisiveis}/{totalBotoesTela} visíveis
+                  </span>
                   {botoesOcultosPdvInput.length > 0 && (
                     <button
                       type="button"
                       disabled={salvandoConfigEstoque}
                       onClick={() => setBotoesOcultosPdvInput([])}
-                      className="shrink-0 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-[11px] font-bold text-slate-700 cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
                     >
                       Mostrar todos
                     </button>
                   )}
+                  <button
+                    type="button"
+                    disabled={salvandoConfigEstoque}
+                    onClick={() => setModalConfigEstoqueVisivel(false)}
+                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={salvandoConfigEstoque}
+                    onClick={salvarConfigEstoqueLoja}
+                    className="px-4 py-1.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black cursor-pointer disabled:opacity-60 shadow-xs"
+                  >
+                    {salvandoConfigEstoque ? 'Salvando...' : 'Salvar Definições'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={salvandoConfigEstoque}
+                    onClick={() => setModalConfigEstoqueVisivel(false)}
+                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+                    aria-label="Fechar"
+                    title="Fechar Definições"
+                  >
+                    <X size={18} />
+                  </button>
                 </div>
+              </div>
+            </div>
 
-                <div className="space-y-2">
-                  {/* Linha fixa obrigatória: Menu 3 traços */}
-                  <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-sky-200 bg-sky-50/70">
-                    <div className="min-w-0">
-                      <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
-                        <Lock size={13} className="text-sky-700 shrink-0" />
-                        <span>Menu lateral (3 traços ☰)</span>
-                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800">
-                          Fixo
-                        </span>
+            {/* Conteúdo principal organizado para visualização completa sem rolagem no desktop */}
+            <div className="flex-1 overflow-y-auto px-4 md:px-6 py-3.5">
+              <div className="max-w-[1440px] mx-auto w-full flex flex-col gap-3.5">
+                {/* Faixa 1: Estoque & Vendas */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+                  <div className="lg:col-span-7 flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-slate-200 bg-white shadow-2xs">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-orange-50 text-orange-600 border border-orange-200 flex items-center justify-center shrink-0 mt-0.5">
+                        <Package size={16} />
                       </div>
-                      <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                        Obrigatório — não pode ser ocultado para manter acesso às funções na lateral.
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900">
+                          Permitir venda e baixa com estoque zerado
+                        </div>
+                        <div className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                          {permitirVendaSemEstoqueInput
+                            ? 'Ativado: PDV, carrinho, comandas e baixa manual aceitam saldo 0 un.'
+                            : 'Desativado: vendas e baixas no PDV exigem saldo disponível em estoque.'}
+                        </div>
                       </div>
                     </div>
                     <button
                       type="button"
                       role="switch"
-                      aria-checked={true}
-                      disabled={true}
-                      title="O menu de 3 traços é fixo e não pode ser removido"
-                      className="relative inline-flex h-6 w-11 shrink-0 cursor-not-allowed items-center rounded-full border-2 border-transparent bg-emerald-600/70 opacity-80"
+                      aria-checked={permitirVendaSemEstoqueInput}
+                      disabled={salvandoConfigEstoque}
+                      onClick={() => setPermitirVendaSemEstoqueInput((prev) => !prev)}
+                      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                        permitirVendaSemEstoqueInput ? 'bg-emerald-600' : 'bg-slate-300'
+                      }`}
                     >
-                      <span className="pointer-events-none inline-block h-5 w-5 translate-x-5 transform rounded-full bg-white shadow" />
+                      <span
+                        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                          permitirVendaSemEstoqueInput ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
                     </button>
                   </div>
 
-                  {BOTOES_CONFIGURAVEIS_PDV.map((item) => {
-                    const visivel = !botoesOcultosPdvInput.includes(item.id);
-                    return (
-                      <div
-                        key={item.id}
-                        className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50/70 transition-colors"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5 flex-wrap">
-                            <span>{item.nome}</span>
-                            {!visivel && (
-                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
-                                Oculto na tela
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                            {item.descricao}
-                          </div>
-                          <div className="text-[10px] font-semibold text-sky-700 mt-0.5">
-                            Lateral: {item.ondeNoMenuLateral}
-                          </div>
+                  <div className="lg:col-span-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[11px] text-amber-950 leading-snug flex items-center">
+                    <div>
+                      <b>Regra do Cardápio do Cliente (Delivery):</b> mesmo com venda zerada ativada no balcão/PDV, produtos com <b>0 un</b> continuam <b>sumindo automaticamente</b> no Delivery (exceto balcão ilimitado).
+                    </div>
+                  </div>
+                </div>
+
+                {/* Faixa 2: Botões visíveis na tela do PDV em grade */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-600">
+                        Botões visíveis na tela do PDV
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        Botões ocultos continuam disponíveis normalmente no menu lateral (☰).
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                    {/* Card fixo obrigatório: Menu 3 traços */}
+                    <div className="flex flex-col justify-between gap-2 p-3 rounded-xl border border-sky-200 bg-sky-50/80 shadow-2xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Lock size={14} className="text-sky-700 shrink-0" />
+                          <span className="text-xs font-extrabold text-slate-900 leading-tight">
+                            Menu lateral (3 traços ☰)
+                          </span>
                         </div>
                         <button
                           type="button"
                           role="switch"
-                          aria-checked={visivel}
-                          aria-label={`Exibir ${item.nome} na tela do PDV`}
-                          disabled={salvandoConfigEstoque}
-                          onClick={() =>
-                            setBotoesOcultosPdvInput((prev) => alternarBotaoOcultoPdv(prev, item.id))
-                          }
-                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
-                            visivel ? 'bg-emerald-600' : 'bg-slate-300'
-                          }`}
+                          aria-checked={true}
+                          disabled={true}
+                          title="O menu de 3 traços é fixo e não pode ser removido"
+                          className="relative inline-flex h-5 w-9 shrink-0 cursor-not-allowed items-center rounded-full border-2 border-transparent bg-emerald-600/70 opacity-85"
                         >
-                          <span
-                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
-                              visivel ? 'translate-x-5' : 'translate-x-0'
-                            }`}
-                          />
+                          <span className="pointer-events-none inline-block h-4 w-4 translate-x-4 transform rounded-full bg-white shadow" />
                         </button>
                       </div>
-                    );
-                  })}
+                      <div className="text-[11px] text-slate-600 leading-snug">
+                        Obrigatório — não pode ser ocultado.
+                      </div>
+                      <div className="pt-1">
+                        <span className="inline-block text-[10px] font-extrabold px-2 py-0.5 rounded-md bg-sky-100 text-sky-800 border border-sky-200">
+                          Fixo na barra
+                        </span>
+                      </div>
+                    </div>
+
+                    {BOTOES_CONFIGURAVEIS_PDV.map((item) => {
+                      const visivel = !botoesOcultosPdvInput.includes(item.id);
+                      return (
+                        <div
+                          key={item.id}
+                          className={`flex flex-col justify-between gap-2 p-3 rounded-xl border transition-colors ${
+                            visivel
+                              ? 'border-slate-200 bg-white shadow-2xs'
+                              : 'border-slate-200 bg-slate-100/90 opacity-90'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              {iconePorBotao[item.id]}
+                              <span className="text-xs font-extrabold text-slate-900 leading-tight">
+                                {item.nome}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={visivel}
+                              aria-label={`Exibir ${item.nome} na tela do PDV`}
+                              disabled={salvandoConfigEstoque}
+                              onClick={() =>
+                                setBotoesOcultosPdvInput((prev) => alternarBotaoOcultoPdv(prev, item.id))
+                              }
+                              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                                visivel ? 'bg-emerald-600' : 'bg-slate-300'
+                              }`}
+                            >
+                              <span
+                                className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition ${
+                                  visivel ? 'translate-x-4' : 'translate-x-0'
+                                }`}
+                              />
+                            </button>
+                          </div>
+
+                          <div className="text-[11px] text-slate-600 leading-snug">
+                            {item.descricao}
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1.5 pt-1 flex-wrap">
+                            <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-100 leading-tight">
+                              Lateral: {item.ondeNoMenuLateral}
+                            </span>
+                            {!visivel && (
+                              <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 text-slate-700">
+                                Oculto
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
-
-            <div className="shrink-0 px-5 py-3.5 border-t border-slate-100 bg-slate-50/80 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                disabled={salvandoConfigEstoque}
-                onClick={() => setModalConfigEstoqueVisivel(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                disabled={salvandoConfigEstoque}
-                onClick={salvarConfigEstoqueLoja}
-                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-black cursor-pointer disabled:opacity-60"
-              >
-                {salvandoConfigEstoque ? 'Salvando...' : 'Salvar Definições'}
-              </button>
-            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
       <ComandasModal

@@ -1,6 +1,35 @@
-import React, { useState, useMemo } from 'react';
-import { PermissoesOperador, PermissoesLoja, SessaoUsuario } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  BellRing,
+  Bike,
+  BookOpen,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Crown,
+  FileCheck2,
+  Lock,
+  Package,
+  QrCode,
+  Rocket,
+  ScanBarcode,
+  Search,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+  Sparkles,
+  Tag,
+  Users,
+  UtensilsCrossed,
+  Wallet,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { PermissoesLoja, PermissoesOperador, SessaoUsuario } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
+import { correspondeBusca } from '../utils/buscaUtils';
 
 interface ManualUsuarioModalProps {
   visivel: boolean;
@@ -16,10 +45,13 @@ interface ManualUsuarioModalProps {
 interface TopicoManual {
   id: string;
   passoNumero: number;
-  icone: string;
+  icone: React.ReactNode;
   titulo: string;
+  tituloCurto: string;
   categoria: string;
   destaque?: string;
+  keywords: string;
+  badgeNovo?: boolean;
   conteudo: React.ReactNode;
 }
 
@@ -35,116 +67,160 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
 }) => {
   const [termoBusca, setTermoBusca] = useState('');
   const [topicoSelecionadoId, setTopicoSelecionadoId] = useState<string>('guia_inicial_fluxo');
+  const conteudoScrollRef = useRef<HTMLDivElement | null>(null);
 
   const tipoUsuario = perfilAtivo || sessao?.tipo || 'caixa';
   const isDono = tipoUsuario === 'dona_app';
   const isAdminLoja = tipoUsuario === 'admin_loja';
-  const isCaixa = tipoUsuario === 'caixa' || (!isDono && !isAdminLoja);
 
-  const topicos = useMemo(() => {
+  const topicos = useMemo<TopicoManual[]>(() => {
     const lista: TopicoManual[] = [];
     let contador = 1;
 
-    // =========================================================================
-    // 1. PASSO A PASSO INICIAL: COMO FUNCIONA O APLICATIVO DO ZERO
-    // =========================================================================
+    const temPermissaoVenda =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.caixa !== false && permissoesOperador?.vender !== false);
+    const temPermissaoDelivery =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.delivery !== false && permissoesOperador?.gerenciar_delivery !== false);
+    const temPermissaoEstoque =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.estoque !== false && permissoesOperador?.cadastrar_produtos !== false);
+    const temPermissaoCaixaTurno =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.gestao_caixa !== false && permissoesOperador?.gestao_caixa !== false);
+    const temPermissaoRelatorios =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.relatorios !== false && permissoesOperador?.ver_relatorios !== false);
+    const temPermissaoAlertas =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.alertas !== false && permissoesOperador?.alertas_validade !== false);
+    const temPermissaoEtiquetas =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.etiquetas !== false && permissoesOperador?.imprimir_etiquetas !== false);
+    const temPermissaoFiado =
+      isDono ||
+      isAdminLoja ||
+      (permissoesLoja?.devedores !== false && permissoesOperador?.gerenciar_devedores !== false);
+
+    // 1. VISÃO GERAL & ROTINA DIÁRIA
     lista.push({
       id: 'guia_inicial_fluxo',
       passoNumero: contador++,
-      icone: '🚀',
-      titulo: 'Como Funciona o Aplicativo (Passo a Passo Completo)',
-      categoria: '1. Comece Aqui (Visão Geral)',
-      destaque: 'Rotina diária do início ao fim do expediente',
+      icone: <Rocket size={16} />,
+      titulo: 'Como Funciona o Sistema (Visão Geral e Rotina Diária)',
+      tituloCurto: 'Visão Geral',
+      categoria: '1. Comece Aqui',
+      destaque: 'Rotina completa do início ao fim do dia',
+      keywords: 'inicio comecar rotina menu lateral painel abas caixa comandas delivery visao geral',
       conteudo: (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ background: 'linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%)', border: '1px solid #93c5fd', borderRadius: '14px', padding: '16px', color: '#1e3a8a' }}>
-            <div style={{ fontWeight: 800, fontSize: '1rem', marginBottom: '6px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span>🎯</span>
-              <span>Bem-vindo ao Tutorial Completo do Sistema!</span>
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-sky-200 bg-gradient-to-br from-sky-50 to-indigo-50 p-4 sm:p-5 text-slate-800">
+            <div className="flex items-center gap-2 font-black text-slate-900 text-base mb-1.5">
+              <Sparkles size={18} className="text-sky-600 shrink-0" />
+              <span>Bem-vindo ao Guia Atualizado da Loja</span>
             </div>
-            <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.55 }}>
-              Este aplicativo reúne <strong>Frente de Caixa (PDV)</strong>, <strong>Controle de Estoque por Lotes e Validades</strong>, <strong>Delivery Completo estilo Zé Delivery / AtendeJá</strong> e <strong>Central de Lucro Líquido Real</strong> em um só lugar. Veja abaixo a ordem exata de como usar no seu dia a dia:
+            <p className="text-sm leading-relaxed text-slate-700 m-0">
+              O aplicativo integra <strong>Frente de Caixa (PDV)</strong>,{' '}
+              <strong>Comandas de Consumo Local</strong>, <strong>Controle de Estoque por Lotes (FEFO)</strong>,{' '}
+              <strong>Entrada de Nota Fiscal (XML/PDF)</strong>, <strong>Delivery Próprio</strong> e{' '}
+              <strong>Central de Lucro Líquido Real</strong>. Siga os 5 passos da rotina diária:
             </p>
           </div>
 
-          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <h4 style={{ margin: 0, fontSize: '0.98rem', color: '#0f172a', fontWeight: 800 }}>
-              📋 Os 5 Passos da Rotina Diária da Loja:
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+            <h4 className="text-sm font-black text-slate-900 m-0">
+              Os 5 passos da operação diária
             </h4>
 
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', background: '#f8fafc', padding: '12px', borderRadius: '10px', borderLeft: '4px solid #2563eb' }}>
-              <span style={{ background: '#2563eb', color: '#fff', width: '26px', height: '26px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.82rem', flexShrink: 0 }}>1</span>
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>Cadastrar o Estoque da Loja (Menu ☰ → Estoque & Produtos)</div>
-                <div style={{ fontSize: '0.84rem', color: '#475569', marginTop: '3px', lineHeight: 1.5 }}>
-                  Bipe ou digite o código de barras do produto, informe o <strong>Preço de Custo</strong>, o <strong>Preço de Venda</strong>, a <strong>Quantidade</strong>, o <strong>Lote</strong> e a <strong>Data de Validade</strong>. Se for um produto de produção própria sem controle de lote (ex: gelo, combo, porção), marque como <em>Cadastro Interno / Estoque Ilimitado</em>.
+            {[
+              {
+                num: 1,
+                cor: 'border-l-blue-600 bg-slate-50',
+                badge: 'bg-blue-600',
+                titulo: 'Cadastre ou dê entrada no Estoque (Menu ☰ → Estoque & Produtos)',
+                texto:
+                  'Bipe o código de barras, dê entrada pela Nota Fiscal (XML ou PDF DANFE) ou crie itens de Balcão (+ Balcão). Produtos de API já salvam a foto no seu banco.',
+              },
+              {
+                num: 2,
+                cor: 'border-l-emerald-600 bg-slate-50',
+                badge: 'bg-emerald-600',
+                titulo: 'Abra o Turno do Caixa (Menu ☰ → Caixa & Vendas → Gestão de Caixa)',
+                texto:
+                  'Informe o fundo de troco inicial da gaveta para liberar o PDV e registrar todas as vendas do dia separadas por forma de pagamento.',
+              },
+              {
+                num: 3,
+                cor: 'border-l-sky-600 bg-slate-50',
+                badge: 'bg-sky-600',
+                titulo: 'Atenda no Balcão pelo Painel Lateral com 3 Abas',
+                texto:
+                  'À direita da grade ficam as abas Caixa / Venda, Comandas e Delivery. Adicione produtos, aplique desconto (R$ ou %), divida a conta por pessoas quando precisar e finalize.',
+              },
+              {
+                num: 4,
+                cor: 'border-l-amber-500 bg-amber-50/70',
+                badge: 'bg-amber-600',
+                titulo: 'Receba Pedidos no Delivery Próprio',
+                texto:
+                  'Compartilhe o Link do Cardápio com seus clientes. Quando entrar pedido, o sistema toca alerta, dá baixa FEFO no aceite, gera rota no Maps para o motoboy e confirma com PIN de 4 dígitos.',
+              },
+              {
+                num: 5,
+                cor: 'border-l-indigo-600 bg-indigo-50/60',
+                badge: 'bg-indigo-600',
+                titulo: 'Feche o Turno e confira o Lucro Real (Menu ☰ → Relatórios)',
+                texto:
+                  'Conte o caixa no encerramento do expediente e acompanhe na Central de Relatórios o faturamento bruto, o custo (CMV), os descontos aplicados e o lucro líquido real.',
+              },
+            ].map((passo) => (
+              <div
+                key={passo.num}
+                className={`flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 border-l-4 ${passo.cor}`}
+              >
+                <span
+                  className={`${passo.badge} text-white w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-black shrink-0 mt-0.5`}
+                >
+                  {passo.num}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-extrabold text-slate-900">{passo.titulo}</div>
+                  <p className="text-xs sm:text-[13px] text-slate-600 mt-1 mb-0 leading-relaxed">
+                    {passo.texto}
+                  </p>
                 </div>
               </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', background: '#f8fafc', padding: '12px', borderRadius: '10px', borderLeft: '4px solid #059669' }}>
-              <span style={{ background: '#059669', color: '#fff', width: '26px', height: '26px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.82rem', flexShrink: 0 }}>2</span>
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>Abrir o Turno do Caixa (Menu ☰ → Caixa & Vendas → Gestão de Caixa)</div>
-                <div style={{ fontSize: '0.84rem', color: '#475569', marginTop: '3px', lineHeight: 1.5 }}>
-                  Antes de iniciar as vendas do dia, informe o <strong>Fundo de Troco Inicial</strong> (dinheiro em espécie que está na gaveta). O status mudará de <strong style={{ color: '#e11d48' }}>Fechado</strong> para <strong style={{ color: '#059669' }}>Aberto</strong>.
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', background: '#f8fafc', padding: '12px', borderRadius: '10px', borderLeft: '4px solid #0284c7' }}>
-              <span style={{ background: '#0284c7', color: '#fff', width: '26px', height: '26px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.82rem', flexShrink: 0 }}>3</span>
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>Atender no Balcão (PDV Principal + Painel Lateral)</div>
-                <div style={{ fontSize: '0.84rem', color: '#475569', marginTop: '3px', lineHeight: 1.5 }}>
-                  Na tela principal, os produtos ficam à esquerda e o <strong>Painel Lateral com 2 abas (🛒 Caixa / Venda e 🛵 Delivery)</strong> fica fixo à direita. Clique em <strong>+ Carrinho</strong> ou bipe os produtos, escolha o pagamento direto no painel (PIX, Dinheiro com cálculo automático de troco, Crédito, Débito ou Fiado com pesquisa por nome/telefone) e clique em <strong>Finalizar Venda</strong>.
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', background: '#fffbeb', padding: '12px', borderRadius: '10px', borderLeft: '4px solid #d97706' }}>
-              <span style={{ background: '#d97706', color: '#fff', width: '26px', height: '26px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.82rem', flexShrink: 0 }}>4</span>
-              <div>
-                <div style={{ fontWeight: 800, color: '#92400e', fontSize: '0.9rem' }}>Receber e Despachar Pedidos de Delivery (Coluna Lateral ou Menu Delivery)</div>
-                <div style={{ fontSize: '0.84rem', color: '#78350f', marginTop: '3px', lineHeight: 1.5 }}>
-                  Envie o <strong>Link do Cardápio</strong> para seus clientes. Quando um pedido chega, o sistema toca um alerta sonoro. Ao clicar em <strong>Aceitar Pedido</strong>, o estoque é baixado automaticamente (do lote que vence primeiro) e a venda entra no caixa. Use o botão <strong>🛵 Link Motoboy</strong> para enviar a rota do Google Maps no WhatsApp do entregador e confirme a entrega com o <strong>PIN de 4 dígitos</strong> do cliente.
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px', alignItems: 'flex-start', background: '#f0f9ff', padding: '12px', borderRadius: '10px', borderLeft: '4px solid #0284c7' }}>
-              <span style={{ background: '#0284c7', color: '#fff', width: '26px', height: '26px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '0.82rem', flexShrink: 0 }}>5</span>
-              <div>
-                <div style={{ fontWeight: 800, color: '#0369a1', fontSize: '0.9rem' }}>Fechar o Caixa e Conferir o Lucro Líquido Real (Menu ☰ → Relatórios)</div>
-                <div style={{ fontSize: '0.84rem', color: '#0c4a6e', marginTop: '3px', lineHeight: 1.5 }}>
-                  Ao fim do expediente, faça a conferência de fechamento da gaveta e acesse a <strong>Central de Relatórios & Lucro</strong> para ver exatamente quanto vendeu, qual foi o custo dos produtos vendidos e quanto sobrou de <strong>Lucro Líquido Real no bolso</strong>.
-                </div>
-              </div>
-            </div>
+            ))}
           </div>
 
-          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '16px' }}>
-            <h4 style={{ margin: '0 0 10px 0', fontSize: '0.96rem', color: '#0f172a', fontWeight: 800 }}>
-              🗂️ Como é Organizado o Menu Lateral (Botão ☰ no Topo Esquerdo):
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+            <h4 className="text-sm font-black text-slate-900 m-0">
+              Mapa rápido do Menu Lateral (Botão ☰ fixo no topo esquerdo)
             </h4>
-            <p style={{ margin: '0 0 10px 0', fontSize: '0.85rem', color: '#475569' }}>
-              O menu lateral está dividido em <strong>5 grupos inteligentes</strong> que abrem e fecham com um clique:
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '8px', fontSize: '0.82rem' }}>
-              <div style={{ padding: '10px', borderRadius: '8px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a' }}>
-                <strong>1. Caixa & Vendas:</strong> Gestão de Caixa/Turno, Devedores/Fiado e Histórico de Vendas & Cupons.
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+              <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-950">
+                <strong>1. Caixa & Vendas:</strong> Gestão de Caixa, Carrinho, Painel Lateral, Comandas/Mesas, Fiado e Histórico.
               </div>
-              <div style={{ padding: '10px', borderRadius: '8px', background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#065f46' }}>
-                <strong>2. Estoque & Produtos:</strong> Adicionar Item, Posição de Estoque & Validades, Etiquetas e Catálogo Global.
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950">
+                <strong>2. Estoque & Produtos:</strong> Com Código, + Balcão, Entrada de Nota XML/PDF, Posição/Validades, Notificações, Câmera e Etiquetas.
               </div>
-              <div style={{ padding: '10px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e' }}>
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
                 <strong>3. Delivery:</strong> Painel de Pedidos, Ver Cardápio do Cliente e Copiar Link do Cardápio.
               </div>
-              <div style={{ padding: '10px', borderRadius: '8px', background: '#f5f3ff', border: '1px solid #ddd6fe', color: '#5b21b6' }}>
-                <strong>4. Relatórios:</strong> Central Unificada de Relatórios & Lucro Real (4 Abas) e Gráficos.
+              <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950">
+                <strong>4. Relatórios:</strong> Central de Relatórios & Lucro Real (4 Abas) e Gráficos de Faturamento.
               </div>
-              <div style={{ padding: '10px', borderRadius: '8px', background: '#f1f5f9', border: '1px solid #cbd5e1', color: '#334155' }}>
-                <strong>5. Configurações & Equipe:</strong> Caixas & Permissões, Lojas, Alertas WhatsApp e este Tutorial.
+              <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 sm:col-span-2 lg:col-span-2">
+                <strong>5. Configurações & Equipe:</strong> Caixas & Permissões, NFC-e Fiscal, Chave PIX,{' '}
+                <strong>Definições (Estoque Zerado e Botões do PDV)</strong>, Alertas WhatsApp e Tutorial.
               </div>
             </div>
           </div>
@@ -152,147 +228,126 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
       ),
     });
 
-    // =========================================================================
-    // 2. MÓDULO DE DELIVERY COMPLETO (CARDÁPIO, PAINEL, MOTOBOY & PIN)
-    // =========================================================================
-    lista.push({
-      id: 'modulo_delivery_completo',
-      passoNumero: contador++,
-      icone: '🛵',
-      titulo: 'Delivery Completo: Cardápio do Cliente, Painel, Motoboy e PIN',
-      categoria: '2. Delivery & Pedidos Online',
-      destaque: 'Link da Loja, Baixa FEFO, Rota Maps e PIN de 4 dígitos',
-      conteudo: (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-          <div style={{ background: '#fffbeb', border: '1px solid #fcd34d', borderRadius: '14px', padding: '15px 16px', color: '#92400e' }}>
-            <div style={{ fontWeight: 800, fontSize: '0.96rem', marginBottom: '4px' }}>
-              🛵 Como Funciona o Seu Delivery Próprio (Sem Taxas de Aplicativos)
-            </div>
-            <p style={{ margin: 0, fontSize: '0.86rem', lineHeight: 1.5 }}>
-              Sua loja possui um <strong>Cardápio Digital Exclusivo</strong> integrado em tempo real com o seu estoque físico e com o seu caixa.
-            </p>
-          </div>
-
-          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#0f172a', fontWeight: 800 }}>
-              1️⃣ Como Enviar o Cardápio para os Clientes
-            </h4>
-            <ul style={{ paddingLeft: '20px', lineHeight: 1.6, margin: 0, fontSize: '0.86rem', color: '#334155' }}>
-              <li>
-                Abra o <strong>Menu Lateral (☰) → Delivery → Copiar Link do Cardápio</strong> (ou clique no botão de compartilhar dentro do Painel Delivery).
-              </li>
-              <li>
-                Coloque esse link na bio do Instagram, no status do WhatsApp ou na mensagem automática do WhatsApp da loja.
-              </li>
-              <li>
-                <strong>Isolamento Total de Segurança:</strong> Quando o cliente abre o link (<code>/?loja=...</code>), ele vê <strong>exclusivamente o cardápio de compras</strong>. Não existe nenhum botão de acesso administrativo para o cliente.
-              </li>
-              <li>
-                <strong>Estoque Inteligente no Cardápio:</strong> Produtos com estoque zerado (<code>0 un</code>) ou vencidos <strong>somem automaticamente</strong> para o cliente. E se um produto tiver vários lotes diferentes na loja, o cardápio une tudo em <strong>um único card</strong> somando as quantidades disponíveis.
-              </li>
-            </ul>
-          </div>
-
-          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#0f172a', fontWeight: 800 }}>
-              2️⃣ Como Atender e Despachar o Pedido no Caixa / PDV
-            </h4>
-            <ol style={{ paddingLeft: '20px', lineHeight: 1.65, margin: 0, fontSize: '0.86rem', color: '#334155' }}>
-              <li style={{ marginBottom: '8px' }}>
-                <strong>Alerta Sonoro de Novo Pedido:</strong> Assim que o cliente envia o pedido, o card aparece com borda vermelha na aba <strong>Novos</strong> e o sistema toca uma campainha contínua até você aceitar.
-              </li>
-              <li style={{ marginBottom: '8px' }}>
-                <strong>Aceitar Pedido (Baixa Automática no Estoque):</strong> Clique em <strong style={{ color: '#059669' }}>✓ Aceitar Pedido</strong>. O sistema desconta automaticamente as unidades do seu estoque (começando pelo lote de validade mais próxima - FEFO) e já registra a venda no turno do caixa!
-              </li>
-              <li style={{ marginBottom: '8px' }}>
-                <strong>🖨️ Imprimir Comanda:</strong> Clique no ícone da impressora (<code>🖨️</code>) no rodapé do pedido para imprimir a comanda de separação e entrega na impressora térmica.
-              </li>
-              <li style={{ marginBottom: '8px' }}>
-                <strong>🛵 Link Motoboy (WhatsApp + Google Maps):</strong> Clique no botão <strong style={{ color: '#0284c7' }}>🛵 Link Motoboy</strong>. O sistema abre o WhatsApp com os dados do pedido, valor a cobrar/troco, telefone do cliente e o <strong>link direto da rota no Google Maps</strong> para o entregador abrir no celular com 1 toque.
-              </li>
-              <li>
-                <strong>🔐 Confirmar Entrega com PIN de 4 Dígitos:</strong> Ao entregar o pedido, o cliente informa o código PIN de 4 dígitos gerado no celular dele. Digite o PIN para concluir a entrega com 100% de segurança.
-              </li>
-            </ol>
-          </div>
-        </div>
-      ),
-    });
-
-    // =========================================================================
-    // 3. FRENTE DE CAIXA (PDV & VENDAS)
-    // =========================================================================
-    const temPermissaoVenda = isDono || isAdminLoja || (permissoesLoja?.caixa !== false && permissoesOperador?.vender !== false);
+    // 2. FRENTE DE CAIXA (PDV), DESCONTO, DIVISÃO & PIX
     if (temPermissaoVenda) {
       lista.push({
         id: 'pdv_vendas',
         passoNumero: contador++,
-        icone: '🛒',
-        titulo: 'Frente de Caixa (PDV), Leitor de Código de Barras & Balança',
-        categoria: '3. Frente de Caixa & Vendas',
-        destaque: 'Bipagem contínua, Câmera, Balança e Pagamentos',
+        icone: <ShoppingCart size={16} />,
+        titulo: 'Frente de Caixa (PDV), Desconto, Dividir Conta & PIX',
+        tituloCurto: 'PDV & Vendas',
+        categoria: '2. Caixa, Balcão & Comandas',
+        destaque: 'Bipagem, balança, desconto >5%, dividir e PIX',
+        keywords:
+          'pdv venda carrinho bipagem leitor camera balanca 2xxxx desconto percentual valor negativo 5% dividir pessoas pix cupom nfce atalhos',
         conteudo: (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <h4 style={{ margin: '0 0 10px 0', fontSize: '0.96rem', color: '#0f172a', fontWeight: 800 }}>
-                1️⃣ 3 Formas de Passar Produtos no Caixa
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2.5">
+              <h4 className="text-sm font-black text-slate-900 m-0 flex items-center gap-2">
+                <ScanBarcode size={16} className="text-emerald-600" />
+                <span>3 jeitos rápidos de lançar produtos</span>
               </h4>
-              <ul style={{ paddingLeft: '20px', lineHeight: 1.6, margin: 0, fontSize: '0.86rem', color: '#334155' }}>
-                <li style={{ marginBottom: '8px' }}>
-                  <strong>🔫 Pistola Leitora de Código de Barras (USB ou Bluetooth):</strong> Não precisa clicar em nenhum campo antes! Basta apontar o leitor e bipar:
-                  <ul style={{ marginTop: '4px', paddingLeft: '18px' }}>
-                    <li>Se bipar o <strong>mesmo produto várias vezes</strong>, o sistema soma <code>+1 unidade</code> automaticamente na mesma linha e recalcula o total;</li>
-                    <li>Se bipar <strong>produtos diferentes</strong>, cada um entra em sua linha no carrinho;</li>
-                    <li>Se o produto tiver mais de um lote, o sistema dá baixa automaticamente no lote que vence primeiro (<strong>FEFO</strong>).</li>
-                  </ul>
-                </li>
-                <li style={{ marginBottom: '8px' }}>
-                  <strong>📷 Câmera do Celular / Tablet:</strong> Clique no ícone da câmera na barra de pesquisa para ler códigos de barras usando a câmera com suporte a lanterna e zoom.
+              <ul className="pl-5 m-0 space-y-2 text-xs sm:text-[13px] text-slate-700 leading-relaxed list-disc">
+                <li>
+                  <strong>Leitor USB / Bluetooth:</strong> bipe direto na tela sem clicar em campo algum. Bipar o mesmo produto soma quantidade; produtos de lote múltiplo baixam primeiro o lote que vence antes (<strong>FEFO</strong>).
                 </li>
                 <li>
-                  <strong>🔍 Pesquisa Rápida, + Carrinho ou Clique no Card:</strong> Digite na barra superior, clique em <strong>+ Carrinho</strong> para jogar direto no painel lateral direito, ou toque no card do produto para venda unitária rápida.
+                  <strong>Etiquetas de balança (padrão 2xxxx):</strong> o sistema lê peso e preço exatos na hora.
+                </li>
+                <li>
+                  <strong>Câmera, busca ou clique no card:</strong> use a câmera no topo (ou no menu lateral), pesquise sem precisar de acento ou clique em <strong>+ Carrinho</strong>.
                 </li>
               </ul>
             </div>
 
-            <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '16px', color: '#1e3a8a' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '0.96rem', color: '#1e3a8a', fontWeight: 800 }}>
-                🖥️ Painel Lateral Fixo (Caixa + Delivery) & Atalhos de Teclado
-              </h4>
-              <ul style={{ paddingLeft: '20px', lineHeight: 1.6, margin: 0, fontSize: '0.85rem' }}>
-                <li style={{ marginBottom: '4px' }}>
-                  <strong>Abas 🛒 Caixa / Venda e 🛵 Delivery:</strong> alterne com 1 clique na coluna direita sem sair da grade de produtos.
-                </li>
-                <li style={{ marginBottom: '4px' }}>
-                  <strong>Fiado com Pesquisa Rápida:</strong> ao escolher <code>📒 Fiado</code>, pesquise o cliente pelo <strong>nome ou telefone</strong> na hora.
-                </li>
-                <li style={{ marginBottom: '4px' }}>
-                  <strong>Carrinho Isolado por Loja:</strong> ao trocar de unidade/loja no seletor do topo, o carrinho carrega apenas os itens daquela loja.
-                </li>
-                <li>
-                  <strong>Atalhos de Teclado (Computador):</strong> <code>F2</code> Buscar produto • <code>F4</code> Abrir/Fechar Caixa • <code>F8</code> Carrinho ampliado • <code>F9</code> Balcão rápido • <code>ESC</code> Fechar janelas.
-                </li>
-              </ul>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
+                <div className="text-sm font-black text-emerald-950">Desconto controlado (R$ ou %)</div>
+                <ul className="pl-4 m-0 space-y-1.5 text-xs text-emerald-950/90 leading-relaxed list-disc">
+                  <li>
+                    Clique no botão <strong>Desconto</strong> no painel/carrinho para ativar o campo de desconto em <strong>R$</strong> ou <strong>%</strong>.
+                  </li>
+                  <li>
+                    Funciona em <strong>todas as formas de pagamento</strong> (PIX, Dinheiro, Crédito, Débito e Fiado).
+                  </li>
+                  <li>
+                    <strong>Travas de proteção:</strong> não aceita valor maior que o total da compra, porcentagem acima de <code>100%</code> nem desconto que deixe a venda negativa.
+                  </li>
+                  <li>
+                    <strong>Confirmação acima de 5%:</strong> sempre que o desconto passar de <code>5%</code>, o sistema pede confirmação na tela antes de finalizar.
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/70 p-4 space-y-2">
+                <div className="text-sm font-black text-blue-950">Dividir Conta & Pagamentos</div>
+                <ul className="pl-4 m-0 space-y-1.5 text-xs text-blue-950/90 leading-relaxed list-disc">
+                  <li>
+                    No canto direito de <strong>Forma de Pagamento</strong>, clique em <strong>👥 Dividir</strong> (2 a 50 pessoas) para mostrar na hora o valor exato por pessoa.
+                  </li>
+                  <li>
+                    <strong>Regra do Fiado:</strong> quando a forma selecionada for <strong>Fiado</strong>, o botão Dividir é ocultado automaticamente; use a busca por nome ou telefone do cliente.
+                  </li>
+                  <li>
+                    <strong>PIX e Troco automático:</strong> gere QR Code usando a Chave PIX da loja ou informe o valor recebido em dinheiro para ver o troco exato.
+                  </li>
+                  <li>
+                    <strong>Comprovante / NFC-e:</strong> logo abaixo da prévia do cupom há o botão para enviar o recibo/nota direto para o cliente no WhatsApp.
+                  </li>
+                </ul>
+              </div>
             </div>
 
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '0.96rem', color: '#0f172a', fontWeight: 800 }}>
-                2️⃣ Etiquetas Inteligentes de Balança (Padrão 2xxxx)
-              </h4>
-              <p style={{ margin: 0, fontSize: '0.86rem', color: '#334155', lineHeight: 1.55 }}>
-                Ao bipar etiquetas geradas por balanças (Toledo, Filizola, Elgin, Urano iniciadas pelo dígito <code>2</code>), o sistema identifica automaticamente o produto pesável e calcula o peso/preço exato na hora.
+            <div className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-xs text-slate-700 flex flex-wrap gap-x-4 gap-y-1">
+              <strong className="text-slate-900">Atalhos no PC:</strong>
+              <span><code>F2</code> Buscar</span>
+              <span><code>F4</code> Abrir/Fechar Caixa</span>
+              <span><code>F8</code> Carrinho ampliado</span>
+              <span><code>F9</code> Balcão rápido</span>
+              <span><code>ESC</code> Fechar janelas</span>
+            </div>
+          </div>
+        ),
+      });
+
+      // 3. COMANDAS / MESAS
+      lista.push({
+        id: 'comandas_mesas',
+        passoNumero: contador++,
+        icone: <UtensilsCrossed size={16} />,
+        titulo: 'Comandas e Mesas (Consumo Local)',
+        tituloCurto: 'Comandas / Mesas',
+        categoria: '2. Caixa, Balcão & Comandas',
+        destaque: 'Abrir mesas, lançar itens, pagamento parcial e dividir',
+        keywords: 'comanda mesa consumo local bar balcao parcial dividir conta fechar comanda',
+        badgeNovo: true,
+        conteudo: (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 sm:p-5 text-indigo-950">
+              <div className="font-black text-sm mb-1 flex items-center gap-2">
+                <UtensilsCrossed size={16} className="text-indigo-700" />
+                <span>Controle prático de mesas e consumo no local</span>
+              </div>
+              <p className="text-xs sm:text-[13px] leading-relaxed m-0">
+                Use a aba <strong>Comandas</strong> no Painel Lateral direito ou acesse pelo{' '}
+                <strong>Menu ☰ → Caixa & Vendas → Comandas / Mesas</strong>.
               </p>
             </div>
 
-            <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', borderRadius: '12px', padding: '14px 16px', color: '#065f46' }}>
-              <div style={{ fontWeight: 800, fontSize: '0.92rem', marginBottom: '4px' }}>
-                💳 Formas de Pagamento, Troco & Impressão de Cupom
-              </div>
-              <ul style={{ paddingLeft: '18px', margin: 0, fontSize: '0.85rem', lineHeight: 1.55 }}>
-                <li><strong>Dinheiro:</strong> Informe o valor recebido do cliente e veja o <strong>Troco Exato</strong> calculado na hora.</li>
-                <li><strong>PIX, Cartão de Crédito e Cartão de Débito:</strong> Registro separado para bater centavo por centavo no fechamento do turno.</li>
-                <li><strong>Fiado / Caderneta:</strong> Lança o valor diretamente na conta do cliente cadastrado.</li>
-                <li><strong>Comprovante / Cupom:</strong> Ao finalizar, imprima em bobina térmica (58mm/80mm) ou envie pelo WhatsApp do cliente.</li>
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2.5">
+              <ul className="pl-5 m-0 space-y-2 text-xs sm:text-[13px] text-slate-700 leading-relaxed list-disc">
+                <li>
+                  <strong>Abrir comanda:</strong> informe número da comanda/mesa, nome do cliente ou referência.
+                </li>
+                <li>
+                  <strong>Enviar do carrinho para comanda:</strong> lance bebidas no PDV normal e clique em <strong>Comanda</strong> no topo do carrinho para jogar os itens direto na mesa aberta.
+                </li>
+                <li>
+                  <strong>Pagamentos parciais & divisão:</strong> receba parte do valor durante o atendimento ou use os botões de divisão por pessoas (<code>👥 Dividir</code>) para calcular o quanto cabe a cada pessoa.
+                </li>
+                <li>
+                  <strong>Fechamento integrado:</strong> ao encerrar a comanda, o estoque é baixado pela ordem FEFO, a venda entra no turno do caixa e o comprovante pode ser impresso.
+                </li>
               </ul>
             </div>
           </div>
@@ -300,47 +355,71 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
       });
     }
 
-    // =========================================================================
-    // 4. GESTÃO DE CAIXA E TURNOS
-    // =========================================================================
-    const temPermissaoCaixaTurno = isDono || isAdminLoja || (permissoesLoja?.gestao_caixa !== false && permissoesOperador?.gestao_caixa !== false);
-    if (temPermissaoCaixaTurno) {
+    // 4. DELIVERY PRÓPRIO & CARDÁPIO DO CLIENTE
+    if (temPermissaoDelivery) {
       lista.push({
-        id: 'gestao_caixa_turnos',
+        id: 'modulo_delivery_completo',
         passoNumero: contador++,
-        icone: '💵',
-        titulo: 'Gestão de Caixa: Abertura, Sangria, Suprimento e Fechamento',
-        categoria: '3. Frente de Caixa & Vendas',
-        destaque: 'Controle de gaveta, troco e conferência',
+        icone: <Bike size={16} />,
+        titulo: 'Delivery Próprio, Cardápio Online, Motoboy e PIN',
+        tituloCurto: 'Delivery & Cardápio',
+        categoria: '3. Delivery & Cardápio',
+        destaque: 'Link da loja, categorias, ocultar itens, abrir/fechar e PIN',
+        keywords:
+          'delivery cardapio cliente link loja motoboy maps pin categorias ocultos abrir fechar regioes taxas estoque zerado',
         conteudo: (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>🟢 1. Abertura de Caixa</div>
-                <div style={{ fontSize: '0.85rem', color: '#475569', marginTop: '2px' }}>
-                  Acesse <strong>Menu ☰ → Caixa & Vendas → Gestão de Caixa & Turno</strong> e digite o valor em dinheiro disponível na gaveta para troco no início do turno.
-                </div>
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:p-5 text-amber-950">
+              <div className="font-black text-sm mb-1">
+                Cardápio digital próprio sincronizado em tempo real com o estoque
               </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>📤 2. Sangria (Retirada de Valor da Gaveta)</div>
-                <div style={{ fontSize: '0.85rem', color: '#475569', marginTop: '2px' }}>
-                  Sempre que retirar dinheiro da gaveta (para pagar fornecedor ou guardar no cofre), registre uma <strong>Sangria</strong> com o valor e o motivo. Isso desconta do saldo esperado em dinheiro.
-                </div>
+              <p className="text-xs sm:text-[13px] leading-relaxed m-0">
+                Copie o link exclusivo da loja em <strong>Menu ☰ → Delivery → Copiar Link do Cardápio</strong>. Quando o cliente abre (<code>/?loja=...</code>), vê apenas o cardápio público da loja.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+                <h4 className="text-sm font-black text-slate-900 m-0">
+                  Melhorias no Cardápio do Cliente
+                </h4>
+                <ul className="pl-4 m-0 space-y-1.5 text-xs text-slate-700 leading-relaxed list-disc">
+                  <li>
+                    <strong>Categorias unificadas:</strong> variações como <em>bebidas</em>, <em>Bebidas</em> e <em>BEBIDAS</em> ficam juntas em um só botão no cardápio.
+                  </li>
+                  <li>
+                    <strong>Estoque zerado oculto para o cliente:</strong> mesmo se a loja ativar venda com estoque zerado no PDV, itens com <code>0 un</code> ou vencidos somem do cardápio (exceto balcão com estoque ilimitado).
+                  </li>
+                  <li>
+                    <strong>Ocultar itens escolhidos:</strong> nas configurações do Delivery, use o seletor de tela cheia (idêntico à grade do PDV) para esconder do cardápio itens que só vende no balcão.
+                  </li>
+                  <li>
+                    <strong>Abrir / Fechar instantâneo e Regiões:</strong> botão rápido para abrir ou fechar o delivery na hora e lista de bairros/taxas sincronizada em tempo real.
+                  </li>
+                </ul>
               </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>📥 3. Suprimento (Reforço de Troco)</div>
-                <div style={{ fontSize: '0.85rem', color: '#475569', marginTop: '2px' }}>
-                  Quando colocar mais moedas ou notas de troco na gaveta durante o dia, registre um <strong>Suprimento</strong>.
-                </div>
-              </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-              <div>
-                <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '0.9rem' }}>🔴 4. Fechamento de Turno (Conferência)</div>
-                <div style={{ fontSize: '0.85rem', color: '#475569', marginTop: '2px' }}>
-                  No fim do expediente, conte o dinheiro físico da gaveta e informe os valores. O sistema mostra se o caixa bateu exato ou se houve sobra/falta.
-                </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+                <h4 className="text-sm font-black text-slate-900 m-0">
+                  Atendimento do pedido e entrega
+                </h4>
+                <ol className="pl-4 m-0 space-y-1.5 text-xs text-slate-700 leading-relaxed list-decimal">
+                  <li>
+                    <strong>Alerta sonoro:</strong> novos pedidos tocam campainha na aba Delivery até você aceitar.
+                  </li>
+                  <li>
+                    <strong>Aceitar Pedido:</strong> desconta automaticamente do lote FEFO e lança no turno do caixa.
+                  </li>
+                  <li>
+                    <strong>Imprimir Comanda:</strong> envie para impressora térmica 58mm ou 80mm.
+                  </li>
+                  <li>
+                    <strong>Link Motoboy:</strong> envia pedido, troco e link da rota no Google Maps pelo WhatsApp do entregador.
+                  </li>
+                  <li>
+                    <strong>PIN de 4 dígitos:</strong> confirme a entrega com o código exibido no celular do cliente.
+                  </li>
+                </ol>
               </div>
             </div>
           </div>
@@ -348,91 +427,211 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
       });
     }
 
-    // =========================================================================
-    // 5. CONTROLE DE ESTOQUE, LOTES & PRODUTOS INTERNOS
-    // =========================================================================
-    const temPermissaoEstoque = isDono || isAdminLoja || (permissoesLoja?.estoque !== false && (permissoesOperador?.cadastrar_produtos !== false || permissoesOperador?.alterar_preco !== false));
+    // 5. ESTOQUE, BALCÃO & FOTOS NO BANCO
     if (temPermissaoEstoque) {
       lista.push({
         id: 'estoque_cadastro_lotes',
         passoNumero: contador++,
-        icone: '📦',
-        titulo: 'Cadastro de Estoque, Lotes (FEFO) & Produtos Internos',
-        categoria: '4. Estoque, Validades & Etiquetas',
-        destaque: 'Como cadastrar lotes, validades, fotos e margem',
+        icone: <Package size={16} />,
+        titulo: 'Cadastro de Produtos, Balcão, Lotes e Fotos no Banco',
+        tituloCurto: 'Estoque & Fotos',
+        categoria: '4. Estoque, Notas & Definições',
+        destaque: 'Com Código vs + Balcão, validade opcional e catálogo',
+        keywords:
+          'cadastro produto com codigo balcao estoque ilimitado controlado validade opcional lote fefo foto banco catalogo global',
         conteudo: (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <h4 style={{ margin: '0 0 10px 0', fontSize: '0.95rem', color: '#0f172a', fontWeight: 800 }}>
-                Diferença entre Produto Padrão (Com Lote) e Produto Interno:
-              </h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '12px' }}>
-                  <div style={{ fontWeight: 800, color: '#166534', fontSize: '0.88rem', marginBottom: '4px' }}>🏷️ Produto Industrial / Com Lote</div>
-                  <div style={{ fontSize: '0.82rem', color: '#14532d', lineHeight: 1.5 }}>
-                    Controla quantidade exata e data de validade. Se você comprar um lote novo do mesmo produto com outra validade, cadastre normalmente: o sistema <strong>soma as quantidades em um único card</strong> e sempre dá baixa primeiro no lote que vence mais cedo (FEFO).
-                  </div>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-1.5">
+                <div className="text-sm font-black text-emerald-950">
+                  Com Código (EAN / Produto Industrial)
                 </div>
-                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: '10px', padding: '12px' }}>
-                  <div style={{ fontWeight: 800, color: '#92400e', fontSize: '0.88rem', marginBottom: '4px' }}>♾️ Produto Interno / Produção Contínua</div>
-                  <div style={{ fontSize: '0.82rem', color: '#78350f', lineHeight: 1.5 }}>
-                    Ideal para itens preparados na hora, gelo, copões, combos ou produtos sem validade fixa. Não exige código de barras externo e possui <strong>estoque contínuo/ilimitado</strong>.
-                  </div>
+                <p className="text-xs text-emerald-950/90 leading-relaxed m-0">
+                  Bipe o código de barras para buscar primeiro no <strong>estoque da loja</strong>, depois no{' '}
+                  <strong>Catálogo Global</strong> e só se não existir, nas <strong>APIs externas</strong>. A{' '}
+                  <strong>data de validade é opcional</strong> (se não preencher, nada de data inventada é salvo). Lotes diferentes do mesmo código ficam unidos em 1 card e baixam em ordem FEFO.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-4 space-y-1.5">
+                <div className="text-sm font-black text-sky-950">
+                  + Balcão (Escolha estoque por produto)
                 </div>
+                <p className="text-xs text-sky-950/90 leading-relaxed m-0">
+                  Ideal para porções, combos, gelo ou lanches. Em cada produto de balcão você escolhe individualmente entre{' '}
+                  <strong>Estoque Infinito/Contínuo</strong> (nunca esgota) ou <strong>Controlar Quantidade em Estoque</strong> (baixa unidade por unidade até zerar).
+                </p>
               </div>
             </div>
 
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '0.95rem', color: '#0f172a', fontWeight: 800 }}>
-                📦 Tela "Posição de Estoque & Validades"
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2">
+              <h4 className="text-sm font-black text-slate-900 m-0">
+                Fotos puxadas da API salvas direto no seu banco
               </h4>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155', lineHeight: 1.55 }}>
-                Em <strong>Menu ☰ → Estoque & Produtos → Posição de Estoque & Validades</strong>, você vê todos os lotes detalhados, edita preços ou quantidades com 1 clique, exclui lotes zerados e exporta a planilha completa do inventário.
+              <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed m-0">
+                Sempre que um produto novo traz a foto pela API (no cadastro ou na Nota Fiscal), o servidor baixa a imagem validada, comprime (~300px) e grava diretamente no <strong>estoque da loja</strong> e no <strong>Catálogo Global</strong>. Quando você cadastrar o mesmo produto em outra loja, ele já puxa do seu banco sem gastar cota de API nem depender de links externos no tablet.
               </p>
+            </div>
+          </div>
+        ),
+      });
+
+      // 6. ENTRADA DE NOTA FISCAL (XML / PDF DANFE)
+      lista.push({
+        id: 'entrada_nota_fiscal',
+        passoNumero: contador++,
+        icone: <FileCheck2 size={16} />,
+        titulo: 'Entrada de Nota Fiscal (XML e PDF DANFE)',
+        tituloCurto: 'Nota Fiscal XML/PDF',
+        categoria: '4. Estoque, Notas & Definições',
+        destaque: 'Puxa preço já em estoque e busca novos nas APIs',
+        keywords:
+          'nota fiscal xml pdf danfe entrada estoque preco venda custo margem enriquecimento catalogo api foto',
+        badgeNovo: true,
+        conteudo: (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2.5">
+              <h4 className="text-sm font-black text-slate-900 m-0">
+                Importação inteligente em 3 etapas
+              </h4>
+              <ol className="pl-5 m-0 space-y-2 text-xs sm:text-[13px] text-slate-700 leading-relaxed list-decimal">
+                <li>
+                  <strong>Leia o arquivo XML ou PDF da DANFE:</strong> em{' '}
+                  <strong>Menu ☰ → Estoque & Produtos → Entrada de Nota</strong>, o sistema extrai fornecedor, chave, quantidades, NCM e custo unitário.
+                </li>
+                <li>
+                  <strong>Itens que já existem no estoque:</strong> quando o produto já está cadastrado na loja, a nota <strong>puxa automaticamente o seu Preço de Venda atual</strong> e calcula a margem sem você precisar digitar do zero.
+                </li>
+                <li>
+                  <strong>Produtos novos buscados automaticamente:</strong> itens que ainda não estão no estoque nem no Catálogo Global são consultados automaticamente nas APIs para preencher nome limpo, marca, categoria e salvar a foto comprimida no banco.
+                </li>
+              </ol>
             </div>
           </div>
         ),
       });
     }
 
-    // =========================================================================
-    // 6. CENTRAL DE RELATÓRIOS & LUCRO REAL (HUB UNIFICADO DE 4 ABAS)
-    // =========================================================================
-    const temPermissaoRelatorios = isDono || isAdminLoja || (permissoesLoja?.relatorios !== false && permissoesOperador?.ver_relatorios !== false);
-    if (temPermissaoRelatorios) {
+    // 7. DEFINIÇÕES DA LOJA (ESTOQUE ZERADO E BOTÕES DO PDV)
+    if (isDono || isAdminLoja) {
+      lista.push({
+        id: 'definicoes_loja_pdv',
+        passoNumero: contador++,
+        icone: <Settings size={16} />,
+        titulo: 'Definições da Loja: Estoque Zerado & Botões do PDV',
+        tituloCurto: 'Definições do PDV',
+        categoria: '4. Estoque, Notas & Definições',
+        destaque: 'Ocultar botões da tela mantendo tudo no menu ☰',
+        keywords:
+          'definicoes configuracao loja venda estoque zerado ocultar botao tela pdv menu 3 tracos fixo barra lateral',
+        badgeNovo: true,
+        conteudo: (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-orange-200 bg-orange-50/70 p-4 sm:p-5 text-orange-950">
+              <div className="font-black text-sm mb-1 flex items-center gap-2">
+                <Settings size={16} className="text-orange-600" />
+                <span>Onde fica: Menu ☰ → Configurações & Equipe → Definições</span>
+              </div>
+              <p className="text-xs sm:text-[13px] leading-relaxed m-0">
+                A nova tela de <strong>Definições</strong> abre em tela cheia para configurar de uma só vez as regras operacionais e os atalhos visíveis para toda a equipe da loja.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1.5">
+                <div className="text-sm font-black text-slate-900">1. Venda com Estoque Zerado</div>
+                <p className="text-xs text-slate-700 leading-relaxed m-0">
+                  Ative quando precisar permitir vendas ou baixas manuais no PDV mesmo com saldo <code>0 un</code>. Por segurança, no <strong>Cardápio do Delivery</strong> os itens zerados continuam sumindo automaticamente para o cliente.
+                </p>
+              </div>
+
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1.5">
+                <div className="text-sm font-black text-slate-900 flex items-center gap-1.5">
+                  <Lock size={14} className="text-sky-700" />
+                  <span>2. Ocultar Botões da Tela do PDV</span>
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed m-0">
+                  Limpe o visual do PDV ocultando botões que você não usa no topo (<code>Com Código</code>, <code>+ Balcão</code>, <code>Sino</code>, <code>Carrinho</code>, <code>Delivery</code>, <code>Painel Lateral</code>, <code>Câmera</code>, <code>Filtros</code> ou <code>Trocar/Sair</code>). Tudo continua funcionando no <strong>Menu ☰</strong>, que é fixo e nunca pode ser ocultado.
+                </p>
+              </div>
+            </div>
+          </div>
+        ),
+      });
+    }
+
+    // 8. GESTÃO DE CAIXA, TURNOS & NFC-E FISCAL
+    if (temPermissaoCaixaTurno) {
+      lista.push({
+        id: 'gestao_caixa_turnos',
+        passoNumero: contador++,
+        icone: <Wallet size={16} />,
+        titulo: 'Gestão de Caixa, Turnos, Chave PIX & NFC-e Fiscal',
+        tituloCurto: 'Caixa & NFC-e',
+        categoria: '5. Financeiro, Relatórios & Fiado',
+        destaque: 'Abertura, sangria, suprimento, fechamento e nota fiscal',
+        keywords: 'caixa turno abertura sangria suprimento fechamento gaveta pix qrcode nfce focus nuvem fiscal',
+        conteudo: (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-[13px] text-slate-700">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong className="text-slate-900 block mb-1">Abertura, Sangria & Suprimento</strong>
+                Abra informando o troco inicial. Registre <strong>Sangria</strong> ao retirar dinheiro da gaveta e <strong>Suprimento</strong> quando reforçar moedas/cédulas.
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong className="text-slate-900 block mb-1">Fechamento & Conferência</strong>
+                Ao fechar o turno, confira os totais esperados por dinheiro, PIX, crédito, débito e fiado com histórico salvo na nuvem.
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong className="text-slate-900 block mb-1 flex items-center gap-1.5">
+                  <QrCode size={14} className="text-emerald-600" /> Chave PIX da Loja
+                </strong>
+                Configure em <strong>Configurações & Equipe → Chave PIX da Loja</strong> para gerar QR Code pronto na tela de venda e no comprovante.
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <strong className="text-slate-900 block mb-1">Emissão Fiscal (NFC-e)</strong>
+                Configure em <strong>Configuração Fiscal</strong> (Focus NFe ou Nuvem Fiscal) para emitir NFC-e na venda e enviar o DANFE/XML ao cliente com 1 toque.
+              </div>
+            </div>
+          </div>
+        ),
+      });
+    }
+
+    // 9. RELATÓRIOS, LUCRO REAL, VALIDADES & ETIQUETAS
+    if (temPermissaoRelatorios || temPermissaoAlertas || temPermissaoEtiquetas) {
       lista.push({
         id: 'central_relatorios_lucro',
         passoNumero: contador++,
-        icone: '📊',
-        titulo: 'Central de Relatórios & Lucro Líquido Real (Hub 4 Abas)',
-        categoria: '5. Relatórios, Fiado & Gestão',
-        destaque: 'Faturamento Bruto, Custo (CMV) e Só Lucro Real',
+        icone: <BarChart3 size={16} />,
+        titulo: 'Relatórios de Lucro Real, Alertas de Validade & Etiquetas',
+        tituloCurto: 'Relatórios & Etiquetas',
+        categoria: '5. Financeiro, Relatórios & Fiado',
+        destaque: 'CMV, lucro líquido após descontos, WhatsApp e gôndola',
+        keywords:
+          'relatorios lucro real cmv historico estorno graficos validades alertas sino whatsapp etiquetas prateleira a4 termica',
         conteudo: (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ background: '#f5f3ff', border: '1px solid #ddd6fe', borderRadius: '12px', padding: '14px 16px', color: '#5b21b6' }}>
-              <div style={{ fontWeight: 800, fontSize: '0.94rem', marginBottom: '4px' }}>
-                💎 Como Saber Exatamente Quanto Você Lucrou (Retirando o Custo)
-              </div>
-              <p style={{ margin: 0, fontSize: '0.86rem', lineHeight: 1.5 }}>
-                Em <strong>Menu ☰ → Relatórios → Central de Relatórios & Lucro</strong>, todos os indicadores financeiros da loja estão reunidos em 4 abas:
-              </p>
-            </div>
-
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.85rem', color: '#334155' }}>
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-2.5 text-xs sm:text-[13px] text-slate-700 leading-relaxed">
               <div>
-                <strong style={{ color: '#0f172a' }}>📊 Aba 1 — Faturamento & Lucro Real:</strong> Exibe lado a lado a <em>Receita Bruta Vendida</em>, o <em>Custo Total dos Produtos (CMV)</em> e o card em destaque <strong>💎 Só Lucro Real (Sem Custo)</strong> com a margem líquida real da loja.
+                <strong className="text-slate-900">1. Central de Relatórios & Lucro Real (4 Abas):</strong> compara{' '}
+                <em>Faturamento Bruto</em>, <em>Custo dos Produtos (CMV)</em> e{' '}
+                <strong>Lucro Líquido Real</strong> (já descontando os descontos dados nas vendas), além de Histórico com 2ª via/Estorno, Posição de Estoque e Inteligência Delivery.
               </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
               <div>
-                <strong style={{ color: '#0f172a' }}>🧾 Aba 2 — Histórico de Vendas & Cupons:</strong> Lista cada venda de Balcão e de Delivery, mostra o custo e o lucro de cada item vendido, permite <strong>reimprimir 2ª via do cupom</strong>, exportar Excel (CSV) e realizar <strong>Estorno</strong> (devolvendo os itens automaticamente ao estoque).
+                <strong className="text-slate-900">2. Gráficos de Faturamento:</strong> horários de pico, curva de vendas, desempenho por categoria e produtos campeões.
               </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-              <div>
-                <strong style={{ color: '#0f172a' }}>📦 Aba 3 — Posição de Estoque & Validades:</strong> Mostra quanto dinheiro você tem investido nas prateleiras (preço de custo), quanto vai apurar ao vender tudo e quais lotes vencem nos próximos 7, 15 ou 30 dias.
+              <div className="flex items-start gap-2">
+                <BellRing size={15} className="text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-slate-900">Notificações & Alertas WhatsApp:</strong> acompanha produtos vencidos, próximos ao vencimento (7/15/30 dias) e estoque baixo com disparo direto para o WhatsApp da gerência.
+                </div>
               </div>
-              <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-              <div>
-                <strong style={{ color: '#0f172a' }}>🛵 Aba 4 — Inteligência Delivery:</strong> Total faturado no delivery, total de taxas de entrega por bairro e ranking dos produtos mais pedidos pelos clientes.
+              <div className="flex items-start gap-2">
+                <Tag size={15} className="text-slate-600 shrink-0 mt-0.5" />
+                <div>
+                  <strong className="text-slate-900">Etiquetas de Prateleira:</strong> gera etiquetas com código de barras e preço para impressora térmica ou folha A4.
+                </div>
               </div>
             </div>
           </div>
@@ -440,105 +639,89 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
       });
     }
 
-    // =========================================================================
-    // 7. ALERTAS DE VALIDADE, BAIXAS DE PERDA & ETIQUETAS
-    // =========================================================================
-    const temPermissaoAlertas = isDono || isAdminLoja || permissoesLoja?.alertas !== false;
-    if (temPermissaoAlertas) {
-      lista.push({
-        id: 'validades_etiquetas_baixas',
-        passoNumero: contador++,
-        icone: '🔔',
-        titulo: 'Alertas de Validade, Baixas de Perda & Etiquetas de Prateleira',
-        categoria: '4. Estoque, Validades & Etiquetas',
-        destaque: 'Prevenção de vencidos, WhatsApp e impressão de preços',
-        conteudo: (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '0.95rem', color: '#0f172a', fontWeight: 800 }}>
-                🔔 Sininho de Notificações & Alertas por WhatsApp
-              </h4>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155', lineHeight: 1.55 }}>
-                O ícone de sino no topo da tela avisa automaticamente sobre produtos vencidos, que vencem em até 15/30 dias ou que estão com estoque baixo. Em <strong>Configurações & Equipe → Alertas WhatsApp</strong>, você pode disparar o relatório de validades direto para o WhatsApp da gerência.
-              </p>
-            </div>
-
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <h4 style={{ margin: '0 0 8px 0', fontSize: '0.95rem', color: '#0f172a', fontWeight: 800 }}>
-                🏷️ Impressão de Etiquetas de Prateleira
-              </h4>
-              <p style={{ margin: 0, fontSize: '0.85rem', color: '#334155', lineHeight: 1.55 }}>
-                Em <strong>Menu ☰ → Estoque & Produtos → Etiquetas de Prateleira</strong>, selecione os produtos para imprimir etiquetas de gôndola com código de barras e preço atualizado em impressoras térmicas ou folhas A4.
-              </p>
-            </div>
-          </div>
-        ),
-      });
-    }
-
-    // =========================================================================
-    // 8. CADERNETA DE FIADO
-    // =========================================================================
-    const temPermissaoFiado = isDono || isAdminLoja || (permissoesLoja?.devedores !== false && permissoesOperador?.gerenciar_devedores !== false);
+    // 10. CADERNETA DE FIADO
     if (temPermissaoFiado) {
       lista.push({
         id: 'caderneta_fiado',
         passoNumero: contador++,
-        icone: '💳',
-        titulo: 'Caderneta de Clientes Devedores (Fiado) & Cobrança WhatsApp',
-        categoria: '5. Relatórios, Fiado & Gestão',
-        destaque: 'Limites de crédito, amortização parcial e extrato',
+        icone: <CreditCard size={16} />,
+        titulo: 'Caderneta de Devedores (Fiado) & Cobrança WhatsApp',
+        tituloCurto: 'Fiado / Devedores',
+        categoria: '5. Financeiro, Relatórios & Fiado',
+        destaque: 'Limite de crédito, amortização parcial e extrato',
+        keywords: 'fiado caderneta devedor limite credito pagamento parcial recebimento cobranca whatsapp',
         conteudo: (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-              <ul style={{ paddingLeft: '20px', lineHeight: 1.65, margin: 0, fontSize: '0.86rem', color: '#334155' }}>
-                <li style={{ marginBottom: '8px' }}>
-                  <strong>Cadastro com Limite de Crédito:</strong> Em <strong>Menu ☰ → Caixa & Vendas → Devedores / Fiado</strong>, cadastre o cliente com Nome, Telefone, CPF e limite máximo autorizado.
-                </li>
-                <li style={{ marginBottom: '8px' }}>
-                  <strong>Recebimento Parcial ou Total:</strong> Quando o cliente vier pagar parte da dívida ou quitar tudo, clique em <em>Registrar Pagamento</em> para abater do saldo e emitir recibo.
-                </li>
-                <li>
-                  <strong>Cobrança em 1 Clique no WhatsApp:</strong> Envie o extrato detalhado dos itens comprados e o saldo atualizado diretamente para o WhatsApp do cliente.
-                </li>
-              </ul>
-            </div>
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <ul className="pl-5 m-0 space-y-2 text-xs sm:text-[13px] text-slate-700 leading-relaxed list-disc">
+              <li>
+                <strong>Cadastro e limite:</strong> cadastre em <strong>Menu ☰ → Caixa & Vendas → Devedores / Fiado</strong> com nome, telefone, CPF e limite autorizado.
+              </li>
+              <li>
+                <strong>Pesquisa rápida na hora da venda:</strong> ao marcar Fiado no PDV, busque por nome ou telefone e aplique desconto se permitido (o botão Dividir fica oculto no Fiado).
+              </li>
+              <li>
+                <strong>Amortização parcial e extrato WhatsApp:</strong> registre pagamentos parciais ou quitação total e envie o extrato dos itens direto para o WhatsApp do cliente.
+              </li>
+            </ul>
           </div>
         ),
       });
     }
 
-    // =========================================================================
-    // 9. EQUIPE, SESSÃO ÚNICA, MODO OFFLINE & ÁREA MASTER
-    // =========================================================================
+    // 11. EQUIPE, OFFLINE, PWA & SEGURANÇA
     lista.push({
       id: 'equipe_seguranca_offline',
       passoNumero: contador++,
-      icone: '🛡️',
-      titulo: 'Equipe, Permissões, Modo Offline & Segurança',
-      categoria: '6. Segurança, Equipe & Conexão',
-      destaque: 'Operadores de caixa, nuvem Firebase e sessão única',
+      icone: <ShieldCheck size={16} />,
+      titulo: 'Equipe, Modo Offline, App Instalado (PWA) e Blindagem',
+      tituloCurto: 'Offline & Segurança',
+      categoria: '6. Equipe & Segurança',
+      destaque: 'Permissões por caixa, blindagem de imagens e proteção',
+      keywords:
+        'equipe operador permissao offline sincronizacao pwa sessao unica blindagem imagem pixel bomb seguranca master dona app',
       conteudo: (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.85rem', color: '#334155' }}>
-            <div>
-              <strong style={{ color: '#0f172a' }}>👥 Cadastro de Caixas e Permissões:</strong> Em <strong>Configurações & Equipe → Caixas & Permissões</strong>, crie logins individuais para cada funcionário e escolha exatamente o que cada um pode acessar (ex: bloquear acesso a relatórios de lucro ou estornos).
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs sm:text-[13px] text-slate-700">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1.5">
+              <div className="font-black text-slate-900 flex items-center gap-1.5">
+                <Users size={15} className="text-blue-600" />
+                <span>Caixas & Permissões</span>
+              </div>
+              <p className="leading-relaxed m-0">
+                Em <strong>Configurações & Equipe → Caixas & Permissões</strong>, crie operadores individuais escolhendo se cada caixa pode ver lucro, dar desconto, estornar ou alterar estoque.
+              </p>
             </div>
-            <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-            <div>
-              <strong style={{ color: '#0f172a' }}>📶 Funcionamento 100% Offline + Sincronização Automática:</strong> Se a internet cair, você continua vendendo normalmente. Todas as operações ficam salvas no aparelho e sincronizam com a nuvem automaticamente assim que a conexão voltar.
+
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-1.5">
+              <div className="font-black text-slate-900 flex items-center gap-1.5">
+                <WifiOff size={15} className="text-amber-600" />
+                <span>Offline + Sessão Contínua (PWA)</span>
+              </div>
+              <p className="leading-relaxed m-0">
+                Se a internet cair, suas vendas continuam e entram na fila prioritária para sincronizar automaticamente na nuvem. Ao abrir o aplicativo instalado no celular/tablet, a sessão permanece conectada.
+              </p>
             </div>
-            <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-            <div>
-              <strong style={{ color: '#0f172a' }}>🔐 Sessão Única e Termo no 1º Acesso:</strong> Se a mesma conta fizer login em outro aparelho, o aparelho anterior é desconectado por segurança. O Termo de Uso é solicitado apenas uma única vez quando o login conecta pela primeira vez no dispositivo.
+
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-1.5 md:col-span-2">
+              <div className="font-black text-emerald-950 flex items-center gap-1.5">
+                <ShieldCheck size={15} className="text-emerald-700" />
+                <span>Blindagem Automática contra Imagens Maliciosas e Arquivos Pesados</span>
+              </div>
+              <p className="leading-relaxed m-0 text-emerald-950/90">
+                Tanto nas fotos puxadas de APIs quanto nos envios manuais e OCR, o sistema inspeciona os <em>magic bytes</em> reais e lê as dimensões do cabeçalho antes de abrir o arquivo — bloqueando scripts/SVG disfarçados, streams gigantes e bombas de descompressão (<em>pixel bombs</em>). Todas as fotos salvas são re-encodificadas em miniatura segura no navegador.
+              </p>
             </div>
+
             {isDono && (
-              <>
-                <hr style={{ border: 'none', borderTop: '1px solid #f1f5f9', margin: 0 }} />
-                <div>
-                  <strong style={{ color: '#7c3aed' }}>👑 Funções Exclusivas da Dona do Aplicativo:</strong> Cadastro e gerenciamento de múltiplas lojas, bloqueio/desbloqueio remoto de estabelecimentos, alimentação do Catálogo Global Master e alteração de senha master.
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 space-y-1.5 md:col-span-2">
+                <div className="font-black text-indigo-950 flex items-center gap-1.5">
+                  <Crown size={15} className="text-indigo-700" />
+                  <span>Área Exclusiva da Dona do App (Master)</span>
                 </div>
-              </>
+                <p className="leading-relaxed m-0 text-indigo-950/90">
+                  Gerenciamento de múltiplas lojas, bloqueio/desbloqueio remoto, alteração de senha master, conversão segura de códigos para Balcão/Sem Código de Barras e atualização global de produtos no Catálogo Master.
+                </p>
+              </div>
             )}
           </div>
         </div>
@@ -546,33 +729,31 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
     });
 
     return lista;
-  }, [isDono, isAdminLoja, isCaixa, permissoesLoja, permissoesOperador]);
+  }, [isDono, isAdminLoja, permissoesLoja, permissoesOperador]);
 
-  // Filtragem por busca
   const topicosFiltrados = useMemo(() => {
     if (!termoBusca.trim()) return topicos;
-    const termo = termoBusca.toLowerCase();
-    return topicos.filter(
-      (t) =>
-        t.titulo.toLowerCase().includes(termo) ||
-        t.categoria.toLowerCase().includes(termo) ||
-        (t.destaque && t.destaque.toLowerCase().includes(termo))
+    return topicos.filter((t) =>
+      correspondeBusca(termoBusca, t.titulo, t.tituloCurto, t.categoria, t.destaque || '', t.keywords)
     );
   }, [topicos, termoBusca]);
 
-  // Tópico ativo
   const topicoAtivo = useMemo(() => {
-    const achou = topicos.find((t) => t.id === topicoSelecionadoId);
+    const achou = topicosFiltrados.find((t) => t.id === topicoSelecionadoId);
     if (achou) return achou;
+    const achouGlobal = !termoBusca.trim()
+      ? topicos.find((t) => t.id === topicoSelecionadoId)
+      : undefined;
+    if (achouGlobal) return achouGlobal;
     return topicosFiltrados.length > 0 ? topicosFiltrados[0] : null;
-  }, [topicos, topicoSelecionadoId, topicosFiltrados]);
+  }, [topicos, topicosFiltrados, topicoSelecionadoId, termoBusca]);
 
   const indiceAtivo = useMemo(() => {
     if (!topicoAtivo) return 0;
-    return topicos.findIndex((t) => t.id === topicoAtivo.id);
+    const idx = topicos.findIndex((t) => t.id === topicoAtivo.id);
+    return idx >= 0 ? idx : 0;
   }, [topicos, topicoAtivo]);
 
-  // Agrupamento por categorias
   const categorias = useMemo(() => {
     const map = new Map<string, TopicoManual[]>();
     topicosFiltrados.forEach((t) => {
@@ -584,187 +765,139 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
     return Array.from(map.entries());
   }, [topicosFiltrados]);
 
+  useEffect(() => {
+    if (conteudoScrollRef.current) {
+      conteudoScrollRef.current.scrollTop = 0;
+    }
+  }, [topicoAtivo?.id]);
+
   useVoltarHierarquico(visivel, onFechar);
 
   if (!visivel) return null;
 
+  const progressoPct = topicos.length > 0 ? Math.round(((indiceAtivo + 1) / topicos.length) * 100) : 100;
+  const ehUltimoPasso = indiceAtivo >= topicos.length - 1;
+
   return (
-    <div
-      style={{
-        position: 'fixed',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        background: 'rgba(15, 23, 42, 0.88)',
-        backdropFilter: 'blur(8px)',
-        zIndex: 999999,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '8px',
-      }}
-    >
-      <div
-        style={{
-          background: '#ffffff',
-          width: '100%',
-          maxWidth: '96vw',
-          height: '95vh',
-          borderRadius: '14px',
-          boxShadow: '0 25px 60px rgba(0, 0, 0, 0.4)',
-          border: '1px solid #cbd5e1',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-        }}
-      >
-        {/* CABEÇALHO DO MANUAL */}
-        <div
-          style={{
-            background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
-            padding: '16px 20px',
-            color: '#ffffff',
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: '12px',
-            flexShrink: 0,
-            borderBottom: '1px solid rgba(255,255,255,0.1)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <span style={{ fontSize: '1.8rem' }}>📘</span>
-            <div>
-              <h2 style={{ fontSize: '1.12rem', fontWeight: 800, margin: 0, letterSpacing: '-0.01em', color: '#ffffff' }}>
+    <div className="fixed inset-0 z-[999999] bg-slate-50 flex flex-col">
+      {/* CABEÇALHO LIMPO EM TELA CHEIA */}
+      <div className="shrink-0 bg-slate-900 text-white border-b border-slate-800 px-4 md:px-6 py-3">
+        <div className="max-w-[1440px] mx-auto w-full flex items-center justify-between gap-3 flex-wrap">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <BookOpen size={18} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-white m-0 leading-tight truncate">
                 Tutorial Passo a Passo & Manual do Sistema
               </h2>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
-                <span
-                  style={{
-                    background: 'rgba(59, 130, 246, 0.25)',
-                    border: '1px solid rgba(96, 165, 250, 0.4)',
-                    color: '#93c5fd',
-                    padding: '2px 8px',
-                    borderRadius: '12px',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                  }}
-                >
-                  {isDono ? '👑 Dono do App (Master)' : isAdminLoja ? '🏢 Administrador da Loja' : '🛒 Operador de Caixa'}
+              <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-200 border border-sky-400/30">
+                  {isDono ? 'Dona do App (Master)' : isAdminLoja ? 'Gerência da Loja' : 'Operador de Caixa'}
                 </span>
-                {nomeOperador && <span style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>• {nomeOperador}</span>}
-                {nomeLoja && <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>({nomeLoja})</span>}
+                {nomeOperador && <span className="text-[11px] text-slate-300">{nomeOperador}</span>}
+                {nomeLoja && <span className="text-[11px] text-slate-400">Loja: {nomeLoja}</span>}
               </div>
             </div>
           </div>
 
-          <button
-            onClick={onFechar}
-            style={{
-              background: 'rgba(255,255,255,0.12)',
-              border: '1px solid rgba(255,255,255,0.2)',
-              color: '#fff',
-              width: '34px',
-              height: '34px',
-              borderRadius: '10px',
-              cursor: 'pointer',
-              fontSize: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 700,
-            }}
-            title="Fechar Tutorial"
-          >
-            ✕
-          </button>
-        </div>
+          <div className="flex items-center gap-2.5 flex-1 md:flex-initial justify-end min-w-[240px]">
+            <div className="relative flex-1 md:w-72 max-w-sm">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+              <input
+                type="search"
+                autoComplete="off"
+                placeholder="Buscar assunto (ex: desconto, nota, fiado)..."
+                value={termoBusca}
+                onChange={(e) => setTermoBusca(e.target.value)}
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"
+              />
+            </div>
 
-        {/* BARRA DE BUSCA + ATALHOS RÁPIDOS DE PASSOS */}
-        <div style={{ padding: '10px 16px', background: '#f8fafc', borderBottom: '1px solid #e2e8f0', flexShrink: 0, display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <div style={{ position: 'relative' }}>
-            <input
-              type="search"
-              autoComplete="off"
-              placeholder="🔍 Pesquisar no tutorial (ex: como começar, delivery, motoboy, leitor, caixa, lucro, lotes)..."
-              value={termoBusca}
-              onChange={(e) => setTermoBusca(e.target.value)}
-              style={{
-                width: '100%',
-                padding: '9px 12px 9px 36px',
-                borderRadius: '10px',
-                border: '1px solid #cbd5e1',
-                fontSize: '0.85rem',
-                outline: 'none',
-                background: '#ffffff',
-              }}
-            />
-            <span style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}>
-              🔍
-            </span>
+            <button
+              type="button"
+              onClick={onFechar}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-extrabold cursor-pointer shrink-0"
+            >
+              <CheckCircle2 size={14} />
+              <span>Concluir</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onFechar}
+              title="Fechar Tutorial"
+              aria-label="Fechar Tutorial"
+              className="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <X size={16} />
+            </button>
           </div>
+        </div>
+      </div>
 
-          {/* PÍLULAS HORIZONTAIS PARA NAVEGAÇÃO RÁPIDA EM TELAS MENORES E DESKTOP */}
-          <div style={{ display: 'flex', gap: '6px', overflowX: 'auto', paddingBottom: '2px' }}>
-            {topicosFiltrados.map((topico) => {
-              const ativo = topicoAtivo?.id === topico.id;
-              return (
-                <button
-                  key={`pill_${topico.id}`}
-                  type="button"
-                  onClick={() => setTopicoSelecionadoId(topico.id)}
-                  style={{
-                    background: ativo ? '#2563eb' : '#ffffff',
-                    color: ativo ? '#ffffff' : '#334155',
-                    border: ativo ? '1px solid #2563eb' : '1px solid #cbd5e1',
-                    borderRadius: '9999px',
-                    padding: '5px 11px',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    whiteSpace: 'nowrap',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    flexShrink: 0,
-                  }}
+      {/* ATALHOS HORIZONTAIS SOMENTE NO CELULAR (SEM DUPLICAR NO DESKTOP) */}
+      <div className="flex md:hidden items-center gap-1.5 overflow-x-auto px-3 py-2 bg-white border-b border-slate-200 shrink-0">
+        {topicosFiltrados.map((topico) => {
+          const ativo = topicoAtivo?.id === topico.id;
+          return (
+            <button
+              key={`mob_${topico.id}`}
+              type="button"
+              onClick={() => setTopicoSelecionadoId(topico.id)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer border ${
+                ativo
+                  ? 'bg-sky-600 text-white border-sky-600'
+                  : 'bg-slate-50 text-slate-700 border-slate-200'
+              }`}
+            >
+              <span>{topico.passoNumero}.</span>
+              <span>{topico.tituloCurto}</span>
+              {topico.badgeNovo && (
+                <span
+                  className={`text-[9px] font-black px-1.5 py-0.2 rounded-full ${
+                    ativo ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
+                  }`}
                 >
-                  <span>{topico.icone}</span>
-                  <span>Passo {topico.passoNumero}: {topico.titulo.split(':')[0]}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  Novo
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
 
-        {/* CORPO DO MANUAL: BARRA LATERAL + CONTEÚDO */}
-        <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
-          {/* BARRA LATERAL DE TÓPICOS (VISÍVEL EM TELAS MAIORES) */}
-          <div
-            className="hidden md:flex"
-            style={{
-              width: '300px',
-              borderRight: '1px solid #e2e8f0',
-              overflowY: 'auto',
-              background: '#f8fafc',
-              padding: '12px',
-              flexShrink: 0,
-              flexDirection: 'column',
-              gap: '12px',
-            }}
-          >
+      {/* CORPO PRINCIPAL EM 2 COLUNAS */}
+      <div className="flex-1 flex min-h-0 overflow-hidden max-w-[1440px] w-full mx-auto bg-white md:border-x md:border-slate-200">
+        {/* ÍNDICE LATERAL LIMPO NO DESKTOP/TABLET */}
+        <aside className="hidden md:flex w-80 shrink-0 border-r border-slate-200 bg-slate-50/70 flex-col min-h-0">
+          <div className="px-4 py-3 border-b border-slate-200 bg-white shrink-0">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1.5">
+              <span>Progresso do guia</span>
+              <span className="text-sky-700 font-extrabold">
+                {indiceAtivo + 1} / {topicos.length} passos
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className="h-full bg-sky-600 transition-all duration-200 rounded-full"
+                style={{ width: `${progressoPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-3 space-y-4">
             {topicosFiltrados.length === 0 ? (
-              <div style={{ padding: '20px 10px', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
+              <div className="p-5 text-center text-xs text-slate-500">
                 Nenhum tópico encontrado para <strong>"{termoBusca}"</strong>.
               </div>
             ) : (
               categorias.map(([catNome, itens]) => (
-                <div key={catNome}>
-                  <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', padding: '4px 8px', letterSpacing: '0.5px' }}>
+                <div key={catNome} className="space-y-1.5">
+                  <div className="px-2 text-[10px] font-black uppercase tracking-wider text-slate-500">
                     {catNome}
                   </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', marginTop: '4px' }}>
+                  <div className="space-y-1">
                     {itens.map((topico) => {
                       const ativo = topicoAtivo?.id === topico.id;
                       return (
@@ -772,28 +905,47 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                           key={topico.id}
                           type="button"
                           onClick={() => setTopicoSelecionadoId(topico.id)}
-                          style={{
-                            background: ativo ? '#2563eb' : '#ffffff',
-                            color: ativo ? '#ffffff' : '#1e293b',
-                            border: ativo ? '1px solid #2563eb' : '1px solid #e2e8f0',
-                            borderRadius: '10px',
-                            padding: '9px 10px',
-                            textAlign: 'left',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '8px',
-                            transition: 'all 0.15s',
-                            boxShadow: ativo ? '0 3px 8px rgba(37, 99, 235, 0.25)' : 'none',
-                          }}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-start gap-2.5 ${
+                            ativo
+                              ? 'bg-sky-600 text-white border-sky-600 shadow-sm'
+                              : 'bg-white text-slate-800 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                          }`}
                         >
-                          <span style={{ fontSize: '1.15rem' }}>{topico.icone}</span>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontSize: '0.8rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {topico.passoNumero}. {topico.titulo}
+                          <div
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+                              ativo ? 'bg-white/15 text-white' : 'bg-slate-100 text-sky-700'
+                            }`}
+                          >
+                            {topico.icone}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span
+                                className={`text-[10px] font-black uppercase ${
+                                  ativo ? 'text-sky-100' : 'text-slate-400'
+                                }`}
+                              >
+                                Passo {topico.passoNumero}
+                              </span>
+                              {topico.badgeNovo && (
+                                <span
+                                  className={`text-[9px] font-black px-1.5 py-0.5 rounded-full ${
+                                    ativo ? 'bg-emerald-400 text-slate-950' : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  Novo
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs font-extrabold leading-snug line-clamp-2 mt-0.5">
+                              {topico.tituloCurto}
                             </div>
                             {topico.destaque && (
-                              <div style={{ fontSize: '0.68rem', color: ativo ? '#dbeafe' : '#64748b', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              <div
+                                className={`text-[11px] leading-tight line-clamp-1 mt-0.5 ${
+                                  ativo ? 'text-sky-100' : 'text-slate-500'
+                                }`}
+                              >
                                 {topico.destaque}
                               </div>
                             )}
@@ -806,114 +958,83 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
               ))
             )}
           </div>
+        </aside>
 
-          {/* ÁREA DE LEITURA DO TÓPICO ATIVO */}
-          <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', background: '#ffffff', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '20px' }}>
-            {topicoAtivo ? (
-              <>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div style={{ borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
-                    <div style={{ fontSize: '0.74rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+        {/* PAINEL DE LEITURA */}
+        <div ref={conteudoScrollRef} className="flex-1 overflow-y-auto bg-slate-50/50 p-4 sm:p-6 md:p-8">
+          {topicoAtivo ? (
+            <div className="max-w-4xl mx-auto flex flex-col gap-5 pb-4">
+              <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs flex items-start gap-3.5">
+                <div className="w-11 h-11 rounded-2xl bg-sky-50 text-sky-700 border border-sky-200 flex items-center justify-center shrink-0">
+                  {topicoAtivo.icone}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[11px] font-black uppercase tracking-wider text-sky-700">
                       {topicoAtivo.categoria} • Passo {topicoAtivo.passoNumero} de {topicos.length}
-                    </div>
-                    <h3 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', margin: '4px 0 0 0', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span>{topicoAtivo.icone}</span>
-                      <span>{topicoAtivo.titulo}</span>
-                    </h3>
+                    </span>
+                    {topicoAtivo.badgeNovo && (
+                      <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        Atualizado
+                      </span>
+                    )}
                   </div>
-
-                  <div>{topicoAtivo.conteudo}</div>
+                  <h3 className="text-lg sm:text-xl font-black text-slate-900 mt-1 mb-0 leading-snug">
+                    {topicoAtivo.titulo}
+                  </h3>
                 </div>
-
-                {/* BOTÕES DE NAVEGAÇÃO PASSO A PASSO */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '14px', borderTop: '1px solid #e2e8f0', gap: '10px', flexWrap: 'wrap' }}>
-                  <button
-                    type="button"
-                    disabled={indiceAtivo <= 0}
-                    onClick={() => {
-                      if (indiceAtivo > 0) setTopicoSelecionadoId(topicos[indiceAtivo - 1].id);
-                    }}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      border: '1px solid #cbd5e1',
-                      background: indiceAtivo <= 0 ? '#f8fafc' : '#ffffff',
-                      color: indiceAtivo <= 0 ? '#94a3b8' : '#334155',
-                      fontWeight: 700,
-                      fontSize: '0.82rem',
-                      cursor: indiceAtivo <= 0 ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    ⬅️ Passo Anterior
-                  </button>
-
-                  <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>
-                    Passo {indiceAtivo + 1} de {topicos.length}
-                  </span>
-
-                  <button
-                    type="button"
-                    disabled={indiceAtivo >= topicos.length - 1}
-                    onClick={() => {
-                      if (indiceAtivo < topicos.length - 1) setTopicoSelecionadoId(topicos[indiceAtivo + 1].id);
-                    }}
-                    style={{
-                      padding: '8px 14px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: indiceAtivo >= topicos.length - 1 ? '#e2e8f0' : '#2563eb',
-                      color: indiceAtivo >= topicos.length - 1 ? '#94a3b8' : '#ffffff',
-                      fontWeight: 700,
-                      fontSize: '0.82rem',
-                      cursor: indiceAtivo >= topicos.length - 1 ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    Próximo Passo ➡️
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div style={{ textAlign: 'center', padding: '40px', color: '#64748b' }}>
-                Selecione um tópico para ler as instruções.
               </div>
-            )}
-          </div>
-        </div>
 
-        {/* RODAPÉ DO MANUAL */}
-        <div
-          style={{
-            background: '#f8fafc',
-            borderTop: '1px solid #e2e8f0',
-            padding: '10px 18px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexShrink: 0,
-            fontSize: '0.8rem',
-            color: '#64748b',
-          }}
-        >
-          <div>
-            <span>Guia interativo completo • </span>
-            <strong style={{ color: '#0f172a' }}>{topicos.length} passos explicativos</strong>
-          </div>
-          <button
-            type="button"
-            onClick={onFechar}
-            style={{
-              background: '#0f172a',
-              color: '#ffffff',
-              border: 'none',
-              padding: '7px 18px',
-              borderRadius: '8px',
-              fontSize: '0.82rem',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            Concluir Leitura
-          </button>
+              <div>{topicoAtivo.conteudo}</div>
+
+              {/* NAVEGAÇÃO INFERIOR PASSO A PASSO */}
+              <div className="flex items-center justify-between gap-3 pt-4 border-t border-slate-200 flex-wrap">
+                <button
+                  type="button"
+                  disabled={indiceAtivo <= 0}
+                  onClick={() => {
+                    if (indiceAtivo > 0) setTopicoSelecionadoId(topicos[indiceAtivo - 1].id);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold border ${
+                    indiceAtivo <= 0
+                      ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50 cursor-pointer'
+                  }`}
+                >
+                  <ChevronLeft size={15} />
+                  <span>Passo Anterior</span>
+                </button>
+
+                <span className="text-xs font-bold text-slate-500">
+                  Passo {indiceAtivo + 1} de {topicos.length}
+                </span>
+
+                {ehUltimoPasso ? (
+                  <button
+                    type="button"
+                    onClick={onFechar}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Concluir Leitura</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setTopicoSelecionadoId(topicos[indiceAtivo + 1].id)}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                  >
+                    <span>Próximo Passo</span>
+                    <ChevronRight size={15} />
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="max-w-md mx-auto text-center py-16 text-slate-500 text-sm">
+              Nenhum assunto encontrado para <strong>"{termoBusca}"</strong>. Limpe a busca para ver todos os passos.
+            </div>
+          )}
         </div>
       </div>
     </div>
