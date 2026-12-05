@@ -117,6 +117,7 @@ import {
   confirmarPinEntregaMotoboyServidor,
   registrarChegadaMotoboyServidor,
   renovarSessaoFirebaseServidor,
+  revogarLockoutLojaServidor,
   obterUltimoErroFirebaseAuth,
   limparUltimoErroFirebaseAuth,
 } from './lib/authClient';
@@ -3798,15 +3799,24 @@ export default function App() {
     setTimeout(() => setMsgRegLoja(''), 4000);
   };
 
-  const revogarBloqueiosTentativasLogin = () => {
+  const revogarBloqueiosTentativasLogin = async () => {
     revogarLockoutLoja();
     listaSupermercados.forEach((l) => revogarLockoutLoja(l.id));
-    setMsgRegLoja(
-      <span style={{ color: '#059669', fontWeight: 700 }}>
-        🔓 Bloqueio temporário por tentativas falhas (15 min) revogado com sucesso pelo SuperAdmin!
-      </span>
-    );
-    setTimeout(() => setMsgRegLoja(''), 4000);
+    const res = await revogarLockoutLojaServidor();
+    if (res.revogado || res.fallbackLocal) {
+      setMsgRegLoja(
+        <span style={{ color: '#059669', fontWeight: 700 }}>
+          🔓 Bloqueio temporário por tentativas falhas (15 min) revogado com sucesso no servidor!
+        </span>
+      );
+    } else {
+      setMsgRegLoja(
+        <span style={{ color: '#dc2626', fontWeight: 700 }}>
+          ⚠️ {res.erro || 'Não foi possível revogar o bloqueio no servidor.'}
+        </span>
+      );
+    }
+    setTimeout(() => setMsgRegLoja(''), 4500);
   };
 
   const handleAtualizarLojaGerenciarSenha = (lojaAtualizada: Supermercado, resumoAcao: string) => {

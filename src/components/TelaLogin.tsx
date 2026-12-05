@@ -16,6 +16,7 @@ import {
   autenticarLojaServidor,
   autenticarMasterServidor,
   autenticarOperadorServidor,
+  checarStatusLockoutServidor,
   redefinirSenhaRevogadaServidor,
 } from '../lib/authClient';
 import { invalidarSessoesLojaPorTrocaSenha } from '../lib/sessionManager';
@@ -67,13 +68,13 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   const [tentativasFalhas, setTentativasFalhas] = useState<number>(() => {
     const salvo =
       localStorage.getItem(chavesLockout.tentativas) ||
-      (!isMasterMode ? localStorage.getItem('tentativas_falhas_login') : null);
+      (!isMasterMode && !lojaAlvo?.id ? localStorage.getItem('tentativas_falhas_login') : null);
     return salvo ? parseInt(salvo, 10) || 0 : 0;
   });
   const [bloqueadoAte, setBloqueadoAte] = useState<number | null>(() => {
     const salvo =
       localStorage.getItem(chavesLockout.bloqueioTs) ||
-      (!isMasterMode ? localStorage.getItem('bloqueio_login_timestamp') : null);
+      (!isMasterMode && !lojaAlvo?.id ? localStorage.getItem('bloqueio_login_timestamp') : null);
     if (salvo) {
       const ts = parseInt(salvo, 10);
       if (ts > Date.now()) return ts;
@@ -81,6 +82,12 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
     return null;
   });
   const [segundosRestantes, setSegundosRestantes] = useState<number>(0);
+  const [avisoDesbloqueio, setAvisoDesbloqueio] = useState<string>('');
+  const [verificandoDesbloqueio, setVerificandoDesbloqueio] = useState<boolean>(false);
+  const bloqueadoAteRef = React.useRef<number | null>(bloqueadoAte);
+  React.useEffect(() => {
+    bloqueadoAteRef.current = bloqueadoAte;
+  }, [bloqueadoAte]);
 
   // Detecta se a loja atual está com senha_revogada: true
   const lojaComSenhaRevogada =
@@ -99,6 +106,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
       setSegundosRestantes(dif);
 
       if (dif <= 0) {
+        bloqueadoAteRef.current = null;
         setBloqueadoAte(null);
         setTentativasFalhas(0);
         localStorage.removeItem(chavesLockout.bloqueioTs);
@@ -129,19 +137,22 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
       setSenhaVisivel(false);
       setCarregando(false);
       setErro('');
+      setAvisoDesbloqueio('');
 
       const salvoBloqueio =
         localStorage.getItem(chavesLockout.bloqueioTs) ||
-        (!isMasterMode ? localStorage.getItem('bloqueio_login_timestamp') : null);
+        (!isMasterMode && !lojaAlvo?.id ? localStorage.getItem('bloqueio_login_timestamp') : null);
       const salvoTentativas =
         localStorage.getItem(chavesLockout.tentativas) ||
-        (!isMasterMode ? localStorage.getItem('tentativas_falhas_login') : null);
+        (!isMasterMode && !lojaAlvo?.id ? localStorage.getItem('tentativas_falhas_login') : null);
       if (salvoBloqueio) {
         const ts = parseInt(salvoBloqueio, 10);
         if (ts > Date.now()) {
+          bloqueadoAteRef.current = ts;
           setBloqueadoAte(ts);
           setTentativasFalhas(salvoTentativas ? parseInt(salvoTentativas, 10) || 0 : 0);
         } else {
+          bloqueadoAteRef.current = null;
           setBloqueadoAte(null);
           setTentativasFalhas(0);
           localStorage.removeItem(chavesLockout.bloqueioTs);
@@ -152,11 +163,119 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           }
         }
       } else {
+        bloqueadoAteRef.current = null;
         setBloqueadoAte(null);
         setTentativasFalhas(salvoTentativas ? parseInt(salvoTentativas, 10) || 0 : 0);
       }
     }
-  }, [visivel, isMasterMode, chavesLockout.bloqueioTs, chavesLockout.tentativas]);
+  }, [visivel, isMasterMode, lojaAlvo?.id, chavesLockout.bloqueioTs, chavesLockout.tentativas]);
+
+  const sincronizarLockoutComServidor = React.useCallback(
+    async (manual = false) => {
+      const lojaIdAlvo = lojaAlvo?.id;
+      if (!visivel || isMasterMode || !lojaIdAlvo) return;
+      if (manual) setVerificandoDesbloqueio(true);
+      try {
+        const res = await checarStatusLockoutServidor(lojaIdAlvo);
+        if (res.fallbackLocal || !res.autorizado) {
+          if (manual) {
+            setErro('Não foi possível consultar o servidor agora. Tente novamente em instantes.');
+          }
+          return;
+        }
+        if (res.bloqueado && res.segundosRestantes && res.segundosRestantes > 0) {
+          const tsBloqueio = Date.now() + res.segundosRestantes * 1000;
+          bloqueadoAteRef.current = tsBloqueio;
+          setBloqueadoAte(tsBloqueio);
+          setSegundosRestantes(res.segundosRestantes);
+          const tent = res.tentativas || MAX_TENTATIVAS_LOGIN;
+          setTentativasFalhas(tent);
+          try {
+            localStorage.setItem(chavesLockout.bloqueioTs, String(tsBloqueio));
+            localStorage.setItem(chavesLockout.tentativas, String(tent));
+          } catch {}
+          setAvisoDesbloqueio('');
+          return;
+        }
+
+        if (bloqueadoAteRef.current) {
+          bloqueadoAteRef.current = null;
+          setTentativasFalhas(0);
+          setBloqueadoAte(null);
+          setSegundosRestantes(0);
+          localStorage.removeItem(chavesLockout.tentativas);
+          localStorage.removeItem(chavesLockout.primeiroErroTs);
+          localStorage.removeItem(chavesLockout.bloqueioTs);
+          localStorage.removeItem('tentativas_falhas_login');
+          localStorage.removeItem('bloqueio_login_timestamp');
+          setErro('');
+          setAvisoDesbloqueio(
+            '🔓 Tempo de bloqueio revogado pela administração! Você já pode fazer login novamente.'
+          );
+        } else {
+          if (res.tentativas === 0) {
+            setTentativasFalhas(0);
+            localStorage.removeItem(chavesLockout.tentativas);
+            localStorage.removeItem(chavesLockout.primeiroErroTs);
+            localStorage.removeItem(chavesLockout.bloqueioTs);
+          }
+          if (manual) {
+            setErro('');
+            setAvisoDesbloqueio('🔓 Acesso liberado! Você já pode digitar sua senha e entrar.');
+          }
+        }
+      } finally {
+        if (manual) setVerificandoDesbloqueio(false);
+      }
+    },
+    [visivel, isMasterMode, lojaAlvo?.id, chavesLockout.bloqueioTs, chavesLockout.tentativas, chavesLockout.primeiroErroTs]
+  );
+
+  // Sincroniza status do lockout ao abrir a tela de login da loja
+  React.useEffect(() => {
+    if (!visivel || isMasterMode || !lojaAlvo?.id) return;
+    void sincronizarLockoutComServidor(false);
+  }, [visivel, isMasterMode, lojaAlvo?.id, sincronizarLockoutComServidor]);
+
+  // Enquanto bloqueado na tela de login da loja, verifica periodicamente se o Master revogou o bloqueio
+  React.useEffect(() => {
+    if (!visivel || isMasterMode || !lojaAlvo?.id || !bloqueadoAte || segundosRestantes <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void sincronizarLockoutComServidor(false);
+      }
+    }, 8000);
+    return () => clearInterval(timer);
+  }, [visivel, isMasterMode, lojaAlvo?.id, bloqueadoAte, segundosRestantes, sincronizarLockoutComServidor]);
+
+  // Destrava imediatamente quando o Master revoga no mesmo navegador em outra aba
+  React.useEffect(() => {
+    if (typeof window === 'undefined' || !visivel) return;
+    const onStorageChange = (e: StorageEvent) => {
+      const chaveEhLockout =
+        !e.key ||
+        e.key === chavesLockout.bloqueioTs ||
+        (!isMasterMode && !lojaAlvo?.id && e.key === 'bloqueio_login_timestamp');
+      if (!chaveEhLockout) return;
+      const aindaBloqueado =
+        localStorage.getItem(chavesLockout.bloqueioTs) ||
+        (!isMasterMode && !lojaAlvo?.id ? localStorage.getItem('bloqueio_login_timestamp') : null);
+      if (!aindaBloqueado && bloqueadoAteRef.current) {
+        bloqueadoAteRef.current = null;
+        setBloqueadoAte(null);
+        setTentativasFalhas(0);
+        setSegundosRestantes(0);
+        setErro('');
+        setAvisoDesbloqueio(
+          '🔓 Tempo de bloqueio revogado pela administração! Você já pode fazer login novamente.'
+        );
+      }
+    };
+    window.addEventListener('storage', onStorageChange);
+    return () => window.removeEventListener('storage', onStorageChange);
+  }, [visivel, isMasterMode, lojaAlvo?.id, chavesLockout.bloqueioTs]);
 
   if (!visivel) return null;
 
@@ -208,6 +327,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   };
 
   const limparFalhasLogin = () => {
+    bloqueadoAteRef.current = null;
     setTentativasFalhas(0);
     setBloqueadoAte(null);
     setSegundosRestantes(0);
@@ -242,8 +362,10 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           ? res.segundosRestantes
           : MINUTOS_BLOQUEIO_LOGIN * 60;
       const tsBloqueio = agora + seg * 1000;
+      bloqueadoAteRef.current = tsBloqueio;
       setBloqueadoAte(tsBloqueio);
       setSegundosRestantes(seg);
+      setAvisoDesbloqueio('');
       try {
         localStorage.setItem(chavesLockout.bloqueioTs, String(tsBloqueio));
       } catch {}
@@ -329,6 +451,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (avisoDesbloqueio) setAvisoDesbloqueio('');
 
     if (bloqueadoAte && Date.now() < bloqueadoAte) {
       setErro(
@@ -913,8 +1036,45 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                   >
                     ⏱️ {formatarTempo(segundosRestantes)}
                   </div>
+                  {!isMasterMode && lojaAlvo?.id && (
+                    <button
+                      type="button"
+                      onClick={() => void sincronizarLockoutComServidor(true)}
+                      disabled={verificandoDesbloqueio}
+                      style={{
+                        marginTop: '4px',
+                        background: '#ffffff',
+                        color: '#0369a1',
+                        border: '1px solid #bae6fd',
+                        borderRadius: '8px',
+                        padding: '6px 12px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: verificandoDesbloqueio ? 'wait' : 'pointer',
+                      }}
+                    >
+                      {verificandoDesbloqueio ? 'Verificando...' : '🔄 Verificar se já foi liberado'}
+                    </button>
+                  )}
                 </div>
               ) : null}
+
+              {avisoDesbloqueio && !bloqueadoAte && (
+                <div
+                  style={{
+                    background: '#f0fdf4',
+                    border: '1px solid #86efac',
+                    color: '#166534',
+                    padding: '10px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.84rem',
+                    fontWeight: 700,
+                    lineHeight: 1.4,
+                  }}
+                >
+                  {avisoDesbloqueio}
+                </div>
+              )}
 
               {/* CAMPO: LOGIN / USUÁRIO / CPF */}
               <div>
@@ -951,7 +1111,10 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                   autoComplete="off"
                   placeholder={isMasterMode ? 'Digite o usuário Master' : 'Digite seu login, CPF ou usuário'}
                   value={usuarioOuCpf}
-                  onChange={(e) => setUsuarioOuCpf(e.target.value)}
+                  onChange={(e) => {
+                    setUsuarioOuCpf(e.target.value);
+                    if (avisoDesbloqueio) setAvisoDesbloqueio('');
+                  }}
                   style={{
                     width: '100%',
                     padding: '14px 16px',
@@ -993,7 +1156,10 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                     autoComplete="new-password"
                     placeholder={isMasterMode ? 'Digite sua senha Master' : 'Digite sua senha'}
                     value={senhaOuPin}
-                    onChange={(e) => setSenhaOuPin(e.target.value)}
+                    onChange={(e) => {
+                      setSenhaOuPin(e.target.value);
+                      if (avisoDesbloqueio) setAvisoDesbloqueio('');
+                    }}
                     style={{
                       width: '100%',
                       padding: '14px 48px 14px 16px',

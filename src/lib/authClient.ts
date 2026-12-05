@@ -338,6 +338,90 @@ export async function redefinirSenhaRevogadaServidor(
   }
 }
 
+export async function revogarLockoutLojaServidor(lojaId?: string): Promise<{
+  fallbackLocal?: boolean;
+  revogado: boolean;
+  revogadoEm?: number;
+  registrosLimpos?: number;
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { fallbackLocal: false, revogado: false };
+  try {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    try {
+      const idToken = await auth?.currentUser?.getIdToken();
+      if (idToken) headers.Authorization = `Bearer ${idToken}`;
+    } catch {
+      // prossegue apenas com cookie HttpOnly em_usuario_auth
+    }
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ acao: 'revogar_lockout', ...(lojaId ? { lojaId } : {}) }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (deveUsarFallbackLocalDev(resp, data)) {
+      return { fallbackLocal: true, revogado: false };
+    }
+    if (!resp.ok || !data?.revogado) {
+      return {
+        fallbackLocal: false,
+        revogado: false,
+        erro: String(data?.erro || 'Não foi possível revogar o bloqueio no servidor.'),
+      };
+    }
+    return {
+      fallbackLocal: false,
+      revogado: true,
+      revogadoEm: typeof data?.revogadoEm === 'number' ? data.revogadoEm : undefined,
+      registrosLimpos: typeof data?.registrosLimpos === 'number' ? data.registrosLimpos : undefined,
+    };
+  } catch {
+    return {
+      fallbackLocal: false,
+      revogado: false,
+      erro: 'Falha de conexão com o servidor ao revogar o bloqueio.',
+    };
+  }
+}
+
+export async function checarStatusLockoutServidor(lojaId: string): Promise<{
+  fallbackLocal?: boolean;
+  autorizado?: boolean;
+  bloqueado?: boolean;
+  tentativas?: number;
+  segundosRestantes?: number;
+  revogadoEm?: number;
+}> {
+  if (typeof window === 'undefined' || !lojaId) return { fallbackLocal: true };
+  try {
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'checar_status_lockout', lojaId }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (deveUsarFallbackLocalDev(resp, data)) {
+      return { fallbackLocal: true };
+    }
+    if (!resp.ok) {
+      return { fallbackLocal: false, autorizado: false };
+    }
+    return {
+      fallbackLocal: false,
+      autorizado: true,
+      bloqueado: Boolean(data?.bloqueado),
+      tentativas: Number(data?.tentativas || 0),
+      segundosRestantes: Number(data?.segundosRestantes || 0),
+      revogadoEm: Number(data?.revogadoEm || 0),
+    };
+  } catch {
+    return { fallbackLocal: true };
+  }
+}
+
 export async function autenticarMasterServidor(
   usuario: string,
   senha: string

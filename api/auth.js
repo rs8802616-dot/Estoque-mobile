@@ -6,17 +6,28 @@
 
 import crypto from 'node:crypto';
 import { parseServiceAccountEnv } from './_serviceAccount.js';
+import { verificarFirebaseIdTokenBearer } from './_authGuard.js';
 import {
   isDocumentoLojaValido,
   lojaCorrespondeSlug,
   normalizarSlugLojaServer,
   resolverDocumentoLojaPorSlugOuId,
 } from './_lojaLookup.js';
+import {
+  MAX_TENTATIVAS_LOCKOUT,
+  BLOQUEIO_MS,
+  CHAVE_REVOGACAO_GLOBAL,
+  sanitizarChaveLockout,
+  chaveRevogacaoLoja,
+  isChaveMarcadorRevogacao,
+  extrairContextoChaveLockout,
+  normalizarEstadoLockout,
+  escolherEstadoLockout,
+} from './_lockoutUtils.js';
 
 const RATE_JANELA_MS = 60 * 1000;
 const RATE_MAX = 25;
-const MAX_TENTATIVAS_LOCKOUT = 5;
-const BLOQUEIO_MS = 15 * 60 * 1000;
+const RATE_STATUS_MAX = 90;
 const PBKDF2_ITERACOES = 210000;
 const SENHAS_PADRAO_FRACAS = new Set([
   '123',
@@ -35,52 +46,14 @@ const SENHAS_PADRAO_FRACAS = new Set([
   'abc12345',
 ]);
 const tentativasIp = new Map();
+const tentativasStatusIp = new Map();
 const lockoutMemoria = new Map();
+const revogacoesMemoria = new Map();
 
 function getClientIp(req) {
   return String(req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'local')
     .split(',')[0]
     .trim();
-}
-
-function sanitizarChaveLockout(valor) {
-  return String(valor || 'local').replace(/[^a-zA-Z0-9._-]/g, '_');
-}
-
-function normalizarEstadoLockout(reg, agora = Date.now()) {
-  const tentativas = Number(reg?.tentativas || 0);
-  const bloqueadoAte = Number(reg?.bloqueadoAte || 0);
-  const atualizadoEm = Number(reg?.atualizadoEm || 0);
-
-  if (bloqueadoAte > 0 && bloqueadoAte <= agora) {
-    return { tentativas: 0, bloqueadoAte: 0, atualizadoEm, segundosRestantes: 0 };
-  }
-  if (bloqueadoAte === 0 && tentativas > 0 && atualizadoEm > 0 && agora - atualizadoEm > BLOQUEIO_MS) {
-    return { tentativas: 0, bloqueadoAte: 0, atualizadoEm, segundosRestantes: 0 };
-  }
-  const segundosRestantes =
-    bloqueadoAte > agora ? Math.max(1, Math.ceil((bloqueadoAte - agora) / 1000)) : 0;
-  return { tentativas, bloqueadoAte, atualizadoEm, segundosRestantes };
-}
-
-function escolherEstadoLockout(memEstado, fsEstado, agora = Date.now()) {
-  if (!fsEstado) return memEstado;
-  const memBloq = memEstado.bloqueadoAte > agora;
-  const fsBloq = fsEstado.bloqueadoAte > agora;
-  if (memBloq || fsBloq) {
-    const bloqueadoAte = Math.max(memEstado.bloqueadoAte, fsEstado.bloqueadoAte);
-    const tentativas = Math.max(memEstado.tentativas, fsEstado.tentativas);
-    const atualizadoEm = Math.max(memEstado.atualizadoEm, fsEstado.atualizadoEm);
-    return {
-      tentativas,
-      bloqueadoAte,
-      atualizadoEm,
-      segundosRestantes: Math.max(1, Math.ceil((bloqueadoAte - agora) / 1000)),
-    };
-  }
-  if (fsEstado.atualizadoEm > memEstado.atualizadoEm) return fsEstado;
-  if (memEstado.atualizadoEm > fsEstado.atualizadoEm) return memEstado;
-  return fsEstado.tentativas >= memEstado.tentativas ? fsEstado : memEstado;
 }
 
 async function obterContextoFirestoreOpcional() {
@@ -98,23 +71,56 @@ async function obterContextoFirestoreOpcional() {
 
 async function lerLockoutCombinado(lockoutKey, firestoreCtx = null) {
   const agora = Date.now();
+  const { safeLojaId } = extrairContextoChaveLockout(lockoutKey);
+  const chaveRevLoja = safeLojaId ? chaveRevogacaoLoja(safeLojaId) : null;
+
+  let revogadoEm = Math.max(
+    Number(revogacoesMemoria.get(CHAVE_REVOGACAO_GLOBAL) || 0),
+    chaveRevLoja ? Number(revogacoesMemoria.get(chaveRevLoja) || 0) : 0
+  );
+
   const memEstado = normalizarEstadoLockout(lockoutMemoria.get(lockoutKey), agora);
   let fsEstado = null;
   if (firestoreCtx) {
     try {
-      const doc = await lerDocFirestoreAdmin(
-        firestoreCtx.projectId,
-        firestoreCtx.accessToken,
-        `controle_login/${lockoutKey}`
-      );
-      if (doc) {
-        fsEstado = normalizarEstadoLockout(doc, agora);
+      const [docLock, docRevGlobal, docRevLoja] = await Promise.all([
+        lerDocFirestoreAdmin(
+          firestoreCtx.projectId,
+          firestoreCtx.accessToken,
+          `controle_login/${lockoutKey}`
+        ).catch(() => null),
+        lerDocFirestoreAdmin(
+          firestoreCtx.projectId,
+          firestoreCtx.accessToken,
+          `controle_login/${CHAVE_REVOGACAO_GLOBAL}`
+        ).catch(() => null),
+        chaveRevLoja
+          ? lerDocFirestoreAdmin(
+              firestoreCtx.projectId,
+              firestoreCtx.accessToken,
+              `controle_login/${chaveRevLoja}`
+            ).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      const revGlobalFs = Number(docRevGlobal?.revogadoEm || 0);
+      if (revGlobalFs > Number(revogacoesMemoria.get(CHAVE_REVOGACAO_GLOBAL) || 0)) {
+        revogacoesMemoria.set(CHAVE_REVOGACAO_GLOBAL, revGlobalFs);
+      }
+      const revLojaFs = Number(docRevLoja?.revogadoEm || 0);
+      if (chaveRevLoja && revLojaFs > Number(revogacoesMemoria.get(chaveRevLoja) || 0)) {
+        revogacoesMemoria.set(chaveRevLoja, revLojaFs);
+      }
+      revogadoEm = Math.max(revogadoEm, revGlobalFs, revLojaFs);
+
+      if (docLock) {
+        fsEstado = normalizarEstadoLockout(docLock, agora);
       }
     } catch (err) {
       console.warn('[api/auth] Falha ao ler lockout no Firestore:', err?.message || err);
     }
   }
-  const combinado = escolherEstadoLockout(memEstado, fsEstado, agora);
+  const combinado = escolherEstadoLockout(memEstado, fsEstado, agora, revogadoEm);
   if (combinado.tentativas > 0 || combinado.bloqueadoAte > 0) {
     lockoutMemoria.set(lockoutKey, combinado);
   } else {
@@ -124,7 +130,8 @@ async function lerLockoutCombinado(lockoutKey, firestoreCtx = null) {
 }
 
 async function registrarFalhaLockout(lockoutKey, estadoAtual, firestoreCtx = null) {
-  const agora = Date.now();
+  const revBase = Number(estadoAtual?.revogadoEm || 0);
+  const agora = Math.max(Date.now(), revBase + 1);
   const base = normalizarEstadoLockout(estadoAtual, agora);
   const novasTentativas = base.tentativas + 1;
   const bloqueadoAte =
@@ -133,6 +140,7 @@ async function registrarFalhaLockout(lockoutKey, estadoAtual, firestoreCtx = nul
     tentativas: novasTentativas,
     bloqueadoAte,
     atualizadoEm: agora,
+    revogadoEm: revBase,
   };
   lockoutMemoria.set(lockoutKey, novoEstado);
   if (firestoreCtx) {
@@ -157,7 +165,8 @@ async function registrarFalhaLockout(lockoutKey, estadoAtual, firestoreCtx = nul
   };
 }
 
-async function limparLockoutCombinado(lockoutKey, firestoreCtx = null) {
+async function limparLockoutCombinado(lockoutKey, firestoreCtx = null, agoraOverride = null) {
+  const agora = Number(agoraOverride || Date.now());
   lockoutMemoria.delete(lockoutKey);
   if (firestoreCtx) {
     try {
@@ -168,7 +177,8 @@ async function limparLockoutCombinado(lockoutKey, firestoreCtx = null) {
         {
           tentativas: 0,
           bloqueadoAte: 0,
-          atualizadoEm: Date.now(),
+          atualizadoEm: agora,
+          revogadoEm: agora,
         }
       );
     } catch (err) {
@@ -177,21 +187,34 @@ async function limparLockoutCombinado(lockoutKey, firestoreCtx = null) {
   }
 }
 
-function checarRateLimit(req) {
+function checarRateLimitBucket(req, mapa, limiteMax) {
   const ip = getClientIp(req);
   const agora = Date.now();
-  const reg = tentativasIp.get(ip) || { count: 0, resetEm: agora + RATE_JANELA_MS };
+  const reg = mapa.get(ip) || { count: 0, resetEm: agora + RATE_JANELA_MS };
   if (agora > reg.resetEm) {
     reg.count = 0;
     reg.resetEm = agora + RATE_JANELA_MS;
   }
   reg.count += 1;
-  tentativasIp.set(ip, reg);
+  mapa.set(ip, reg);
+  if (mapa.size > 500) {
+    for (const [k, v] of mapa.entries()) {
+      if (agora > v.resetEm) mapa.delete(k);
+    }
+  }
   const segundosRestantes = Math.max(1, Math.ceil((reg.resetEm - agora) / 1000));
   return {
-    permitido: reg.count <= RATE_MAX,
+    permitido: reg.count <= limiteMax,
     segundosRestantes,
   };
+}
+
+function checarRateLimit(req) {
+  return checarRateLimitBucket(req, tentativasIp, RATE_MAX);
+}
+
+function checarRateLimitStatus(req) {
+  return checarRateLimitBucket(req, tentativasStatusIp, RATE_STATUS_MAX);
 }
 
 function base64Url(input) {
@@ -612,7 +635,9 @@ export default async function handler(req, res) {
       erro: 'Método não permitido. Use POST.',
     });
   }
-  const rate = checarRateLimit(req);
+  const body = req.body || {};
+  const acao = String(body.acao || '').trim();
+  const rate = acao === 'checar_status_lockout' ? checarRateLimitStatus(req) : checarRateLimit(req);
   if (!rate.permitido) {
     return res.status(429).json({
       configurado: true,
@@ -623,8 +648,6 @@ export default async function handler(req, res) {
     });
   }
 
-  const body = req.body || {};
-  const acao = String(body.acao || '').trim();
   const masterSecret = String(process.env.MASTER_PORTAL_TOKEN || '').trim();
   const hmacSecret = String(process.env.SENHA_PEPPER || masterSecret || '').trim();
   if (!hmacSecret && acao !== 'logout_sessao') {
@@ -689,6 +712,209 @@ export default async function handler(req, res) {
       is_master: Boolean(dados.is_master),
       lojaId: dados.lojaId ? String(dados.lojaId) : null,
       operadorId: dados.operadorId ? String(dados.operadorId) : null,
+    });
+  }
+
+  if (acao === 'revogar_lockout') {
+    const cookies = parseCookies(req);
+    const sessaoUsuario = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
+    const bearer = sessaoUsuario ? null : await verificarFirebaseIdTokenBearer(req);
+    const ator = sessaoUsuario || bearer;
+    const isMasterAutorizado = Boolean(
+      ator && (ator.is_master === true || ator.role === 'master' || ator.role === 'dona_app')
+    );
+    if (!isMasterAutorizado) {
+      return res.status(403).json({
+        configurado: true,
+        revogado: false,
+        erro: 'Apenas o administrador Master pode revogar bloqueios de login.',
+      });
+    }
+
+    const lojaId = String(body.lojaId || '').trim();
+    const agora = Date.now();
+    const firestoreCtx = await obterContextoFirestoreOpcional();
+    const chavesLimpas = new Set();
+
+    try {
+      if (lojaId) {
+        const safeLoja = sanitizarChaveLockout(lojaId);
+        const prefixoLoja = `${safeLoja}__`;
+        const chaveRev = chaveRevogacaoLoja(lojaId);
+        revogacoesMemoria.set(chaveRev, agora);
+
+        for (const k of [...lockoutMemoria.keys()]) {
+          if (k.startsWith(prefixoLoja)) {
+            lockoutMemoria.delete(k);
+            chavesLimpas.add(k);
+          }
+        }
+
+        if (firestoreCtx) {
+          await gravarDocFirestoreAdmin(
+            firestoreCtx.projectId,
+            firestoreCtx.accessToken,
+            `controle_login/${encodeURIComponent(chaveRev)}`,
+            { revogadoEm: agora, lojaId, atualizadoEm: agora }
+          );
+          const docs = await listarColecaoFirestoreAdmin(
+            firestoreCtx.projectId,
+            firestoreCtx.accessToken,
+            'controle_login',
+            200
+          ).catch(() => []);
+          await Promise.all(
+            docs
+              .filter((d) => {
+                const docId = String(d?._docId || d?.id || '');
+                return (
+                  docId.startsWith(prefixoLoja) &&
+                  (Number(d?.tentativas || 0) > 0 || Number(d?.bloqueadoAte || 0) > 0)
+                );
+              })
+              .map(async (d) => {
+                const docId = String(d._docId || d.id);
+                chavesLimpas.add(docId);
+                await limparLockoutCombinado(docId, firestoreCtx, agora);
+              })
+          );
+        }
+
+        return res.status(200).json({
+          configurado: true,
+          revogado: true,
+          escopo: 'loja',
+          lojaId,
+          revogadoEm: agora,
+          registrosLimpos: chavesLimpas.size,
+        });
+      }
+
+      revogacoesMemoria.set(CHAVE_REVOGACAO_GLOBAL, agora);
+      for (const k of [...lockoutMemoria.keys()]) {
+        lockoutMemoria.delete(k);
+        chavesLimpas.add(k);
+      }
+
+      if (firestoreCtx) {
+        await gravarDocFirestoreAdmin(
+          firestoreCtx.projectId,
+          firestoreCtx.accessToken,
+          `controle_login/${CHAVE_REVOGACAO_GLOBAL}`,
+          { revogadoEm: agora, escopo: 'global', atualizadoEm: agora }
+        );
+        const docs = await listarColecaoFirestoreAdmin(
+          firestoreCtx.projectId,
+          firestoreCtx.accessToken,
+          'controle_login',
+          200
+        ).catch(() => []);
+        await Promise.all(
+          docs
+            .filter((d) => {
+              const docId = String(d?._docId || d?.id || '');
+              return (
+                docId &&
+                !isChaveMarcadorRevogacao(docId) &&
+                (Number(d?.tentativas || 0) > 0 || Number(d?.bloqueadoAte || 0) > 0)
+              );
+            })
+            .map(async (d) => {
+              const docId = String(d._docId || d.id);
+              chavesLimpas.add(docId);
+              await limparLockoutCombinado(docId, firestoreCtx, agora);
+            })
+        );
+      }
+
+      return res.status(200).json({
+        configurado: true,
+        revogado: true,
+        escopo: 'global',
+        revogadoEm: agora,
+        registrosLimpos: chavesLimpas.size,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        revogado: false,
+        erro: err?.message || 'Erro ao revogar bloqueio de login no servidor.',
+      });
+    }
+  }
+
+  if (acao === 'checar_status_lockout') {
+    const lojaId = String(body.lojaId || '').trim();
+    if (!lojaId) {
+      return res.status(400).json({
+        configurado: true,
+        bloqueado: false,
+        erro: 'Informe lojaId.',
+      });
+    }
+
+    const cookies = parseCookies(req);
+    const sessaoPainel = verificarCookieAssinado(cookies.em_painel_sessao, hmacSecret);
+    const sessaoUsuario = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
+    const isMaster = Boolean(
+      sessaoUsuario &&
+        (sessaoUsuario.is_master === true ||
+          sessaoUsuario.role === 'master' ||
+          sessaoUsuario.role === 'dona_app')
+    );
+
+    if (!isMaster) {
+      if (sessaoPainel?.type === 'painel') {
+        if (String(sessaoPainel.lojaId || '') !== lojaId) {
+          return res.status(403).json({
+            configurado: true,
+            autorizado: false,
+            erro: 'Sessão não corresponde a esta loja.',
+          });
+        }
+      } else if (sessaoUsuario?.lojaId) {
+        return res.status(403).json({
+          configurado: true,
+          autorizado: false,
+          erro: 'Sessão não corresponde a este painel.',
+        });
+      } else {
+        return res.status(401).json({
+          configurado: true,
+          autorizado: false,
+          erro: 'Sessão de painel ausente ou expirada.',
+        });
+      }
+    }
+
+    const firestoreCtx = await obterContextoFirestoreOpcional();
+    const ip = sanitizarChaveLockout(getClientIp(req));
+    const safeLoja = sanitizarChaveLockout(lojaId);
+    const [estAdmin, estOp] = await Promise.all([
+      lerLockoutCombinado(`${safeLoja}__${ip}`, firestoreCtx),
+      lerLockoutCombinado(`${safeLoja}__op__${ip}`, firestoreCtx),
+    ]);
+
+    const agora = Date.now();
+    const segAdmin =
+      estAdmin.bloqueadoAte > agora
+        ? estAdmin.segundosRestantes || Math.max(1, Math.ceil((estAdmin.bloqueadoAte - agora) / 1000))
+        : 0;
+    const segOp =
+      estOp.bloqueadoAte > agora
+        ? estOp.segundosRestantes || Math.max(1, Math.ceil((estOp.bloqueadoAte - agora) / 1000))
+        : 0;
+    const segundosRestantes = Math.max(segAdmin, segOp);
+    const bloqueado = segundosRestantes > 0;
+    const tentativas = Math.max(Number(estAdmin.tentativas || 0), Number(estOp.tentativas || 0));
+    const revogadoEm = Math.max(Number(estAdmin.revogadoEm || 0), Number(estOp.revogadoEm || 0));
+
+    return res.status(200).json({
+      configurado: true,
+      bloqueado,
+      tentativas,
+      segundosRestantes,
+      revogadoEm,
     });
   }
 

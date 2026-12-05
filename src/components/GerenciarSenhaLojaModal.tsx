@@ -6,6 +6,7 @@ import {
   validarPoliticaSenha,
   revogarLockoutLoja,
 } from '../utils/security';
+import { revogarLockoutLojaServidor } from '../lib/authClient';
 import { invalidarSessoesLojaPorTrocaSenha } from '../lib/sessionManager';
 
 interface GerenciarSenhaLojaModalProps {
@@ -23,6 +24,7 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
   const [confirmarNovaSenha, setConfirmarNovaSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [salvando, setSalvando] = useState(false);
+  const [revogandoBloqueio, setRevogandoBloqueio] = useState(false);
   const [erro, setErro] = useState('');
   const [sucessoMsg, setSucessoMsg] = useState('');
   const [mensagemWhatsAppPronta, setMensagemWhatsAppPronta] = useState('');
@@ -33,6 +35,7 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
     setConfirmarNovaSenha('');
     setMostrarSenha(false);
     setSalvando(false);
+    setRevogandoBloqueio(false);
     setErro('');
     setSucessoMsg('');
     setMensagemWhatsAppPronta('');
@@ -44,12 +47,24 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
   const links = obterLinksExclusivosLoja(loja);
 
   // Opção 1: Revogar Tempo de Bloqueio (Lockout 15 min)
-  const handleRevogarTempoBloqueio = () => {
+  const handleRevogarTempoBloqueio = async () => {
+    if (revogandoBloqueio) return;
     setErro('');
+    setSucessoMsg('');
+    setRevogandoBloqueio(true);
     revogarLockoutLoja(loja.id);
-    setSucessoMsg(
-      `🔓 Tempo de bloqueio (15 min) e contador de falhas da loja "${loja.nome}" foram zerados imediatamente!`
-    );
+    try {
+      const res = await revogarLockoutLojaServidor(loja.id);
+      if (res.revogado || res.fallbackLocal) {
+        setSucessoMsg(
+          `🔓 Tempo de bloqueio (15 min) e contador de falhas da loja "${loja.nome}" foram zerados no servidor!`
+        );
+      } else {
+        setErro(res.erro || 'Não foi possível revogar o tempo de bloqueio no servidor.');
+      }
+    } finally {
+      setRevogandoBloqueio(false);
+    }
   };
 
   // Opção 2: Revogar Senha Atual do Lojista (senha_revogada: true)
@@ -68,6 +83,7 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
       senha_revogada: true,
     };
     revogarLockoutLoja(loja.id);
+    void revogarLockoutLojaServidor(loja.id);
     void invalidarSessoesLojaPorTrocaSenha(
       loja.id,
       [],
@@ -116,6 +132,7 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
         senha_revogada: false,
       };
       revogarLockoutLoja(loja.id);
+      void revogarLockoutLojaServidor(loja.id);
       void invalidarSessoesLojaPorTrocaSenha(
         loja.id,
         [],
@@ -275,18 +292,19 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
               <button
                 type="button"
                 onClick={handleRevogarTempoBloqueio}
+                disabled={revogandoBloqueio}
                 style={{
-                  background: '#0284c7',
+                  background: revogandoBloqueio ? '#64748b' : '#0284c7',
                   color: '#ffffff',
                   border: 'none',
                   borderRadius: '10px',
                   padding: '9px 12px',
                   fontSize: '0.78rem',
                   fontWeight: 800,
-                  cursor: 'pointer',
+                  cursor: revogandoBloqueio ? 'wait' : 'pointer',
                 }}
               >
-                🔓 Revogar Tempo de Bloqueio
+                {revogandoBloqueio ? '⏳ Revogando...' : '🔓 Revogar Tempo de Bloqueio'}
               </button>
             </div>
 
