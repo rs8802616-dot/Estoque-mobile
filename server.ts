@@ -1237,6 +1237,16 @@ Retorne JSON com: "nomeProduto", "marca", "categoria", "fotoUrl", "descricao".`,
     }
   });
 
+  app.all("/api/maquininha", async (req, res) => {
+    try {
+      const mod = await import(pathToFileURL(path.join(process.cwd(), "api", "maquininha.js")).href);
+      return await mod.default(req, res);
+    } catch (err: any) {
+      console.error("Erro ao processar /api/maquininha no servidor Express:", err);
+      return res.status(500).json({ configurado: false, sucesso: false, erro: err?.message || "Erro interno na rota /api/maquininha." });
+    }
+  });
+
   app.get("/sw.js", (req, res) => {
     res.setHeader("Content-Type", "application/javascript");
     res.setHeader("Service-Worker-Allowed", "/");

@@ -135,6 +135,14 @@ import {
   obterConfigDisplayPixServidor,
   publicarPagoNoDisplay,
 } from './lib/displayPixClient';
+import { ConfigMaquininhaModal } from './components/ConfigMaquininhaModal';
+import {
+  ConfigMaquininha,
+  carregarConfigMaquininhaLocal,
+  descreverProvedorMaquininha,
+  isMaquininhaPronta,
+  obterConfigMaquininhaServidor,
+} from './lib/maquininhaClient';
 import {
   MIN_CARACTERES_SENHA,
   criarHashComSalt,
@@ -1482,6 +1490,8 @@ export default function App() {
   const [modalConfigDisplayPixVisivel, setModalConfigDisplayPixVisivel] = useState<boolean>(false);
   const [configDisplayPix, setConfigDisplayPix] = useState<ConfigDisplayPix | null>(null);
   const [displayUsbConectado, setDisplayUsbConectado] = useState<boolean>(() => isDisplayUsbConectado());
+  const [modalConfigMaquininhaVisivel, setModalConfigMaquininhaVisivel] = useState<boolean>(false);
+  const [configMaquininha, setConfigMaquininha] = useState<ConfigMaquininha | null>(null);
   const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
   const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
   const [botoesOcultosPdvInput, setBotoesOcultosPdvInput] = useState<BotaoTopoPdvId[]>([]);
@@ -2368,6 +2378,13 @@ export default function App() {
       void obterConfigDisplayPixServidor(supermercadoAtual).then((res) => {
         if (res.sucesso && res.config) {
           setConfigDisplayPix(res.config);
+        }
+      });
+      const cfgMaqLocal = carregarConfigMaquininhaLocal(supermercadoAtual);
+      setConfigMaquininha(cfgMaqLocal);
+      void obterConfigMaquininhaServidor(supermercadoAtual).then((res) => {
+        if (res.sucesso && res.config) {
+          setConfigMaquininha(res.config);
         }
       });
     }
@@ -12178,6 +12195,39 @@ export default function App() {
                     className="sidebar-item"
                     onClick={() => {
                       setMenuAtivo(false);
+                      setModalConfigMaquininhaVisivel(true);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <CreditCard size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
+                      <span>Maquininha de Cartão (Point / Stone)</span>
+                    </span>
+                    {isMaquininhaPronta(configMaquininha) && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: '#dcfce7',
+                          color: '#166534',
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={`Conectada: ${descreverProvedorMaquininha(configMaquininha!.provedor)}`}
+                      >
+                        {configMaquininha?.provedor === 'stone_connect' ? 'Stone' : 'Point'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      setMenuAtivo(false);
                       abrirModalConfigEstoque();
                     }}
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
@@ -13011,6 +13061,8 @@ export default function App() {
                           displayUsbConectado={displayUsbConectado}
                           pausarDisplayPix={modalCarrinhoVisivel || modalComandasVisivel}
                           onAbrirConfigDisplayPix={() => setModalConfigDisplayPixVisivel(true)}
+                          configMaquininha={configMaquininha}
+                          onAbrirConfigMaquininha={() => setModalConfigMaquininhaVisivel(true)}
                         />
                       ) : abaAtiva === 'comandas' ? (
                         <ComandasPanel
@@ -13036,6 +13088,8 @@ export default function App() {
                           displayPixConfig={configDisplayPix}
                           displayUsbConectado={displayUsbConectado}
                           pausarDisplayPix={modalComandasVisivel || modalCarrinhoVisivel}
+                          configMaquininha={configMaquininha}
+                          onAbrirConfigMaquininha={() => setModalConfigMaquininhaVisivel(true)}
                         />
                       ) : (
                         <CaixaDeliveryPanel
@@ -17944,6 +17998,11 @@ export default function App() {
           setModalCarrinhoVisivel(false);
           setModalConfigDisplayPixVisivel(true);
         }}
+        configMaquininha={configMaquininha}
+        onAbrirConfigMaquininha={() => {
+          setModalCarrinhoVisivel(false);
+          setModalConfigMaquininhaVisivel(true);
+        }}
       />
 
       {/* CENTRAL ÚNICA DE RELATÓRIOS & DESEMPENHO (VENDAS, LUCRO REAL, ESTOQUE & DELIVERY) */}
@@ -18431,6 +18490,14 @@ export default function App() {
         onConfigAtualizada={(novaCfg) => setConfigDisplayPix(novaCfg)}
       />
 
+      {/* MODAL DE INTEGRAÇÃO COM MAQUININHA DE CARTÃO (MERCADO PAGO POINT / STONE CONNECT) */}
+      <ConfigMaquininhaModal
+        visivel={modalConfigMaquininhaVisivel}
+        onFechar={() => setModalConfigMaquininhaVisivel(false)}
+        loja={lojaAtualObj || null}
+        onConfigAtualizada={(novaCfg) => setConfigMaquininha(novaCfg)}
+      />
+
       {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
       <ComandasModal
         visivel={modalComandasVisivel}
@@ -18452,6 +18519,11 @@ export default function App() {
         permitirVendaSemEstoque={permitirVendaSemEstoque}
         displayPixConfig={configDisplayPix}
         displayUsbConectado={displayUsbConectado}
+        configMaquininha={configMaquininha}
+        onAbrirConfigMaquininha={() => {
+          setModalComandasVisivel(false);
+          setModalConfigMaquininhaVisivel(true);
+        }}
       />
 
       {/* MODAL DE IMPRESSÃO DE ETIQUETAS DE PRATELEIRA */}

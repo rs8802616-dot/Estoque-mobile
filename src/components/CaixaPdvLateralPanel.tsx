@@ -21,6 +21,8 @@ import {
   publicarPagoNoDisplay,
   publicarPixNoDisplay,
 } from '../lib/displayPixClient';
+import { ConfigMaquininha } from '../lib/maquininhaClient';
+import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
 import { tocarSomSucessoVenda } from '../lib/soundUtils';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
@@ -62,6 +64,8 @@ interface CaixaPdvLateralPanelProps {
   displayUsbConectado?: boolean;
   pausarDisplayPix?: boolean;
   onAbrirConfigDisplayPix?: () => void;
+  configMaquininha?: ConfigMaquininha | null;
+  onAbrirConfigMaquininha?: () => void;
 }
 
 const FORMAS_PAGAMENTO: { id: FormaPagamentoPdv; label: string; icon: string }[] = [
@@ -97,6 +101,8 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   displayUsbConectado = false,
   pausarDisplayPix = false,
   onAbrirConfigDisplayPix,
+  configMaquininha,
+  onAbrirConfigMaquininha,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoPdv>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -1495,6 +1501,32 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
               </div>
             )}
           </div>
+        )}
+
+        {/* COBRANÇA INTEGRADA NA MAQUININHA DE CARTÃO (POINT / STONE) */}
+        {carrinho.length > 0 && totalVenda > 0 && (
+          <CobrancaMaquininhaBox
+            lojaId={lojaId}
+            configMaquininha={configMaquininha}
+            formaPagamento={formaPagamento}
+            valor={totalVenda}
+            descricao={`Venda Caixa - ${nomeDisplay}`}
+            nomeExibicao={nomeDisplay}
+            bloqueado={!sessaoCaixaAberta || !validacaoDesconto.valido}
+            compacto
+            onAbrirConfigMaquininha={onAbrirConfigMaquininha}
+            onPagamentoAprovado={() => {
+              if (formaPagamento === 'pix' && displayHabilitado && lojaId) {
+                void publicarPagoNoDisplay({
+                  lojaId,
+                  valor: totalVenda,
+                  nomeLoja: nomeDisplay,
+                  usarNuvem: usarNuvemDisplay,
+                });
+              }
+              void handleFinalizarRef.current();
+            }}
+          />
         )}
 
         {/* BOTÃO PRINCIPAL FINALIZAR / ABRIR CAIXA */}

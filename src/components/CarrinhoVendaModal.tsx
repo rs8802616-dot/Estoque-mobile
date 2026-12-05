@@ -26,6 +26,8 @@ import {
   publicarPagoNoDisplay,
   publicarPixNoDisplay,
 } from '../lib/displayPixClient';
+import { ConfigMaquininha } from '../lib/maquininhaClient';
+import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
   obterStreamCameraOtimizado,
@@ -93,6 +95,8 @@ interface CarrinhoVendaModalProps {
   displayPixConfig?: ConfigDisplayPix | null;
   displayUsbConectado?: boolean;
   onAbrirConfigDisplayPix?: () => void;
+  configMaquininha?: ConfigMaquininha | null;
+  onAbrirConfigMaquininha?: () => void;
 }
 
 export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
@@ -122,6 +126,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   displayPixConfig,
   displayUsbConectado = false,
   onAbrirConfigDisplayPix,
+  configMaquininha,
+  onAbrirConfigMaquininha,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -1928,6 +1934,32 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                     </div>
                   )}
                 </>
+              )}
+
+              {totalGeral > 0 && (
+                <div style={{ marginTop: '8px' }}>
+                  <CobrancaMaquininhaBox
+                    lojaId={lojaId}
+                    configMaquininha={configMaquininha}
+                    formaPagamento={formaPagamento}
+                    valor={totalGeral}
+                    descricao={`Venda Carrinho - ${nomeDisplay}`}
+                    nomeExibicao={nomeDisplay}
+                    bloqueado={!sessaoCaixaAberta || !validacaoDesconto.valido || processando}
+                    onAbrirConfigMaquininha={onAbrirConfigMaquininha}
+                    onPagamentoAprovado={() => {
+                      if (formaPagamento === 'pix' && displayHabilitado && lojaId) {
+                        void publicarPagoNoDisplay({
+                          lojaId,
+                          valor: totalGeral,
+                          nomeLoja: nomeDisplay,
+                          usarNuvem: usarNuvemDisplay,
+                        });
+                      }
+                      void handleConfirmarRef.current();
+                    }}
+                  />
+                </div>
               )}
 
               {formaPagamento === 'fiado' && (

@@ -14,6 +14,8 @@ import {
   publicarPagoNoDisplay,
   publicarPixNoDisplay,
 } from '../lib/displayPixClient';
+import { ConfigMaquininha } from '../lib/maquininhaClient';
+import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
 
 type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
 
@@ -45,6 +47,8 @@ export interface ComandasPanelProps {
   displayPixConfig?: ConfigDisplayPix | null;
   displayUsbConectado?: boolean;
   pausarDisplayPix?: boolean;
+  configMaquininha?: ConfigMaquininha | null;
+  onAbrirConfigMaquininha?: () => void;
 }
 
 interface ComandasModalProps extends Omit<ComandasPanelProps, 'modoLateral' | 'onExpandir'> {
@@ -83,6 +87,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   displayPixConfig,
   displayUsbConectado = false,
   pausarDisplayPix = false,
+  configMaquininha,
+  onAbrirConfigMaquininha,
 }) => {
   const [filtroStatus, setFiltroStatus] = useState<'aberta' | 'fechada'>('aberta');
   const [buscaComanda, setBuscaComanda] = useState<string>('');
@@ -446,6 +452,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       onAtualizarComanda(comandaAtualizada);
     }
   };
+  const handleRegistrarPagamentoRef = useRef<() => void>(() => {});
+  handleRegistrarPagamentoRef.current = handleRegistrarPagamento;
 
   return (
     <div
@@ -1202,6 +1210,23 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                             />
                           )}
                         </div>
+                      )}
+
+                      {valorPixCobrarDisplay > 0 && (
+                        <CobrancaMaquininhaBox
+                          lojaId={loja?.id}
+                          configMaquininha={configMaquininha}
+                          formaPagamento={formaPagamento}
+                          valor={valorPixCobrarDisplay}
+                          descricao={`Comanda #${comandaAtiva.numeroComanda} - ${comandaAtiva.nomeCliente}`}
+                          nomeExibicao={nomeDisplay}
+                          bloqueado={!sessaoCaixaAberta}
+                          compacto={modoLateral}
+                          onAbrirConfigMaquininha={onAbrirConfigMaquininha}
+                          onPagamentoAprovado={() => {
+                            handleRegistrarPagamentoRef.current();
+                          }}
+                        />
                       )}
 
                       <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
