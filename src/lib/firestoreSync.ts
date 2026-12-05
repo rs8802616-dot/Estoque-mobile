@@ -38,6 +38,9 @@ import {
   atualizarCodigosOcultosCardapio,
   montarEstoqueConvertidoSemCodigoBarras,
 } from '../utils/produtoSemCodigoBarras';
+import { sanitizarPedidoDeliveryParaFirestore } from '../utils/deliveryPedidoUtils';
+
+export { sanitizarPedidoDeliveryParaFirestore };
 
 // Real-time listener for Supermercados (reflete deleções e adições instantaneamente)
 export function extrairDadosPublicosLoja(loja: Supermercado): Partial<Supermercado> {
@@ -1222,7 +1225,8 @@ export async function salvarPedidoDeliveryFirestore(pedido: PedidoDelivery) {
 
     const docId = sanitizarIdDoc(pedidoLimpo.id);
     const docRef = doc(db, 'pedidos_delivery', docId);
-    await setDoc(docRef, limparUndefined(pedidoLimpo), { merge: true });
+    const payloadFirestore = sanitizarPedidoDeliveryParaFirestore(pedidoLimpo);
+    await setDoc(docRef, limparUndefined(payloadFirestore), { merge: true });
   } catch (err) {
     console.warn('Aviso ao salvar pedido de delivery no Firestore (mantido localmente):', err);
   }

@@ -53,6 +53,7 @@ import {
   Lock,
   AlertTriangle,
   Trash2,
+  RefreshCw,
 } from 'lucide-react';
 
 interface CardapioClienteDeliveryModalProps {
@@ -85,6 +86,132 @@ const BAIRROS_PADRAO: TaxaBairro[] = [
   { id: 'b6', nome: 'Pinheiros', bairro: 'Pinheiros', taxa: 8.00, valor: 8.00 },
   { id: 'b7', nome: 'Outro Bairro (Taxa Padrão)', bairro: 'Outro Bairro (Taxa Padrão)', taxa: 8.00, valor: 8.00 },
 ];
+
+function carregarDadosIsoladosCliente(scopeId: string): {
+  comprovantes: ComprovantePedidoCliente[];
+  pedidos: PedidoDelivery[];
+} {
+  const chComp = `delivery_meus_comprovantes_${scopeId}`;
+  const chPed = `delivery_meus_pedidos_${scopeId}`;
+  let comprovantes: ComprovantePedidoCliente[] = [];
+  let pedidos: PedidoDelivery[] = [];
+  try {
+    const rawComp = localStorage.getItem(chComp);
+    const parsed = rawComp ? JSON.parse(rawComp) : [];
+    if (Array.isArray(parsed)) {
+      comprovantes = parsed.filter(
+        (c) =>
+          c &&
+          typeof c.pedidoId === 'string' &&
+          c.pedidoId.trim().length > 0 &&
+          typeof c.codigoEntregaPin === 'string' &&
+          c.codigoEntregaPin.trim().length >= 4
+      );
+    }
+  } catch {}
+  try {
+    const rawPed = localStorage.getItem(chPed);
+    const parsed = rawPed ? JSON.parse(rawPed) : [];
+    if (Array.isArray(parsed)) {
+      pedidos = parsed.filter((p) => p && typeof p.id === 'string' && p.id.trim().length > 0);
+    }
+  } catch {}
+
+  if (pedidos.length > 0) {
+    const mapa = new Map<string, string>();
+    comprovantes.forEach((c) => mapa.set(c.pedidoId, String(c.codigoEntregaPin).trim()));
+    let hidratou = false;
+    for (const ped of pedidos) {
+      const pid = String(ped.id || '').trim();
+      const pin = String(ped.codigoEntregaPin || '').trim();
+      if (pid && pin.length >= 4 && !mapa.has(pid)) {
+        mapa.set(pid, pin);
+        hidratou = true;
+      }
+    }
+    if (hidratou) {
+      comprovantes = Array.from(mapa.entries())
+        .map(([pedidoId, codigoEntregaPin]) => ({ pedidoId, codigoEntregaPin }))
+        .slice(0, 30);
+      try {
+        localStorage.setItem(chComp, JSON.stringify(comprovantes));
+      } catch {}
+    }
+  }
+
+  return { comprovantes, pedidos };
+}
+
+function obterMetaStatusRastreioCliente(pedido: PedidoDelivery) {
+  if (pedido.status === 'cancelado') {
+    return {
+      badge: 'Pedido Cancelado',
+      titulo: 'Pedido Cancelado',
+      subtitulo: pedido.motivoCancelamento || 'Cancelado pelo estabelecimento',
+      badgeClass: 'text-red-600',
+      iconWrapClass: 'bg-red-100 text-red-600 border-red-200',
+    };
+  }
+  if (pedido.status === 'em_separacao') {
+    return {
+      badge: '🔥 Pedido em Preparação!',
+      titulo: 'Seu Pedido Está Sendo Preparado',
+      subtitulo: 'A loja aceitou seu pedido e já está separando os itens.',
+      badgeClass: 'text-amber-700',
+      iconWrapClass: 'bg-amber-100 text-amber-700 border-amber-200',
+    };
+  }
+  if (pedido.status === 'pronto') {
+    const ehRetirada = pedido.tipo_pedido === 'retirada';
+    return {
+      badge: ehRetirada ? '📦 Pronto para Retirada!' : '📦 Pedido Pronto!',
+      titulo: ehRetirada ? 'Pedido Pronto no Balcão!' : 'Pedido Separado e Embalado',
+      subtitulo: ehRetirada
+        ? 'Você já pode retirar na loja apresentando o PIN abaixo.'
+        : 'Pedido pronto e aguardando a saída do entregador.',
+      badgeClass: 'text-teal-700',
+      iconWrapClass: 'bg-teal-100 text-teal-700 border-teal-200',
+    };
+  }
+  if (pedido.status === 'saiu_para_entrega') {
+    if (pedido.chegouAoEndereco) {
+      return {
+        badge: '📍 Entregador Chegou no Endereço!',
+        titulo: 'O Entregador Chegou!',
+        subtitulo: pedido.entregadorNome
+          ? `${pedido.entregadorNome} está no local. Informe o PIN abaixo para receber.`
+          : 'O entregador está no seu endereço! Informe o PIN abaixo para receber.',
+        badgeClass: 'text-purple-700',
+        iconWrapClass: 'bg-purple-100 text-purple-700 border-purple-200',
+      };
+    }
+    return {
+      badge: '🛵 Pedido Despachado — A Caminho!',
+      titulo: 'Motoboy a Caminho!',
+      subtitulo: pedido.entregadorNome
+        ? `Entregador: ${pedido.entregadorNome} está levando seu pedido.`
+        : 'Seu pedido saiu para entrega e está a caminho do seu endereço.',
+      badgeClass: 'text-purple-700',
+      iconWrapClass: 'bg-purple-100 text-purple-700 border-purple-200',
+    };
+  }
+  if (pedido.status === 'entregue') {
+    return {
+      badge: '✅ Pedido Entregue com Sucesso!',
+      titulo: 'Entrega Concluída!',
+      subtitulo: 'Pedido entregue e confirmado com segurança. Obrigado!',
+      badgeClass: 'text-emerald-700',
+      iconWrapClass: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+    };
+  }
+  return {
+    badge: '⏳ Aguardando Confirmação da Loja',
+    titulo: 'Pedido Recebido com Sucesso!',
+    subtitulo: 'Aguardando a loja aceitar e iniciar o preparo (atualiza automaticamente).',
+    badgeClass: 'text-emerald-700',
+    iconWrapClass: 'bg-emerald-100 text-emerald-700 border-emerald-200',
+  };
+}
 
 export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModalProps> = ({
   visivel,
@@ -119,28 +246,28 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   // Comprovantes exclusivos deste aparelho para esta loja (id + PIN) — impede qualquer acesso a pedidos de outros clientes ou de outras lojas
   const [meusComprovantes, setMeusComprovantes] = useState<ComprovantePedidoCliente[]>(() => {
-    try {
-      const raw = localStorage.getItem(chaveComprovantes);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed)
-        ? parsed.filter((c) => c && typeof c.pedidoId === 'string' && typeof c.codigoEntregaPin === 'string')
-        : [];
-    } catch {
-      return [];
-    }
+    return carregarDadosIsoladosCliente(lojaScopeId).comprovantes;
   });
 
   // Pedido ativo em acompanhamento e pedidos exclusivos deste cliente nesta loja
   const [pedidoAtivoRastreio, setPedidoAtivoRastreio] = useState<PedidoDelivery | null>(null);
   const [pedidosLocaisSync, setPedidosLocaisSync] = useState<PedidoDelivery[]>(() => {
-    try {
-      const raw = localStorage.getItem(chaveMeusPedidosLocal);
-      const parsed = raw ? JSON.parse(raw) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+    return carregarDadosIsoladosCliente(lojaScopeId).pedidos;
   });
+  const [sincronizandoPedidos, setSincronizandoPedidos] = useState(false);
+  const [ultimaAtualizacaoRastreio, setUltimaAtualizacaoRastreio] = useState<number | null>(null);
+
+  const meusComprovantesRef = useRef<ComprovantePedidoCliente[]>(meusComprovantes);
+  useEffect(() => {
+    meusComprovantesRef.current = meusComprovantes;
+  }, [meusComprovantes]);
+
+  const pedidosLocaisSyncRef = useRef<PedidoDelivery[]>(pedidosLocaisSync);
+  useEffect(() => {
+    pedidosLocaisSyncRef.current = pedidosLocaisSync;
+  }, [pedidosLocaisSync]);
+
+  const sincronizandoPedidosRef = useRef(false);
 
   // Controles de envio, cancelamento (padrão Zé Delivery) e Política/LGPD
   const [enviandoPedido, setEnviandoPedido] = useState(false);
@@ -153,65 +280,140 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [avisoPrivacidadeResultado, setAvisoPrivacidadeResultado] = useState<string | null>(null);
   const [tentativaFotoCardapio, setTentativaFotoCardapio] = useState<Record<string, number>>({});
 
+  const pedidoPertenceAEsteEscopo = (p?: PedidoDelivery | null): boolean => {
+    if (!p || !p.id) return false;
+    const pLoja = String(p.lojaId || '').trim().toLowerCase();
+    if (!pLoja) return false;
+    if (pLoja === lojaScopeId.toLowerCase()) return true;
+    const slugAtual = String(loja?.slug || '').trim().toLowerCase();
+    return Boolean(slugAtual && pLoja === slugAtual);
+  };
+
   const atualizarPedidosPropriosLocal = (lista: PedidoDelivery[]) => {
     const mapaComprovantes = new Map<string, string>();
-    meusComprovantes.forEach((c) => mapaComprovantes.set(c.pedidoId, c.codigoEntregaPin));
-    const filtrados = (lista || []).filter((p) => {
-      if (!p || !p.id || String(p.lojaId || '') !== lojaScopeId) return false;
-      const pinComp = mapaComprovantes.get(p.id);
-      return Boolean(pinComp && pinComp === String(p.codigoEntregaPin || ''));
+    meusComprovantesRef.current.forEach((c) => {
+      if (c?.pedidoId && c?.codigoEntregaPin) {
+        mapaComprovantes.set(c.pedidoId, String(c.codigoEntregaPin).trim());
+      }
     });
-    setPedidosLocaisSync(filtrados);
+    const filtradosServidor = (lista || []).filter((p) => {
+      if (!pedidoPertenceAEsteEscopo(p)) return false;
+      const pinComp = mapaComprovantes.get(p.id);
+      return Boolean(pinComp && pinComp === String(p.codigoEntregaPin || '').trim());
+    });
+
+    const mapaMesclado = new Map<string, PedidoDelivery>();
+    const agoraMs = Date.now();
+    for (const pLocal of pedidosLocaisSyncRef.current || []) {
+      if (!pedidoPertenceAEsteEscopo(pLocal)) continue;
+      const pinComp = mapaComprovantes.get(pLocal.id);
+      if (!pinComp || pinComp !== String(pLocal.codigoEntregaPin || '').trim()) continue;
+      const idadeMs = agoraMs - Number(pLocal.timestamp || 0);
+      if (idadeMs >= 0 && idadeMs < 60_000) {
+        mapaMesclado.set(pLocal.id, pLocal);
+      }
+    }
+    for (const pServ of filtradosServidor) {
+      mapaMesclado.set(pServ.id, pServ);
+    }
+
+    const consolidados = Array.from(mapaMesclado.values()).sort(
+      (a, b) => (b.timestamp || 0) - (a.timestamp || 0)
+    );
+    pedidosLocaisSyncRef.current = consolidados;
+    setPedidosLocaisSync(consolidados);
     try {
-      localStorage.setItem(chaveMeusPedidosLocal, JSON.stringify(filtrados));
+      localStorage.setItem(chaveMeusPedidosLocal, JSON.stringify(consolidados));
     } catch {}
     setPedidoAtivoRastreio((prev) => {
       if (!prev) return prev;
-      const atualizado = filtrados.find((p) => p.id === prev.id);
+      const atualizado = consolidados.find((p) => p.id === prev.id);
       return atualizado || prev;
     });
+    setUltimaAtualizacaoRastreio(Date.now());
+  };
+
+  const sincronizarMeusPedidosAgora = async (exibirSpinner = false) => {
+    const comprovantesAtuais = meusComprovantesRef.current;
+    if (!visivel || !lojaScopeId || comprovantesAtuais.length === 0) return;
+    if (sincronizandoPedidosRef.current) return;
+    sincronizandoPedidosRef.current = true;
+    if (exibirSpinner) setSincronizandoPedidos(true);
+    try {
+      const res = await consultarMeusPedidosClienteServidor(lojaScopeId, comprovantesAtuais);
+      if (!res.sucesso || res.fallbackLocal) return;
+      atualizarPedidosPropriosLocal(res.pedidos);
+    } finally {
+      sincronizandoPedidosRef.current = false;
+      if (exibirSpinner) setSincronizandoPedidos(false);
+    }
   };
 
   // Recarrega os dados isolados quando trocar de loja
   useEffect(() => {
-    try {
-      const rawComp = localStorage.getItem(chaveComprovantes);
-      const compParsed = rawComp ? JSON.parse(rawComp) : [];
-      setMeusComprovantes(
-        Array.isArray(compParsed)
-          ? compParsed.filter((c) => c && typeof c.pedidoId === 'string' && typeof c.codigoEntregaPin === 'string')
-          : []
-      );
-    } catch {
-      setMeusComprovantes([]);
-    }
-    try {
-      const rawPed = localStorage.getItem(chaveMeusPedidosLocal);
-      const pedParsed = rawPed ? JSON.parse(rawPed) : [];
-      setPedidosLocaisSync(Array.isArray(pedParsed) ? pedParsed : []);
-    } catch {
-      setPedidosLocaisSync([]);
-    }
+    const { comprovantes, pedidos } = carregarDadosIsoladosCliente(lojaScopeId);
+    meusComprovantesRef.current = comprovantes;
+    pedidosLocaisSyncRef.current = pedidos;
+    setMeusComprovantes(comprovantes);
+    setPedidosLocaisSync(pedidos);
     setPedidoAtivoRastreio(null);
   }, [lojaScopeId]);
+
+  const possuiPedidoEmAndamento = useMemo(
+    () =>
+      pedidosLocaisSync.some((p) =>
+        ['pendente', 'em_separacao', 'pronto', 'saiu_para_entrega'].includes(String(p?.status || ''))
+      ),
+    [pedidosLocaisSync]
+  );
 
   // Sincroniza EXCLUSIVAMENTE os pedidos do próprio cliente via /api/cliente-delivery (exige lojaId + pedidoId + PIN)
   useEffect(() => {
     if (!visivel || !lojaScopeId || meusComprovantes.length === 0) return;
     let ativo = true;
     const buscarProprios = async () => {
-      const res = await consultarMeusPedidosClienteServidor(lojaScopeId, meusComprovantes);
-      if (!ativo || !res.sucesso || res.fallbackLocal) return;
-      atualizarPedidosPropriosLocal(res.pedidos);
+      if (!ativo) return;
+      await sincronizarMeusPedidosAgora(false);
     };
     void buscarProprios();
-    const deveMonitorarTempoReal = etapa === 'rastreio' || etapa === 'meus_pedidos';
-    const interval = deveMonitorarTempoReal ? window.setInterval(buscarProprios, 8000) : null;
+
+    const intervaloMs =
+      etapa === 'rastreio' || etapa === 'meus_pedidos'
+        ? 3000
+        : possuiPedidoEmAndamento
+        ? 6000
+        : 0;
+    const interval = intervaloMs > 0 ? window.setInterval(buscarProprios, intervaloMs) : null;
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void buscarProprios();
+      }
+    };
+    const handleFocusOrOnline = () => {
+      void buscarProprios();
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocusOrOnline);
+      window.addEventListener('online', handleFocusOrOnline);
+    }
+
     return () => {
       ativo = false;
       if (interval) window.clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocusOrOnline);
+        window.removeEventListener('online', handleFocusOrOnline);
+      }
     };
-  }, [visivel, lojaScopeId, etapa, meusComprovantes]);
+  }, [visivel, lojaScopeId, etapa, meusComprovantes, possuiPedidoEmAndamento]);
 
   // Busca e categoria
   const [busca, setBusca] = useState('');
@@ -890,11 +1092,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       novoComprovante,
       ...meusComprovantes.filter((c) => c.pedidoId !== pedidoFinal.id),
     ].slice(0, 30);
+    meusComprovantesRef.current = proximosComprovantes;
     setMeusComprovantes(proximosComprovantes);
     const proximosPedidosProprios = [
       pedidoFinal,
       ...pedidosLocaisSync.filter((p) => p.id !== pedidoFinal.id),
     ].slice(0, 30);
+    pedidosLocaisSyncRef.current = proximosPedidosProprios;
     setPedidosLocaisSync(proximosPedidosProprios);
 
     try {
@@ -1095,23 +1299,38 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const pedidosDoCliente = useMemo(() => {
     const mapaComprovantes = new Map<string, string>();
     for (const c of meusComprovantes) {
-      mapaComprovantes.set(c.pedidoId, c.codigoEntregaPin);
+      if (c?.pedidoId && c?.codigoEntregaPin) {
+        mapaComprovantes.set(c.pedidoId, String(c.codigoEntregaPin).trim());
+      }
     }
     if (mapaComprovantes.size === 0) return [];
 
     const mapa = new Map<string, PedidoDelivery>();
     for (const p of pedidosExistentes) {
-      if (p && String(p.lojaId || '') === lojaScopeId && mapaComprovantes.get(p.id) === String(p.codigoEntregaPin || '')) {
+      if (pedidoPertenceAEsteEscopo(p) && mapaComprovantes.get(p.id) === String(p.codigoEntregaPin || '').trim()) {
         mapa.set(p.id, p);
       }
     }
     for (const p of pedidosLocaisSync) {
-      if (p && String(p.lojaId || '') === lojaScopeId && mapaComprovantes.get(p.id) === String(p.codigoEntregaPin || '')) {
+      if (pedidoPertenceAEsteEscopo(p) && mapaComprovantes.get(p.id) === String(p.codigoEntregaPin || '').trim()) {
         mapa.set(p.id, p);
       }
     }
     return Array.from(mapa.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  }, [pedidosExistentes, pedidosLocaisSync, meusComprovantes, lojaScopeId]);
+  }, [pedidosExistentes, pedidosLocaisSync, meusComprovantes, lojaScopeId, loja?.slug]);
+
+  const pedidoRastreioAtual = useMemo(() => {
+    if (!pedidoAtivoRastreio) return null;
+    return pedidosDoCliente.find((p) => p.id === pedidoAtivoRastreio.id) || pedidoAtivoRastreio;
+  }, [pedidoAtivoRastreio, pedidosDoCliente]);
+
+  const pedidoAtivoVitrine = useMemo(
+    () =>
+      pedidosDoCliente.find((p) =>
+        ['pendente', 'em_separacao', 'pronto', 'saiu_para_entrega'].includes(p.status)
+      ) || null,
+    [pedidosDoCliente]
+  );
 
   useVoltarHierarquico(visivel, onFechar);
 
@@ -1315,6 +1534,34 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     </p>
                   </div>
                 </div>
+              )}
+
+              {/* BARRA DE ACOMPANHAMENTO AO VIVO QUANDO HOUVER PEDIDO EM ANDAMENTO */}
+              {pedidoAtivoVitrine && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPedidoAtivoRastreio(pedidoAtivoVitrine);
+                    setEtapa('rastreio');
+                  }}
+                  className="w-full text-left bg-white border-2 border-emerald-300 hover:border-emerald-400 rounded-2xl p-3 flex items-center justify-between gap-2.5 shadow-xs transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-black text-stone-900 truncate">
+                        Pedido #{formatarNumeroPedido(pedidoAtivoVitrine.numeroPedido)} •{' '}
+                        {obterMetaStatusRastreioCliente(pedidoAtivoVitrine).badge}
+                      </div>
+                      <div className="text-[11px] text-stone-500 truncate">
+                        Toque para acompanhar em tempo real e ver seu PIN
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[11px] font-extrabold shrink-0">
+                    Acompanhar
+                  </span>
+                </button>
               )}
 
               {/* BARRA DE PESQUISA RÁPIDA (SEM AUTOFILL INDESEJADO) */}
@@ -2129,132 +2376,203 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           {/* ======================================================== */}
           {/* ETAPA 4: RASTREIO DO PEDIDO AO VIVO (COM CÓDIGO PIN)     */}
           {/* ======================================================== */}
-          {etapa === 'rastreio' && pedidoAtivoRastreio && (
-            <div className="space-y-4 max-w-lg mx-auto text-center py-2">
-              {pedidoAtivoRastreio.status === 'cancelado' ? (
+          {etapa === 'rastreio' && pedidoRastreioAtual && (() => {
+            const metaStatus = obterMetaStatusRastreioCliente(pedidoRastreioAtual);
+            const ehRetirada = pedidoRastreioAtual.tipo_pedido === 'retirada';
+            const etapaPreparoAtiva = ['em_separacao', 'pronto', 'saiu_para_entrega', 'entregue'].includes(
+              pedidoRastreioAtual.status
+            );
+            const etapaRotaAtiva = ehRetirada
+              ? ['pronto', 'saiu_para_entrega', 'entregue'].includes(pedidoRastreioAtual.status)
+              : ['saiu_para_entrega', 'entregue'].includes(pedidoRastreioAtual.status);
+            const etapaEntregueAtiva = pedidoRastreioAtual.status === 'entregue';
+
+            return (
+            <div className="space-y-3.5 max-w-lg mx-auto text-center py-2">
+              {pedidoRastreioAtual.status === 'cancelado' ? (
                 <>
-                  <div className="w-16 h-16 rounded-3xl bg-red-100 text-red-600 flex items-center justify-center mx-auto border border-red-200">
+                  <div className={`w-16 h-16 rounded-3xl flex items-center justify-center mx-auto border ${metaStatus.iconWrapClass}`}>
                     <X className="w-10 h-10 stroke-[2.5]" />
                   </div>
                   <div>
-                    <span className="text-xs uppercase font-extrabold tracking-widest text-red-600">
-                      Pedido Cancelado
+                    <span className={`text-xs uppercase font-extrabold tracking-widest ${metaStatus.badgeClass}`}>
+                      {metaStatus.badge}
                     </span>
                     <h2 className="text-2xl font-black text-stone-900 mt-1 font-mono">
-                      Pedido #{formatarNumeroPedido(pedidoAtivoRastreio.numeroPedido)}
+                      Pedido #{formatarNumeroPedido(pedidoRastreioAtual.numeroPedido)}
                     </h2>
-                    {pedidoAtivoRastreio.motivoCancelamento && (
+                    {pedidoRastreioAtual.motivoCancelamento && (
                       <div className="mt-3 p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs font-semibold">
-                        Motivo: {pedidoAtivoRastreio.motivoCancelamento}
+                        Motivo: {pedidoRastreioAtual.motivoCancelamento}
                       </div>
                     )}
                   </div>
                 </>
               ) : (
                 <>
-                  <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto border border-emerald-200">
-                    <CheckCircle2 className="w-10 h-10" />
+                  <div className={`w-14 h-14 rounded-3xl flex items-center justify-center mx-auto border ${metaStatus.iconWrapClass}`}>
+                    {pedidoRastreioAtual.status === 'saiu_para_entrega' ? (
+                      <Bike className="w-8 h-8" />
+                    ) : pedidoRastreioAtual.status === 'em_separacao' || pedidoRastreioAtual.status === 'pronto' ? (
+                      <Clock className="w-8 h-8" />
+                    ) : (
+                      <CheckCircle2 className="w-8 h-8" />
+                    )}
                   </div>
 
                   <div>
-                    <span className="text-xs uppercase font-extrabold tracking-widest text-emerald-700">
-                      Pedido Recebido com Sucesso!
+                    <span className={`text-xs uppercase font-extrabold tracking-wider ${metaStatus.badgeClass}`}>
+                      {metaStatus.badge}
                     </span>
                     <h2 className="text-2xl font-black text-stone-900 mt-1 font-mono">
-                      Pedido #{formatarNumeroPedido(pedidoAtivoRastreio.numeroPedido)}
+                      Pedido #{formatarNumeroPedido(pedidoRastreioAtual.numeroPedido)}
                     </h2>
-                    <p className="text-xs text-stone-500 mt-1">
-                      Tempo estimado: <strong>{loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25} a ${configDelivery.tempoMaximoMinutos || 45} min`}</strong>
+                    <p className="text-xs text-stone-600 mt-1 leading-snug">
+                      {metaStatus.subtitulo}
                     </p>
-                  </div>
-
-                  {/* CARD DE DESTAQUE DO PIN DE ENTREGA (ESTILO ATENDEJÁ) */}
-                  <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-5 rounded-3xl text-white shadow-xl space-y-2">
-                    <div className="flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-100">
-                      <KeyRound className="w-4 h-4" />
-                      <span>Código de Segurança (PIN de Entrega)</span>
-                    </div>
-                    <div className="text-4xl font-mono font-black tracking-widest py-1">
-                      {pedidoAtivoRastreio.codigoEntregaPin}
-                    </div>
-                    <p className="text-xs text-emerald-100 font-medium">
-                      Informe este código de {String(pedidoAtivoRastreio.codigoEntregaPin || '').length || 6} dígitos para o entregador para confirmar o recebimento!
+                    <p className="text-[11px] text-stone-500 mt-1">
+                      Tempo estimado: <strong>{loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25} a ${configDelivery.tempoMaximoMinutos || 45} min`}</strong>
                     </p>
                   </div>
                 </>
               )}
 
+              {/* LINHA DO TEMPO DO STATUS AO VIVO (POSICIONADA NO TOPO PARA VISIBILIDADE IMEDIATA) */}
+              <div className="bg-white border border-stone-200 p-4 rounded-2xl text-left space-y-3 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <h4 className="text-xs font-extrabold text-stone-700 uppercase tracking-wider">
+                      Status do Pedido (Ao Vivo)
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void sincronizarMeusPedidosAgora(true)}
+                    disabled={sincronizandoPedidos}
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-bold transition cursor-pointer disabled:opacity-60"
+                    title="Verificar status atualizado agora"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${sincronizandoPedidos ? 'animate-spin' : ''}`} />
+                    <span>{sincronizandoPedidos ? 'Atualizando...' : 'Atualizar'}</span>
+                  </button>
+                </div>
+
+                {ultimaAtualizacaoRastreio && (
+                  <p className="text-[10px] text-stone-400 font-mono -mt-1.5">
+                    Última verificação às{' '}
+                    {new Date(ultimaAtualizacaoRastreio).toLocaleTimeString('pt-BR', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </p>
+                )}
+
+                {pedidoRastreioAtual.status === 'cancelado' ? (
+                  <div className="flex items-center gap-3 text-red-600 font-bold text-xs">
+                    <div className="w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center text-xs shrink-0">✕</div>
+                    <span>Pedido cancelado ({pedidoRastreioAtual.motivoCancelamento || 'Cancelado pelo estabelecimento'})</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 text-xs">
+                    <div className="flex items-center gap-3 text-emerald-700 font-bold">
+                      <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs shrink-0">✓</div>
+                      <span>1. Pedido Recebido na Loja</span>
+                    </div>
+
+                    <div className={`flex items-center gap-3 ${etapaPreparoAtiva ? 'text-amber-700 font-bold' : 'text-stone-400'}`}>
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs shrink-0 ${etapaPreparoAtiva ? 'bg-amber-500 text-white font-bold' : 'bg-stone-200 text-stone-500'}`}>
+                        {etapaPreparoAtiva && pedidoRastreioAtual.status !== 'em_separacao' ? '✓' : '2'}
+                      </div>
+                      <span className="flex items-center gap-1.5 flex-wrap">
+                        <span>2. Em Preparo e Separação</span>
+                        {pedidoRastreioAtual.status === 'em_separacao' && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-black uppercase">
+                            Atual
+                          </span>
+                        )}
+                        {pedidoRastreioAtual.status === 'pronto' && !ehRetirada && (
+                          <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px] font-black uppercase">
+                            Pronto p/ envio
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className={`flex items-center gap-3 ${etapaRotaAtiva ? 'text-purple-700 font-bold' : 'text-stone-400'}`}>
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs shrink-0 ${etapaRotaAtiva ? 'bg-purple-600 text-white font-bold' : 'bg-stone-200 text-stone-500'}`}>
+                        {etapaEntregueAtiva ? '✓' : '3'}
+                      </div>
+                      <span className="flex items-center gap-1.5 flex-wrap">
+                        <span>
+                          {ehRetirada ? '3. Pronto para Retirada no Balcão' : '3. Motoboy a Caminho do Endereço'}
+                        </span>
+                        {pedidoRastreioAtual.status === 'saiu_para_entrega' && (
+                          <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-black uppercase">
+                            {pedidoRastreioAtual.chegouAoEndereco ? 'No endereço' : 'Em rota'}
+                          </span>
+                        )}
+                      </span>
+                    </div>
+
+                    <div className={`flex items-center gap-3 ${etapaEntregueAtiva ? 'text-emerald-700 font-bold' : 'text-stone-400'}`}>
+                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs shrink-0 ${etapaEntregueAtiva ? 'bg-emerald-600 text-white font-bold' : 'bg-stone-200 text-stone-500'}`}>
+                        {etapaEntregueAtiva ? '✓' : '4'}
+                      </div>
+                      <span>
+                        {ehRetirada ? '4. Retirado com Sucesso via PIN' : '4. Entregue com Sucesso via PIN'}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* CARD DE DESTAQUE DO PIN DE ENTREGA (ESTILO ATENDEJÁ) */}
+              {pedidoRastreioAtual.status !== 'cancelado' && (
+                <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-4 rounded-3xl text-white shadow-xl space-y-1.5">
+                  <div className="flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-100">
+                    <KeyRound className="w-4 h-4" />
+                    <span>Código de Segurança (PIN de Entrega)</span>
+                  </div>
+                  <div className="text-4xl font-mono font-black tracking-widest py-0.5">
+                    {pedidoRastreioAtual.codigoEntregaPin}
+                  </div>
+                  <p className="text-xs text-emerald-100 font-medium">
+                    Informe este código de {String(pedidoRastreioAtual.codigoEntregaPin || '').length || 6} dígitos para o entregador para confirmar o recebimento!
+                  </p>
+                </div>
+              )}
+
               {/* BOTÃO ENVIAR PEDIDO NO WHATSAPP DA LOJA */}
               <button
                 type="button"
-                onClick={() => handleEnviarPedidoWhatsAppLoja(pedidoAtivoRastreio)}
+                onClick={() => handleEnviarPedidoWhatsAppLoja(pedidoRastreioAtual)}
                 className="w-full py-3.5 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-2xl shadow-lg flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <Send className="w-4 h-4" />
                 <span>Enviar Confirmação no WhatsApp da Loja</span>
               </button>
 
-              {/* LINHA DO TEMPO DO STATUS AO VIVO */}
-              <div className="bg-white border border-stone-200 p-4 rounded-2xl text-left space-y-3 shadow-2xs">
-                <h4 className="text-xs font-bold text-stone-500 uppercase tracking-wider">
-                  Status do Pedido:
-                </h4>
-
-                {pedidoAtivoRastreio.status === 'cancelado' ? (
-                  <div className="flex items-center gap-3 text-red-600 font-bold text-xs">
-                    <div className="w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center text-xs shrink-0">✕</div>
-                    <span>Pedido cancelado ({pedidoAtivoRastreio.motivoCancelamento || 'Cancelado pelo estabelecimento'})</span>
-                  </div>
-                ) : (
-                  <div className="space-y-2.5 text-xs">
-                    <div className="flex items-center gap-3 text-emerald-700 font-bold">
-                      <div className="w-6 h-6 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs">✓</div>
-                      <span>1. Pedido Recebido na Loja</span>
-                    </div>
-
-                    <div className={`flex items-center gap-3 ${pedidoAtivoRastreio.status !== 'pendente' ? 'text-amber-700 font-bold' : 'text-stone-400'}`}>
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${pedidoAtivoRastreio.status !== 'pendente' ? 'bg-amber-500 text-white font-bold' : 'bg-stone-200 text-stone-500'}`}>
-                        2
-                      </div>
-                      <span>2. Em Preparo e Separação</span>
-                    </div>
-
-                    <div className={`flex items-center gap-3 ${pedidoAtivoRastreio.status === 'saiu_para_entrega' || pedidoAtivoRastreio.status === 'entregue' ? 'text-purple-700 font-bold' : 'text-stone-400'}`}>
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${pedidoAtivoRastreio.status === 'saiu_para_entrega' || pedidoAtivoRastreio.status === 'entregue' ? 'bg-purple-600 text-white font-bold' : 'bg-stone-200 text-stone-500'}`}>
-                        3
-                      </div>
-                      <span>3. Motoboy a Caminho do Endereço</span>
-                    </div>
-
-                    <div className={`flex items-center gap-3 ${pedidoAtivoRastreio.status === 'entregue' ? 'text-emerald-700 font-bold' : 'text-stone-400'}`}>
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs ${pedidoAtivoRastreio.status === 'entregue' ? 'bg-emerald-600 text-white font-bold' : 'bg-stone-200 text-stone-500'}`}>
-                        4
-                      </div>
-                      <span>4. Entregue com Sucesso via PIN</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* Resumo dos Itens */}
               <div className="p-4 bg-white border border-stone-200 rounded-2xl text-left space-y-2 text-xs shadow-2xs">
                 <span className="font-bold text-stone-900 block">Itens do Pedido:</span>
-                {pedidoAtivoRastreio.itens.map((it, i) => (
+                {pedidoRastreioAtual.itens.map((it, i) => (
                   <div key={i} className="flex justify-between text-stone-700">
                     <span>{it.quantidade}x {it.nome}</span>
                     <span className="font-mono font-bold text-stone-900">R$ {Number(it.subtotal || 0).toFixed(2)}</span>
                   </div>
                 ))}
                 <div className="flex justify-between font-bold text-stone-900 pt-2 border-t border-stone-100">
-                  <span>Total ({pedidoAtivoRastreio.tipo_pedido === 'retirada' ? 'Retirada' : 'com taxa'}):</span>
+                  <span>Total ({pedidoRastreioAtual.tipo_pedido === 'retirada' ? 'Retirada' : 'com taxa'}):</span>
                   <span className="text-emerald-700 text-sm font-black font-mono">
-                    R$ {Number(pedidoAtivoRastreio.valorTotal || 0).toFixed(2)}
+                    R$ {Number(pedidoRastreioAtual.valorTotal || 0).toFixed(2)}
                   </span>
                 </div>
               </div>
 
               {/* Regra de Cancelamento padrão Zé Delivery dentro do Rastreio */}
-              {pedidoAtivoRastreio.status === 'pendente' && (
+              {pedidoRastreioAtual.status === 'pendente' && (
                 <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl text-left space-y-2.5">
                   <div className="flex items-start gap-2 text-xs text-amber-900">
                     <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
@@ -2269,7 +2587,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     type="button"
                     onClick={() => {
                       setMotivoCancelamentoCliente('');
-                      setPedidoParaCancelarCliente(pedidoAtivoRastreio);
+                      setPedidoParaCancelarCliente(pedidoRastreioAtual);
                     }}
                     className="w-full py-2.5 rounded-xl bg-white hover:bg-red-50 text-red-600 border border-red-200 font-bold text-xs transition cursor-pointer"
                   >
@@ -2278,16 +2596,16 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 </div>
               )}
 
-              {(pedidoAtivoRastreio.status === 'em_separacao' ||
-                pedidoAtivoRastreio.status === 'pronto' ||
-                pedidoAtivoRastreio.status === 'saiu_para_entrega') && (
+              {(pedidoRastreioAtual.status === 'em_separacao' ||
+                pedidoRastreioAtual.status === 'pronto' ||
+                pedidoRastreioAtual.status === 'saiu_para_entrega') && (
                 <div className="bg-slate-50 border border-slate-200 p-3.5 rounded-2xl text-left space-y-2">
                   <div className="text-[11px] text-slate-700 leading-relaxed">
                     <strong>Regra de Cancelamento:</strong> seu pedido já foi aceito e está em preparo ou rota de entrega. Para cancelar ou ajustar, fale direto com a loja:
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleSolicitarCancelamentoWhatsApp(pedidoAtivoRastreio)}
+                    onClick={() => handleSolicitarCancelamentoWhatsApp(pedidoRastreioAtual)}
                     className="w-full py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-bold text-xs transition cursor-pointer"
                   >
                     💬 Solicitar Cancelamento no WhatsApp da Loja
@@ -2304,7 +2622,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               </button>
 
             </div>
-          )}
+            );
+          })()}
 
           {/* ======================================================== */}
           {/* ETAPA 5: MEUS PEDIDOS ANTERIORES                          */}
@@ -2316,13 +2635,24 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   <Clock className="w-5 h-5 text-emerald-600" />
                   <span>Meus Pedidos Nesta Loja</span>
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setEtapa('vitrine')}
-                  className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
-                >
-                  Voltar ao Cardápio
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void sincronizarMeusPedidosAgora(true)}
+                    disabled={sincronizandoPedidos}
+                    className="px-2.5 py-1.5 bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer inline-flex items-center gap-1 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${sincronizandoPedidos ? 'animate-spin' : ''}`} />
+                    <span>{sincronizandoPedidos ? 'Atualizando...' : 'Atualizar'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEtapa('vitrine')}
+                    className="px-3 py-1.5 bg-stone-100 hover:bg-stone-200 text-stone-700 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    Voltar ao Cardápio
+                  </button>
+                </div>
               </div>
 
               {pedidosDoCliente.length === 0 ? (

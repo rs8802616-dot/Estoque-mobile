@@ -8,7 +8,7 @@ import { verificarCookieUsuarioAuth, verificarFirebaseIdTokenBearer } from './_a
 import { isDocumentoLojaValido, resolverDocumentoLojaPorSlugOuId } from './_lojaLookup.js';
 
 const RATE_JANELA_MS = 60 * 1000;
-const RATE_MAX = 30;
+const RATE_MAX = 60;
 const MAX_TENTATIVAS_PIN = 5;
 const LGPD_EXPIRACAO_MS = 5 * 60 * 1000;
 const tentativasIp = new Map();
@@ -337,9 +337,14 @@ export default async function handler(req, res) {
         if (!autorizadoSessao && !autorizadoPorPin) {
           return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para alterar este pedido.' });
         }
+        const statusPermitidoToken = ['em_separacao', 'pronto', 'saiu_para_entrega'];
+        const statusCompleto = String(pedidoCompleto?.status || '').trim();
         const patchToken = {
           motoboyToken,
           motoboyTokenExpiraEm,
+          ...(autorizadoSessao && statusPermitidoToken.includes(statusCompleto)
+            ? { status: statusCompleto }
+            : {}),
           ...(typeof pedidoCompleto?.entregadorNome === 'string' && pedidoCompleto.entregadorNome.trim()
             ? { entregadorNome: pedidoCompleto.entregadorNome.trim().slice(0, 80) }
             : typeof body.entregadorNome === 'string' && body.entregadorNome.trim()
@@ -468,6 +473,163 @@ export default async function handler(req, res) {
       }
 
       return res.status(200).json({ configurado: true, sucesso: true, pagamentoConfirmado });
+    }
+
+    if (acao === 'atualizar_status_pedido') {
+      const sessao =
+        verificarCookieUsuarioAuth(req) || (await verificarFirebaseIdTokenBearer(req));
+      if (!sessao || (!sessao.is_master && !sessao.lojaId)) {
+        return res.status(401).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Sessão autenticada obrigatória para atualizar o status do pedido.',
+        });
+      }
+
+      const pedidoId = String(body.pedidoId || '')
+        .trim()
+        .replace(/[\/\\]/g, '_')
+        .replace(/[\s\t\n#?\[\]]/g, '_')
+        .slice(0, 128);
+      const status = String(body.status || '').trim();
+      const STATUS_PERMITIDOS = [
+        'pendente',
+        'em_separacao',
+        'pronto',
+        'saiu_para_entrega',
+        'entregue',
+        'cancelado',
+      ];
+      if (!pedidoId || !STATUS_PERMITIDOS.includes(status)) {
+        return res.status(400).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'pedidoId ou status inválido.',
+        });
+      }
+
+      const pedidoCompleto =
+        body.pedidoCompleto && typeof body.pedidoCompleto === 'object' ? body.pedidoCompleto : null;
+      const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
+      const existente = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+
+      const agoraStatus = Date.now();
+      const maxExpiraStatus = agoraStatus + 24 * 60 * 60 * 1000;
+      const tokenReq = String(body.motoboyToken || pedidoCompleto?.motoboyToken || '').trim();
+      const motoboyTokenValido = /^mto_[a-zA-Z0-9_-]{8,128}$/.test(tokenReq) ? tokenReq : '';
+      const expiraReq = Number(
+        body.motoboyTokenExpiraEm || pedidoCompleto?.motoboyTokenExpiraEm || 0
+      );
+      const motoboyTokenExpiraEm =
+        motoboyTokenValido && Number.isFinite(expiraReq) && expiraReq > agoraStatus
+          ? Math.min(expiraReq, maxExpiraStatus)
+          : motoboyTokenValido
+          ? agoraStatus + 12 * 60 * 60 * 1000
+          : 0;
+
+      const motivoCancelamentoRaw =
+        typeof body.motivoCancelamento === 'string'
+          ? body.motivoCancelamento
+          : typeof pedidoCompleto?.motivoCancelamento === 'string'
+          ? pedidoCompleto.motivoCancelamento
+          : '';
+      const motivoCancelamento = motivoCancelamentoRaw.trim().slice(0, 500);
+      const entregadorNomeRaw =
+        typeof body.entregadorNome === 'string'
+          ? body.entregadorNome
+          : typeof pedidoCompleto?.entregadorNome === 'string'
+          ? pedidoCompleto.entregadorNome
+          : '';
+      const entregadorNome = entregadorNomeRaw.trim().slice(0, 150);
+      const pagamentoConfirmado =
+        typeof body.pagamentoConfirmado === 'boolean'
+          ? body.pagamentoConfirmado
+          : typeof pedidoCompleto?.pagamentoConfirmado === 'boolean'
+          ? pedidoCompleto.pagamentoConfirmado
+          : undefined;
+      const dataFinalizacaoRaw =
+        typeof body.dataFinalizacao === 'string'
+          ? body.dataFinalizacao
+          : typeof pedidoCompleto?.dataFinalizacao === 'string'
+          ? pedidoCompleto.dataFinalizacao
+          : '';
+      const dataFinalizacao = dataFinalizacaoRaw.trim().slice(0, 40);
+      const horaFinalizacaoRaw =
+        typeof body.horaFinalizacao === 'string'
+          ? body.horaFinalizacao
+          : typeof pedidoCompleto?.horaFinalizacao === 'string'
+          ? pedidoCompleto.horaFinalizacao
+          : '';
+      const horaFinalizacao = horaFinalizacaoRaw.trim().slice(0, 20);
+      const entregueEmReq = Number(
+        body.entregueEmTimestamp || pedidoCompleto?.entregueEmTimestamp || 0
+      );
+      const entregueEmTimestamp =
+        status === 'entregue' && Number.isFinite(entregueEmReq) && entregueEmReq > 0
+          ? entregueEmReq
+          : status === 'entregue'
+          ? agoraStatus
+          : 0;
+
+      if (existente) {
+        const autorizadoSessao = Boolean(
+          sessao.is_master || (sessao.lojaId && String(existente.lojaId || '') === String(sessao.lojaId))
+        );
+        if (!autorizadoSessao) {
+          return res.status(403).json({
+            configurado: true,
+            sucesso: false,
+            erro: 'Sem permissão para alterar o status deste pedido.',
+          });
+        }
+        const patchStatus = {
+          status,
+          ...(motivoCancelamento ? { motivoCancelamento } : {}),
+          ...(motoboyTokenValido ? { motoboyToken: motoboyTokenValido } : {}),
+          ...(motoboyTokenExpiraEm ? { motoboyTokenExpiraEm } : {}),
+          ...(entregadorNome ? { entregadorNome } : {}),
+          ...(typeof pagamentoConfirmado === 'boolean' ? { pagamentoConfirmado } : {}),
+          ...(dataFinalizacao ? { dataFinalizacao } : {}),
+          ...(horaFinalizacao ? { horaFinalizacao } : {}),
+          ...(entregueEmTimestamp ? { entregueEmTimestamp } : {}),
+        };
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, patchStatus);
+      } else if (pedidoCompleto) {
+        const lojaPedido = String(pedidoCompleto.lojaId || sessao.lojaId || '').trim();
+        if (!lojaPedido) {
+          return res.status(400).json({ configurado: true, sucesso: false, erro: 'lojaId ausente no pedido.' });
+        }
+        const autorizadoSessao = Boolean(
+          sessao.is_master || (sessao.lojaId && lojaPedido === String(sessao.lojaId))
+        );
+        if (!autorizadoSessao) {
+          return res.status(403).json({
+            configurado: true,
+            sucesso: false,
+            erro: 'Sem permissão para gravar pedido desta loja.',
+          });
+        }
+        const { _docId, _updateTime, ...restoPedido } = pedidoCompleto;
+        const payloadLimpo = {
+          ...restoPedido,
+          id: pedidoId,
+          lojaId: lojaPedido,
+          status,
+          ...(motivoCancelamento ? { motivoCancelamento } : {}),
+          ...(motoboyTokenValido ? { motoboyToken: motoboyTokenValido } : {}),
+          ...(motoboyTokenExpiraEm ? { motoboyTokenExpiraEm } : {}),
+          ...(entregadorNome ? { entregadorNome } : {}),
+          ...(typeof pagamentoConfirmado === 'boolean' ? { pagamentoConfirmado } : {}),
+          ...(dataFinalizacao ? { dataFinalizacao } : {}),
+          ...(horaFinalizacao ? { horaFinalizacao } : {}),
+          ...(entregueEmTimestamp ? { entregueEmTimestamp } : {}),
+        };
+        await gravarDocFirestoreAdmin(projectId, accessToken, docPath, payloadLimpo);
+      } else {
+        return res.status(404).json({ configurado: true, sucesso: false, erro: 'Pedido não encontrado.' });
+      }
+
+      return res.status(200).json({ configurado: true, sucesso: true, status });
     }
 
     if (acao === 'buscar_pedido') {

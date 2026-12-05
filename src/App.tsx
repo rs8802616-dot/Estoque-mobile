@@ -114,6 +114,7 @@ import {
   validarPainelLojaServidor,
   buscarPedidoMotoboyServidor,
   registrarTokenMotoboyServidor,
+  atualizarStatusPedidoServidor,
   confirmarPinEntregaMotoboyServidor,
   registrarChegadaMotoboyServidor,
   renovarSessaoFirebaseServidor,
@@ -9699,6 +9700,15 @@ export default function App() {
       setPedidoMotoboyRemoto(pedidoAtualizadoParaSync);
     }
     salvarPedidoDeliveryFirestore(pedidoAtualizadoParaSync);
+    void (async () => {
+      for (let tentativa = 1; tentativa <= 3; tentativa++) {
+        try {
+          const resStatus = await atualizarStatusPedidoServidor(pedidoAtualizadoParaSync);
+          if (resStatus?.ok) return;
+        } catch {}
+        await new Promise((r) => setTimeout(r, 700 * tentativa));
+      }
+    })();
     if (motoboyTokenGerado) {
       const expiraToken = motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000;
       void (async () => {
@@ -9993,6 +10003,15 @@ export default function App() {
       setPedidoMotoboyRemoto(pedidoAtualizadoParaSync);
     }
     salvarPedidoDeliveryFirestore(pedidoAtualizadoParaSync);
+    void (async () => {
+      for (let tentativa = 1; tentativa <= 3; tentativa++) {
+        try {
+          const resStatus = await atualizarStatusPedidoServidor(pedidoAtualizadoParaSync);
+          if (resStatus?.ok) return;
+        } catch {}
+        await new Promise((r) => setTimeout(r, 700 * tentativa));
+      }
+    })();
     notificarSincronizacao();
     tocarSomEntregaFinalizadaMotoboy();
     return { ok: true };

@@ -744,6 +744,47 @@ export async function atualizarPagamentoPedidoServidor(
   }
 }
 
+export async function atualizarStatusPedidoServidor(
+  pedido: PedidoDelivery
+): Promise<{ ok: boolean; erro?: string }> {
+  if (typeof window === 'undefined' || !pedido?.id || !pedido?.status) {
+    return { ok: false, erro: 'Dados do pedido inválidos.' };
+  }
+  try {
+    const idToken = auth.currentUser ? await auth.currentUser.getIdToken().catch(() => '') : '';
+    const resp = await fetch('/api/motoboy', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(idToken ? { Authorization: `Bearer ${idToken}` } : {}),
+      },
+      body: JSON.stringify({
+        acao: 'atualizar_status_pedido',
+        pedidoId: pedido.id,
+        status: pedido.status,
+        motivoCancelamento: pedido.motivoCancelamento,
+        motoboyToken: pedido.motoboyToken,
+        motoboyTokenExpiraEm: pedido.motoboyTokenExpiraEm,
+        entregadorNome: pedido.entregadorNome,
+        pagamentoConfirmado: pedido.pagamentoConfirmado,
+        dataFinalizacao: pedido.dataFinalizacao,
+        horaFinalizacao: pedido.horaFinalizacao,
+        entregueEmTimestamp: pedido.entregueEmTimestamp,
+        pedidoCompleto: pedido,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    return {
+      ok: Boolean(resp.ok && data?.sucesso),
+      erro: data?.erro,
+    };
+  } catch (err: any) {
+    return { ok: false, erro: err?.message || 'Falha de rede ao atualizar status.' };
+  }
+}
+
 export async function buscarPedidoMotoboyServidor(
   numeroPedido: string,
   motoboyToken: string,
@@ -913,6 +954,7 @@ export async function consultarMeusPedidosClienteServidor(
   try {
     const resp = await fetch('/api/cliente-delivery', {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ acao: 'consultar_meus_pedidos', lojaId, comprovantes }),
     });

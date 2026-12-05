@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import { parseServiceAccountEnv } from './_serviceAccount.js';
+import { resolverDocumentoLojaPorSlugOuId } from './_lojaLookup.js';
 
 const JANELA_RATE_LIMIT_MS = 60 * 1000;
 const MAX_REQ_POR_JANELA = 45;
+const MAX_CONSULTAS_POR_JANELA = 150;
 const rateLimitMemoria = new Map();
 
 function obterIpRequisicao(req) {
@@ -13,21 +15,24 @@ function obterIpRequisicao(req) {
   return req.socket?.remoteAddress || 'ip_desconhecido';
 }
 
-function checarRateLimit(req) {
+function checarRateLimit(req, acao = '') {
   const ip = obterIpRequisicao(req);
+  const isConsulta = acao === 'consultar_meus_pedidos';
+  const bucketKey = `${isConsulta ? 'consulta' : 'escrita'}:${ip}`;
+  const limite = isConsulta ? MAX_CONSULTAS_POR_JANELA : MAX_REQ_POR_JANELA;
   const agora = Date.now();
   if (rateLimitMemoria.size > 2000) {
     for (const [k, v] of rateLimitMemoria.entries()) {
       if (agora > v.expiraEm) rateLimitMemoria.delete(k);
     }
   }
-  const atual = rateLimitMemoria.get(ip);
+  const atual = rateLimitMemoria.get(bucketKey);
   if (!atual || agora > atual.expiraEm) {
-    rateLimitMemoria.set(ip, { count: 1, expiraEm: agora + JANELA_RATE_LIMIT_MS });
+    rateLimitMemoria.set(bucketKey, { count: 1, expiraEm: agora + JANELA_RATE_LIMIT_MS });
     return true;
   }
   atual.count += 1;
-  return atual.count <= MAX_REQ_POR_JANELA;
+  return atual.count <= limite;
 }
 
 function compararTempoConstante(a, b) {
@@ -173,6 +178,65 @@ async function lerDocFirestoreAdmin(projectId, accessToken, caminho) {
   return extrairDocFirestore(data);
 }
 
+async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, campo, valor, limite = 10) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`;
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: colecao }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: campo },
+            op: 'EQUAL',
+            value:
+              typeof valor === 'number' && Number.isInteger(valor)
+                ? { integerValue: String(valor) }
+                : { stringValue: String(valor) },
+          },
+        },
+        limit: limite,
+      },
+    }),
+  });
+  if (!resp.ok) throw new Error(`Firestore runQuery ${resp.status}`);
+  const rows = await resp.json();
+  if (!Array.isArray(rows)) return [];
+  const docs = [];
+  for (const row of rows) {
+    if (row?.document) {
+      const parsed = extrairDocFirestore(row.document);
+      if (parsed) docs.push(parsed);
+    }
+  }
+  return docs;
+}
+
+async function resolverLojaCanonico(projectId, accessToken, lojaIdOuSlug) {
+  return resolverDocumentoLojaPorSlugOuId({
+    slugOuId: lojaIdOuSlug,
+    lerDocPorId: (id) =>
+      lerDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `supermercados/${encodeURIComponent(id)}`
+      ).catch(() => null),
+    buscarPorSlug: (slug) =>
+      consultarColecaoPorCampoAdmin(
+        projectId,
+        accessToken,
+        'supermercados',
+        'slug',
+        slug,
+        10
+      ).catch(() => []),
+  });
+}
+
 async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadObj, precondicaoQuery = '') {
   const chaves = Object.keys(payloadObj || {}).filter((k) => !k.startsWith('_') && payloadObj[k] !== undefined);
   const maskParams = chaves.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
@@ -276,11 +340,14 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
+  const body = req.body || {};
+  const acao = String(body.acao || '').trim();
+
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
     return res.status(405).json({ configurado: false, sucesso: false, erro: 'Método não permitido. Use POST.' });
   }
-  if (!checarRateLimit(req)) {
+  if (!checarRateLimit(req, acao)) {
     return res.status(429).json({
       configurado: true,
       sucesso: false,
@@ -308,26 +375,37 @@ export default async function handler(req, res) {
     });
   }
 
-  const body = req.body || {};
-  const acao = String(body.acao || '').trim();
   const projectId = serviceAccount.project_id;
 
   try {
     const accessToken = await obterAccessTokenAdmin(serviceAccount);
 
+    let lojaCanonicaPromise = null;
+    const obterLojaCanonicaId = (lojaInformada) => {
+      if (!lojaCanonicaPromise) {
+        lojaCanonicaPromise = resolverLojaCanonico(projectId, accessToken, lojaInformada)
+          .then((docLoja) => sanitizarIdSeguro(docLoja?._docId || docLoja?.id || lojaInformada))
+          .catch(() => lojaInformada);
+      }
+      return lojaCanonicaPromise;
+    };
+    const pedidoPertenceALoja = async (docPedido, lojaInformada) => {
+      const lojaDocId = String(docPedido?.lojaId || '').trim();
+      if (!lojaDocId || !lojaInformada) return false;
+      if (lojaDocId === lojaInformada) return true;
+      const canonicaId = await obterLojaCanonicaId(lojaInformada);
+      return Boolean(canonicaId && lojaDocId === canonicaId);
+    };
+
     // 1. CRIAR PEDIDO COM NUMERAÇÃO SEQUENCIAL POR LOJA (0001 -> 1000 -> 0001)
     if (acao === 'criar_pedido') {
-      const lojaId = sanitizarIdSeguro(body.lojaId || body.pedido?.lojaId);
+      const lojaRefBruta = sanitizarIdSeguro(body.lojaId || body.pedido?.lojaId);
       const pedidoBruto = body.pedido && typeof body.pedido === 'object' ? body.pedido : null;
-      if (!lojaId || !pedidoBruto) {
+      if (!lojaRefBruta || !pedidoBruto) {
         return res.status(400).json({ configurado: true, sucesso: false, erro: 'Dados do pedido inválidos.' });
       }
 
-      const lojaDoc = await lerDocFirestoreAdmin(
-        projectId,
-        accessToken,
-        `supermercados/${encodeURIComponent(lojaId)}`
-      ).catch(() => null);
+      const lojaDoc = await resolverLojaCanonico(projectId, accessToken, lojaRefBruta).catch(() => null);
       if (!lojaDoc || lojaDoc.status === 'bloqueado' || lojaDoc.permissoesLoja?.delivery === false) {
         return res.status(403).json({
           configurado: true,
@@ -335,6 +413,7 @@ export default async function handler(req, res) {
           erro: 'Este estabelecimento não está disponível para pedidos online no momento.',
         });
       }
+      const lojaId = sanitizarIdSeguro(lojaDoc._docId || lojaDoc.id || lojaRefBruta);
 
       const itens = Array.isArray(pedidoBruto.itens) ? pedidoBruto.itens.slice(0, 200) : [];
       const valorTotal = Number(pedidoBruto.valorTotal);
@@ -445,7 +524,7 @@ export default async function handler(req, res) {
           ).catch(() => null);
           if (!doc) return null;
           // Isolamento estrito de loja E prova criptográfica em tempo constante do PIN do pedido
-          if (String(doc.lojaId || '') !== lojaId) return null;
+          if (!(await pedidoPertenceALoja(doc, lojaId))) return null;
           const pinSalvo = String(doc.codigoEntregaPin || '').trim();
           if (!compararTempoConstante(pinInformado, pinSalvo)) return null;
           return sanitizarPedidoParaCliente(doc);
@@ -480,7 +559,7 @@ export default async function handler(req, res) {
 
       const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
       const doc = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
-      if (!doc || String(doc.lojaId || '') !== lojaId) {
+      if (!doc || !(await pedidoPertenceALoja(doc, lojaId))) {
         return res.status(403).json({
           configurado: true,
           sucesso: false,
@@ -556,7 +635,7 @@ export default async function handler(req, res) {
           accessToken,
           `pedidos_delivery/${encodeURIComponent(pid)}`
         ).catch(() => null);
-        if (!doc || String(doc.lojaId || '') !== lojaId) continue;
+        if (!doc || !(await pedidoPertenceALoja(doc, lojaId))) continue;
         if (!compararTempoConstante(pinInformado, String(doc.codigoEntregaPin || '').trim())) continue;
         docsVerificados.push(doc);
       }
