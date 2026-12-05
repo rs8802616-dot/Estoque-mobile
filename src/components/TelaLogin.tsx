@@ -19,7 +19,6 @@ import {
   checarStatusLockoutServidor,
   redefinirSenhaRevogadaServidor,
 } from '../lib/authClient';
-import { invalidarSessoesLojaPorTrocaSenha } from '../lib/sessionManager';
 
 interface TelaLoginProps {
   visivel: boolean;
@@ -30,6 +29,8 @@ interface TelaLoginProps {
   modoPortal?: 'master' | 'loja';
   lojaAlvo?: Supermercado | null;
   painelAlvo?: string | null;
+  avisoSessaoEncerrada?: string | null;
+  onLimparAvisoSessaoEncerrada?: () => void;
   onRedefinirSenhaLojaRevogada?: (
     lojaId: string,
     senhaHash: string,
@@ -45,6 +46,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   modoPortal = 'loja',
   lojaAlvo = null,
   painelAlvo = null,
+  avisoSessaoEncerrada = null,
+  onLimparAvisoSessaoEncerrada,
   onRedefinirSenhaLojaRevogada,
 }) => {
   const isMasterMode = modoPortal === 'master';
@@ -412,12 +415,6 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         return;
       }
 
-      await invalidarSessoesLojaPorTrocaSenha(
-        lojaAlvo.id,
-        [],
-        'A senha da loja foi redefinida. Todas as sessões anteriores foram encerradas automaticamente por segurança.'
-      );
-
       if (onRedefinirSenhaLojaRevogada) {
         onRedefinirSenhaLojaRevogada(lojaAlvo.id, senhaHash, senhaSalt, !resReset.fallbackLocal);
       }
@@ -442,6 +439,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         tipo: 'admin_loja',
         lojaId: lojaAlvo.id,
         lojaNome: lojaAlvo.nome,
+        sessaoToken: resReset.sessaoId,
+        sessaoRegistradaNoServidor: resReset.sessaoRegistradaNoServidor,
       });
     } catch (err) {
       setCarregando(false);
@@ -452,6 +451,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (avisoDesbloqueio) setAvisoDesbloqueio('');
+    onLimparAvisoSessaoEncerrada?.();
 
     if (bloqueadoAte && Date.now() < bloqueadoAte) {
       setErro(
@@ -496,7 +496,11 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           motivo: 'Login Master autenticado no servidor',
         });
         setCarregando(false);
-        onLoginSucesso({ tipo: 'dona_app' });
+        onLoginSucesso({
+          tipo: 'dona_app',
+          sessaoToken: resMasterSrv.sessaoId,
+          sessaoRegistradaNoServidor: resMasterSrv.sessaoRegistradaNoServidor,
+        });
         return;
       }
       registrarAuditoriaLogin({
@@ -613,6 +617,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
             tipo: 'admin_loja',
             lojaId: loja.id,
             lojaNome: loja.nome,
+            sessaoToken: resSrv.sessaoId,
+            sessaoRegistradaNoServidor: resSrv.sessaoRegistradaNoServidor,
           });
           return;
         }
@@ -689,6 +695,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           operadorNome: opSrv.nome,
           operadorCargo: opSrv.cargo || 'Operador de Caixa',
           operadorDados: opSrv,
+          sessaoToken: resOpSrv.sessaoId,
+          sessaoRegistradaNoServidor: resOpSrv.sessaoRegistradaNoServidor,
         });
         return;
       }
@@ -1076,6 +1084,23 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                 </div>
               )}
 
+              {avisoSessaoEncerrada && !bloqueadoAte && (
+                <div
+                  style={{
+                    background: '#fffbeb',
+                    border: '1px solid #fcd34d',
+                    color: '#92400e',
+                    padding: '11px 13px',
+                    borderRadius: '10px',
+                    fontSize: '0.84rem',
+                    fontWeight: 700,
+                    lineHeight: 1.45,
+                  }}
+                >
+                  ⚠️ {avisoSessaoEncerrada}
+                </div>
+              )}
+
               {/* CAMPO: LOGIN / USUÁRIO / CPF */}
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
@@ -1114,6 +1139,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                   onChange={(e) => {
                     setUsuarioOuCpf(e.target.value);
                     if (avisoDesbloqueio) setAvisoDesbloqueio('');
+                    onLimparAvisoSessaoEncerrada?.();
                   }}
                   style={{
                     width: '100%',
@@ -1159,6 +1185,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                     onChange={(e) => {
                       setSenhaOuPin(e.target.value);
                       if (avisoDesbloqueio) setAvisoDesbloqueio('');
+                      onLimparAvisoSessaoEncerrada?.();
                     }}
                     style={{
                       width: '100%',

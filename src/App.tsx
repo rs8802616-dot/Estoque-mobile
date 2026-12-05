@@ -1353,6 +1353,7 @@ export default function App() {
   );
   const [erroSyncRelatorios, setErroSyncRelatorios] = useState<string | null>(null);
   const tentouRenovarAuthRef = useRef<boolean>(false);
+  const sessaoRegistradaFirestoreRef = useRef<boolean>(true);
 
   const montarDiagnosticoPermissaoFirestore = async (
     colecao: string,
@@ -1860,7 +1861,7 @@ export default function App() {
     configDeliveryRef.current = configDelivery;
   }, [configDelivery]);
 
-  const invalidarSessaoLocalParaLogin = () => {
+  const invalidarSessaoLocalParaLogin = (motivo?: string) => {
     try {
       const chaves = [
         'usuario_autenticado',
@@ -1893,6 +1894,9 @@ export default function App() {
     if (!painelAutorizadoServidor?.loja) {
       setSupermercadoAtual('');
       setNomeSupermercadoAtivo('');
+    }
+    if (motivo) {
+      setAvisoDesconectadoMultiAparelho(motivo);
     }
     setSessaoServidorVerificada(false);
     setTelaLoginVisivel(true);
@@ -1931,22 +1935,22 @@ export default function App() {
           return;
         }
         if (!res.autenticado) {
-          invalidarSessaoLocalParaLogin();
+          invalidarSessaoLocalParaLogin('Sua sessão de segurança expirou. Faça login novamente.');
           return;
         }
         const resEhMaster = Boolean(res.is_master && res.role === 'master');
         if (isPortalMasterRoute && !resEhMaster) {
-          invalidarSessaoLocalParaLogin();
+          invalidarSessaoLocalParaLogin('Sessão incompatível com o Portal Master. Faça login novamente.');
           return;
         }
         if (perfilAtivo === 'dona_app' && !isPortalMasterRoute && !resEhMaster) {
-          invalidarSessaoLocalParaLogin();
+          invalidarSessaoLocalParaLogin('Sessão desconectada por troca de perfil. Faça login novamente.');
           return;
         }
         const lojaIdRota = painelAutorizadoServidor?.loja?.id || null;
         if (rotaEquipePainelValida && !resEhMaster) {
           if (!res.lojaId || !lojaIdRota || res.lojaId !== lojaIdRota) {
-            invalidarSessaoLocalParaLogin();
+            invalidarSessaoLocalParaLogin('Sessão ativa pertence a outra loja. Faça login novamente nesta loja.');
             return;
           }
         }
@@ -1973,7 +1977,7 @@ export default function App() {
       })
       .catch(() => {
         if (ativo) {
-          invalidarSessaoLocalParaLogin();
+          invalidarSessaoLocalParaLogin('Não foi possível validar sua sessão no servidor. Faça login novamente.');
         }
       });
 
@@ -2010,7 +2014,7 @@ export default function App() {
         const res = await renovarSessaoFirebaseServidor();
         if (!res.autenticado) {
           if (res.sessaoExpirada) {
-            invalidarSessaoLocalParaLogin();
+            invalidarSessaoLocalParaLogin('Sua sessão no servidor expirou. Faça login novamente.');
             return;
           }
           const ultimoErro = obterUltimoErroFirebaseAuth();
@@ -2976,30 +2980,39 @@ export default function App() {
         token = gerarSessaoToken();
         setSessaoTokenAtivo(token);
         safeLocalStorageSet('sessao_ativa_token', token);
-        await registrarSessaoAtivaNoFirestore(sessaoAtual as SessaoUsuario, token);
+        sessaoRegistradaFirestoreRef.current = await registrarSessaoAtivaNoFirestore(
+          sessaoAtual as SessaoUsuario,
+          token
+        );
       }
 
       if (cancelado) return;
 
-      unsub = monitorarSessaoUnicaDispositivo(userKey, token, (motivo) => {
-        console.warn('Alerta de concorrência de sessão recebido:', motivo);
-        setAvisoDesconectadoMultiAparelho(motivo);
-        setPerfilAtivo(null as any);
-        setOperadorAtivoId(null);
-        localStorage.removeItem('usuario_autenticado');
-        localStorage.removeItem('perfilAtivoTipo');
-        localStorage.removeItem('operadorAtivoId');
-        localStorage.removeItem('sessao_ativa_token');
-        // Fechar quaisquer modais que estejam abertos
-        setModalCarrinhoVisivel(false);
-        setModalCaixaVisivel(false);
-        setModalManualVisivel(false);
-        setModalRelatorioVendasVisivel(false);
-        setModalDevedoresVisivel(false);
-        setModalEtiquetasVisivel(false);
-        setModalGraficosVendasVisivel(false);
-        setTelaLoginVisivel(true);
-      });
+      unsub = monitorarSessaoUnicaDispositivo(
+        userKey,
+        token,
+        (motivo) => {
+          console.warn('Alerta de concorrência de sessão recebido:', motivo);
+          setAvisoDesconectadoMultiAparelho(motivo);
+          setPerfilAtivo(null as any);
+          setOperadorAtivoId(null);
+          localStorage.removeItem('usuario_autenticado');
+          localStorage.removeItem('perfilAtivoTipo');
+          localStorage.removeItem('operadorAtivoId');
+          localStorage.removeItem('sessao_ativa_token');
+          // Fechar quaisquer modais que estejam abertos
+          setModalCarrinhoVisivel(false);
+          setModalCaixaVisivel(false);
+          setModalManualVisivel(false);
+          setModalRelatorioVendasVisivel(false);
+          setModalDevedoresVisivel(false);
+          setModalEtiquetasVisivel(false);
+          setModalGraficosVendasVisivel(false);
+          setSessaoServidorVerificada(false);
+          setTelaLoginVisivel(true);
+        },
+        { monitorarFirestore: sessaoRegistradaFirestoreRef.current }
+      );
     };
 
     inicializarMonitoramento();
@@ -4545,7 +4558,7 @@ export default function App() {
     const opHidratado = sessaoInput.operadorDados
       ? sanitizeUserForSession(sessaoInput.operadorDados)
       : undefined;
-    const novoToken = gerarSessaoToken();
+    const novoToken = sessao.sessaoToken || gerarSessaoToken();
     setSessaoTokenAtivo(novoToken);
     safeLocalStorageSet('sessao_ativa_token', novoToken);
     safeLocalStorageSet('usuario_autenticado', 'true');
@@ -4635,7 +4648,10 @@ export default function App() {
     }
 
     // Registra sessão ativa no Firestore - Isso invalida e desloga imediatamente qualquer outro aparelho que estava nesta mesma conta
-    await registrarSessaoAtivaNoFirestore(sessao, novoToken);
+    const registradaOk = await registrarSessaoAtivaNoFirestore(sessao, novoToken, {
+      jaRegistradoNoServidor: Boolean(sessao.sessaoRegistradaNoServidor),
+    });
+    sessaoRegistradaFirestoreRef.current = registradaOk;
 
     try {
       localStorage.removeItem('credenciais_dono_app');
@@ -10472,6 +10488,8 @@ export default function App() {
         modoPortal={isPortalMasterRoute ? 'master' : 'loja'}
         lojaAlvo={lojaAlvoUrlValidada}
         painelAlvo={painelAutorizadoServidor?.papelPermitido || painelParamAtivo}
+        avisoSessaoEncerrada={avisoDesconectadoMultiAparelho}
+        onLimparAvisoSessaoEncerrada={() => setAvisoDesconectadoMultiAparelho(null)}
         onRedefinirSenhaLojaRevogada={handleRedefinirSenhaLojaRevogada}
       />
     );

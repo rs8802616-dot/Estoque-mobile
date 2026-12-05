@@ -253,6 +253,7 @@ export interface SessaoUsuario {
   operadorDados?: OperadorCaixa;
   sessaoToken?: string;
   userKey?: string;
+  sessaoRegistradaNoServidor?: boolean;
 }
 
 export interface SessaoAtivaDoc {

@@ -59,8 +59,12 @@ export function obterUserKey(sessao?: Partial<SessaoUsuario>): string {
 }
 
 // Registra a nova sessão ativa no Firestore e desautoriza sessões anteriores deste mesmo usuário
-export async function registrarSessaoAtivaNoFirestore(sessao: SessaoUsuario, sessaoToken: string): Promise<void> {
-  if (!sessao) return;
+export async function registrarSessaoAtivaNoFirestore(
+  sessao: SessaoUsuario,
+  sessaoToken: string,
+  opcoes?: { jaRegistradoNoServidor?: boolean }
+): Promise<boolean> {
+  if (!sessao) return false;
   const userKey = sessao.userKey || obterUserKey(sessao);
   const infoAparelho = obterDescricaoDispositivo();
   
@@ -103,16 +107,50 @@ export async function registrarSessaoAtivaNoFirestore(sessao: SessaoUsuario, ses
 
     await setDoc(docRef, payload);
     console.log(`🔒 Sessão única ativada no Firestore para [${userKey}] com token [${sessaoToken}] no ${infoAparelho}`);
+    return true;
   } catch (err) {
     console.warn('Aviso: Falha ao registrar sessão ativa no Firestore (operando em modo offline local):', err);
+    return Boolean(opcoes?.jaRegistradoNoServidor);
   }
+}
+
+/** Avalia se um snapshot remoto de `sessoes_ativas` deve desconectar o dispositivo atual (ignora snapshots em cache). */
+export function avaliarSnapshotSessaoAtiva(params: {
+  data: SessaoAtivaDoc | null | undefined;
+  fromCache: boolean;
+  sessaoTokenAtual: string;
+}): { desconectar: boolean; motivo?: string } {
+  const { data, fromCache, sessaoTokenAtual } = params;
+  if (!data || fromCache) {
+    return { desconectar: false };
+  }
+  if (data.revogada) {
+    return {
+      desconectar: true,
+      motivo:
+        data.motivoInvalidacao ||
+        'Sua senha foi alterada ou sua sessão foi encerrada por segurança. Faça login novamente.',
+    };
+  }
+  if (data.sessaoToken && data.sessaoToken !== sessaoTokenAtual) {
+    return {
+      desconectar: true,
+      motivo:
+        data.motivoInvalidacao ||
+        `Você foi desconectado porque esta conta acabou de ser acessada em outro dispositivo (${
+          data.dispositivoInfo || 'Outro aparelho'
+        }). Para sua segurança, não é permitido o mesmo usuário conectado em dois aparelhos simultaneamente.`,
+    };
+  }
+  return { desconectar: false };
 }
 
 // Ouve em tempo real o documento da sessão. Se outro aparelho fizer login com esta mesma conta, o token muda e este aparelho é desconectado!
 export function monitorarSessaoUnicaDispositivo(
   userKey: string,
   sessaoTokenAtual: string,
-  onDesconectarPorConcorrencia: (motivo: string) => void
+  onDesconectarPorConcorrencia: (motivo: string) => void,
+  opcoes?: { monitorarFirestore?: boolean }
 ): () => void {
   if (!userKey || !sessaoTokenAtual) {
     return () => {};
@@ -140,28 +178,27 @@ export function monitorarSessaoUnicaDispositivo(
     sessionBroadcastChannel.addEventListener('message', handleBroadcastMessage);
   }
 
+  if (opcoes?.monitorarFirestore === false) {
+    return () => {
+      if (sessionBroadcastChannel) {
+        sessionBroadcastChannel.removeEventListener('message', handleBroadcastMessage);
+      }
+    };
+  }
+
   try {
     const docRef = doc(db, 'sessoes_ativas', userKey);
     const unsubscribe = onSnapshot(
       docRef,
       (snapshot) => {
-        if (!snapshot.exists()) {
-          return;
-        }
-        const data = snapshot.data() as SessaoAtivaDoc;
-        if (data && data.revogada) {
-          onDesconectarPorConcorrencia(
-            data.motivoInvalidacao ||
-              'Sua senha foi alterada ou sua sessão foi encerrada por segurança. Faça login novamente.'
-          );
-          return;
-        }
-        if (data && data.sessaoToken && data.sessaoToken !== sessaoTokenAtual) {
-          console.warn(`🛑 Sessão invalidada! Outro aparelho conectou-se à conta [${userKey}]. Token atual: ${sessaoTokenAtual}, Novo token: ${data.sessaoToken}`);
-          onDesconectarPorConcorrencia(
-            data.motivoInvalidacao ||
-              `Você foi desconectado porque esta conta acabou de ser acessada em outro dispositivo (${data.dispositivoInfo || 'Outro aparelho'}). Para sua segurança, não é permitido o mesmo usuário conectado em dois aparelhos simultaneamente.`
-          );
+        const res = avaliarSnapshotSessaoAtiva({
+          data: snapshot.exists() ? (snapshot.data() as SessaoAtivaDoc) : null,
+          fromCache: Boolean(snapshot.metadata?.fromCache),
+          sessaoTokenAtual,
+        });
+        if (res.desconectar && res.motivo) {
+          console.warn(`🛑 Sessão invalidada para [${userKey}].`);
+          onDesconectarPorConcorrencia(res.motivo);
         }
       },
       (error) => {

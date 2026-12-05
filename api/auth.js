@@ -397,6 +397,61 @@ async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadO
   if (!resp.ok) throw new Error(`Firestore PATCH ${resp.status}`);
 }
 
+function descreverDispositivoServidor(req, body) {
+  const informado = String(body?.dispositivoInfo || '').trim();
+  if (informado) return informado.slice(0, 200);
+  const ua = String(req?.headers?.['user-agent'] || '');
+  let os = 'Dispositivo';
+  if (/android/i.test(ua)) os = '📱 Celular/Tablet Android';
+  else if (/iphone|ipad|ipod/i.test(ua)) os = '🍎 iPhone/iPad Apple';
+  else if (/windows/i.test(ua)) os = '💻 Computador Windows';
+  else if (/macintosh|mac os x/i.test(ua)) os = '🖥️ Computador Mac';
+  else if (/linux/i.test(ua)) os = '🐧 Computador Linux';
+
+  let browser = '';
+  if (/chrome|crios/i.test(ua) && !/edge|edg|opr\//i.test(ua)) browser = 'Chrome';
+  else if (/safari/i.test(ua) && !/chrome|crios/i.test(ua)) browser = 'Safari';
+  else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
+  else if (/edge|edg/i.test(ua)) browser = 'Edge';
+  else if (/opera|opr\//i.test(ua)) browser = 'Opera';
+
+  return browser ? `${os} (${browser})` : os || 'Navegador';
+}
+
+async function registrarSessaoAtivaAdmin(projectId, accessToken, params) {
+  const userKey = String(params?.userKey || '').trim();
+  const sessaoToken = String(params?.sessaoToken || '').trim();
+  if (!projectId || !accessToken || !userKey || !sessaoToken) return false;
+  const agoraIso = new Date().toISOString();
+  const payload = {
+    userKey,
+    sessaoToken,
+    tipo: String(params.tipo || 'admin_loja'),
+    usuarioNome: String(params.usuarioNome || 'Administrador').slice(0, 150),
+    lojaId: String(params.lojaId || '').slice(0, 128),
+    lojaNome: String(params.lojaNome || '').slice(0, 200),
+    operadorId: String(params.operadorId || '').slice(0, 128),
+    cargo: String(params.cargo || 'Admin da Loja').slice(0, 80),
+    dataLogin: agoraIso,
+    ultimaAtividade: agoraIso,
+    dispositivoInfo: String(params.dispositivoInfo || 'Navegador').slice(0, 200),
+    revogada: false,
+    motivoInvalidacao: '',
+  };
+  try {
+    await gravarDocFirestoreAdmin(
+      projectId,
+      accessToken,
+      `sessoes_ativas/${encodeURIComponent(userKey)}`,
+      payload
+    );
+    return true;
+  } catch (err) {
+    console.warn('[api/auth] Aviso ao gravar sessoes_ativas no servidor:', err?.message || err);
+    return false;
+  }
+}
+
 async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, campo, valor) {
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`;
   const resp = await fetch(url, {
@@ -980,6 +1035,8 @@ export default async function handler(req, res) {
 
     await limparLockoutCombinado(lockoutKey, firestoreCtx);
 
+    const sessaoId = crypto.randomUUID();
+    let sessaoRegistradaNoServidor = false;
     const uidMaster = `master_${u}`;
     let customToken = null;
     let customTokenErro = '';
@@ -991,8 +1048,25 @@ export default async function handler(req, res) {
         customToken = criarCustomTokenFirebase(sa, uidMaster, {
           role: 'master',
           is_master: true,
-          sessaoId: crypto.randomUUID(),
+          sessaoId,
         });
+        if (firestoreCtx) {
+          sessaoRegistradaNoServidor = await registrarSessaoAtivaAdmin(
+            firestoreCtx.projectId,
+            firestoreCtx.accessToken,
+            {
+              userKey: 'user_master',
+              sessaoToken: sessaoId,
+              tipo: 'dona_app',
+              usuarioNome: 'Proprietário(a) do App',
+              lojaId: '',
+              lojaNome: '',
+              operadorId: '',
+              cargo: 'Dono / Master',
+              dispositivoInfo: descreverDispositivoServidor(req, body),
+            }
+          );
+        }
       } catch (err) {
         customTokenErro = String(err?.message || err || 'Erro ao assinar Firebase Custom Token.');
         console.error('[api/auth] Falha ao assinar customToken Master:', customTokenErro);
@@ -1020,6 +1094,8 @@ export default async function handler(req, res) {
       configurado: true,
       autenticado: true,
       customToken,
+      sessaoId,
+      sessaoRegistradaNoServidor,
       ...(firebaseProjectId ? { firebaseProjectId } : {}),
       ...(customTokenErro ? { customTokenErro } : {}),
     });
@@ -1373,6 +1449,18 @@ export default async function handler(req, res) {
         sessaoId,
       });
 
+      const sessaoRegistradaNoServidor = await registrarSessaoAtivaAdmin(projectId, accessToken, {
+        userKey: `admin_loja_${lojaId}`,
+        sessaoToken: sessaoId,
+        tipo: 'admin_loja',
+        usuarioNome: String(lojaDoc.nome || lojaId),
+        lojaId,
+        lojaNome: String(lojaDoc.nome || lojaId),
+        operadorId: '',
+        cargo: 'Admin da Loja',
+        dispositivoInfo: descreverDispositivoServidor(req, body),
+      });
+
       definirCookieHttpOnly(
         req,
         res,
@@ -1395,6 +1483,7 @@ export default async function handler(req, res) {
         customToken,
         firebaseProjectId: serviceAccount.project_id,
         sessaoId,
+        sessaoRegistradaNoServidor,
         deveTrocarSenha: Boolean(lojaDoc.senha_revogada) || SENHAS_PADRAO_FRACAS.has(senha.toLowerCase()),
       });
     } catch (err) {
@@ -1508,6 +1597,18 @@ export default async function handler(req, res) {
         sessaoId,
       });
 
+      const sessaoRegistradaNoServidor = await registrarSessaoAtivaAdmin(projectId, accessToken, {
+        userKey: `admin_loja_${lojaId}`,
+        sessaoToken: sessaoId,
+        tipo: 'admin_loja',
+        usuarioNome: String(lojaDoc.nome || lojaId),
+        lojaId,
+        lojaNome: String(lojaDoc.nome || lojaId),
+        operadorId: '',
+        cargo: 'Admin da Loja',
+        dispositivoInfo: descreverDispositivoServidor(req, body),
+      });
+
       definirCookieHttpOnly(
         req,
         res,
@@ -1530,6 +1631,7 @@ export default async function handler(req, res) {
         customToken,
         firebaseProjectId: serviceAccount.project_id,
         sessaoId,
+        sessaoRegistradaNoServidor,
       });
     } catch (err) {
       return res.status(500).json({
@@ -1685,6 +1787,18 @@ export default async function handler(req, res) {
         sessaoId,
       });
 
+      const sessaoRegistradaNoServidor = await registrarSessaoAtivaAdmin(projectId, accessToken, {
+        userKey: `operador_${lojaId}_${opId}`,
+        sessaoToken: sessaoId,
+        tipo: 'caixa',
+        usuarioNome: String(opEncontrado.nome || usuario),
+        lojaId,
+        lojaNome: String(lojaDoc.nome || lojaId),
+        operadorId: opId,
+        cargo,
+        dispositivoInfo: descreverDispositivoServidor(req, body),
+      });
+
       definirCookieHttpOnly(
         req,
         res,
@@ -1707,6 +1821,7 @@ export default async function handler(req, res) {
         customToken,
         firebaseProjectId: serviceAccount.project_id,
         sessaoId,
+        sessaoRegistradaNoServidor,
         operador: sanitizarOperadorParaCliente(opEncontrado),
       });
     } catch (err) {

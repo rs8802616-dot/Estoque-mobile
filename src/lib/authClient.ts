@@ -1,5 +1,6 @@
 import { signInWithCustomToken, signOut } from 'firebase/auth';
 import { auth } from './firebase';
+import { obterDescricaoDispositivo } from './sessionManager';
 import type { OperadorCaixa, PedidoDelivery, Supermercado } from '../types';
 
 export interface ParametrosAuthServidor {
@@ -181,6 +182,8 @@ export async function autenticarLojaServidor(
   tentativas?: number;
   erro?: string;
   firebaseAuthErro?: string;
+  sessaoId?: string;
+  sessaoRegistradaNoServidor?: boolean;
 }> {
   if (typeof window === 'undefined') return { fallbackLocal: false, autenticado: false };
   try {
@@ -188,7 +191,12 @@ export async function autenticarLojaServidor(
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ acao: 'autenticar_loja', lojaId, senha }),
+      body: JSON.stringify({
+        acao: 'autenticar_loja',
+        lojaId,
+        senha,
+        dispositivoInfo: obterDescricaoDispositivo(),
+      }),
     });
     const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (deveUsarFallbackLocalDev(resp, data)) {
@@ -216,6 +224,8 @@ export async function autenticarLojaServidor(
       fallbackLocal: false,
       autenticado: Boolean(data?.autenticado),
       deveTrocarSenha: Boolean(data?.deveTrocarSenha),
+      sessaoId: typeof data?.sessaoId === 'string' ? data.sessaoId : undefined,
+      sessaoRegistradaNoServidor: Boolean(data?.sessaoRegistradaNoServidor),
       ...(firebaseAuthErro ? { firebaseAuthErro } : {}),
     };
   } catch {
@@ -240,6 +250,8 @@ export async function autenticarOperadorServidor(
   erro?: string;
   operador?: OperadorCaixa;
   firebaseAuthErro?: string;
+  sessaoId?: string;
+  sessaoRegistradaNoServidor?: boolean;
 }> {
   if (typeof window === 'undefined') return { fallbackLocal: false, autenticado: false };
   try {
@@ -247,7 +259,13 @@ export async function autenticarOperadorServidor(
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ acao: 'autenticar_operador', lojaId, usuario, senha }),
+      body: JSON.stringify({
+        acao: 'autenticar_operador',
+        lojaId,
+        usuario,
+        senha,
+        dispositivoInfo: obterDescricaoDispositivo(),
+      }),
     });
     const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (deveUsarFallbackLocalDev(resp, data)) {
@@ -274,6 +292,8 @@ export async function autenticarOperadorServidor(
       fallbackLocal: false,
       autenticado: Boolean(data?.autenticado),
       operador: data?.operador as OperadorCaixa | undefined,
+      sessaoId: typeof data?.sessaoId === 'string' ? data.sessaoId : undefined,
+      sessaoRegistradaNoServidor: Boolean(data?.sessaoRegistradaNoServidor),
       ...(firebaseAuthErro ? { firebaseAuthErro } : {}),
     };
   } catch {
@@ -296,6 +316,8 @@ export async function redefinirSenhaRevogadaServidor(
   autenticado?: boolean;
   erro?: string;
   firebaseAuthErro?: string;
+  sessaoId?: string;
+  sessaoRegistradaNoServidor?: boolean;
 }> {
   if (typeof window === 'undefined') return { fallbackLocal: false, autenticado: false };
   try {
@@ -310,6 +332,7 @@ export async function redefinirSenhaRevogadaServidor(
         senhaHash,
         senhaSalt,
         senhaAtual: senhaAtual || '',
+        dispositivoInfo: obterDescricaoDispositivo(),
       }),
     });
     const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
@@ -327,6 +350,8 @@ export async function redefinirSenhaRevogadaServidor(
     return {
       fallbackLocal: false,
       autenticado: Boolean(data?.autenticado),
+      sessaoId: typeof data?.sessaoId === 'string' ? data.sessaoId : undefined,
+      sessaoRegistradaNoServidor: Boolean(data?.sessaoRegistradaNoServidor),
       ...(firebaseAuthErro ? { firebaseAuthErro } : {}),
     };
   } catch {
@@ -433,6 +458,8 @@ export async function autenticarMasterServidor(
   tentativas?: number;
   erro?: string;
   firebaseAuthErro?: string;
+  sessaoId?: string;
+  sessaoRegistradaNoServidor?: boolean;
 }> {
   if (typeof window === 'undefined') return { fallbackLocal: false, autenticado: false };
   try {
@@ -440,7 +467,12 @@ export async function autenticarMasterServidor(
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ acao: 'autenticar_master', usuario, senha }),
+      body: JSON.stringify({
+        acao: 'autenticar_master',
+        usuario,
+        senha,
+        dispositivoInfo: obterDescricaoDispositivo(),
+      }),
     });
     const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
     if (!resp.ok) {
@@ -464,6 +496,8 @@ export async function autenticarMasterServidor(
     return {
       fallbackLocal: false,
       autenticado: Boolean(data?.autenticado),
+      sessaoId: typeof data?.sessaoId === 'string' ? data.sessaoId : undefined,
+      sessaoRegistradaNoServidor: Boolean(data?.sessaoRegistradaNoServidor),
       ...(firebaseAuthErro ? { firebaseAuthErro } : {}),
     };
   } catch {
