@@ -17970,7 +17970,7 @@ export default function App() {
       {/* MODAL DE CHAVE PIX DA LOJA (INDEPENDENTE DE DELIVERY) */}
       {modalConfigPixVisivel && (
         <div
-          className="fixed inset-0 z-[95] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-[10000] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => !salvandoConfigPix && setModalConfigPixVisivel(false)}
         >
           <div
@@ -18057,7 +18057,7 @@ export default function App() {
         };
 
         return (
-          <div className="fixed inset-0 z-[95] bg-slate-50 flex flex-col">
+          <div className="fixed inset-0 z-[10000] bg-slate-50 flex flex-col">
             {/* Cabeçalho fixo com ações */}
             <div className="shrink-0 bg-white border-b border-slate-200 px-4 md:px-6 py-2.5">
               <div className="max-w-[1440px] mx-auto w-full flex items-center justify-between gap-3 flex-wrap">
