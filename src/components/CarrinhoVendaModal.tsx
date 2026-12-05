@@ -16,7 +16,16 @@ import {
 import { PixQrCodeBox } from './PixQrCodeBox';
 import { ItemCarrinho, ClienteDevedor, ItemEstoque } from '../types';
 import { processarCodigoBarraBalanca, localizarMelhorLoteEstoque } from '../lib/balancaUtils';
-import { tocarBeepCaixa, tocarSomAlerta } from '../lib/soundUtils';
+import { tocarBeepCaixa, tocarSomAlerta, tocarSomSucessoVenda } from '../lib/soundUtils';
+import { gerarPayloadPix } from '../utils/pixUtils';
+import {
+  ConfigDisplayPix,
+  consultarCobrancaPixMercadoPagoServidor,
+  criarCobrancaPixMercadoPagoServidor,
+  limparDisplayPix,
+  publicarPagoNoDisplay,
+  publicarPixNoDisplay,
+} from '../lib/displayPixClient';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
   obterStreamCameraOtimizado,
@@ -80,6 +89,10 @@ interface CarrinhoVendaModalProps {
   cidadeLoja?: string;
   podeDarDesconto?: boolean;
   permitirVendaSemEstoque?: boolean;
+  lojaId?: string;
+  displayPixConfig?: ConfigDisplayPix | null;
+  displayUsbConectado?: boolean;
+  onAbrirConfigDisplayPix?: () => void;
 }
 
 export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
@@ -105,6 +118,10 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   cidadeLoja,
   podeDarDesconto = true,
   permitirVendaSemEstoque = false,
+  lojaId,
+  displayPixConfig,
+  displayUsbConectado = false,
+  onAbrirConfigDisplayPix,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -118,6 +135,17 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   const [buscaRapida, setBuscaRapida] = useState<string>('');
   const [processando, setProcessando] = useState<boolean>(false);
   const [erroMsg, setErroMsg] = useState<string>('');
+  const [cobrancaMp, setCobrancaMp] = useState<{
+    id: string;
+    valor: number;
+    payloadPix: string;
+    pago: boolean;
+  } | null>(null);
+  const [gerandoMp, setGerandoMp] = useState(false);
+  const [erroMp, setErroMp] = useState<string | null>(null);
+  const cobrancaAutoFinalizadaRef = useRef<string>('');
+  const prevVisivelDisplayRef = useRef<boolean>(false);
+  const handleConfirmarRef = useRef<() => Promise<void>>(async () => {});
 
   // Scanner States (Câmera Integrada no Carrinho)
   const [cameraAtiva, setCameraAtiva] = useState<boolean>(abrirComCameraAberta);
@@ -484,8 +512,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   processarBipRef.current = processarBip;
   const totalItensQtd = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
 
-  const handleConfirmar = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executarFinalizacaoVenda = async () => {
     setErroMsg('');
 
     if (carrinho.length === 0) {
@@ -539,9 +566,174 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
         setDescontoAberto(false);
         setDivisaoAberta(false);
         setPessoasDivisaoInput('2');
+        setCobrancaMp(null);
+        setErroMp(null);
       }
     } finally {
       setProcessando(false);
+    }
+  };
+  handleConfirmarRef.current = executarFinalizacaoVenda;
+
+  const handleConfirmar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await executarFinalizacaoVenda();
+  };
+
+  const displayHabilitado = Boolean(displayPixConfig?.ativo || displayUsbConectado);
+  const usarNuvemDisplay = Boolean(displayPixConfig?.ativo && lojaId);
+  const nomeDisplay = String(displayPixConfig?.nomeExibicao || nomeLoja || 'Loja').trim();
+  const modoMercadoPagoAtivo = Boolean(
+    displayPixConfig?.ativo &&
+      displayPixConfig?.modoConfirmacao === 'mercadopago' &&
+      displayPixConfig?.mercadopagoConfigurado &&
+      lojaId
+  );
+
+  useEffect(() => {
+    if (!cobrancaMp) return;
+    if (
+      !visivel ||
+      formaPagamento !== 'pix' ||
+      carrinho.length === 0 ||
+      Math.abs(cobrancaMp.valor - totalGeral) > 0.009
+    ) {
+      setCobrancaMp(null);
+      setErroMp(null);
+    }
+  }, [visivel, cobrancaMp, formaPagamento, carrinho.length, totalGeral]);
+
+  useEffect(() => {
+    const storeScope = lojaId || 'loja_matriz_01';
+    if (!visivel) {
+      if (prevVisivelDisplayRef.current && displayHabilitado) {
+        void limparDisplayPix({
+          lojaId: storeScope,
+          nomeLoja: nomeDisplay,
+          usarNuvem: usarNuvemDisplay,
+        });
+      }
+      prevVisivelDisplayRef.current = false;
+      return;
+    }
+    prevVisivelDisplayRef.current = true;
+    if (!displayHabilitado) return;
+
+    if (formaPagamento === 'pix' && carrinho.length > 0 && totalGeral > 0) {
+      if (modoMercadoPagoAtivo) return;
+      const chaveLimpa = String(chavePix || '').trim();
+      if (!chaveLimpa) return;
+
+      const timer = window.setTimeout(() => {
+        const payload = gerarPayloadPix({
+          chavePix: chaveLimpa,
+          nomeRecebedor: nomeDisplay,
+          cidadeRecebedor: cidadeLoja || 'SAO PAULO',
+          valor: totalGeral,
+          txid: 'PDVCARRINHO',
+        });
+        if (payload) {
+          void publicarPixNoDisplay({
+            lojaId: storeScope,
+            valor: totalGeral,
+            payloadPix: payload,
+            nomeLoja: nomeDisplay,
+            txid: 'PDVCARRINHO',
+            usarNuvem: usarNuvemDisplay,
+          });
+        }
+      }, 400);
+      return () => window.clearTimeout(timer);
+    }
+
+    const timerLimpar = window.setTimeout(() => {
+      void limparDisplayPix({
+        lojaId: storeScope,
+        nomeLoja: nomeDisplay,
+        usarNuvem: usarNuvemDisplay,
+      });
+    }, 300);
+    return () => window.clearTimeout(timerLimpar);
+  }, [
+    visivel,
+    displayHabilitado,
+    modoMercadoPagoAtivo,
+    formaPagamento,
+    carrinho.length,
+    totalGeral,
+    chavePix,
+    nomeDisplay,
+    cidadeLoja,
+    lojaId,
+    usarNuvemDisplay,
+  ]);
+
+  const verificarCobrancaMpAgora = async (alvo: { id: string; valor: number }) => {
+    if (!lojaId) return;
+    const res = await consultarCobrancaPixMercadoPagoServidor(lojaId, alvo.id);
+    if (!res.sucesso || !res.pago) return;
+    setCobrancaMp((prev) => (prev && prev.id === alvo.id ? { ...prev, pago: true } : prev));
+    tocarSomSucessoVenda();
+    void publicarPagoNoDisplay({
+      lojaId,
+      valor: alvo.valor,
+      nomeLoja: nomeDisplay,
+      usarNuvem: usarNuvemDisplay,
+    });
+    if (
+      displayPixConfig?.finalizarAutoMercadoPago !== false &&
+      cobrancaAutoFinalizadaRef.current !== alvo.id
+    ) {
+      cobrancaAutoFinalizadaRef.current = alvo.id;
+      window.setTimeout(() => {
+        void handleConfirmarRef.current();
+      }, 120);
+    }
+  };
+  const verificarCobrancaMpAgoraRef = useRef(verificarCobrancaMpAgora);
+  verificarCobrancaMpAgoraRef.current = verificarCobrancaMpAgora;
+
+  useEffect(() => {
+    if (!visivel || !cobrancaMp || cobrancaMp.pago || !lojaId) return;
+    const alvo = { id: cobrancaMp.id, valor: cobrancaMp.valor };
+    const interval = window.setInterval(() => {
+      void verificarCobrancaMpAgoraRef.current(alvo);
+    }, 2500);
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [visivel, cobrancaMp, lojaId]);
+
+  const handleGerarPixMercadoPago = async () => {
+    if (!lojaId || totalGeral <= 0 || gerandoMp) return;
+    setGerandoMp(true);
+    setErroMp(null);
+    try {
+      const res = await criarCobrancaPixMercadoPagoServidor(lojaId, {
+        valor: totalGeral,
+        nomeLoja: nomeDisplay,
+      });
+      if (!res.sucesso || !res.payloadPix || !res.cobrancaId) {
+        setErroMp(res.erro || 'Não foi possível gerar o PIX no Mercado Pago.');
+        return;
+      }
+      setCobrancaMp({
+        id: res.cobrancaId,
+        valor: totalGeral,
+        payloadPix: res.payloadPix,
+        pago: false,
+      });
+      void publicarPixNoDisplay({
+        lojaId,
+        valor: totalGeral,
+        payloadPix: res.payloadPix,
+        nomeLoja: nomeDisplay,
+        txid: res.cobrancaId.slice(0, 25),
+        usarNuvem: false,
+        forcar: true,
+      });
+    } finally {
+      setGerandoMp(false);
     }
   };
 
@@ -1633,13 +1825,109 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
               )}
 
               {formaPagamento === 'pix' && (
-                <PixQrCodeBox
-                  chavePix={chavePix}
-                  nomeLoja={nomeLoja}
-                  cidadeLoja={cidadeLoja}
-                  valor={totalGeral}
-                  compacto
-                />
+                <>
+                  <PixQrCodeBox
+                    chavePix={chavePix}
+                    nomeLoja={nomeLoja}
+                    cidadeLoja={cidadeLoja}
+                    valor={totalGeral}
+                    compacto
+                  />
+                  {displayHabilitado && totalGeral > 0 && (
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        padding: '7px 10px',
+                        borderRadius: '8px',
+                        background: '#ecfdf5',
+                        border: '1px solid #6ee7b7',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      {modoMercadoPagoAtivo ? (
+                        cobrancaMp ? (
+                          <>
+                            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: cobrancaMp.pago ? '#15803d' : '#0369a1' }}>
+                              {cobrancaMp.pago
+                                ? '✅ PIX pago no Mercado Pago!'
+                                : `⏳ QR PIX no Display CYD (R$ ${cobrancaMp.valor.toFixed(2).replace('.', ',')})`}
+                            </span>
+                            {!cobrancaMp.pago && (
+                              <button
+                                type="button"
+                                onClick={() => void verificarCobrancaMpAgora({ id: cobrancaMp.id, valor: cobrancaMp.valor })}
+                                style={{
+                                  border: '1px solid #38bdf8',
+                                  background: '#ffffff',
+                                  color: '#0369a1',
+                                  borderRadius: '6px',
+                                  padding: '3px 8px',
+                                  fontSize: '0.7rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                Verificar Pago
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={gerandoMp}
+                            onClick={() => void handleGerarPixMercadoPago()}
+                            style={{
+                              width: '100%',
+                              padding: '7px 10px',
+                              borderRadius: '7px',
+                              border: 'none',
+                              background: '#0284c7',
+                              color: '#ffffff',
+                              fontSize: '0.76rem',
+                              fontWeight: 800,
+                              cursor: gerandoMp ? 'wait' : 'pointer',
+                            }}
+                          >
+                            {gerandoMp ? 'Gerando PIX Mercado Pago...' : '⚡ Enviar QR PIX Automático p/ Display CYD'}
+                          </button>
+                        )
+                      ) : (
+                        <>
+                          <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#065f46' }}>
+                            📟 QR Code enviado para o Display CYD ({displayUsbConectado ? 'USB' : 'Wi-Fi'})
+                          </span>
+                          {onAbrirConfigDisplayPix && (
+                            <button
+                              type="button"
+                              onClick={onAbrirConfigDisplayPix}
+                              style={{
+                                border: '1px solid #6ee7b7',
+                                background: '#ffffff',
+                                color: '#047857',
+                                borderRadius: '6px',
+                                padding: '2px 7px',
+                                fontSize: '0.7rem',
+                                fontWeight: 800,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              Ajustar
+                            </button>
+                          )}
+                        </>
+                      )}
+                      {erroMp && (
+                        <div style={{ width: '100%', fontSize: '0.72rem', fontWeight: 700, color: '#dc2626' }}>
+                          ⚠️ {erroMp}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
 
               {formaPagamento === 'fiado' && (

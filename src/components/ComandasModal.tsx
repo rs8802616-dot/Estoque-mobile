@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { mascaraTelefone, mascaraCpfCnpj } from '../lib/mascaras';
@@ -7,6 +7,13 @@ import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import { PixQrCodeBox } from './PixQrCodeBox';
+import { gerarPayloadPix } from '../utils/pixUtils';
+import {
+  ConfigDisplayPix,
+  limparDisplayPix,
+  publicarPagoNoDisplay,
+  publicarPixNoDisplay,
+} from '../lib/displayPixClient';
 
 type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
 
@@ -35,6 +42,9 @@ export interface ComandasPanelProps {
   voltarInternoRef?: React.MutableRefObject<(() => boolean) | null>;
   chavePix?: string;
   permitirVendaSemEstoque?: boolean;
+  displayPixConfig?: ConfigDisplayPix | null;
+  displayUsbConectado?: boolean;
+  pausarDisplayPix?: boolean;
 }
 
 interface ComandasModalProps extends Omit<ComandasPanelProps, 'modoLateral' | 'onExpandir'> {
@@ -70,6 +80,9 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   onChangeVisaoLateral,
   onAbrirLeitorCamera,
   voltarInternoRef,
+  displayPixConfig,
+  displayUsbConectado = false,
+  pausarDisplayPix = false,
 }) => {
   const [filtroStatus, setFiltroStatus] = useState<'aberta' | 'fechada'>('aberta');
   const [buscaComanda, setBuscaComanda] = useState<string>('');
@@ -297,6 +310,77 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   const valorPorPessoaTotal = comandaAtiva ? comandaAtiva.valorTotal / pessoasDivisao : 0;
   const valorPorPessoaRestante = saldoRestante / pessoasDivisao;
 
+  const displayHabilitado = Boolean(displayPixConfig?.ativo || displayUsbConectado);
+  const usarNuvemDisplay = Boolean(displayPixConfig?.ativo && loja?.id);
+  const nomeDisplay = String(displayPixConfig?.nomeExibicao || loja?.marca || loja?.nome || 'Loja').trim();
+  const valorDigitadoComandaNum = parseFloat(valorPagamentoStr.replace(',', '.'));
+  const valorPixCobrarDisplay =
+    !isNaN(valorDigitadoComandaNum) && valorDigitadoComandaNum > 0
+      ? Math.min(valorDigitadoComandaNum, saldoRestante)
+      : saldoRestante;
+  const exibindoPagamentoComanda = Boolean(
+    comandaAtiva &&
+      comandaAtiva.status === 'aberta' &&
+      comandaAtiva.itens.length > 0 &&
+      (!modoLateral || visaoLateral === 'detalhe')
+  );
+
+  useEffect(() => {
+    if (!displayHabilitado || pausarDisplayPix) return;
+    const storeScope = loja?.id || 'loja_matriz_01';
+
+    if (
+      exibindoPagamentoComanda &&
+      formaPagamento === 'pix' &&
+      valorPixCobrarDisplay > 0 &&
+      chavePix &&
+      chavePix.trim()
+    ) {
+      const txidCmd = `CMD${comandaAtiva?.numeroComanda || ''}`.slice(0, 20) || 'COMANDA';
+      const timer = window.setTimeout(() => {
+        const payload = gerarPayloadPix({
+          chavePix: chavePix.trim(),
+          nomeRecebedor: nomeDisplay,
+          cidadeRecebedor: loja?.cidade || 'SAO PAULO',
+          valor: valorPixCobrarDisplay,
+          txid: txidCmd,
+        });
+        if (payload) {
+          void publicarPixNoDisplay({
+            lojaId: storeScope,
+            valor: valorPixCobrarDisplay,
+            payloadPix: payload,
+            nomeLoja: nomeDisplay,
+            txid: txidCmd,
+            usarNuvem: usarNuvemDisplay,
+          });
+        }
+      }, 400);
+      return () => window.clearTimeout(timer);
+    }
+
+    const timerLimpar = window.setTimeout(() => {
+      void limparDisplayPix({
+        lojaId: storeScope,
+        nomeLoja: nomeDisplay,
+        usarNuvem: usarNuvemDisplay,
+      });
+    }, 300);
+    return () => window.clearTimeout(timerLimpar);
+  }, [
+    displayHabilitado,
+    pausarDisplayPix,
+    exibindoPagamentoComanda,
+    formaPagamento,
+    valorPixCobrarDisplay,
+    chavePix,
+    nomeDisplay,
+    loja?.id,
+    loja?.cidade,
+    usarNuvemDisplay,
+    comandaAtiva?.numeroComanda,
+  ]);
+
   const handleRegistrarPagamento = () => {
     if (!comandaAtiva || comandaAtiva.status !== 'aberta') return;
     if (comandaAtiva.itens.length === 0) {
@@ -338,6 +422,15 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
     setValorPagamentoStr('');
     setNomePagador('');
+
+    if (formaPagamento === 'pix' && displayHabilitado) {
+      void publicarPagoNoDisplay({
+        lojaId: loja?.id || 'loja_matriz_01',
+        valor: Number(valorAReceber.toFixed(2)),
+        nomeLoja: nomeDisplay,
+        usarNuvem: usarNuvemDisplay,
+      });
+    }
 
     if (quitouTudo) {
       onFecharComandaComVenda(

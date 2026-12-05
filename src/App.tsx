@@ -55,6 +55,7 @@ import {
   UserPlus,
   Ban,
   UploadCloud,
+  Monitor,
 } from 'lucide-react';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
@@ -125,6 +126,15 @@ import {
 import { UnrecognizedLinkView } from './components/UnrecognizedLinkView';
 import { GerenciarSenhaLojaModal } from './components/GerenciarSenhaLojaModal';
 import { CentralAuditoriaModal } from './components/CentralAuditoriaModal';
+import { ConfigDisplayPixModal } from './components/ConfigDisplayPixModal';
+import {
+  ConfigDisplayPix,
+  assinarEstadoDisplayUsb,
+  carregarConfigDisplayPixLocal,
+  isDisplayUsbConectado,
+  obterConfigDisplayPixServidor,
+  publicarPagoNoDisplay,
+} from './lib/displayPixClient';
 import {
   MIN_CARACTERES_SENHA,
   criarHashComSalt,
@@ -1469,6 +1479,9 @@ export default function App() {
   const [modalConfigPixVisivel, setModalConfigPixVisivel] = useState<boolean>(false);
   const [chavePixInput, setChavePixInput] = useState<string>('');
   const [salvandoConfigPix, setSalvandoConfigPix] = useState<boolean>(false);
+  const [modalConfigDisplayPixVisivel, setModalConfigDisplayPixVisivel] = useState<boolean>(false);
+  const [configDisplayPix, setConfigDisplayPix] = useState<ConfigDisplayPix | null>(null);
+  const [displayUsbConectado, setDisplayUsbConectado] = useState<boolean>(() => isDisplayUsbConectado());
   const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
   const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
   const [botoesOcultosPdvInput, setBotoesOcultosPdvInput] = useState<BotaoTopoPdvId[]>([]);
@@ -2348,6 +2361,16 @@ export default function App() {
         setConfigDelivery(cfgRemota);
       }
     });
+
+    if (!isModoCliente && !telaLoginVisivel) {
+      const cfgDispLocal = carregarConfigDisplayPixLocal(supermercadoAtual);
+      setConfigDisplayPix(cfgDispLocal);
+      void obterConfigDisplayPixServidor(supermercadoAtual).then((res) => {
+        if (res.sucesso && res.config) {
+          setConfigDisplayPix(res.config);
+        }
+      });
+    }
 
     // Subscribe em tempo real aos Pedidos de Delivery (Apenas para Painel do Lojista/Caixa autenticado)
     // O cliente no catálogo online NUNCA baixa a lista com centenas de pedidos da loja (Zero leituras desnecessárias!)
@@ -4795,6 +4818,12 @@ export default function App() {
   const lojaAtualObj = listaSupermercados.find((l) => l.id === supermercadoAtual);
   const chavePixEfetiva = String(lojaAtualObj?.chavePix || configDelivery?.chavePix || '').trim();
   const permitirVendaSemEstoque = resolverPermitirVendaSemEstoque(lojaAtualObj, configDelivery);
+
+  useEffect(() => {
+    return assinarEstadoDisplayUsb((conectado) => {
+      setDisplayUsbConectado(conectado);
+    });
+  }, []);
   const botoesOcultosPdv = resolverBotoesOcultosPdv(lojaAtualObj, configDelivery);
   const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
   const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
@@ -9164,6 +9193,14 @@ export default function App() {
     );
 
     // 8. Aplicar novo estoque, limpar carrinho e abrir cupom
+    if (formaPagamentoVenda === 'pix' && (configDisplayPix?.ativo || displayUsbConectado)) {
+      void publicarPagoNoDisplay({
+        lojaId: supermercadoAtual || 'loja_matriz_01',
+        valor: valorTotalCarrinho,
+        nomeLoja: configDisplayPix?.nomeExibicao || nomeSupermercadoAtivo,
+        usarNuvem: Boolean(configDisplayPix?.ativo && supermercadoAtual),
+      });
+    }
     setEstoque(novoEstoque);
     safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(novoEstoque));
     limparCarrinho();
@@ -12109,6 +12146,38 @@ export default function App() {
                     className="sidebar-item"
                     onClick={() => {
                       setMenuAtivo(false);
+                      setModalConfigDisplayPixVisivel(true);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <Monitor size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+                      <span>Display PIX (ESP32 CYD)</span>
+                    </span>
+                    {(configDisplayPix?.ativo || displayUsbConectado) && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: '#dcfce7',
+                          color: '#166534',
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {displayUsbConectado ? 'USB' : 'Ativo'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      setMenuAtivo(false);
                       abrirModalConfigEstoque();
                     }}
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
@@ -12933,10 +13002,15 @@ export default function App() {
                           nfceAutoPadrao={Boolean(lojaAtualObj?.configFiscal?.emitirAutomaticoNoPdv)}
                           nfceAmbiente={lojaAtualObj?.configFiscal?.ambiente || 'homologacao'}
                           onEnviarParaComanda={handleEnviarCarrinhoParaComanda}
-                          chavePix={configDelivery?.chavePix}
+                          chavePix={chavePixEfetiva}
                           nomeLoja={nomeSupermercadoAtivo}
                           cidadeLoja={lojaAtualObj?.cidade || ''}
                           podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
+                          lojaId={supermercadoAtual}
+                          displayPixConfig={configDisplayPix}
+                          displayUsbConectado={displayUsbConectado}
+                          pausarDisplayPix={modalCarrinhoVisivel || modalComandasVisivel}
+                          onAbrirConfigDisplayPix={() => setModalConfigDisplayPixVisivel(true)}
                         />
                       ) : abaAtiva === 'comandas' ? (
                         <ComandasPanel
@@ -12950,7 +13024,7 @@ export default function App() {
                           onFecharComandaComVenda={handleFecharComandaComVenda}
                           onCancelarComanda={handleCancelarComandaLocal}
                           obterFotoProduto={obterFotoProduto}
-                          chavePix={configDelivery?.chavePix}
+                          chavePix={chavePixEfetiva}
                           modoLateral
                           onExpandir={() => setModalComandasVisivel(true)}
                           comandaSelecionadaId={comandaLateralSelecionadaId}
@@ -12959,6 +13033,9 @@ export default function App() {
                           onChangeVisaoLateral={(v) => setComandaLateralAbertaNaTela(v === 'detalhe')}
                           onAbrirLeitorCamera={abrirLeitorCarrinho}
                           permitirVendaSemEstoque={permitirVendaSemEstoque}
+                          displayPixConfig={configDisplayPix}
+                          displayUsbConectado={displayUsbConectado}
+                          pausarDisplayPix={modalComandasVisivel || modalCarrinhoVisivel}
                         />
                       ) : (
                         <CaixaDeliveryPanel
@@ -17860,6 +17937,13 @@ export default function App() {
         cidadeLoja={lojaAtualObj?.cidade || ''}
         podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
         permitirVendaSemEstoque={permitirVendaSemEstoque}
+        lojaId={supermercadoAtual}
+        displayPixConfig={configDisplayPix}
+        displayUsbConectado={displayUsbConectado}
+        onAbrirConfigDisplayPix={() => {
+          setModalCarrinhoVisivel(false);
+          setModalConfigDisplayPixVisivel(true);
+        }}
       />
 
       {/* CENTRAL ÚNICA DE RELATÓRIOS & DESEMPENHO (VENDAS, LUCRO REAL, ESTOQUE & DELIVERY) */}
@@ -18065,6 +18149,17 @@ export default function App() {
                   Não depende do Delivery estar ativado. Ao salvar aqui, a chave passa a gerar o QR Code PIX no
                   Cupom de Venda e também é sincronizada com o Delivery.
                 </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalConfigPixVisivel(false);
+                    setModalConfigDisplayPixVisivel(true);
+                  }}
+                  className="mt-2.5 w-full px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Monitor size={14} />
+                  <span>Configurar Display PIX no Balcão (ESP32 CYD)</span>
+                </button>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
@@ -18326,6 +18421,16 @@ export default function App() {
         );
       })()}
 
+      {/* MODAL DO DISPLAY PIX DE BALCÃO (ESP32 CHEAP YELLOW DISPLAY) */}
+      <ConfigDisplayPixModal
+        visivel={modalConfigDisplayPixVisivel}
+        onFechar={() => setModalConfigDisplayPixVisivel(false)}
+        loja={lojaAtualObj || null}
+        chavePixLoja={chavePixEfetiva}
+        onAbrirConfigChavePix={() => abrirModalConfigPix()}
+        onConfigAtualizada={(novaCfg) => setConfigDisplayPix(novaCfg)}
+      />
+
       {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
       <ComandasModal
         visivel={modalComandasVisivel}
@@ -18345,6 +18450,8 @@ export default function App() {
         obterFotoProduto={obterFotoProduto}
         chavePix={chavePixEfetiva}
         permitirVendaSemEstoque={permitirVendaSemEstoque}
+        displayPixConfig={configDisplayPix}
+        displayUsbConectado={displayUsbConectado}
       />
 
       {/* MODAL DE IMPRESSÃO DE ETIQUETAS DE PRATELEIRA */}

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { mascaraCpfCnpj } from '../lib/mascaras';
 import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
 import {
@@ -12,6 +12,16 @@ import {
   sanitizarQuantidadePessoasInput,
   permiteDivisaoContaPorFormaPagamento,
 } from '../lib/descontoVendaUtils';
+import { gerarPayloadPix } from '../utils/pixUtils';
+import {
+  ConfigDisplayPix,
+  consultarCobrancaPixMercadoPagoServidor,
+  criarCobrancaPixMercadoPagoServidor,
+  limparDisplayPix,
+  publicarPagoNoDisplay,
+  publicarPixNoDisplay,
+} from '../lib/displayPixClient';
+import { tocarSomSucessoVenda } from '../lib/soundUtils';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
 type FormaPagamentoPdv = 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
@@ -47,6 +57,11 @@ interface CaixaPdvLateralPanelProps {
   nomeLoja?: string;
   cidadeLoja?: string;
   podeDarDesconto?: boolean;
+  lojaId?: string;
+  displayPixConfig?: ConfigDisplayPix | null;
+  displayUsbConectado?: boolean;
+  pausarDisplayPix?: boolean;
+  onAbrirConfigDisplayPix?: () => void;
 }
 
 const FORMAS_PAGAMENTO: { id: FormaPagamentoPdv; label: string; icon: string }[] = [
@@ -77,6 +92,11 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   nomeLoja,
   cidadeLoja,
   podeDarDesconto = true,
+  lojaId,
+  displayPixConfig,
+  displayUsbConectado = false,
+  pausarDisplayPix = false,
+  onAbrirConfigDisplayPix,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoPdv>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -139,6 +159,17 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       ),
     [carrinho]
   );
+
+  const [cobrancaMp, setCobrancaMp] = useState<{
+    id: string;
+    valor: number;
+    payloadPix: string;
+    pago: boolean;
+  } | null>(null);
+  const [gerandoMp, setGerandoMp] = useState(false);
+  const [erroMp, setErroMp] = useState<string | null>(null);
+  const cobrancaAutoFinalizadaRef = useRef<string>('');
+  const handleFinalizarRef = useRef<() => Promise<void>>(async () => {});
 
   const valorEntradaDesconto =
     podeDarDesconto && descontoAberto ? parseValorDescontoEntrada(descontoInput) : 0;
@@ -228,6 +259,157 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       setDivisaoAberta(false);
       setPessoasDivisaoInput('2');
       setCpfNaNota('');
+      setCobrancaMp(null);
+      setErroMp(null);
+    }
+  };
+  handleFinalizarRef.current = handleFinalizar;
+
+  const displayHabilitado = Boolean(displayPixConfig?.ativo || displayUsbConectado);
+  const usarNuvemDisplay = Boolean(displayPixConfig?.ativo && lojaId);
+  const nomeDisplay = String(displayPixConfig?.nomeExibicao || nomeLoja || 'Loja').trim();
+  const modoMercadoPagoAtivo = Boolean(
+    displayPixConfig?.ativo &&
+      displayPixConfig?.modoConfirmacao === 'mercadopago' &&
+      displayPixConfig?.mercadopagoConfigurado &&
+      lojaId
+  );
+
+  // Limpa cobrança do Mercado Pago se valor/carrinho/pagamento mudar
+  useEffect(() => {
+    if (!cobrancaMp) return;
+    if (
+      formaPagamento !== 'pix' ||
+      carrinho.length === 0 ||
+      Math.abs(cobrancaMp.valor - totalVenda) > 0.009
+    ) {
+      setCobrancaMp(null);
+      setErroMp(null);
+    }
+  }, [cobrancaMp, formaPagamento, carrinho.length, totalVenda]);
+
+  // Envia ou limpa QR Code PIX automaticamente no Display CYD conforme forma de pagamento/carrinho
+  useEffect(() => {
+    if (!displayHabilitado || pausarDisplayPix) return;
+    const storeScope = lojaId || 'loja_matriz_01';
+
+    if (formaPagamento === 'pix' && carrinho.length > 0 && totalVenda > 0) {
+      if (modoMercadoPagoAtivo) return;
+      const chaveLimpa = String(chavePix || '').trim();
+      if (!chaveLimpa) return;
+
+      const timer = window.setTimeout(() => {
+        const payload = gerarPayloadPix({
+          chavePix: chaveLimpa,
+          nomeRecebedor: nomeDisplay,
+          cidadeRecebedor: cidadeLoja || 'SAO PAULO',
+          valor: totalVenda,
+          txid: 'PDVCAIXA',
+        });
+        if (payload) {
+          void publicarPixNoDisplay({
+            lojaId: storeScope,
+            valor: totalVenda,
+            payloadPix: payload,
+            nomeLoja: nomeDisplay,
+            txid: 'PDVCAIXA',
+            usarNuvem: usarNuvemDisplay,
+          });
+        }
+      }, 400);
+      return () => window.clearTimeout(timer);
+    }
+
+    const timerLimpar = window.setTimeout(() => {
+      void limparDisplayPix({
+        lojaId: storeScope,
+        nomeLoja: nomeDisplay,
+        usarNuvem: usarNuvemDisplay,
+      });
+    }, 300);
+    return () => window.clearTimeout(timerLimpar);
+  }, [
+    displayHabilitado,
+    pausarDisplayPix,
+    modoMercadoPagoAtivo,
+    formaPagamento,
+    carrinho.length,
+    totalVenda,
+    chavePix,
+    nomeDisplay,
+    cidadeLoja,
+    lojaId,
+    usarNuvemDisplay,
+  ]);
+
+  const verificarCobrancaMpAgora = async (alvo: { id: string; valor: number }) => {
+    if (!lojaId) return;
+    const res = await consultarCobrancaPixMercadoPagoServidor(lojaId, alvo.id);
+    if (!res.sucesso || !res.pago) return;
+    setCobrancaMp((prev) => (prev && prev.id === alvo.id ? { ...prev, pago: true } : prev));
+    tocarSomSucessoVenda();
+    void publicarPagoNoDisplay({
+      lojaId,
+      valor: alvo.valor,
+      nomeLoja: nomeDisplay,
+      usarNuvem: usarNuvemDisplay,
+    });
+    if (
+      displayPixConfig?.finalizarAutoMercadoPago !== false &&
+      cobrancaAutoFinalizadaRef.current !== alvo.id
+    ) {
+      cobrancaAutoFinalizadaRef.current = alvo.id;
+      window.setTimeout(() => {
+        void handleFinalizarRef.current();
+      }, 120);
+    }
+  };
+  const verificarCobrancaMpAgoraRef = useRef(verificarCobrancaMpAgora);
+  verificarCobrancaMpAgoraRef.current = verificarCobrancaMpAgora;
+
+  // Polling de aprovação automática Mercado Pago quando houver cobrança ativa
+  useEffect(() => {
+    if (!cobrancaMp || cobrancaMp.pago || !lojaId) return;
+    const alvo = { id: cobrancaMp.id, valor: cobrancaMp.valor };
+    const interval = window.setInterval(() => {
+      void verificarCobrancaMpAgoraRef.current(alvo);
+    }, 2500);
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [cobrancaMp, lojaId]);
+
+  const handleGerarPixMercadoPago = async () => {
+    if (!lojaId || totalVenda <= 0 || gerandoMp) return;
+    setGerandoMp(true);
+    setErroMp(null);
+    try {
+      const res = await criarCobrancaPixMercadoPagoServidor(lojaId, {
+        valor: totalVenda,
+        nomeLoja: nomeDisplay,
+      });
+      if (!res.sucesso || !res.payloadPix || !res.cobrancaId) {
+        setErroMp(res.erro || 'Não foi possível gerar o PIX no Mercado Pago.');
+        return;
+      }
+      setCobrancaMp({
+        id: res.cobrancaId,
+        valor: totalVenda,
+        payloadPix: res.payloadPix,
+        pago: false,
+      });
+      // Também envia imediatamente via USB caso conectado no PC
+      void publicarPixNoDisplay({
+        lojaId,
+        valor: totalVenda,
+        payloadPix: res.payloadPix,
+        nomeLoja: nomeDisplay,
+        txid: res.cobrancaId.slice(0, 25),
+        usarNuvem: false,
+        forcar: true,
+      });
+    } finally {
+      setGerandoMp(false);
     }
   };
 
@@ -1177,6 +1359,143 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
             </div>
           )}
         </div>
+
+        {/* CONTROLE COMPACTO DO DISPLAY PIX CYD QUANDO ATIVO */}
+        {displayHabilitado && formaPagamento === 'pix' && carrinho.length > 0 && totalVenda > 0 && (
+          <div
+            style={{
+              background: '#f0fdf4',
+              border: '1px solid #86efac',
+              borderRadius: '8px',
+              padding: '6px 9px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '5px',
+            }}
+          >
+            {modoMercadoPagoAtivo ? (
+              <>
+                {cobrancaMp ? (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '11px', fontWeight: 800, color: cobrancaMp.pago ? '#15803d' : '#0369a1' }}>
+                      {cobrancaMp.pago
+                        ? '✅ PIX pago no Mercado Pago!'
+                        : `⏳ QR PIX no Display (R$ ${cobrancaMp.valor.toFixed(2).replace('.', ',')})`}
+                    </span>
+                    {!cobrancaMp.pago && (
+                      <button
+                        type="button"
+                        onClick={() => void verificarCobrancaMpAgora({ id: cobrancaMp.id, valor: cobrancaMp.valor })}
+                        style={{
+                          border: '1px solid #38bdf8',
+                          background: '#ffffff',
+                          color: '#0369a1',
+                          borderRadius: '6px',
+                          padding: '2px 7px',
+                          fontSize: '10.5px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Verificar Pago
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={gerandoMp}
+                    onClick={() => void handleGerarPixMercadoPago()}
+                    style={{
+                      width: '100%',
+                      padding: '6px 10px',
+                      borderRadius: '7px',
+                      border: 'none',
+                      background: '#0284c7',
+                      color: '#ffffff',
+                      fontSize: '11.5px',
+                      fontWeight: 800,
+                      cursor: gerandoMp ? 'wait' : 'pointer',
+                    }}
+                  >
+                    {gerandoMp ? 'Gerando QR PIX Mercado Pago...' : '⚡ Enviar QR PIX Automático p/ Display'}
+                  </button>
+                )}
+                {erroMp && (
+                  <span style={{ fontSize: '10.5px', fontWeight: 700, color: '#dc2626' }}>
+                    ⚠️ {erroMp}
+                  </span>
+                )}
+              </>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                <span style={{ fontSize: '11px', fontWeight: 800, color: '#166534' }}>
+                  📟 {chavePix && chavePix.trim()
+                    ? `QR PIX ativo no Display (${displayUsbConectado ? 'USB' : 'Wi-Fi'})`
+                    : '⚠️ Cadastre a Chave PIX da Loja'}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                  {chavePix && chavePix.trim() ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const payload = gerarPayloadPix({
+                          chavePix: chavePix.trim(),
+                          nomeRecebedor: nomeDisplay,
+                          cidadeRecebedor: cidadeLoja || 'SAO PAULO',
+                          valor: totalVenda,
+                          txid: 'PDVCAIXA',
+                        });
+                        if (payload) {
+                          void publicarPixNoDisplay({
+                            lojaId: lojaId || 'loja_matriz_01',
+                            valor: totalVenda,
+                            payloadPix: payload,
+                            nomeLoja: nomeDisplay,
+                            txid: 'PDVCAIXA',
+                            usarNuvem: usarNuvemDisplay,
+                            forcar: true,
+                          });
+                        }
+                      }}
+                      style={{
+                        border: '1px solid #86efac',
+                        background: '#ffffff',
+                        color: '#15803d',
+                        borderRadius: '5px',
+                        padding: '2px 6px',
+                        fontSize: '10px',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Reenviar
+                    </button>
+                  ) : (
+                    onAbrirConfigDisplayPix && (
+                      <button
+                        type="button"
+                        onClick={onAbrirConfigDisplayPix}
+                        style={{
+                          border: '1px solid #f59e0b',
+                          background: '#ffffff',
+                          color: '#b45309',
+                          borderRadius: '5px',
+                          padding: '2px 6px',
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Configurar
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* BOTÃO PRINCIPAL FINALIZAR / ABRIR CAIXA */}
         {!sessaoCaixaAberta ? (
