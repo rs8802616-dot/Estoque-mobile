@@ -10761,35 +10761,38 @@ export default function App() {
             )}
 
             {/* BOTÕES DA EXTENSÃO DE DELIVERY (EXIBIDOS SE A LOJA TIVER A EXTENSÃO ATIVA) */}
-            {temPermissaoOperador('gerenciar_delivery', 'delivery') && mostrarBotaoPdv('delivery') && (
-              <>
+            {temPermissaoOperador('gerenciar_delivery', 'delivery') && mostrarBotaoPdv('delivery') && (() => {
+              const pedidosDeliveryPendentesCount = pedidosDelivery.filter((p) => p.status === 'pendente').length;
+              const temPendentes = pedidosDeliveryPendentesCount > 0;
+              return (
                 <button
                   className="btn btn-delivery-header"
                   onClick={abrirGestaoDelivery}
-                  title={`Painel de Delivery (${pedidosDelivery.filter((p) => p.status === 'pendente').length} pedidos pendentes)`}
+                  aria-label="Painel de Delivery"
+                  title={`Painel de Delivery (${pedidosDeliveryPendentesCount} pedidos pendentes)`}
                   style={{
-                    background: pedidosDelivery.some((p) => p.status === 'pendente') ? '#d97706' : '#ea580c',
+                    background: temPendentes ? '#d97706' : '#ea580c',
                     color: '#ffffff',
                     fontWeight: 700,
                     fontSize: '0.82rem',
+                    width: temPendentes ? 'auto' : '36px',
+                    minWidth: '36px',
                     height: '36px',
-                    padding: '0 12px',
+                    padding: temPendentes ? '0 8px' : '0',
                     borderRadius: '8px',
                     border: '1px solid rgba(255, 255, 255, 0.2)',
                     cursor: 'pointer',
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '6px',
+                    justifyContent: 'center',
+                    gap: temPendentes ? '4px' : '0',
                     position: 'relative',
                     flexShrink: 0,
-                    boxShadow: pedidosDelivery.some((p) => p.status === 'pendente') ? '0 0 10px rgba(245, 158, 11, 0.5)' : '0 1px 3px rgba(0,0,0,0.16)',
+                    boxShadow: temPendentes ? '0 0 10px rgba(245, 158, 11, 0.5)' : '0 1px 3px rgba(0,0,0,0.16)',
                   }}
                 >
-                  <Bike size={16} strokeWidth={2.2} />
-                  <span className="texto-delivery-header" style={{ display: 'inline' }}>
-                    Delivery
-                  </span>
-                  {pedidosDelivery.filter((p) => p.status === 'pendente').length > 0 && (
+                  <Bike size={17} strokeWidth={2.2} />
+                  {temPendentes && (
                     <span
                       style={{
                         background: '#ef4444',
@@ -10798,16 +10801,15 @@ export default function App() {
                         fontWeight: 900,
                         padding: '2px 6px',
                         borderRadius: '10px',
-                        marginLeft: '2px',
                         border: '1px solid #ffffff',
                       }}
                     >
-                      {pedidosDelivery.filter((p) => p.status === 'pendente').length}
+                      {pedidosDeliveryPendentesCount}
                     </span>
                   )}
                 </button>
-              </>
-            )}
+              );
+            })()}
 
             {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && mostrarBotaoPdv('painel_lateral') && (
               <button

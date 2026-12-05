@@ -2201,14 +2201,39 @@
 }
 
 @media (min-width: 768px) and (max-width: 1023px) {
-    .barra-acoes {
-        flex-wrap: wrap;
-        gap: 6px;
+    .cabecalho {
+        padding: 6px 10px;
     }
-    .input-busca,
+    .container-cabecalho {
+        gap: 8px;
+    }
+    .barra-acoes {
+        flex-wrap: nowrap;
+        gap: 6px;
+        overflow-x: auto;
+        scrollbar-width: none;
+        -webkit-overflow-scrolling: touch;
+    }
+    .barra-acoes::-webkit-scrollbar {
+        display: none;
+    }
     .form-busca-desktop {
-        flex: 1 1 220px;
-        min-width: 180px;
+        flex: 1 1 140px;
+        min-width: 110px;
+    }
+    .input-busca {
+        flex: 1 1 auto;
+        min-width: 0;
+        width: 100%;
+        padding: 7px 10px;
+        font-size: 0.84rem;
+    }
+    .btn-com-codigo-header,
+    .btn-sem-codigo-header,
+    .btn-carrinho-header {
+        padding: 0 9px !important;
+        font-size: 0.78rem !important;
+        gap: 5px !important;
     }
 }
 
