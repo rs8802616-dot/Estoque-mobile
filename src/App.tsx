@@ -229,6 +229,7 @@ import {
   sanitizarBotoesOcultosPdv,
   resolverBotoesOcultosPdv,
   botaoPdvVisivel,
+  exibirAtalhoNaLateralPdv,
   alternarBotaoOcultoPdv,
 } from './lib/definicoesPdvUtils';
 import {
@@ -4769,6 +4770,7 @@ export default function App() {
   const permitirVendaSemEstoque = resolverPermitirVendaSemEstoque(lojaAtualObj, configDelivery);
   const botoesOcultosPdv = resolverBotoesOcultosPdv(lojaAtualObj, configDelivery);
   const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
+  const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
 
   useEffect(() => {
@@ -11287,7 +11289,7 @@ export default function App() {
                     </div>
                   )}
 
-                  {temPermissaoOperador('vender', 'caixa') && (
+                  {temPermissaoOperador('vender', 'caixa') && mostrarNaLateralSeOculto('carrinho') && (
                     <div
                       className="sidebar-item"
                       onClick={() => {
@@ -11317,7 +11319,8 @@ export default function App() {
                     </div>
                   )}
 
-                  {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && (
+                  {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) &&
+                    mostrarNaLateralSeOculto('painel_lateral') && (
                     <div
                       className="sidebar-item"
                       onClick={() => {
@@ -11427,10 +11430,9 @@ export default function App() {
             temPermissaoOperador('ver_relatorios', 'relatorios') ||
             temPermissaoOperador('imprimir_etiquetas', 'etiquetas') ||
             temPermissaoOperador('catalogo_global', 'catalogo_global') ||
-            temPermissaoOperador('alertas_validade', 'alertas') ||
-            temPermissaoLoja('ocr_ia') ||
-            temPermissaoLoja('caixa') ||
-            temPermissaoLoja('estoque') ||
+            (temPermissaoOperador('alertas_validade', 'alertas') && mostrarNaLateralSeOculto('notificacoes')) ||
+            ((temPermissaoLoja('ocr_ia') || temPermissaoLoja('caixa') || temPermissaoLoja('estoque')) &&
+              mostrarNaLateralSeOculto('camera')) ||
             perfilAtivo === 'dona_app') && (
             <div
               style={{
@@ -11515,7 +11517,7 @@ export default function App() {
                     </div>
                   )}
 
-                  {temPermissaoOperador('cadastrar_produtos', 'estoque') && (
+                  {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarNaLateralSeOculto('balcao') && (
                     <div
                       className="sidebar-item"
                       onClick={() => abrirTelaPeloMenu('cadastro', () => abrirCadastro('estoque', 'interno'))}
@@ -11527,7 +11529,7 @@ export default function App() {
                     </div>
                   )}
 
-                  {temPermissaoOperador('alertas_validade', 'alertas') && (
+                  {temPermissaoOperador('alertas_validade', 'alertas') && mostrarNaLateralSeOculto('notificacoes') && (
                     <div
                       className="sidebar-item"
                       onClick={() => {
@@ -11560,7 +11562,8 @@ export default function App() {
                   {(perfilAtivo === 'dona_app' ||
                     temPermissaoLoja('ocr_ia') ||
                     temPermissaoLoja('caixa') ||
-                    temPermissaoLoja('estoque')) && (
+                    temPermissaoLoja('estoque')) &&
+                    mostrarNaLateralSeOculto('camera') && (
                     <div
                       className="sidebar-item"
                       onClick={() => {
@@ -18176,7 +18179,7 @@ export default function App() {
                         Botões visíveis na tela do PDV
                       </span>
                       <span className="text-[11px] text-slate-500">
-                        Botões ocultos continuam disponíveis normalmente no menu lateral (☰).
+                        Botões desativados saem da tela do PDV e passam a aparecer no menu lateral (☰).
                       </span>
                     </div>
                   </div>

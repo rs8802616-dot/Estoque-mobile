@@ -6,6 +6,7 @@ import {
   sanitizarBotoesOcultosPdv,
   resolverBotoesOcultosPdv,
   botaoPdvVisivel,
+  exibirAtalhoNaLateralPdv,
   alternarBotaoOcultoPdv,
 } from '../src/lib/definicoesPdvUtils';
 
@@ -65,4 +66,12 @@ test('alternarBotaoOcultoPdv adiciona e remove botões ocultos preservando lista
 
   const aposMostrar = alternarBotaoOcultoPdv(aposOcultar, 'com_codigo');
   assert.deepEqual(aposMostrar, ['balcao']);
+});
+
+test('exibirAtalhoNaLateralPdv exibe atalho na lateral somente quando o botão está oculto no PDV', () => {
+  assert.equal(exibirAtalhoNaLateralPdv('carrinho', []), false);
+  assert.equal(exibirAtalhoNaLateralPdv('painel_lateral', ['balcao']), false);
+  assert.equal(exibirAtalhoNaLateralPdv('carrinho', ['carrinho', 'camera']), true);
+  assert.equal(exibirAtalhoNaLateralPdv('camera', ['carrinho', 'camera']), true);
+  assert.equal(exibirAtalhoNaLateralPdv('notificacoes', ['notificacoes']), true);
 });

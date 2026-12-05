@@ -124,6 +124,17 @@ export function botaoPdvVisivel(
 }
 
 /**
+ * Indica se um atalho de fallback deve aparecer no menu lateral (☰):
+ * só aparece na lateral quando o botão estiver oculto da tela principal do PDV.
+ */
+export function exibirAtalhoNaLateralPdv(
+  id: BotaoTopoPdvId,
+  botoesOcultos: readonly string[] = []
+): boolean {
+  return !botaoPdvVisivel(id, botoesOcultos);
+}
+
+/**
  * Alterna a inclusão de um botão na lista de botões ocultos do PDV.
  */
 export function alternarBotaoOcultoPdv(
