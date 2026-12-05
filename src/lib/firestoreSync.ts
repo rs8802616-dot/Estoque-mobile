@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   setDoc,
+  updateDoc,
   deleteDoc,
   onSnapshot,
   query,
@@ -1554,7 +1555,11 @@ export async function obterQuantidadeTotalCatalogoFirestore(): Promise<number> {
 // CONFIGURAÇÕES DE DELIVERY (SINCRONIZAÇÃO EM TEMPO REAL LOJA E CLIENTE)
 // =========================================================================
 
-export async function salvarConfigDeliveryFirestore(lojaId: string, config: ConfiguracaoDelivery) {
+export async function salvarConfigDeliveryFirestore(
+  lojaId: string,
+  config: ConfiguracaoDelivery,
+  opcoes?: { espelharLoja?: boolean }
+) {
   const cleanLojaId = sanitizarIdDoc(lojaId || 'loja_matriz_01');
   if (!cleanLojaId) return;
 
@@ -1568,8 +1573,15 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
     console.warn('Aviso ao salvar config de delivery no Firestore (mantido localmente):', err);
   }
 
+  // Apenas o ID real da loja deve espelhar campos no doc existente de 'supermercados'/'lojas_publico'.
+  // Nunca criar documentos por slug (o que geraria documentos fantasmas sem nome/tokens).
+  if (opcoes?.espelharLoja === false) {
+    return;
+  }
+
   try {
-    // Espelha no documento da loja em 'supermercados' e 'lojas_publico' para compatibilidade total
+    // Espelha no documento da loja em 'supermercados' e 'lojas_publico' usando updateDoc
+    // para atualizar apenas documentos existentes sem jamais criar documento fantasma.
     const enderecoObj = config.enderecoLoja;
     const enderecoFormatado =
       enderecoObj && (enderecoObj.rua || enderecoObj.bairro || enderecoObj.cidade)
@@ -1589,9 +1601,9 @@ export async function salvarConfigDeliveryFirestore(lojaId: string, config: Conf
       ...(enderecoObj?.cidade ? { cidade: enderecoObj.cidade } : {}),
     });
     const superRef = doc(db, 'supermercados', cleanLojaId);
-    await setDoc(superRef, dadosEspelho, { merge: true }).catch(() => {});
+    await updateDoc(superRef, dadosEspelho).catch(() => {});
     const pubRef = doc(db, 'lojas_publico', cleanLojaId);
-    await setDoc(pubRef, dadosEspelho, { merge: true }).catch(() => {});
+    await updateDoc(pubRef, dadosEspelho).catch(() => {});
   } catch (err: any) {
     console.warn('Aviso ao espelhar config de delivery em supermercados/lojas_publico:', err);
   }
@@ -1623,7 +1635,7 @@ export function subscribeConfigDelivery(
         const salvo = localStorage.getItem(`config_delivery_${cleanLojaId}`);
         if (salvo) {
           const parsed = JSON.parse(salvo);
-          salvarConfigDeliveryFirestore(cleanLojaId, parsed).catch(() => {});
+          salvarConfigDeliveryFirestore(cleanLojaId, parsed, { espelharLoja: false }).catch(() => {});
           callback(parsed);
         }
       } catch (e) {}

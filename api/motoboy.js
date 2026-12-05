@@ -5,6 +5,7 @@
 import crypto from 'node:crypto';
 import { parseServiceAccountEnv } from './_serviceAccount.js';
 import { verificarCookieUsuarioAuth, verificarFirebaseIdTokenBearer } from './_authGuard.js';
+import { isDocumentoLojaValido, resolverDocumentoLojaPorSlugOuId } from './_lojaLookup.js';
 
 const RATE_JANELA_MS = 60 * 1000;
 const RATE_MAX = 30;
@@ -369,7 +370,7 @@ export default async function handler(req, res) {
             accessToken,
             `supermercados/${encodeURIComponent(lojaPedido)}`
           ).catch(() => null);
-          if (!lojaDoc) {
+          if (!isDocumentoLojaValido(lojaDoc)) {
             return res.status(403).json({ configurado: true, sucesso: false, erro: 'Loja não localizada para registrar entrega.' });
           }
         }
@@ -453,7 +454,7 @@ export default async function handler(req, res) {
             accessToken,
             `supermercados/${encodeURIComponent(lojaPedido)}`
           ).catch(() => null);
-          if (!lojaDoc) {
+          if (!isDocumentoLojaValido(lojaDoc)) {
             return res.status(403).json({ configurado: true, sucesso: false, erro: 'Loja não localizada.' });
           }
         }
@@ -487,23 +488,26 @@ export default async function handler(req, res) {
 
       let lojaIdResolvida = '';
       if (lojaRef) {
-        const docLojaDireto = await lerDocFirestoreAdmin(
-          projectId,
-          accessToken,
-          `supermercados/${encodeURIComponent(lojaRef)}`
-        ).catch(() => null);
-        if (docLojaDireto) {
-          lojaIdResolvida = String(docLojaDireto.id || lojaRef);
-        } else {
-          const porSlug = await consultarColecaoPorCampoAdmin(
-            projectId,
-            accessToken,
-            'supermercados',
-            'slug',
-            lojaRef,
-            3
-          ).catch(() => []);
-          if (porSlug[0]?.id) lojaIdResolvida = String(porSlug[0].id);
+        const lojaDocResolvida = await resolverDocumentoLojaPorSlugOuId({
+          slugOuId: lojaRef,
+          lerDocPorId: (id) =>
+            lerDocFirestoreAdmin(
+              projectId,
+              accessToken,
+              `supermercados/${encodeURIComponent(id)}`
+            ).catch(() => null),
+          buscarPorSlug: (slug) =>
+            consultarColecaoPorCampoAdmin(
+              projectId,
+              accessToken,
+              'supermercados',
+              'slug',
+              slug,
+              10
+            ).catch(() => []),
+        });
+        if (lojaDocResolvida) {
+          lojaIdResolvida = String(lojaDocResolvida.id || lojaRef);
         }
       }
 

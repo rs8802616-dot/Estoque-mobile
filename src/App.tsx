@@ -4804,7 +4804,7 @@ export default function App() {
       safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfgDelivery));
       await salvarConfigDeliveryFirestore(storeId, novaCfgDelivery);
       if (lojaAtualObj?.slug && lojaAtualObj.slug !== storeId) {
-        await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery);
+        await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery, { espelharLoja: false });
       }
       setModalConfigPixVisivel(false);
     } finally {
@@ -4845,7 +4845,7 @@ export default function App() {
       await salvarConfigDeliveryFirestore(storeId, novaCfgDelivery);
       if (lojaAtualObj?.slug && lojaAtualObj.slug !== storeId) {
         safeLocalStorageSet(`config_delivery_${lojaAtualObj.slug}`, JSON.stringify(novaCfgDelivery));
-        await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery);
+        await salvarConfigDeliveryFirestore(lojaAtualObj.slug, novaCfgDelivery, { espelharLoja: false });
       }
       registrarLogAuditoria(
         'Definições da Loja Atualizadas',
@@ -9350,7 +9350,7 @@ export default function App() {
     const lojaObj = listaSupermercados.find((l) => l.id === storeId);
     if (lojaObj?.slug && lojaObj.slug !== storeId) {
       safeLocalStorageSet(`config_delivery_${lojaObj.slug}`, JSON.stringify(configFinal));
-      salvarConfigDeliveryFirestore(lojaObj.slug, configFinal);
+      salvarConfigDeliveryFirestore(lojaObj.slug, configFinal, { espelharLoja: false });
     }
 
     // Espelha taxas_bairro e endereço da loja também no objeto da loja em memória/localStorage

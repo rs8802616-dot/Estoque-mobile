@@ -6,6 +6,12 @@
 
 import crypto from 'node:crypto';
 import { parseServiceAccountEnv } from './_serviceAccount.js';
+import {
+  isDocumentoLojaValido,
+  lojaCorrespondeSlug,
+  normalizarSlugLojaServer,
+  resolverDocumentoLojaPorSlugOuId,
+} from './_lojaLookup.js';
 
 const RATE_JANELA_MS = 60 * 1000;
 const RATE_MAX = 25;
@@ -411,68 +417,16 @@ async function listarColecaoFirestoreAdmin(projectId, accessToken, colecao, page
   return Array.isArray(data?.documents) ? data.documents.map(extrairDocFirestore).filter(Boolean) : [];
 }
 
-function normalizarSlugLojaServer(nomeOuId) {
-  const limpo = String(nomeOuId || 'loja-centro')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return limpo || 'loja-centro';
-}
-
-function lojaCorrespondeSlug(lojaDoc, slugOuId) {
-  if (!lojaDoc || !slugOuId) return false;
-  const slugLimpo = String(slugOuId).trim().toLowerCase();
-  const idLower = String(lojaDoc.id || lojaDoc._docId || '').toLowerCase();
-  const slugField = String(lojaDoc.slug || '').toLowerCase();
-  return (
-    idLower === slugLimpo ||
-    (slugField && slugField === slugLimpo) ||
-    normalizarSlugLojaServer(lojaDoc.nome || idLower) === slugLimpo ||
-    (slugLimpo === 'loja-centro' && idLower === 'loja_matriz_01')
-  );
-}
-
-async function localizarLojaFirestoreAdmin(projectId, accessToken, slugOuId) {
-  const raw = String(slugOuId || '').trim();
-  if (!raw) return null;
-  const slugLimpo = raw.toLowerCase();
-
-  const direta = await lerDocFirestoreAdmin(
-    projectId,
-    accessToken,
-    `supermercados/${encodeURIComponent(raw)}`
-  );
-  if (direta) return direta;
-
-  if (slugLimpo === 'loja-centro') {
-    const matriz = await lerDocFirestoreAdmin(projectId, accessToken, 'supermercados/loja_matriz_01');
-    if (matriz) return matriz;
-  }
-
-  const porSlug = await consultarColecaoPorCampoAdmin(
-    projectId,
-    accessToken,
-    'supermercados',
-    'slug',
-    slugLimpo
-  );
-  if (porSlug.length > 0) return porSlug[0];
-
-  if (raw !== slugLimpo) {
-    const porSlugRaw = await consultarColecaoPorCampoAdmin(
-      projectId,
-      accessToken,
-      'supermercados',
-      'slug',
-      raw
-    );
-    if (porSlugRaw.length > 0) return porSlugRaw[0];
-  }
-
-  const todas = await listarColecaoFirestoreAdmin(projectId, accessToken, 'supermercados', 200);
-  return todas.find((l) => lojaCorrespondeSlug(l, slugLimpo)) || null;
+async function localizarLojaFirestoreAdmin(projectId, accessToken, slugOuId, opcoes = {}) {
+  return resolverDocumentoLojaPorSlugOuId({
+    slugOuId,
+    lerDocPorId: (id) =>
+      lerDocFirestoreAdmin(projectId, accessToken, `supermercados/${encodeURIComponent(id)}`),
+    buscarPorSlug: (slug) =>
+      consultarColecaoPorCampoAdmin(projectId, accessToken, 'supermercados', 'slug', slug),
+    listarTodas: () => listarColecaoFirestoreAdmin(projectId, accessToken, 'supermercados', 200),
+    exigirTokenPainel: Boolean(opcoes?.exigirTokenPainel),
+  });
 }
 
 function sanitizarLojaParaPainel(lojaDoc) {
@@ -954,7 +908,9 @@ export default async function handler(req, res) {
     try {
       const accessToken = await obterAccessTokenAdmin(serviceAccount);
       const projectId = serviceAccount.project_id;
-      const lojaDoc = await localizarLojaFirestoreAdmin(projectId, accessToken, lojaSlug);
+      const lojaDoc = await localizarLojaFirestoreAdmin(projectId, accessToken, lojaSlug, {
+        exigirTokenPainel: true,
+      });
       if (!lojaDoc) {
         return res.status(404).json({ configurado: true, validado: false, erro: 'Link não reconhecido.' });
       }
@@ -1018,7 +974,7 @@ export default async function handler(req, res) {
         accessToken,
         `supermercados/${encodeURIComponent(String(sessaoPainel.lojaId))}`
       );
-      if (!lojaDoc) {
+      if (!isDocumentoLojaValido(lojaDoc)) {
         return res.status(404).json({ configurado: true, validado: false, erro: 'Loja não encontrada.' });
       }
 
