@@ -170,25 +170,29 @@ export function subscribeSupermercadoUnico(
   const safeId = sanitizarIdDoc(lojaId);
   if (!safeId) return () => {};
   const docRef = doc(db, 'supermercados', safeId);
+  let unsubPubFallback: (() => void) | null = null;
+  let ativo = true;
 
-  const lerFallbackLocal = () => {
+  const lerLojaLocalCache = (): Supermercado | null => {
     try {
       const salvo = localStorage.getItem('lista_supermercados_app');
       if (salvo) {
         const parsed = JSON.parse(salvo);
         if (Array.isArray(parsed)) {
-          const encontrada = parsed.find((l: Supermercado) => l.id === lojaId || l.id === safeId);
-          if (encontrada) {
-            callback(encontrada);
-            return;
-          }
+          return (
+            parsed.find((l: Supermercado) => l.id === lojaId || l.id === safeId) || null
+          );
         }
       }
     } catch {}
-    callback(null);
+    return null;
   };
 
-  return onSnapshot(
+  const lerFallbackLocal = () => {
+    callback(lerLojaLocalCache());
+  };
+
+  const unsubPrincipal = onSnapshot(
     docRef,
     (docSnap) => {
       if (!docSnap.exists()) {
@@ -197,23 +201,19 @@ export function subscribeSupermercadoUnico(
       }
       const remota = { id: docSnap.id, ...docSnap.data() } as Supermercado;
       try {
-        const salvo = localStorage.getItem('lista_supermercados_app');
-        if (salvo) {
-          const locais: Supermercado[] = JSON.parse(salvo);
-          const local = locais.find((l) => l.id === remota.id);
-          if (local) {
-            if (!remota.permissoesLoja && local.permissoesLoja) {
-              remota.permissoesLoja = local.permissoesLoja;
-            } else if (remota.permissoesLoja && local.permissoesLoja) {
-              remota.permissoesLoja = { ...local.permissoesLoja, ...remota.permissoesLoja };
-            }
-            if (!remota.token_admin && local.token_admin) remota.token_admin = local.token_admin;
-            if (!remota.token_caixa && local.token_caixa) remota.token_caixa = local.token_caixa;
-            if (!remota.token_garcom && local.token_garcom) remota.token_garcom = local.token_garcom;
-            if (!remota.token_cozinha && local.token_cozinha) remota.token_cozinha = local.token_cozinha;
-            if (remota.permitirVendaSemEstoque === undefined && typeof local.permitirVendaSemEstoque === 'boolean') {
-              remota.permitirVendaSemEstoque = local.permitirVendaSemEstoque;
-            }
+        const local = lerLojaLocalCache();
+        if (local) {
+          if (!remota.permissoesLoja && local.permissoesLoja) {
+            remota.permissoesLoja = local.permissoesLoja;
+          } else if (remota.permissoesLoja && local.permissoesLoja) {
+            remota.permissoesLoja = { ...local.permissoesLoja, ...remota.permissoesLoja };
+          }
+          if (!remota.token_admin && local.token_admin) remota.token_admin = local.token_admin;
+          if (!remota.token_caixa && local.token_caixa) remota.token_caixa = local.token_caixa;
+          if (!remota.token_garcom && local.token_garcom) remota.token_garcom = local.token_garcom;
+          if (!remota.token_cozinha && local.token_cozinha) remota.token_cozinha = local.token_cozinha;
+          if (remota.permitirVendaSemEstoque === undefined && typeof local.permitirVendaSemEstoque === 'boolean') {
+            remota.permitirVendaSemEstoque = local.permitirVendaSemEstoque;
           }
         }
       } catch {}
@@ -221,8 +221,44 @@ export function subscribeSupermercadoUnico(
     },
     () => {
       lerFallbackLocal();
+      if (!ativo || unsubPubFallback) return;
+      const pubRef = doc(db, 'lojas_publico', safeId);
+      unsubPubFallback = onSnapshot(
+        pubRef,
+        (pubSnap) => {
+          if (!pubSnap.exists()) {
+            lerFallbackLocal();
+            return;
+          }
+          const local = lerLojaLocalCache();
+          const pubData = pubSnap.data() as Partial<Supermercado>;
+          const permissoesMescladas =
+            pubData.permissoesLoja || local?.permissoesLoja
+              ? {
+                  ...(local?.permissoesLoja || {}),
+                  ...(pubData.permissoesLoja || {}),
+                }
+              : undefined;
+          const mesclada = {
+            ...(local || {}),
+            ...pubData,
+            id: pubSnap.id,
+            ...(permissoesMescladas ? { permissoesLoja: permissoesMescladas } : {}),
+          } as Supermercado;
+          callback(mesclada);
+        },
+        () => {
+          lerFallbackLocal();
+        }
+      );
     }
   );
+
+  return () => {
+    ativo = false;
+    unsubPrincipal();
+    if (unsubPubFallback) unsubPubFallback();
+  };
 }
 
 export function sanitizarItemEstoque(item: ItemEstoque): ItemEstoque {

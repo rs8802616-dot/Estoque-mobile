@@ -69,6 +69,7 @@ export interface PermissoesLoja {
   reimprimir_cupom: boolean;  // 🧾 Reemissão de 2ª Via de Cupom
   manual_ajuda: boolean;      // 📘 Manual de Instruções e Tutoriais
   delivery?: boolean;         // 🛵 Gestão de Pedidos e Delivery (Estilo Zé Delivery)
+  editar_foto_produto_codigo_barras?: boolean; // 🖼️ Permitir editar/trocar a foto de produtos com código de barras já cadastrados
 }
 
 export interface PermissoesOperador {
@@ -528,6 +529,7 @@ export const PERMISSOES_LOJA_PADRAO: PermissoesLoja = {
   reimprimir_cupom: true,
   manual_ajuda: true,
   delivery: true,
+  editar_foto_produto_codigo_barras: false,
 };
 
 export const PERMISSOES_CAIXA_PADRAO: PermissoesOperador = {

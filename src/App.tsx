@@ -336,6 +336,11 @@ import {
   isItemSemCodigoBarras,
 } from './utils/produtoSemCodigoBarras';
 import {
+  lojaPodeEditarFotoCodigoBarras,
+  podeEditarFotoProdutoNoCadastro,
+  resolverFotoFinalAoSalvarEstoque,
+} from './utils/permissaoFotoProdutoUtils';
+import {
   gerarSessaoToken,
   obterUserKey,
   registrarSessaoAtivaNoFirestore,
@@ -3587,7 +3592,55 @@ export default function App() {
       reimprimir_cupom: status,
       manual_ajuda: status,
       delivery: prev.delivery ?? false,
+      editar_foto_produto_codigo_barras: prev.editar_foto_produto_codigo_barras ?? false,
     }));
+  };
+
+  // Ativar / Desativar permissão da loja editar foto de produtos com código de barras já cadastrados (Exclusivo Dona do App)
+  const alternarEdicaoFotoCodigoBarrasLoja = (idLoja: string) => {
+    const loja = listaSupermercados.find((l) => l.id === idLoja);
+    if (!loja) return;
+    const atualAtivo = lojaPodeEditarFotoCodigoBarras(loja);
+    const novoStatusFoto = !atualAtivo;
+
+    const novaLista = listaSupermercados.map((l) => {
+      if (l.id === idLoja) {
+        return {
+          ...l,
+          permissoesLoja: {
+            ...PERMISSOES_LOJA_PADRAO,
+            ...(l.permissoesLoja || {}),
+            editar_foto_produto_codigo_barras: novoStatusFoto,
+          },
+        };
+      }
+      return l;
+    });
+
+    setListaSupermercados(novaLista);
+    localStorage.setItem('lista_supermercados_app', JSON.stringify(novaLista));
+
+    const lojaAtualizada = novaLista.find((l) => l.id === idLoja);
+    if (lojaAtualizada) {
+      salvarSupermercadoFirestore(lojaAtualizada);
+      localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAtualizada));
+    }
+
+    if (lojaEditandoId === idLoja) {
+      setRegLojaPermissoes((prev) => ({
+        ...prev,
+        editar_foto_produto_codigo_barras: novoStatusFoto,
+      }));
+    }
+
+    setMsgRegLoja(
+      <span style={{ color: novoStatusFoto ? '#059669' : '#d97706', fontWeight: 700 }}>
+        {novoStatusFoto
+          ? `📸 Edição de foto em produtos com código de barras LIBERADA para "${loja.nome}"!`
+          : `🔒 Edição de foto em produtos com código de barras BLOQUEADA para "${loja.nome}"!`}
+      </span>
+    );
+    setTimeout(() => setMsgRegLoja(''), 4000);
   };
 
   // Ativar / Desativar Extensão Paga de Delivery diretamente na lista de lojas (Exclusivo Dona do App)
@@ -3695,7 +3748,11 @@ export default function App() {
         senhaSaltPbkdf2: alterouSenhaLoja ? '' : lojaExistente?.senhaSaltPbkdf2,
         senhaPbkdf2RefSalt: alterouSenhaLoja ? '' : lojaExistente?.senhaPbkdf2RefSalt,
         senha_revogada: false,
-        permissoesLoja: regLojaPermissoes,
+        permissoesLoja: {
+          ...PERMISSOES_LOJA_PADRAO,
+          ...regLojaPermissoes,
+          editar_foto_produto_codigo_barras: regLojaPermissoes.editar_foto_produto_codigo_barras === true,
+        },
         limiteCaixas: limCaixasNum,
         limiteSupervisores: limSupNum,
         status: lojaExistente?.status || 'ativo',
@@ -4845,6 +4902,37 @@ export default function App() {
   const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
   const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
+
+  const existeBarcodeNoEstoqueAtual = useMemo(() => {
+    if (tipoProdutoCadastro === 'interno') return false;
+    if (codigoEditando) return true;
+    const codLimpo = (cadCod || '').trim();
+    if (!codLimpo) return false;
+    return estoque.some(
+      (it) => !isItemSemCodigoBarras(it) && String(it.codigo || '').trim() === codLimpo
+    );
+  }, [tipoProdutoCadastro, codigoEditando, cadCod, estoque]);
+
+  const analisePermissaoFotoCadastro = useMemo(
+    () =>
+      podeEditarFotoProdutoNoCadastro({
+        perfilAtivo,
+        modoCadastroItem,
+        tipoProdutoCadastro,
+        lojaAtual: lojaAtualObj,
+        existeNoCatalogoGlobal: Boolean(itemCatalogoExistente),
+        existeNoEstoqueLoja: existeBarcodeNoEstoqueAtual,
+      }),
+    [
+      perfilAtivo,
+      modoCadastroItem,
+      tipoProdutoCadastro,
+      lojaAtualObj,
+      itemCatalogoExistente,
+      existeBarcodeNoEstoqueAtual,
+    ]
+  );
+  const podeEditarFotoProduto = analisePermissaoFotoCadastro.podeEditar;
 
   useEffect(() => {
     if (!botaoPdvVisivel('filtros_tipo', botoesOcultosPdv) && filtroTipoProduto !== 'todos') {
@@ -6447,6 +6535,14 @@ export default function App() {
 
   // Image Upload Handling with strict binary security validation & Canvas re-encoding
   const carregarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!podeEditarFotoProduto) {
+      e.target.value = '';
+      alert(
+        analisePermissaoFotoCadastro.motivoBloqueio ||
+          'Edição de foto bloqueada pelo Dono do App para produtos com código de barras já cadastrados.'
+      );
+      return;
+    }
     const arq = e.target.files?.[0];
     if (!arq) return;
     try {
@@ -7163,6 +7259,39 @@ export default function App() {
         !codigoFinal.startsWith('COK') &&
         codigoFinal.length >= 6;
 
+      const existeNoEstoqueAntes =
+        Boolean(codigoEditando) ||
+        estoque.some(
+          (e) => !isItemSemCodigoBarras(e) && String(e.codigo || '').trim() === codigoFinal
+        );
+
+      const itemOriginalFoto =
+        (codigoEditando
+          ? estoque.find(
+              (e) =>
+                String(e.codigo || '').trim() === String(codigoEditando.codigo || '').trim() &&
+                String(e.validade || '').trim() === String(codigoEditando.validade || '').trim() &&
+                String(e.lote || '').trim() === String(codigoEditando.lote || '').trim()
+            )
+          : undefined) ||
+        estoque.find(
+          (e) => !isItemSemCodigoBarras(e) && String(e.codigo || '').trim() === codigoFinal
+        );
+
+      const indexCatExistente =
+        !isInterno || ehCodigoComBarrasValido
+          ? catalogoGlobal.findIndex((c) => c.codigo === codigoFinal)
+          : -1;
+
+      const permFotoSalvamento = podeEditarFotoProdutoNoCadastro({
+        perfilAtivo,
+        modoCadastroItem: 'estoque',
+        tipoProdutoCadastro: isInterno ? 'interno' : 'padrao',
+        lojaAtual: lojaAtualObj,
+        existeNoCatalogoGlobal: indexCatExistente !== -1,
+        existeNoEstoqueLoja: existeNoEstoqueAntes,
+      }).podeEditar;
+
       let nomeFinal = nomeDigitado;
       let marcaFinal = marcaDigitada;
       let categoriaFinal = categoriaDigitada;
@@ -7173,36 +7302,60 @@ export default function App() {
 
         if (indexCat !== -1) {
           // PRODUTO JÁ EXISTE NO CATÁLOGO MASTER:
-          // Preserva o nome oficial, marca, categoria e foto do Catálogo Global (materializando se houver apenas link externo instável)
+          // Preserva o nome oficial, marca e categoria do Catálogo Global
           const catExistente = novoCatalogo[indexCat];
           nomeFinal = catExistente.nome || nomeFinal;
           marcaFinal = catExistente.marca || marcaFinal;
           categoriaFinal = catExistente.categoria || categoriaFinal;
           const fotoCat = String(catExistente.imagem || catExistente.foto || '').trim();
-          if (fotoCat && !ehUrlImagemExternaTerceiro(fotoCat)) {
-            fotoFinal = fotoCat;
+
+          if (permFotoSalvamento) {
+            // A edição de foto na loja fica isolada ao estoque desta loja, sem alterar o Catálogo Global
+            fotoFinal = resolverFotoFinalAoSalvarEstoque({
+              isInterno,
+              podeEditarFoto: true,
+              fotoInformada: fotoFinal,
+              fotoCatalogo: fotoCat,
+              fotoEstoqueOriginal: itemOriginalFoto?.foto,
+              ehUrlExternaTerceiro: ehUrlImagemExternaTerceiro,
+            });
           } else {
-            const fotoMelhorada =
-              fotoFinal && !ehUrlImagemExternaTerceiro(fotoFinal)
-                ? fotoFinal
-                : fotoCat
-                ? await materializarFotoProdutoParaBanco(fotoCat, codigoFinal)
-                : fotoFinal;
-            fotoFinal = fotoMelhorada || fotoFinal;
-            if (fotoFinal && !ehUrlImagemExternaTerceiro(fotoFinal)) {
-              novoCatalogo[indexCat] = {
-                ...catExistente,
-                imagem: fotoFinal,
-                foto: fotoFinal,
-              };
-              setCatalogoGlobal(novoCatalogo);
-              safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(novoCatalogo));
-              if (codigoFinal) {
-                salvarImagemIndexedDB(codigoFinal, fotoFinal).catch(() => {});
+            let fotoCatSegura = fotoCat;
+            if (fotoCat && ehUrlImagemExternaTerceiro(fotoCat)) {
+              const fotoMelhorada = await materializarFotoProdutoParaBanco(fotoCat, codigoFinal);
+              fotoCatSegura = fotoMelhorada || fotoCat;
+              if (fotoCatSegura && !ehUrlImagemExternaTerceiro(fotoCatSegura)) {
+                novoCatalogo[indexCat] = {
+                  ...catExistente,
+                  imagem: fotoCatSegura,
+                  foto: fotoCatSegura,
+                };
+                setCatalogoGlobal(novoCatalogo);
+                safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(novoCatalogo));
+                if (codigoFinal) {
+                  salvarImagemIndexedDB(codigoFinal, fotoCatSegura).catch(() => {});
+                }
               }
             }
+            fotoFinal = resolverFotoFinalAoSalvarEstoque({
+              isInterno,
+              podeEditarFoto: false,
+              fotoInformada: fotoFinal,
+              fotoCatalogo: fotoCatSegura,
+              fotoEstoqueOriginal: itemOriginalFoto?.foto,
+              ehUrlExternaTerceiro: ehUrlImagemExternaTerceiro,
+            });
           }
         } else {
+          if (!isInterno && !permFotoSalvamento) {
+            fotoFinal = resolverFotoFinalAoSalvarEstoque({
+              isInterno: false,
+              podeEditarFoto: false,
+              fotoInformada: fotoFinal,
+              fotoEstoqueOriginal: itemOriginalFoto?.foto,
+              ehUrlExternaTerceiro: ehUrlImagemExternaTerceiro,
+            });
+          }
           // Produto totalmente novo que ainda não existia no Catálogo Master: adiciona novo registro
           const dadosGlobal: ProdutoCatalogo = {
             codigo: codigoFinal,
@@ -7226,6 +7379,14 @@ export default function App() {
           }
           await salvarProdutoCatalogoFirestore(dadosGlobal);
         }
+      } else if (!isInterno && !permFotoSalvamento) {
+        fotoFinal = resolverFotoFinalAoSalvarEstoque({
+          isInterno: false,
+          podeEditarFoto: false,
+          fotoInformada: fotoFinal,
+          fotoEstoqueOriginal: itemOriginalFoto?.foto,
+          ehUrlExternaTerceiro: ehUrlImagemExternaTerceiro,
+        });
       }
 
         // 2. Grava no Estoque da Loja Selecionada (atualização otimista imediata sem depender de closure antiga)
@@ -7407,37 +7568,7 @@ export default function App() {
         });
 
         await salvarItemEstoqueFirestore(dadosItemEstoque, supermercadoAtual);
-
-      // Reconciliar caches locais de outros supermercados apenas para produtos globais (EAN), nunca para itens internos/balcão
-      if (!isInterno) {
-        try {
-          listaSupermercados.forEach((loja) => {
-            if (loja.id !== supermercadoAtual) {
-              const salvoOutra = localStorage.getItem(`estoque_${loja.id}`);
-              if (salvoOutra) {
-                const itensOutra: ItemEstoque[] = JSON.parse(salvoOutra);
-                let mudouOutra = false;
-                const atualizadosOutra = itensOutra.map((it) => {
-                  if (it.tipoCadastro !== 'interno' && it.codigo?.trim() === codigoFinal) {
-                    mudouOutra = true;
-                    return {
-                      ...it,
-                      nome: nomeDigitado,
-                      marca: marcaDigitada || it.marca,
-                      categoria: categoriaDigitada || it.categoria,
-                      foto: fotoFinal,
-                    };
-                  }
-                  return it;
-                });
-                if (mudouOutra) {
-                  safeLocalStorageSet(`estoque_${loja.id}`, JSON.stringify(atualizadosOutra));
-                }
-              }
-            }
-          });
-        } catch (e) {}
-      }
+        // Edições feitas no estoque da loja permanecem estritamente isoladas à loja atual (multi-tenant).
 
       setMsgCad(
         <span style={{ color: 'var(--sucesso)' }}>
@@ -14710,6 +14841,57 @@ export default function App() {
                       />
                     </div>
 
+                    {/* PERMISSÃO DA LOJA EDITAR FOTO DE PRODUTOS COM CÓDIGO DE BARRAS */}
+                    <div
+                      onClick={() => alternarPermissaoLoja('editar_foto_produto_codigo_barras')}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                        userSelect: 'none',
+                        background: regLojaPermissoes.editar_foto_produto_codigo_barras === true ? '#f0fdf4' : '#f8fafc',
+                        border: regLojaPermissoes.editar_foto_produto_codigo_barras === true ? '1px solid #86efac' : '1px solid #e2e8f0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <div
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '8px',
+                            background: regLojaPermissoes.editar_foto_produto_codigo_barras === true ? '#16a34a' : '#e2e8f0',
+                            color: regLojaPermissoes.editar_foto_produto_codigo_barras === true ? '#ffffff' : '#64748b',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Camera size={16} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
+                            Editar Foto de Produtos com Código de Barras
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                            {regLojaPermissoes.editar_foto_produto_codigo_barras === true
+                              ? 'Liberado — a loja pode trocar a foto de produtos com código de barras já cadastrados'
+                              : 'Bloqueado — loja não pode alterar foto de produtos com código de barras já cadastrados'}
+                          </div>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={regLojaPermissoes.editar_foto_produto_codigo_barras === true}
+                        onChange={() => {}}
+                        style={{ width: '17px', height: '17px', accentColor: '#16a34a', cursor: 'pointer', flexShrink: 0 }}
+                      />
+                    </div>
+
                     {/* MÓDULOS DO PDV & ESTOQUE */}
                     <div
                       style={{
@@ -14998,6 +15180,7 @@ export default function App() {
                       return filtradas.map((loja) => {
                         const isAtiva = loja.id === supermercadoAtual;
                         const temDelivery = loja.permissoesLoja?.delivery !== false;
+                        const podeEditarFotoEan = lojaPodeEditarFotoCodigoBarras(loja);
                         const linksExclusivos = obterLinksExclusivosLoja(loja);
                         const copiadoAdmin = linkCopiadoFeedback === `${loja.id}_admin`;
                         const copiadoCardapio = linkCopiadoFeedback === `${loja.id}_cardapio`;
@@ -15058,6 +15241,19 @@ export default function App() {
                                       }}
                                     >
                                       {temDelivery ? 'Delivery Ativo' : 'Sem Delivery'}
+                                    </span>
+                                    <span
+                                      style={{
+                                        background: podeEditarFotoEan ? '#ecfdf5' : '#f1f5f9',
+                                        color: podeEditarFotoEan ? '#047857' : '#64748b',
+                                        border: `1px solid ${podeEditarFotoEan ? '#a7f3d0' : '#e2e8f0'}`,
+                                        fontSize: '0.68rem',
+                                        padding: '1px 8px',
+                                        borderRadius: '999px',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {podeEditarFotoEan ? 'Foto EAN: Liberada' : 'Foto EAN: Bloqueada'}
                                     </span>
                                   </div>
 
@@ -15247,6 +15443,28 @@ export default function App() {
                                 >
                                   <Bike size={13} />
                                   <span>{temDelivery ? 'Desativar Delivery' : 'Ativar Delivery'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => alternarEdicaoFotoCodigoBarrasLoja(loja.id)}
+                                  style={{
+                                    background: podeEditarFotoEan ? '#ecfdf5' : '#ffffff',
+                                    color: podeEditarFotoEan ? '#047857' : '#475569',
+                                    border: `1px solid ${podeEditarFotoEan ? '#a7f3d0' : '#cbd5e1'}`,
+                                    borderRadius: '7px',
+                                    padding: '5px 9px',
+                                    fontSize: '0.73rem',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                  }}
+                                  title="Ativar ou desativar edição de foto em produtos com código de barras já cadastrados para esta loja"
+                                >
+                                  <Camera size={13} />
+                                  <span>{podeEditarFotoEan ? 'Bloquear Foto EAN' : 'Liberar Foto EAN'}</span>
                                 </button>
 
                                 <button
@@ -17348,7 +17566,7 @@ export default function App() {
 
                 <div className="grupo-input">
                   <label className="rotulo-campo">Foto do Produto (Packshot Fundo Branco)</label>
-                  {!isProdutoBloqueadoParaEdicaoMestre && (
+                  {podeEditarFotoProduto && (
                     <input
                       type="file"
                       id="cad-foto"
@@ -17379,7 +17597,7 @@ export default function App() {
                           alt="Preview Produto Fundo Branco"
                           referrerPolicy="no-referrer"
                         />
-                        {!isProdutoBloqueadoParaEdicaoMestre && (
+                        {podeEditarFotoProduto && (
                           <div
                             style={{
                               marginTop: '6px',
@@ -17420,7 +17638,7 @@ export default function App() {
                     ) : (
                       <div style={{ textAlign: 'center', padding: '8px', color: '#94a3b8' }}>
                         <div style={{ fontSize: '0.8rem', marginBottom: '3px' }}>Sem foto vinculada</div>
-                        {!isProdutoBloqueadoParaEdicaoMestre && (
+                        {podeEditarFotoProduto && (
                           <div style={{ fontSize: '0.71rem', color: '#64748b' }}>
                             💡 Envie fotos em qualquer resolução: o sistema comprime automaticamente antes de salvar.
                           </div>
@@ -17428,6 +17646,23 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                  {!podeEditarFotoProduto && (
+                    <div
+                      style={{
+                        marginTop: '6px',
+                        padding: '7px 10px',
+                        borderRadius: '8px',
+                        background: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        color: '#92400e',
+                        fontSize: '0.74rem',
+                        fontWeight: 600,
+                      }}
+                    >
+                      🔒 {analisePermissaoFotoCadastro.motivoBloqueio ||
+                        'Edição de foto bloqueada pelo Dono do App para produtos com código de barras já cadastrados.'}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
