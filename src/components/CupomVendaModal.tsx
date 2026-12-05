@@ -7,10 +7,11 @@ import {
   Clock,
   Copy,
   CreditCard,
+  Download,
   ExternalLink,
   FileCode2,
   FileText,
-  MessageCircle,
+  Image as ImageIcon,
   Package,
   Printer,
   ReceiptText,
@@ -23,6 +24,12 @@ import { Venda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import { PixQrCodeBox } from './PixQrCodeBox';
+import {
+  baixarImagemCupomPng,
+  compartilharImagemCupom,
+  formatarFormaPagamentoCupom,
+  gerarImagemCupomPng,
+} from '../utils/cupomImagemUtils';
 
 interface CupomVendaModalProps {
   visivel: boolean;
@@ -55,12 +62,15 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
   const [exibirCancelarNfce, setExibirCancelarNfce] = useState<boolean>(false);
   const [justificativaCancelamento, setJustificativaCancelamento] = useState<string>('');
   const [copiouCupomTexto, setCopiouCupomTexto] = useState<boolean>(false);
+  const [gerandoImagem, setGerandoImagem] = useState<boolean>(false);
+  const [feedbackEnvio, setFeedbackEnvio] = useState<{ tipo: 'ok' | 'erro'; texto: string } | null>(null);
 
   useVoltarHierarquico(visivel && Boolean(venda), onFechar);
 
   useEffect(() => {
     setCpfInput(venda?.cpfNaNota || '');
-  }, [venda?.id, venda?.cpfNaNota]);
+    setFeedbackEnvio(null);
+  }, [venda?.id, venda?.cpfNaNota, visivel]);
 
   if (!visivel || !venda) return null;
 
@@ -72,22 +82,7 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
     );
   };
 
-  const getFormaPagamentoTexto = (forma: string) => {
-    switch (forma) {
-      case 'pix':
-        return 'PIX ONLINE / INSTANTÂNEO';
-      case 'cartao_credito':
-        return 'CARTÃO DE CRÉDITO';
-      case 'cartao_debito':
-        return 'CARTÃO DE DÉBITO';
-      case 'dinheiro':
-        return 'DINHEIRO (ESPÉCIE)';
-      case 'fiado':
-        return 'CADERNETA / FIADO';
-      default:
-        return forma.toUpperCase();
-    }
-  };
+  const getFormaPagamentoTexto = (forma: string) => formatarFormaPagamentoCupom(forma);
 
   const getFormaPagamentoCurta = (forma: string) => {
     switch (forma) {
@@ -148,18 +143,62 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
     );
   };
 
-  const handleEnviarClienteWhatsApp = () => {
-    const msg = gerarMensagemEnvioCliente();
-    const foneLimpo = String(telefoneCliente || '').replace(/\D/g, '');
-    const phoneParam =
-      foneLimpo.length >= 10
-        ? `phone=${encodeURIComponent(foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`)}&`
-        : '';
-    window.open(
-      `https://api.whatsapp.com/send?${phoneParam}text=${encodeURIComponent(msg)}`,
-      '_blank',
-      'noopener,noreferrer'
-    );
+  const handleEnviarImagemCliente = async () => {
+    if (gerandoImagem) return;
+    setGerandoImagem(true);
+    setFeedbackEnvio(null);
+    try {
+      const gerado = await gerarImagemCupomPng({
+        venda,
+        loja,
+        nomeCliente,
+        larguraBobina,
+      });
+      const res = await compartilharImagemCupom({
+        blob: gerado.blob,
+        file: gerado.file,
+        nomeArquivo: gerado.nomeArquivo,
+        titulo: gerado.titulo,
+        legendaCurta: gerado.legendaCurta,
+        telefoneCliente,
+      });
+      if (res.modo !== 'cancelado' && res.mensagem) {
+        setFeedbackEnvio({ tipo: 'ok', texto: res.mensagem });
+      }
+    } catch (err: any) {
+      setFeedbackEnvio({
+        tipo: 'erro',
+        texto: err?.message || 'Não foi possível gerar a imagem do cupom.',
+      });
+    } finally {
+      setGerandoImagem(false);
+    }
+  };
+
+  const handleBaixarImagemCupom = async () => {
+    if (gerandoImagem) return;
+    setGerandoImagem(true);
+    setFeedbackEnvio(null);
+    try {
+      const gerado = await gerarImagemCupomPng({
+        venda,
+        loja,
+        nomeCliente,
+        larguraBobina,
+      });
+      baixarImagemCupomPng(gerado.blob, gerado.nomeArquivo);
+      setFeedbackEnvio({
+        tipo: 'ok',
+        texto: `Imagem salva (${gerado.nomeArquivo})!`,
+      });
+    } catch (err: any) {
+      setFeedbackEnvio({
+        tipo: 'erro',
+        texto: err?.message || 'Não foi possível salvar a imagem do cupom.',
+      });
+    } finally {
+      setGerandoImagem(false);
+    }
   };
 
   const handleCopiarCupomCliente = () => {
@@ -647,22 +686,23 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                 </div>
               </div>
 
-              {/* AÇÃO RÁPIDA ABAIXO DO CUPOM: ENVIAR NOTA FISCAL / COMPROVANTE PARA O CLIENTE */}
+              {/* AÇÃO RÁPIDA ABAIXO DO CUPOM: ENVIAR IMAGEM DO CUPOM / NOTA AO CLIENTE */}
               <div
                 className="no-print"
                 style={{
                   width: '100%',
                   display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
+                  flexDirection: 'column',
+                  gap: '7px',
                   paddingTop: '4px',
                 }}
               >
                 <button
                   type="button"
-                  onClick={handleEnviarClienteWhatsApp}
+                  disabled={gerandoImagem}
+                  onClick={() => void handleEnviarImagemCliente()}
                   style={{
-                    flex: 1,
+                    width: '100%',
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -670,43 +710,89 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                     padding: '10px 14px',
                     borderRadius: '10px',
                     border: 'none',
-                    background: '#059669',
+                    background: gerandoImagem ? '#34d399' : '#059669',
                     color: '#ffffff',
                     fontWeight: 800,
-                    fontSize: '0.8rem',
-                    cursor: 'pointer',
+                    fontSize: '0.82rem',
+                    cursor: gerandoImagem ? 'wait' : 'pointer',
                     boxShadow: '0 2px 8px rgba(5, 150, 105, 0.25)',
                   }}
                 >
-                  <MessageCircle size={15} />
+                  <ImageIcon size={16} />
                   <span>
-                    {isNfceAutorizada
-                      ? 'Enviar Nota Fiscal para o Cliente'
-                      : 'Enviar Cupom / Nota ao Cliente'}
+                    {gerandoImagem
+                      ? 'Gerando imagem...'
+                      : isNfceAutorizada
+                      ? 'Enviar Imagem da Nota ao Cliente'
+                      : 'Enviar Imagem do Cupom ao Cliente'}
                   </span>
                 </button>
-                <button
-                  type="button"
-                  onClick={handleCopiarCupomCliente}
-                  title="Copiar texto da nota/cupom"
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '5px',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: copiouCupomTexto ? '#059669' : '#334155',
-                    fontWeight: 700,
-                    fontSize: '0.78rem',
-                    cursor: 'pointer',
-                  }}
-                >
-                  {copiouCupomTexto ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiouCupomTexto ? 'Copiado!' : 'Copiar'}</span>
-                </button>
+
+                <div style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <button
+                    type="button"
+                    disabled={gerandoImagem}
+                    onClick={() => void handleBaixarImagemCupom()}
+                    style={{
+                      flex: 1,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      padding: '8px 10px',
+                      borderRadius: '9px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: '#0f172a',
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      cursor: gerandoImagem ? 'wait' : 'pointer',
+                    }}
+                  >
+                    <Download size={14} />
+                    <span>Baixar Imagem (PNG)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopiarCupomCliente}
+                    title="Copiar versão em texto da nota/cupom"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      padding: '8px 11px',
+                      borderRadius: '9px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      color: copiouCupomTexto ? '#059669' : '#334155',
+                      fontWeight: 700,
+                      fontSize: '0.76rem',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {copiouCupomTexto ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiouCupomTexto ? 'Copiado!' : 'Copiar Texto'}</span>
+                  </button>
+                </div>
+
+                {feedbackEnvio && (
+                  <div
+                    style={{
+                      padding: '7px 10px',
+                      borderRadius: '8px',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      lineHeight: 1.35,
+                      background: feedbackEnvio.tipo === 'ok' ? '#ecfdf5' : '#fef2f2',
+                      border: `1px solid ${feedbackEnvio.tipo === 'ok' ? '#86efac' : '#fecaca'}`,
+                      color: feedbackEnvio.tipo === 'ok' ? '#065f46' : '#b91c1c',
+                    }}
+                  >
+                    {feedbackEnvio.texto}
+                  </div>
+                )}
               </div>
             </div>
 
