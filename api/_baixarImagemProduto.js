@@ -1,4 +1,22 @@
 import { isIP } from 'node:net';
+import {
+  ALLOWED_IMAGE_MIMES,
+  FORBIDDEN_CONTENT_TYPES,
+  LIMITE_PADRAO_LARGURA_REMOTA,
+  LIMITE_PADRAO_ALTURA_REMOTA,
+  LIMITE_PADRAO_PIXELS_REMOTO,
+  detectarMimeImagemPorBytes,
+  extrairDimensoesImagemPorBytes,
+  validarImagemBinariaSegura,
+} from './_imagemSeguranca.js';
+
+export {
+  ALLOWED_IMAGE_MIMES,
+  FORBIDDEN_CONTENT_TYPES,
+  detectarMimeImagemPorBytes,
+  extrairDimensoesImagemPorBytes,
+  validarImagemBinariaSegura,
+};
 
 export const ALLOWED_IMAGE_HOST_SUFFIXES = [
   'si5.com.br',
@@ -13,79 +31,40 @@ export const ALLOWED_IMAGE_HOST_SUFFIXES = [
   'storage.googleapis.com',
 ];
 
-export const ALLOWED_IMAGE_MIMES = [
-  'image/jpeg',
-  'image/jpg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-];
-
-const FORBIDDEN_CONTENT_TYPES = [
-  'text/html',
-  'text/plain',
-  'text/xml',
-  'application/xml',
-  'application/json',
-  'image/svg+xml',
-];
-
-export function detectarMimeImagemPorBytes(buf) {
-  if (!buf || typeof buf.length !== 'number') return null;
-  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-    return 'image/jpeg';
-  }
-  if (
-    buf.length >= 8 &&
-    buf[0] === 0x89 &&
-    buf[1] === 0x50 &&
-    buf[2] === 0x4e &&
-    buf[3] === 0x47 &&
-    buf[4] === 0x0d &&
-    buf[5] === 0x0a &&
-    buf[6] === 0x1a &&
-    buf[7] === 0x0a
-  ) {
-    return 'image/png';
-  }
-  if (
-    buf.length >= 6 &&
-    buf[0] === 0x47 &&
-    buf[1] === 0x49 &&
-    buf[2] === 0x46 &&
-    buf[3] === 0x38 &&
-    (buf[4] === 0x37 || buf[4] === 0x39) &&
-    buf[5] === 0x61
-  ) {
-    return 'image/gif';
-  }
-  if (
-    buf.length >= 12 &&
-    buf[0] === 0x52 &&
-    buf[1] === 0x49 &&
-    buf[2] === 0x46 &&
-    buf[3] === 0x46 &&
-    buf[8] === 0x57 &&
-    buf[9] === 0x45 &&
-    buf[10] === 0x42 &&
-    buf[11] === 0x50
-  ) {
-    return 'image/webp';
-  }
-  if (
-    buf.length >= 12 &&
-    buf[4] === 0x66 &&
-    buf[5] === 0x74 &&
-    buf[6] === 0x79 &&
-    buf[7] === 0x70
-  ) {
-    const marca = Buffer.from(buf.subarray(8, Math.min(buf.length, 32))).toString('ascii');
-    if (marca.startsWith('avif') || marca.startsWith('avis') || marca.includes('avif')) {
-      return 'image/avif';
+async function lerRespostaComLimiteBytes(res, maxBytes, ctrl) {
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value || value.byteLength === 0) continue;
+        total += value.byteLength;
+        if (total > maxBytes) {
+          try {
+            await reader.cancel();
+          } catch {}
+          try {
+            ctrl?.abort();
+          } catch {}
+          return null;
+        }
+        chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      }
+      return Buffer.concat(chunks, total);
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {}
     }
   }
-  return null;
+
+  const arrBuf = await res.arrayBuffer();
+  const buf = Buffer.from(arrBuf);
+  if (buf.length > maxBytes) return null;
+  return buf;
 }
 
 const COSMOS_CDN_BASE = 'https://cdn-cosmos.bluesoft.com.br/products';
@@ -239,24 +218,31 @@ export async function baixarImagemProdutoParaDataUrl(
           break;
         }
 
-        const arrBuf = await res.arrayBuffer();
-        const buf = Buffer.from(arrBuf);
-        if (buf.length < 200 || buf.length > maxBytes) {
+        const buf = await lerRespostaComLimiteBytes(res, maxBytes, ctrl);
+        if (!buf) {
           falhouCandidata = true;
           break;
         }
 
-        const mimeDetectado = detectarMimeImagemPorBytes(buf);
-        if (!mimeDetectado || !ALLOWED_IMAGE_MIMES.includes(mimeDetectado)) {
+        const validacao = validarImagemBinariaSegura(buf, {
+          minBytes: 200,
+          maxBytes,
+          maxLargura: LIMITE_PADRAO_LARGURA_REMOTA,
+          maxAltura: LIMITE_PADRAO_ALTURA_REMOTA,
+          maxPixels: LIMITE_PADRAO_PIXELS_REMOTO,
+        });
+        if (!validacao.valido) {
           falhouCandidata = true;
           break;
         }
 
         return {
           ok: true,
-          dataUrl: `data:${mimeDetectado};base64,${buf.toString('base64')}`,
-          mimeType: mimeDetectado,
-          bytes: buf.length,
+          dataUrl: `data:${validacao.mimeType};base64,${buf.toString('base64')}`,
+          mimeType: validacao.mimeType,
+          bytes: validacao.bytes,
+          width: validacao.width,
+          height: validacao.height,
           origemUrl: urlAtual,
         };
       } catch {

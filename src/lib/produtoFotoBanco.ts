@@ -35,7 +35,7 @@ export async function materializarFotoProdutoParaBanco(
         return comprimida;
       }
     } catch {}
-    return fotoLimpa.length <= LIMITE_CARACTERES_FOTO_BANCO ? fotoLimpa : '';
+    return '';
   }
 
   if (fotoLimpa && ehUrlFirebaseStorageProprio(fotoLimpa)) {
@@ -95,13 +95,17 @@ export async function materializarFotoProdutoParaBanco(
         return fotoLimpa;
       }
 
-      const comprimida = await comprimirImagemParaArmazenamento(dataUrlBruta, 300, 0.68);
-      const finalDataUrl =
-        comprimida && comprimida.toLowerCase().startsWith('data:image/')
-          ? comprimida
-          : dataUrlBruta;
+      let finalDataUrl = '';
+      try {
+        const comprimida = await comprimirImagemParaArmazenamento(dataUrlBruta, 300, 0.68);
+        if (comprimida && comprimida.toLowerCase().startsWith('data:image/')) {
+          finalDataUrl = comprimida;
+        }
+      } catch {
+        finalDataUrl = '';
+      }
 
-      if (finalDataUrl.length < LIMITE_CARACTERES_FOTO_BANCO) {
+      if (finalDataUrl && finalDataUrl.length < LIMITE_CARACTERES_FOTO_BANCO) {
         return finalDataUrl;
       }
 

@@ -2,6 +2,7 @@
 // Identificação de produto, lote e validade via Gemini Vision (com fallback para OCR local)
 import { GoogleGenAI, Type } from '@google/genai';
 import { exigirSessaoApi, checarRateLimitSimples } from './_authGuard.js';
+import { ALLOWED_IMAGE_MIMES, validarImagemBinariaSegura } from './_imagemSeguranca.js';
 
 const MAX_IMAGE_BASE64_LEN = 6 * 1024 * 1024; // ~4.5MB binário
 
@@ -31,10 +32,35 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Imagem não fornecida' });
     }
 
-    const base64Data = image.replace(/^data:image\/\w+;base64,/, '');
+    const trimmedImg = image.trim();
+    const matchDataUrl = trimmedImg.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/i);
+    let base64Data = trimmedImg;
+    if (matchDataUrl) {
+      const mimeHeader = matchDataUrl[1].toLowerCase().trim();
+      if (mimeHeader === 'image/svg+xml' || !ALLOWED_IMAGE_MIMES.includes(mimeHeader)) {
+        return res.status(400).json({ error: 'Formato de imagem não permitido para OCR.' });
+      }
+      base64Data = matchDataUrl[2].replace(/\s+/g, '');
+    } else if (trimmedImg.toLowerCase().startsWith('data:')) {
+      return res.status(400).json({ error: 'Formato de imagem inválido para OCR.' });
+    }
+
     if (base64Data.length > MAX_IMAGE_BASE64_LEN) {
       return res.status(413).json({ error: 'Imagem muito grande para processamento OCR.' });
     }
+
+    const buf = Buffer.from(base64Data, 'base64');
+    const validacao = validarImagemBinariaSegura(buf, {
+      minBytes: 100,
+      maxBytes: 4_500_000,
+      maxLargura: 10000,
+      maxAltura: 10000,
+      maxPixels: 50_000_000,
+    });
+    if (!validacao.valido) {
+      return res.status(400).json({ error: validacao.erro || 'Imagem inválida para OCR.' });
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       return res.status(200).json({
@@ -50,7 +76,7 @@ export default async function handler(req, res) {
         parts: [
           {
             inlineData: {
-              mimeType: 'image/jpeg',
+              mimeType: validacao.mimeType,
               data: base64Data,
             },
           },

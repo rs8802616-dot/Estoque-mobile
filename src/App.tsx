@@ -261,6 +261,7 @@ import {
   otimizarUrlImagem,
   ehUrlImagemExternaTerceiro,
 } from './lib/imageCompressor';
+import { validarArquivoImagemSeguro } from './lib/imageSecurity';
 import { materializarFotoProdutoParaBanco } from './lib/produtoFotoBanco';
 import { obterDataLocalISO, formatarDataIsoParaBr } from './lib/dateUtils';
 import { screenWakeLockManager } from './lib/screenWakeLock';
@@ -5681,18 +5682,25 @@ export default function App() {
   const processarArquivoFotoManual = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const validacao = await validarArquivoImagemSeguro(file);
+    if (!validacao.valido) {
+      e.target.value = '';
+      alert(validacao.erro || 'Arquivo de imagem bloqueado por segurança.');
+      return;
+    }
     const cod = await decodificarImagemArquivo(file);
     if (cod) {
       processarCodigoScaneado(cod);
     } else {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const b64 = ev.target?.result as string;
-        if (b64) {
-          processarImagemOCR(b64, true);
+      try {
+        const b64Segura = await comprimirImagemParaArmazenamento(file, 1280, 0.82);
+        if (b64Segura) {
+          await processarImagemOCR(b64Segura, true);
         }
-      };
-      reader.readAsDataURL(file);
+      } catch (err: any) {
+        e.target.value = '';
+        alert(err?.message || 'Não foi possível processar esta imagem com segurança.');
+      }
     }
   };
 
@@ -5848,15 +5856,24 @@ export default function App() {
     await processarImagemOCR(dataUrl, usarGemini);
   };
 
-  const processarArquivoOCR = (e: React.ChangeEvent<HTMLInputElement>, usarGemini: boolean = true) => {
+  const processarArquivoOCR = async (e: React.ChangeEvent<HTMLInputElement>, usarGemini: boolean = true) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (ev) => {
-      const dataUrl = ev.target?.result as string;
-      await processarImagemOCR(dataUrl, usarGemini);
-    };
-    reader.readAsDataURL(file);
+    const validacao = await validarArquivoImagemSeguro(file);
+    if (!validacao.valido) {
+      e.target.value = '';
+      alert(validacao.erro || 'Arquivo de imagem bloqueado por segurança.');
+      return;
+    }
+    try {
+      const dataUrlSegura = await comprimirImagemParaArmazenamento(file, 1280, 0.82);
+      if (dataUrlSegura) {
+        await processarImagemOCR(dataUrlSegura, usarGemini);
+      }
+    } catch (err: any) {
+      e.target.value = '';
+      alert(err?.message || 'Não foi possível processar esta imagem com segurança.');
+    }
   };
 
   // Direct client-side lookup in Open Food Facts (Works 100% on static hosts like Vercel)
@@ -6353,22 +6370,29 @@ export default function App() {
     });
   }, [perfilAtivo]);
 
-  // Image Upload Handling with Automatic Canvas Compression
+  // Image Upload Handling with strict binary security validation & Canvas re-encoding
   const carregarFoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const arq = e.target.files?.[0];
     if (!arq) return;
     try {
-      // Compresses to max 300px with ultra-compact WebP/JPEG (reducing 5MB raw photos down to ~15KB)
+      const validacao = await validarArquivoImagemSeguro(arq);
+      if (!validacao.valido) {
+        e.target.value = '';
+        alert(validacao.erro || 'Arquivo de imagem bloqueado por segurança.');
+        return;
+      }
+      // Compresses to max 300px with ultra-compact WebP/JPEG (re-encodes pixels and strips metadata/payloads)
       const compressed = await comprimirImagemParaArmazenamento(arq, 300, 0.68);
+      if (!compressed || !compressed.toLowerCase().startsWith('data:image/')) {
+        e.target.value = '';
+        alert('Não foi possível validar e converter esta imagem.');
+        return;
+      }
       setFotoTemp(compressed);
-    } catch (err) {
-      console.warn('Falha na compressão de imagem, usando fallback:', err);
-      const leitor = new FileReader();
-      leitor.onload = (ev) => {
-        const result = ev.target?.result as string;
-        setFotoTemp(result);
-      };
-      leitor.readAsDataURL(arq);
+    } catch (err: any) {
+      console.warn('Imagem rejeitada por segurança/compressão:', err);
+      e.target.value = '';
+      alert(err?.message || 'Arquivo inválido ou bloqueado por segurança. Envie uma foto JPG, PNG, WebP, GIF ou AVIF.');
     }
   };
 
@@ -13826,7 +13850,7 @@ export default function App() {
                   📁 Escolher Foto da Galeria (IA)
                   <input
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
                     style={{ display: 'none' }}
                     onChange={(e) => processarArquivoOCR(e, true)}
                   />
@@ -17142,7 +17166,7 @@ export default function App() {
                     <input
                       type="file"
                       id="cad-foto"
-                      accept="image/*"
+                      accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
                       style={{ width: '100%', fontSize: '0.82rem' }}
                       onChange={carregarFoto}
                     />

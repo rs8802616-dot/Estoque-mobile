@@ -1,4 +1,11 @@
-// Utilities for compressing and optimizing images before storage or Firestore transmission
+// Utilities for validating, compressing and optimizing images before storage or Firestore transmission
+import {
+  LIMITE_PADRAO_ALTURA_UPLOAD,
+  LIMITE_PADRAO_LARGURA_UPLOAD,
+  LIMITE_PADRAO_PIXELS_UPLOAD,
+  validarArquivoImagemSeguro,
+  validarDataUrlImagemSegura,
+} from './imageSecurity';
 
 const PREFIXO_FIREBASE_STORAGE_PROPRIO =
   'https://firebasestorage.googleapis.com/v0/b/adega-delivery-pdv';
@@ -68,33 +75,63 @@ export async function comprimirImagemParaArmazenamento(
   maxDimensao: number = 300,
   qualidade: number = 0.68
 ): Promise<string> {
+  if (!origem) {
+    return '';
+  }
+
+  // Short external CDN URLs can be kept as-is if they are standard web links
+  if (
+    typeof origem === 'string' &&
+    (origem.startsWith('http://') || origem.startsWith('https://')) &&
+    !origem.includes('data:image')
+  ) {
+    // It's a direct web URL (takes ~100 bytes in database, zero storage overhead)
+    return origem;
+  }
+
+  if (typeof origem === 'string') {
+    const val = validarDataUrlImagemSegura(origem);
+    if (!val.valido) {
+      throw new Error(val.erro || 'Imagem bloqueada por segurança.');
+    }
+  } else {
+    const val = await validarArquivoImagemSeguro(origem);
+    if (!val.valido) {
+      throw new Error(val.erro || 'Imagem bloqueada por segurança.');
+    }
+  }
+
   return new Promise((resolve, reject) => {
-    if (!origem) {
-      resolve('');
-      return;
-    }
-
-    // Short external CDN URLs can be kept as-is if they are standard web links
-    if (
-      typeof origem === 'string' &&
-      (origem.startsWith('http://') || origem.startsWith('https://')) &&
-      !origem.includes('data:image')
-    ) {
-      // It's a direct web URL (takes ~100 bytes in database, zero storage overhead)
-      resolve(origem);
-      return;
-    }
-
     const img = new Image();
     img.crossOrigin = 'anonymous';
+    let objectUrl = '';
+
+    const limparObjectUrl = () => {
+      if (objectUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {}
+        objectUrl = '';
+      }
+    };
 
     const onImageLoaded = () => {
       try {
-        let { width, height } = img;
-        if (width <= 0 || height <= 0) {
-          resolve(typeof origem === 'string' ? origem : '');
+        const origW = img.naturalWidth || img.width;
+        const origH = img.naturalHeight || img.height;
+        if (
+          origW <= 0 ||
+          origH <= 0 ||
+          origW > LIMITE_PADRAO_LARGURA_UPLOAD ||
+          origH > LIMITE_PADRAO_ALTURA_UPLOAD ||
+          origW * origH > LIMITE_PADRAO_PIXELS_UPLOAD
+        ) {
+          reject(new Error('Imagem bloqueada por segurança: dimensões inválidas ou excessivas.'));
           return;
         }
+
+        let width = origW;
+        let height = origH;
 
         // Calculate new dimensions preserving aspect ratio strictly
         if (width > height) {
@@ -119,7 +156,7 @@ export async function comprimirImagemParaArmazenamento(
         const ctx = canvas.getContext('2d', { alpha: false });
 
         if (!ctx) {
-          resolve(typeof origem === 'string' ? origem : '');
+          reject(new Error('Não foi possível inicializar o canvas seguro para processar a imagem.'));
           return;
         }
 
@@ -147,20 +184,31 @@ export async function comprimirImagemParaArmazenamento(
           compressedBase64 = canvas.toDataURL('image/jpeg', qualidade);
         }
 
+        if (!compressedBase64 || !compressedBase64.startsWith('data:image/')) {
+          reject(new Error('Falha ao re-encodificar imagem com segurança.'));
+          return;
+        }
+
         resolve(compressedBase64);
       } catch (err) {
         console.warn('Erro durante compressão em canvas:', err);
-        resolve(typeof origem === 'string' ? origem : '');
+        reject(new Error('Imagem rejeitada durante re-encodificação de segurança.'));
+      } finally {
+        limparObjectUrl();
       }
     };
 
     img.onload = onImageLoaded;
     img.onerror = () => {
-      resolve(typeof origem === 'string' ? origem : '');
+      limparObjectUrl();
+      reject(new Error('Falha ao decodificar imagem: arquivo corrompido ou formato inválido.'));
     };
 
     if (typeof origem === 'string') {
       img.src = origem;
+    } else if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      objectUrl = URL.createObjectURL(origem);
+      img.src = objectUrl;
     } else {
       const reader = new FileReader();
       reader.onload = (e) => {
