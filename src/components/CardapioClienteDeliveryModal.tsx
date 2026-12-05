@@ -11,6 +11,7 @@ import {
   DEFAULT_CONFIG_DELIVERY,
   verificarStatusFuncionamentoDelivery,
 } from '../utils/deliveryHorarios';
+import { isCardapioDigitalBloqueado } from '../utils/deliveryPermissaoUtils';
 import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
@@ -1337,9 +1338,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   if (!visivel) return null;
 
   // Bloqueio imediato do Link do Cliente caso a loja esteja bloqueada ou NÃO tenha a Extensão de Delivery contratada
-  const extensaoDeliveryDesativada =
-    loja?.status === 'bloqueado' ||
-    loja?.permissoesLoja?.delivery === false;
+  const extensaoDeliveryDesativada = isCardapioDigitalBloqueado(loja, configDelivery);
 
   if (extensaoDeliveryDesativada) {
     return (

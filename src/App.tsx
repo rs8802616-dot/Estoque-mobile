@@ -341,6 +341,10 @@ import {
   resolverFotoFinalAoSalvarEstoque,
 } from './utils/permissaoFotoProdutoUtils';
 import {
+  isDeliveryHabilitadoParaLoja,
+  tokenFirebasePertenceAoMaster,
+} from './utils/deliveryPermissaoUtils';
+import {
   gerarSessaoToken,
   obterUserKey,
   registrarSessaoAtivaNoFirestore,
@@ -1375,6 +1379,8 @@ export default function App() {
   const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(() =>
     auth?.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : null
   );
+  const [firebaseAuthEhMaster, setFirebaseAuthEhMaster] = useState<boolean | null>(null);
+  const [firebaseAuthRoleAtual, setFirebaseAuthRoleAtual] = useState<string>('');
   const [erroSyncRelatorios, setErroSyncRelatorios] = useState<string | null>(null);
   const tentouRenovarAuthRef = useRef<boolean>(false);
   const sessaoRegistradaFirestoreRef = useRef<boolean>(true);
@@ -1408,16 +1414,42 @@ export default function App() {
 
   useEffect(() => {
     if (!auth) return;
+    let ativo = true;
     const unsubAuth = onAuthStateChanged(auth, (u) => {
+      if (!ativo) return;
       const uidValido = u && !u.isAnonymous ? u.uid : null;
       setFirebaseAuthUid(uidValido);
-      if (uidValido) {
+      if (uidValido && u) {
         tentouRenovarAuthRef.current = false;
         setErroSyncRelatorios(null);
+        u.getIdTokenResult()
+          .then((resToken) => {
+            if (!ativo) return;
+            const claims = (resToken?.claims || {}) as Record<string, unknown>;
+            setFirebaseAuthEhMaster(tokenFirebasePertenceAoMaster(claims));
+            setFirebaseAuthRoleAtual(String(claims.role || ''));
+          })
+          .catch(() => {
+            if (!ativo) return;
+            setFirebaseAuthEhMaster(false);
+            setFirebaseAuthRoleAtual('');
+          });
+      } else {
+        setFirebaseAuthEhMaster(false);
+        setFirebaseAuthRoleAtual('');
       }
     });
-    return () => unsubAuth();
+    return () => {
+      ativo = false;
+      unsubAuth();
+    };
   }, []);
+
+  const conflitoSessaoMasterComLoja =
+    perfilAtivo === 'dona_app' &&
+    !painelFallbackLocal &&
+    Boolean(firebaseAuthUid) &&
+    firebaseAuthEhMaster === false;
   const [sessaoTokenAtivo, setSessaoTokenAtivo] = useState<string>(() => {
     const isAutenticado = localStorage.getItem('usuario_autenticado') === 'true';
     if (!isAutenticado) return '';
@@ -3596,10 +3628,31 @@ export default function App() {
     }));
   };
 
+  // Grava loja como Master e, se outra aba tiver sobrescrito o Firebase Auth com sessão de loja, tenta renovar o token Master uma vez antes de abortar
+  const salvarSupermercadoComoMaster = async (lojaAtualizada: Supermercado) => {
+    let res = await salvarSupermercadoFirestore(lojaAtualizada);
+    if (!res.ok && res.permissaoNegada && perfilAtivo === 'dona_app') {
+      const renov = await renovarSessaoFirebaseServidor().catch(() => ({ autenticado: false }));
+      if (renov.autenticado && auth?.currentUser) {
+        const tokenRes = await auth.currentUser.getIdTokenResult(true).catch(() => null);
+        const claims = (tokenRes?.claims || {}) as Record<string, unknown>;
+        const ehMaster = tokenFirebasePertenceAoMaster(claims);
+        setFirebaseAuthEhMaster(ehMaster);
+        setFirebaseAuthRoleAtual(String(claims.role || ''));
+        if (ehMaster) {
+          res = await salvarSupermercadoFirestore(lojaAtualizada);
+        }
+      }
+    }
+    return res;
+  };
+
   // Ativar / Desativar permissão da loja editar foto de produtos com código de barras já cadastrados (Exclusivo Dona do App)
-  const alternarEdicaoFotoCodigoBarrasLoja = (idLoja: string) => {
+  const alternarEdicaoFotoCodigoBarrasLoja = async (idLoja: string) => {
     const loja = listaSupermercados.find((l) => l.id === idLoja);
     if (!loja) return;
+    const listaAnterior = [...listaSupermercados];
+    const regPermAnterior = { ...regLojaPermissoes };
     const atualAtivo = lojaPodeEditarFotoCodigoBarras(loja);
     const novoStatusFoto = !atualAtivo;
 
@@ -3622,7 +3675,6 @@ export default function App() {
 
     const lojaAtualizada = novaLista.find((l) => l.id === idLoja);
     if (lojaAtualizada) {
-      salvarSupermercadoFirestore(lojaAtualizada);
       localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAtualizada));
     }
 
@@ -3631,6 +3683,30 @@ export default function App() {
         ...prev,
         editar_foto_produto_codigo_barras: novoStatusFoto,
       }));
+    }
+
+    if (lojaAtualizada) {
+      const resSave = await salvarSupermercadoComoMaster(lojaAtualizada);
+      if (!resSave.ok) {
+        setListaSupermercados(listaAnterior);
+        localStorage.setItem('lista_supermercados_app', JSON.stringify(listaAnterior));
+        const lojaAntiga = listaAnterior.find((l) => l.id === idLoja);
+        if (lojaAntiga) {
+          localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAntiga));
+        }
+        if (lojaEditandoId === idLoja) {
+          setRegLojaPermissoes(regPermAnterior);
+        }
+        setMsgRegLoja(
+          <span style={{ color: '#dc2626', fontWeight: 700 }}>
+            ❌ {resSave.permissaoNegada
+              ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente (dica: use aba anônima para testar a loja).'
+              : `Erro ao salvar no Firestore: ${resSave.erro || 'falha desconhecida'}`}
+          </span>
+        );
+        setTimeout(() => setMsgRegLoja(''), 8000);
+        return;
+      }
     }
 
     setMsgRegLoja(
@@ -3644,9 +3720,11 @@ export default function App() {
   };
 
   // Ativar / Desativar Extensão Paga de Delivery diretamente na lista de lojas (Exclusivo Dona do App)
-  const alternarExtensaoDeliveryLoja = (idLoja: string) => {
+  const alternarExtensaoDeliveryLoja = async (idLoja: string) => {
     const loja = listaSupermercados.find((l) => l.id === idLoja);
     if (!loja) return;
+    const listaAnterior = [...listaSupermercados];
+    const regPermAnterior = { ...regLojaPermissoes };
     const atualAtivo = loja.permissoesLoja?.delivery !== false;
     const novoStatusDelivery = !atualAtivo;
 
@@ -3669,7 +3747,6 @@ export default function App() {
 
     const lojaAtualizada = novaLista.find((l) => l.id === idLoja);
     if (lojaAtualizada) {
-      salvarSupermercadoFirestore(lojaAtualizada);
       localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAtualizada));
     }
 
@@ -3677,7 +3754,31 @@ export default function App() {
       setRegLojaPermissoes((prev) => ({ ...prev, delivery: novoStatusDelivery }));
     }
 
-    // Sincroniza imediatamente no ConfigDelivery do Firestore para bloquear/liberar o Link do Cliente em tempo real
+    if (lojaAtualizada) {
+      const resSave = await salvarSupermercadoComoMaster(lojaAtualizada);
+      if (!resSave.ok) {
+        setListaSupermercados(listaAnterior);
+        localStorage.setItem('lista_supermercados_app', JSON.stringify(listaAnterior));
+        const lojaAntiga = listaAnterior.find((l) => l.id === idLoja);
+        if (lojaAntiga) {
+          localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAntiga));
+        }
+        if (lojaEditandoId === idLoja) {
+          setRegLojaPermissoes(regPermAnterior);
+        }
+        setMsgRegLoja(
+          <span style={{ color: '#dc2626', fontWeight: 700 }}>
+            ❌ {resSave.permissaoNegada
+              ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente (dica: use aba anônima para testar a loja).'
+              : `Erro ao salvar alteração do Delivery no Firestore: ${resSave.erro || 'falha desconhecida'}`}
+          </span>
+        );
+        setTimeout(() => setMsgRegLoja(''), 8000);
+        return;
+      }
+    }
+
+    // Sincroniza imediatamente no ConfigDelivery do Firestore (ID e slug) para bloquear/liberar PDV e Cardápio em tempo real
     try {
       const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
       const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : { ...DEFAULT_CONFIG_DELIVERY };
@@ -3686,9 +3787,14 @@ export default function App() {
         setConfigDelivery(novaCfg);
       }
       safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(novaCfg));
-      salvarConfigDeliveryFirestore(idLoja, novaCfg);
+      await salvarConfigDeliveryFirestore(idLoja, novaCfg);
+      if (loja.slug && loja.slug !== idLoja) {
+        safeLocalStorageSet(`config_delivery_${loja.slug}`, JSON.stringify(novaCfg));
+        await salvarConfigDeliveryFirestore(loja.slug, novaCfg, { espelharLoja: false });
+      }
     } catch (e) {}
 
+    notificarSincronizacao();
     setMsgRegLoja(
       <span style={{ color: novoStatusDelivery ? '#059669' : '#d97706', fontWeight: 700 }}>
         {novoStatusDelivery
@@ -3770,6 +3876,19 @@ export default function App() {
       !lojaExistente
     );
 
+    const resSave = await salvarSupermercadoComoMaster(dadosLoja);
+    if (!resSave.ok) {
+      setMsgRegLoja(
+        <span style={{ color: '#dc2626', fontWeight: 700 }}>
+          ❌ {resSave.permissaoNegada
+            ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente (dica: use aba anônima para testar a loja).'
+            : `Erro ao salvar loja no Firestore: ${resSave.erro || 'falha desconhecida'}`}
+        </span>
+      );
+      setTimeout(() => setMsgRegLoja(''), 8000);
+      return;
+    }
+
     let novaLista = [...listaSupermercados];
     const index = novaLista.findIndex((l) => l.id === idLoja);
     if (index !== -1) {
@@ -3781,17 +3900,20 @@ export default function App() {
     setListaSupermercados(novaLista);
     localStorage.setItem('lista_supermercados_app', JSON.stringify(novaLista));
     localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(dadosLoja));
-    salvarSupermercadoFirestore(dadosLoja);
 
-    // Sincroniza status da Extensão Delivery no ConfigDelivery para refletir no Link do Cliente imediatamente
+    // Sincroniza status da Extensão Delivery no ConfigDelivery (ID e slug) para refletir no PDV e Link do Cliente imediatamente
     try {
-      const deliveryAtivoPlano = regLojaPermissoes.delivery !== false;
+      const deliveryAtivoPlano = dadosLoja.permissoesLoja?.delivery !== false;
       const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
       const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : { ...DEFAULT_CONFIG_DELIVERY };
       const novaCfg = { ...cfgBase, extensaoContratada: deliveryAtivoPlano };
       setConfigDelivery(novaCfg);
       safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(novaCfg));
-      salvarConfigDeliveryFirestore(idLoja, novaCfg);
+      await salvarConfigDeliveryFirestore(idLoja, novaCfg);
+      if (slugCalculado && slugCalculado !== idLoja) {
+        safeLocalStorageSet(`config_delivery_${slugCalculado}`, JSON.stringify(novaCfg));
+        await salvarConfigDeliveryFirestore(slugCalculado, novaCfg, { espelharLoja: false });
+      }
     } catch (e) {}
 
     setSupermercadoAtual(idLoja);
@@ -5020,12 +5142,14 @@ export default function App() {
   };
   const opAtualLogado = perfilAtivo === 'caixa' ? listaOperadores.find((o) => o.id === operadorAtivoId) : null;
 
+  const deliveryHabilitadoNaLoja = isDeliveryHabilitadoParaLoja(lojaAtualObj, configDelivery);
+
   // Helper 1: Verifica se a loja possui o módulo habilitado pela Dona do App
   const temPermissaoLoja = (modulo: keyof PermissoesLoja): boolean => {
     if (!lojaAtualObj || lojaAtualObj.status === 'bloqueado') return false;
     const perms = lojaAtualObj.permissoesLoja || PERMISSOES_LOJA_PADRAO;
     if (modulo === 'delivery') {
-      return perms.delivery !== false;
+      return deliveryHabilitadoNaLoja;
     }
     if (perfilAtivo === 'dona_app') return true;
     return perms[modulo] !== false;
@@ -5038,9 +5162,7 @@ export default function App() {
   ): boolean => {
     // Se for a extensão de Delivery e ela estiver desativada no plano desta loja:
     if (moduloLoja === 'delivery' || acao === 'gerenciar_delivery') {
-      if (!lojaAtualObj || lojaAtualObj.status === 'bloqueado') return false;
-      const permsLoja = lojaAtualObj.permissoesLoja || PERMISSOES_LOJA_PADRAO;
-      if (permsLoja.delivery === false) {
+      if (!deliveryHabilitadoNaLoja) {
         return false;
       }
     }
@@ -5098,6 +5220,13 @@ export default function App() {
     acaoOperador?: keyof PermissoesOperador,
     nomeAcaoFormatado?: string
   ): boolean => {
+    if (tipoModuloLoja === 'delivery' && !deliveryHabilitadoNaLoja) {
+      setAvisoRestrito(
+        `🔒 Extensão Delivery desativada para a loja "${nomeSupermercadoAtivo}". Ative o módulo no painel do Dono do App para usar.`
+      );
+      return false;
+    }
+
     // 1. Super Admin (Dona do App) has full access
     if (perfilAtivo === 'dona_app') return true;
 
@@ -5144,6 +5273,14 @@ export default function App() {
 
     return true;
   };
+
+  // Fecha modais e abas de Delivery automaticamente se a extensão for desativada em tempo real para a loja ativa
+  useEffect(() => {
+    if (isModoCliente || deliveryHabilitadoNaLoja) return;
+    setModalGestaoDeliveryVisivel(false);
+    setModalCardapioClienteVisivel(false);
+    setAbaPainelLateral((prev) => (prev === 'delivery' ? 'caixa' : prev));
+  }, [isModoCliente, deliveryHabilitadoNaLoja]);
 
   const alternarLojaAtiva = (loja: Supermercado) => {
     setSupermercadoAtual(loja.id);
@@ -14524,6 +14661,45 @@ export default function App() {
 
           {abaDonaApp === 'supermercados' ? (
             <>
+              {conflitoSessaoMasterComLoja && (
+                <div
+                  style={{
+                    background: '#fef2f2',
+                    border: '1.5px solid #fca5a5',
+                    borderRadius: '12px',
+                    padding: '12px 16px',
+                    marginBottom: '16px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ fontSize: '0.82rem', color: '#991b1b', lineHeight: 1.45, flex: '1 1 320px' }}>
+                    <b>⚠️ Atenção — Sessão do navegador trocada para loja ({firebaseAuthRoleAtual || 'admin_loja'}):</b>{' '}
+                    Outra aba deste mesmo navegador entrou em uma loja e substituiu a permissão Master do Firebase. Alterações nas permissões da loja podem ser bloqueadas até refazer o login Master (dica: abra a loja em <b>aba anônima</b> para testar sem conflito).
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    style={{
+                      background: '#dc2626',
+                      color: '#ffffff',
+                      border: '1px solid #b91c1c',
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    🔐 Refazer Login Master
+                  </button>
+                </div>
+              )}
+
               {/* FAIXA DE RESUMO EXECUTIVO */}
               <div
                 style={{
@@ -18257,6 +18433,7 @@ export default function App() {
         abaInicial={abaRelatorioInicial}
         erroSync={erroSyncRelatorios}
         onRefazerLogin={handleLogout}
+        deliveryHabilitado={deliveryHabilitadoNaLoja}
       />
 
       {/* MÓDULO DE GESTÃO DE DELIVERY (ESTILO ZÉ DELIVERY - PAINEL LOJISTA) */}

@@ -39,6 +39,7 @@ import {
   montarEstoqueConvertidoSemCodigoBarras,
 } from '../utils/produtoSemCodigoBarras';
 import { sanitizarPedidoDeliveryParaFirestore } from '../utils/deliveryPedidoUtils';
+import { extrairErroGravacaoSupermercado } from '../utils/deliveryPermissaoUtils';
 
 export { sanitizarPedidoDeliveryParaFirestore };
 
@@ -652,7 +653,9 @@ function limparUndefined<T>(data: T): T {
 }
 
 // Save or Update Supermercado
-export async function salvarSupermercadoFirestore(loja: Supermercado) {
+export async function salvarSupermercadoFirestore(
+  loja: Supermercado
+): Promise<{ ok: boolean; permissaoNegada?: boolean; codigo?: string; erro?: string }> {
   try {
     const docId = sanitizarIdDoc(loja.id);
     const docRef = doc(db, 'supermercados', docId);
@@ -661,13 +664,23 @@ export async function salvarSupermercadoFirestore(loja: Supermercado) {
     try {
       const pubRef = doc(db, 'lojas_publico', docId);
       await setDoc(pubRef, limparUndefined(extrairDadosPublicosLoja(loja)), { merge: true });
-    } catch {}
+    } catch (pubErr) {
+      console.warn('Aviso ao espelhar loja em lojas_publico:', pubErr);
+    }
+    return { ok: true };
   } catch (err: any) {
-    if (err?.code === 'permission-denied' || err?.message?.includes('permission')) {
-      console.warn('Aviso: Permissão de escrita pendente no Firestore. Publique as regras de leitura/escrita no Console do Firebase.');
+    const info = extrairErroGravacaoSupermercado(err);
+    if (info.permissaoNegada) {
+      console.warn('Permissão negada ao salvar supermercado no Firestore:', info.mensagem);
     } else {
       console.error('Erro ao salvar supermercado no Firestore:', err);
     }
+    return {
+      ok: false,
+      permissaoNegada: info.permissaoNegada,
+      codigo: info.codigo,
+      erro: info.mensagem,
+    };
   }
 }
 

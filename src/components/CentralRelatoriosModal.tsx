@@ -68,6 +68,7 @@ interface CentralRelatoriosModalProps {
   abaInicial?: 'faturamento' | 'vendas' | 'estoque' | 'delivery';
   erroSync?: string | null;
   onRefazerLogin?: () => void;
+  deliveryHabilitado?: boolean;
 }
 
 const CORES_PIE = ['#10B981', '#0284C7', '#D97706', '#64748B', '#0EA5E9', '#DC2626'];
@@ -86,18 +87,28 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
   abaInicial = 'faturamento',
   erroSync = null,
   onRefazerLogin,
+  deliveryHabilitado = true,
 }) => {
-  const [abaAtiva, setAbaAtiva] = useState<'faturamento' | 'vendas' | 'estoque' | 'delivery'>(abaInicial);
-
-  useEffect(() => {
-    if (abaInicial) {
-      setAbaAtiva(abaInicial);
-    }
-  }, [abaInicial, visivel]);
+  const [abaAtiva, setAbaAtiva] = useState<'faturamento' | 'vendas' | 'estoque' | 'delivery'>(
+    !deliveryHabilitado && abaInicial === 'delivery' ? 'faturamento' : abaInicial
+  );
 
   // Filtros gerais de período
   const [periodoFiltro, setPeriodoFiltro] = useState<'hoje' | '7dias' | '30dias' | 'mes' | 'todos'>('todos');
   const [origemFiltro, setOrigemFiltro] = useState<'todos' | 'balcao' | 'delivery'>('todos');
+
+  useEffect(() => {
+    if (abaInicial) {
+      setAbaAtiva(!deliveryHabilitado && abaInicial === 'delivery' ? 'faturamento' : abaInicial);
+    }
+  }, [abaInicial, visivel, deliveryHabilitado]);
+
+  useEffect(() => {
+    if (!deliveryHabilitado) {
+      setAbaAtiva((prev) => (prev === 'delivery' ? 'faturamento' : prev));
+      setOrigemFiltro((prev) => (prev === 'delivery' ? 'todos' : prev));
+    }
+  }, [deliveryHabilitado]);
   const [statusVendaFiltro, setStatusVendaFiltro] = useState<'todas' | 'concluida' | 'estornada'>('todas');
   const [buscaVendas, setBuscaVendas] = useState('');
   const [formaPgtoFiltro, setFormaPgtoFiltro] = useState<string>('todas');
@@ -511,17 +522,19 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
             Estoque & Validades ({metricasEstoque.totalItensUnicos})
           </button>
 
-          <button
-            onClick={() => setAbaAtiva('delivery')}
-            className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm border-b-2 transition whitespace-nowrap ${
-              abaAtiva === 'delivery'
-                ? 'bg-[#141414] text-white border-2 border-[#292524] rounded-t-lg shadow-[2px_2px_0px_#292524] font-bold'
-                : 'bg-[#FAF7F2] text-stone-800 border-2 border-stone-300 rounded-t-lg hover:bg-stone-100 font-semibold'
-            }`}
-          >
-            <Bike className="w-4 h-4 shrink-0" />
-            Inteligência Delivery ({metricasDelivery.totalPedidos})
-          </button>
+          {deliveryHabilitado && (
+            <button
+              onClick={() => setAbaAtiva('delivery')}
+              className={`flex items-center gap-2 px-4 py-3 font-semibold text-sm border-b-2 transition whitespace-nowrap ${
+                abaAtiva === 'delivery'
+                  ? 'bg-[#141414] text-white border-2 border-[#292524] rounded-t-lg shadow-[2px_2px_0px_#292524] font-bold'
+                  : 'bg-[#FAF7F2] text-stone-800 border-2 border-stone-300 rounded-t-lg hover:bg-stone-100 font-semibold'
+              }`}
+            >
+              <Bike className="w-4 h-4 shrink-0" />
+              Inteligência Delivery ({metricasDelivery.totalPedidos})
+            </button>
+          )}
         </div>
 
         {/* CORPO PRINCIPAL COM CONTEÚDO DA ABA */}
@@ -630,17 +643,19 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                 <div className="bg-white border border-slate-200 p-4 rounded-2xl shadow-sm">
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs uppercase tracking-wider font-bold text-sky-800">
-                      🛵 Delivery vs 🍢 Balcão
+                      {deliveryHabilitado ? '🛵 Delivery vs 🍢 Balcão' : '🍢 Vendas no Balcão / PDV'}
                     </span>
                     <Bike className="w-4 h-4 text-sky-500" />
                   </div>
                   <div className="text-sm space-y-1">
-                    <div className="flex justify-between items-center text-slate-800">
-                      <span className="text-xs text-slate-400">🛵 Delivery ({metricasGerais.qtdDelivery}):</span>
-                      <span className="font-bold font-mono text-sky-700">
-                        R$ {metricasGerais.faturamentoDelivery.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
+                    {deliveryHabilitado && (
+                      <div className="flex justify-between items-center text-slate-800">
+                        <span className="text-xs text-slate-400">🛵 Delivery ({metricasGerais.qtdDelivery}):</span>
+                        <span className="font-bold font-mono text-sky-700">
+                          R$ {metricasGerais.faturamentoDelivery.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between items-center text-slate-800">
                       <span className="text-xs text-slate-400">🍢 Balcão ({metricasGerais.qtdBalcao}):</span>
                       <span className="font-bold font-mono text-blue-700">
@@ -794,7 +809,9 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                     >
                       <option value="todos">Todas as Origens</option>
                       <option value="balcao">🍢 Balcão / PDV</option>
-                      <option value="delivery">🛵 Delivery (Zé Delivery)</option>
+                      {deliveryHabilitado && (
+                        <option value="delivery">🛵 Delivery (Zé Delivery)</option>
+                      )}
                     </select>
                   </div>
 

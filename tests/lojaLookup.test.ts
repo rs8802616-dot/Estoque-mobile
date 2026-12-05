@@ -143,7 +143,7 @@ test('regressao: salvarConfigDeliveryFirestore usa updateDoc ao espelhar e App p
   assert.match(corpoSalvarConfig, /if\s*\(\s*opcoes\?\.espelharLoja\s*===\s*false\s*\)/);
 
   const matchesSlug = [...appCode.matchAll(/salvarConfigDeliveryFirestore\([^\n]*\.slug[^\n]*\)/g)];
-  assert.equal(matchesSlug.length, 3);
+  assert.equal(matchesSlug.length, 4);
   for (const m of matchesSlug) {
     assert.match(m[0], /espelharLoja:\s*false/);
   }
