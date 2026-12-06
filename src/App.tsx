@@ -143,6 +143,14 @@ import {
   isMaquininhaPronta,
   obterConfigMaquininhaServidor,
 } from './lib/maquininhaClient';
+import { ConfigPixOnlineModal } from './components/ConfigPixOnlineModal';
+import {
+  ConfigPixOnline,
+  carregarConfigPixOnlineLocal,
+  descreverProvedorPixOnline,
+  isPixOnlinePronto,
+  obterConfigPixOnlineServidor,
+} from './lib/pixOnlineClient';
 import {
   MIN_CARACTERES_SENHA,
   criarHashComSalt,
@@ -1529,6 +1537,8 @@ export default function App() {
   const [displayUsbConectado, setDisplayUsbConectado] = useState<boolean>(() => isDisplayUsbConectado());
   const [modalConfigMaquininhaVisivel, setModalConfigMaquininhaVisivel] = useState<boolean>(false);
   const [configMaquininha, setConfigMaquininha] = useState<ConfigMaquininha | null>(null);
+  const [modalConfigPixOnlineVisivel, setModalConfigPixOnlineVisivel] = useState<boolean>(false);
+  const [configPixOnline, setConfigPixOnline] = useState<ConfigPixOnline | null>(null);
   const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
   const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
   const [botoesOcultosPdvInput, setBotoesOcultosPdvInput] = useState<BotaoTopoPdvId[]>([]);
@@ -2422,6 +2432,13 @@ export default function App() {
       void obterConfigMaquininhaServidor(supermercadoAtual).then((res) => {
         if (res.sucesso && res.config) {
           setConfigMaquininha(res.config);
+        }
+      });
+      const cfgPixOnlineLocal = carregarConfigPixOnlineLocal(supermercadoAtual);
+      setConfigPixOnline(cfgPixOnlineLocal);
+      void obterConfigPixOnlineServidor(supermercadoAtual).then((res) => {
+        if (res.sucesso && res.config) {
+          setConfigPixOnline(res.config);
         }
       });
     }
@@ -12433,6 +12450,45 @@ export default function App() {
                     className="sidebar-item"
                     onClick={() => {
                       setMenuAtivo(false);
+                      setModalConfigPixOnlineVisivel(true);
+                    }}
+                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
+                  >
+                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                      <Zap size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                      <span>PIX Automático (Banco + Webhook)</span>
+                    </span>
+                    {isPixOnlinePronto(configPixOnline) && (
+                      <span
+                        style={{
+                          fontSize: '10px',
+                          fontWeight: 800,
+                          padding: '2px 7px',
+                          borderRadius: '999px',
+                          background: '#dcfce7',
+                          color: '#166534',
+                          flexShrink: 0,
+                          whiteSpace: 'nowrap',
+                        }}
+                        title={`Conectado: ${descreverProvedorPixOnline(configPixOnline!.provedor)}`}
+                      >
+                        {configPixOnline?.provedor === 'mercadopago'
+                          ? 'MP'
+                          : configPixOnline?.provedor === 'woovi'
+                          ? 'Woovi'
+                          : configPixOnline?.provedor === 'asaas'
+                          ? 'Asaas'
+                          : 'PagBank'}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      setMenuAtivo(false);
                       setModalConfigDisplayPixVisivel(true);
                     }}
                     style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
@@ -13333,6 +13389,8 @@ export default function App() {
                           onAbrirConfigDisplayPix={() => setModalConfigDisplayPixVisivel(true)}
                           configMaquininha={configMaquininha}
                           onAbrirConfigMaquininha={() => setModalConfigMaquininhaVisivel(true)}
+                          configPixOnline={configPixOnline}
+                          onAbrirConfigPixOnline={() => setModalConfigPixOnlineVisivel(true)}
                         />
                       ) : abaAtiva === 'comandas' ? (
                         <ComandasPanel
@@ -13360,6 +13418,8 @@ export default function App() {
                           pausarDisplayPix={modalComandasVisivel || modalCarrinhoVisivel}
                           configMaquininha={configMaquininha}
                           onAbrirConfigMaquininha={() => setModalConfigMaquininhaVisivel(true)}
+                          configPixOnline={configPixOnline}
+                          onAbrirConfigPixOnline={() => setModalConfigPixOnlineVisivel(true)}
                         />
                       ) : (
                         <CaixaDeliveryPanel
@@ -18416,6 +18476,11 @@ export default function App() {
           setModalCarrinhoVisivel(false);
           setModalConfigMaquininhaVisivel(true);
         }}
+        configPixOnline={configPixOnline}
+        onAbrirConfigPixOnline={() => {
+          setModalCarrinhoVisivel(false);
+          setModalConfigPixOnlineVisivel(true);
+        }}
       />
 
       {/* CENTRAL ÚNICA DE RELATÓRIOS & DESEMPENHO (VENDAS, LUCRO REAL, ESTOQUE & DELIVERY) */}
@@ -18632,6 +18697,17 @@ export default function App() {
                 >
                   <Monitor size={14} />
                   <span>Configurar Display PIX no Balcão (ESP32 CYD)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalConfigPixVisivel(false);
+                    setModalConfigPixOnlineVisivel(true);
+                  }}
+                  className="mt-2 w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Zap size={14} />
+                  <span>Configurar PIX Automático (Banco + Webhook desta Loja)</span>
                 </button>
               </div>
 
@@ -18912,6 +18988,14 @@ export default function App() {
         onConfigAtualizada={(novaCfg) => setConfigMaquininha(novaCfg)}
       />
 
+      {/* MODAL DE PIX AUTOMÁTICO MULTI-BANCO COM WEBHOOK POR LOJA */}
+      <ConfigPixOnlineModal
+        visivel={modalConfigPixOnlineVisivel}
+        onFechar={() => setModalConfigPixOnlineVisivel(false)}
+        loja={lojaAtualObj || null}
+        onConfigAtualizada={(novaCfg) => setConfigPixOnline(novaCfg)}
+      />
+
       {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
       <ComandasModal
         visivel={modalComandasVisivel}
@@ -18937,6 +19021,11 @@ export default function App() {
         onAbrirConfigMaquininha={() => {
           setModalComandasVisivel(false);
           setModalConfigMaquininhaVisivel(true);
+        }}
+        configPixOnline={configPixOnline}
+        onAbrirConfigPixOnline={() => {
+          setModalComandasVisivel(false);
+          setModalConfigPixOnlineVisivel(true);
         }}
       />
 

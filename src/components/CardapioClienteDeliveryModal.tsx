@@ -32,6 +32,14 @@ import {
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import { PixIcon } from './PixIcon';
 import {
+  CobrancaPixOnlineAtiva,
+  consultarCobrancaPixDeliveryServidor,
+  criarCobrancaPixDeliveryServidor,
+  obterStatusPixOnlineDeliveryPublico,
+} from '../lib/pixOnlineClient';
+import { gerarQrCodeSvgDataUrl } from '../utils/pixUtils';
+import { tocarSomSucessoVenda } from '../lib/soundUtils';
+import {
   X,
   Search,
   ShoppingCart,
@@ -280,6 +288,15 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [excluindoDadosCliente, setExcluindoDadosCliente] = useState(false);
   const [avisoPrivacidadeResultado, setAvisoPrivacidadeResultado] = useState<string | null>(null);
   const [tentativaFotoCardapio, setTentativaFotoCardapio] = useState<Record<string, number>>({});
+  const [pixOnlineDelivery, setPixOnlineDelivery] = useState<{ ativo: boolean; provedorNome: string }>({
+    ativo: false,
+    provedorNome: '',
+  });
+  const [cobrancaDeliveryPix, setCobrancaDeliveryPix] = useState<CobrancaPixOnlineAtiva | null>(null);
+  const [carregandoCobrancaDeliveryPix, setCarregandoCobrancaDeliveryPix] = useState(false);
+  const [erroCobrancaDeliveryPix, setErroCobrancaDeliveryPix] = useState<string | null>(null);
+  const [pixCopiaColaCopiado, setPixCopiaColaCopiado] = useState(false);
+  const pixDeliveryConfirmadoRef = useRef<string>('');
 
   const pedidoPertenceAEsteEscopo = (p?: PedidoDelivery | null): boolean => {
     if (!p || !p.id) return false;
@@ -358,7 +375,25 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     setMeusComprovantes(comprovantes);
     setPedidosLocaisSync(pedidos);
     setPedidoAtivoRastreio(null);
+    setCobrancaDeliveryPix(null);
+    setErroCobrancaDeliveryPix(null);
   }, [lojaScopeId]);
+
+  // Verifica se a loja ativa tem PIX Automático habilitado para Delivery
+  useEffect(() => {
+    if (!visivel || !lojaScopeId) return;
+    let ativoEffect = true;
+    void obterStatusPixOnlineDeliveryPublico(lojaScopeId).then((res) => {
+      if (!ativoEffect) return;
+      setPixOnlineDelivery({
+        ativo: Boolean(res.ativoNoDelivery),
+        provedorNome: String(res.provedorNome || ''),
+      });
+    });
+    return () => {
+      ativoEffect = false;
+    };
+  }, [visivel, lojaScopeId]);
 
   const possuiPedidoEmAndamento = useMemo(
     () =>
@@ -1332,6 +1367,128 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       ) || null,
     [pedidosDoCliente]
   );
+
+  const marcarPedidoDeliveryPagoLocal = (pedidoAlvo: PedidoDelivery) => {
+    if (pixDeliveryConfirmadoRef.current === pedidoAlvo.id) return;
+    pixDeliveryConfirmadoRef.current = pedidoAlvo.id;
+    tocarSomSucessoVenda();
+    const atualizado: PedidoDelivery = {
+      ...pedidoAlvo,
+      pagamentoConfirmado: true,
+    };
+    setPedidoAtivoRastreio((prev) => (prev && prev.id === pedidoAlvo.id ? atualizado : prev));
+    const listaAtualizada = pedidosLocaisSyncRef.current.map((p) =>
+      p.id === pedidoAlvo.id ? atualizado : p
+    );
+    pedidosLocaisSyncRef.current = listaAtualizada;
+    setPedidosLocaisSync(listaAtualizada);
+    try {
+      localStorage.setItem(chaveMeusPedidosLocal, JSON.stringify(listaAtualizada));
+    } catch {}
+    onAtualizarPedidoCliente?.(atualizado);
+  };
+  const marcarPedidoDeliveryPagoRef = useRef(marcarPedidoDeliveryPagoLocal);
+  marcarPedidoDeliveryPagoRef.current = marcarPedidoDeliveryPagoLocal;
+
+  // Gera ou recupera QR Code PIX dinâmico ao entrar no rastreio de pedido PIX pendente
+  useEffect(() => {
+    setCobrancaDeliveryPix(null);
+    setErroCobrancaDeliveryPix(null);
+    if (
+      !visivel ||
+      etapa !== 'rastreio' ||
+      !pixOnlineDelivery.ativo ||
+      !pedidoRastreioAtual ||
+      pedidoRastreioAtual.formaPagamento !== 'pix' ||
+      pedidoRastreioAtual.status === 'cancelado' ||
+      pedidoRastreioAtual.pagamentoConfirmado
+    ) {
+      return;
+    }
+    const pid = pedidoRastreioAtual.id;
+    const pin = String(pedidoRastreioAtual.codigoEntregaPin || '').trim();
+    if (!pid || pin.length < 4) return;
+    let ativoEffect = true;
+    setCarregandoCobrancaDeliveryPix(true);
+    setErroCobrancaDeliveryPix(null);
+    void criarCobrancaPixDeliveryServidor({
+      lojaId: lojaScopeId,
+      pedidoId: pid,
+      codigoEntregaPin: pin,
+    }).then((res) => {
+      if (!ativoEffect) return;
+      setCarregandoCobrancaDeliveryPix(false);
+      if (res.sucesso) {
+        if (res.pago) {
+          marcarPedidoDeliveryPagoRef.current(pedidoRastreioAtual);
+        }
+        if (res.cobranca) {
+          setCobrancaDeliveryPix(res.cobranca);
+        }
+      } else if (res.erro) {
+        setErroCobrancaDeliveryPix(res.erro);
+      }
+    });
+    return () => {
+      ativoEffect = false;
+    };
+  }, [
+    visivel,
+    etapa,
+    pixOnlineDelivery.ativo,
+    lojaScopeId,
+    pedidoRastreioAtual?.id,
+    pedidoRastreioAtual?.formaPagamento,
+    pedidoRastreioAtual?.status,
+    pedidoRastreioAtual?.pagamentoConfirmado,
+  ]);
+
+  // Polling de confirmação do PIX no rastreio Delivery (complementa o Webhook instantâneo)
+  useEffect(() => {
+    if (
+      !visivel ||
+      etapa !== 'rastreio' ||
+      !cobrancaDeliveryPix ||
+      cobrancaDeliveryPix.status !== 'pendente' ||
+      !pedidoRastreioAtual ||
+      pedidoRastreioAtual.pagamentoConfirmado
+    ) {
+      return;
+    }
+    const pid = pedidoRastreioAtual.id;
+    const pin = String(pedidoRastreioAtual.codigoEntregaPin || '').trim();
+    const cobId = cobrancaDeliveryPix.cobrancaId;
+    const timer = window.setInterval(() => {
+      void consultarCobrancaPixDeliveryServidor({
+        lojaId: lojaScopeId,
+        pedidoId: pid,
+        codigoEntregaPin: pin,
+        cobrancaId: cobId,
+      }).then((res) => {
+        if (!res.sucesso || !res.cobranca) return;
+        setCobrancaDeliveryPix(res.cobranca);
+        if (res.cobranca.pago) {
+          marcarPedidoDeliveryPagoRef.current(pedidoRastreioAtual);
+        }
+      });
+    }, 3000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [
+    visivel,
+    etapa,
+    lojaScopeId,
+    cobrancaDeliveryPix?.cobrancaId,
+    cobrancaDeliveryPix?.status,
+    pedidoRastreioAtual?.id,
+    pedidoRastreioAtual?.pagamentoConfirmado,
+  ]);
+
+  const qrSvgDeliveryUrl = useMemo(() => {
+    if (!cobrancaDeliveryPix?.qrCode) return '';
+    return gerarQrCodeSvgDataUrl(cobrancaDeliveryPix.qrCode, 176);
+  }, [cobrancaDeliveryPix?.qrCode]);
 
   useVoltarHierarquico(visivel, onFechar);
 
@@ -2307,7 +2464,20 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   </div>
                 )}
 
-                {formaPagamento === 'pix' && configDelivery.chavePix && (
+                {formaPagamento === 'pix' && pixOnlineDelivery.ativo ? (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center gap-2.5">
+                    <PixIcon className="w-5 h-5 shrink-0 text-emerald-700" />
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-black text-emerald-800">
+                        ⚡ PIX Automático com Confirmação Instantânea ({pixOnlineDelivery.provedorNome})
+                      </div>
+                      <div className="text-[11px] text-emerald-800/90 leading-snug mt-0.5">
+                        Ao confirmar o pedido, o QR Code oficial será gerado na tela seguinte e reconhecido
+                        automaticamente assim que você pagar.
+                      </div>
+                    </div>
+                  </div>
+                ) : formaPagamento === 'pix' && configDelivery.chavePix ? (
                   <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
                     <div className="min-w-0 flex items-center gap-2">
                       <PixIcon className="w-4 h-4 shrink-0" />
@@ -2325,7 +2495,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                       <span>{pixCopiado ? 'Copiado!' : 'Copiar'}</span>
                     </button>
                   </div>
-                )}
+                ) : null}
               </div>
 
               {/* Botão de Finalizar Pedido (ou aviso cinza sem ação quando loja fechada) */}
@@ -2434,6 +2604,94 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     </p>
                   </div>
                 </>
+              )}
+
+              {/* PAGAMENTO PIX AUTOMÁTICO AO VIVO NO RASTREIO */}
+              {pedidoRastreioAtual.formaPagamento === 'pix' && pedidoRastreioAtual.status !== 'cancelado' && (
+                pedidoRastreioAtual.pagamentoConfirmado ? (
+                  <div className="bg-emerald-50 border-2 border-emerald-400 p-4 rounded-2xl text-left flex items-center gap-3 shadow-2xs">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <div className="text-xs font-black text-emerald-900 uppercase tracking-wide">
+                        Pagamento PIX Confirmado!
+                      </div>
+                      <p className="text-[11px] text-emerald-800 leading-snug mt-0.5">
+                        Seu pagamento já foi reconhecido automaticamente pela loja. Não é necessário pagar na entrega.
+                      </p>
+                    </div>
+                  </div>
+                ) : pixOnlineDelivery.ativo ? (
+                  <div className="bg-white border-2 border-emerald-300 p-4 rounded-2xl text-center space-y-3 shadow-xs">
+                    <div className="text-xs font-black text-emerald-800 uppercase tracking-wide">
+                      ⚡ Pague via PIX Automático ({pixOnlineDelivery.provedorNome || 'Banco da Loja'})
+                    </div>
+                    {carregandoCobrancaDeliveryPix && !cobrancaDeliveryPix && (
+                      <div className="py-4 text-xs text-stone-600 font-semibold flex items-center justify-center gap-2">
+                        <RefreshCw className="w-4 h-4 animate-spin text-emerald-600" />
+                        <span>Gerando QR Code PIX exclusivo deste pedido...</span>
+                      </div>
+                    )}
+                    {qrSvgDeliveryUrl && cobrancaDeliveryPix && (
+                      <>
+                        <div className="inline-block p-2 bg-white border border-stone-200 rounded-xl shadow-2xs">
+                          <img
+                            src={qrSvgDeliveryUrl}
+                            alt="QR Code PIX do Pedido"
+                            className="w-44 h-44 mx-auto"
+                          />
+                        </div>
+                        <div className="text-sm font-black text-stone-900">
+                          Valor exato: R$ {Number(cobrancaDeliveryPix.valor || pedidoRastreioAtual.valorTotal || 0).toFixed(2).replace('.', ',')}
+                        </div>
+                        <div className="flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard?.writeText(cobrancaDeliveryPix.qrCode).catch(() => {});
+                              setPixCopiaColaCopiado(true);
+                              setTimeout(() => setPixCopiaColaCopiado(false), 2400);
+                            }}
+                            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            {pixCopiaColaCopiado ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                            <span>{pixCopiaColaCopiado ? 'Código PIX Copiado!' : 'Copiar PIX Copia e Cola'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void consultarCobrancaPixDeliveryServidor({
+                                lojaId: lojaScopeId,
+                                pedidoId: pedidoRastreioAtual.id,
+                                codigoEntregaPin: String(pedidoRastreioAtual.codigoEntregaPin || ''),
+                                cobrancaId: cobrancaDeliveryPix.cobrancaId,
+                              }).then((res) => {
+                                if (res.sucesso && res.cobranca) {
+                                  setCobrancaDeliveryPix(res.cobranca);
+                                  if (res.cobranca.pago) {
+                                    marcarPedidoDeliveryPagoRef.current(pedidoRastreioAtual);
+                                  }
+                                }
+                              });
+                            }}
+                            className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold text-xs cursor-pointer"
+                          >
+                            Já paguei • Verificar
+                          </button>
+                        </div>
+                        <p className="text-[11px] text-stone-500">
+                          ⏳ A confirmação acontece automaticamente segundos após pagar no aplicativo do seu banco.
+                        </p>
+                      </>
+                    )}
+                    {erroCobrancaDeliveryPix && (
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                        ⚠️ {erroCobrancaDeliveryPix}
+                      </div>
+                    )}
+                  </div>
+                ) : null
               )}
 
               {/* LINHA DO TEMPO DO STATUS AO VIVO (POSICIONADA NO TOPO PARA VISIBILIDADE IMEDIATA) */}

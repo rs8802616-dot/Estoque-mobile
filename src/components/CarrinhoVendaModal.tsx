@@ -28,6 +28,8 @@ import {
 } from '../lib/displayPixClient';
 import { ConfigMaquininha } from '../lib/maquininhaClient';
 import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
+import { ConfigPixOnline, isPixOnlinePronto } from '../lib/pixOnlineClient';
+import { CobrancaPixOnlineBox } from './CobrancaPixOnlineBox';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
   obterStreamCameraOtimizado,
@@ -97,6 +99,8 @@ interface CarrinhoVendaModalProps {
   onAbrirConfigDisplayPix?: () => void;
   configMaquininha?: ConfigMaquininha | null;
   onAbrirConfigMaquininha?: () => void;
+  configPixOnline?: ConfigPixOnline | null;
+  onAbrirConfigPixOnline?: () => void;
 }
 
 export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
@@ -128,6 +132,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   onAbrirConfigDisplayPix,
   configMaquininha,
   onAbrirConfigMaquininha,
+  configPixOnline,
+  onAbrirConfigPixOnline,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -595,6 +601,8 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
       displayPixConfig?.mercadopagoConfigurado &&
       lojaId
   );
+  const pixOnlineConfigurado = Boolean(configPixOnline?.ativo && lojaId);
+  const pixOnlinePronto = Boolean(isPixOnlinePronto(configPixOnline) && lojaId);
 
   useEffect(() => {
     if (!cobrancaMp) return;
@@ -626,7 +634,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     if (!displayHabilitado) return;
 
     if (formaPagamento === 'pix' && carrinho.length > 0 && totalGeral > 0) {
-      if (modoMercadoPagoAtivo) return;
+      if (modoMercadoPagoAtivo || pixOnlinePronto) return;
       const chaveLimpa = String(chavePix || '').trim();
       if (!chaveLimpa) return;
 
@@ -664,6 +672,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     visivel,
     displayHabilitado,
     modoMercadoPagoAtivo,
+    pixOnlinePronto,
     formaPagamento,
     carrinho.length,
     totalGeral,
@@ -1832,14 +1841,34 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 
               {formaPagamento === 'pix' && (
                 <>
-                  <PixQrCodeBox
-                    chavePix={chavePix}
-                    nomeLoja={nomeLoja}
-                    cidadeLoja={cidadeLoja}
-                    valor={totalGeral}
-                    compacto
-                  />
-                  {displayHabilitado && totalGeral > 0 && (
+                  {pixOnlineConfigurado && totalGeral > 0 && (
+                    <CobrancaPixOnlineBox
+                      lojaId={lojaId}
+                      configPixOnline={configPixOnline}
+                      valor={totalGeral}
+                      descricao={`Venda Carrinho - ${nomeDisplay}`}
+                      origem="pdv"
+                      bloqueado={!sessaoCaixaAberta || !validacaoDesconto.valido || processando}
+                      compacto
+                      displayHabilitado={displayHabilitado}
+                      usarNuvemDisplay={usarNuvemDisplay}
+                      nomeDisplay={nomeDisplay}
+                      onAbrirConfigPixOnline={onAbrirConfigPixOnline}
+                      onPagamentoAprovado={() => {
+                        void handleConfirmarRef.current();
+                      }}
+                    />
+                  )}
+                  {!pixOnlinePronto && (
+                    <PixQrCodeBox
+                      chavePix={chavePix}
+                      nomeLoja={nomeLoja}
+                      cidadeLoja={cidadeLoja}
+                      valor={totalGeral}
+                      compacto
+                    />
+                  )}
+                  {displayHabilitado && !pixOnlinePronto && totalGeral > 0 && (
                     <div
                       style={{
                         marginTop: '6px',

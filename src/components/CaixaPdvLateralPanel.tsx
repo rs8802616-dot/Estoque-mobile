@@ -23,6 +23,8 @@ import {
 } from '../lib/displayPixClient';
 import { ConfigMaquininha } from '../lib/maquininhaClient';
 import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
+import { ConfigPixOnline, isPixOnlinePronto } from '../lib/pixOnlineClient';
+import { CobrancaPixOnlineBox } from './CobrancaPixOnlineBox';
 import { tocarSomSucessoVenda } from '../lib/soundUtils';
 import { ItemCarrinho, ClienteDevedor } from '../types';
 
@@ -66,6 +68,8 @@ interface CaixaPdvLateralPanelProps {
   onAbrirConfigDisplayPix?: () => void;
   configMaquininha?: ConfigMaquininha | null;
   onAbrirConfigMaquininha?: () => void;
+  configPixOnline?: ConfigPixOnline | null;
+  onAbrirConfigPixOnline?: () => void;
 }
 
 const FORMAS_PAGAMENTO: { id: FormaPagamentoPdv; label: string; icon: string }[] = [
@@ -103,6 +107,8 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   onAbrirConfigDisplayPix,
   configMaquininha,
   onAbrirConfigMaquininha,
+  configPixOnline,
+  onAbrirConfigPixOnline,
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<FormaPagamentoPdv>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
@@ -280,6 +286,8 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       displayPixConfig?.mercadopagoConfigurado &&
       lojaId
   );
+  const pixOnlineConfigurado = Boolean(configPixOnline?.ativo && lojaId);
+  const pixOnlinePronto = Boolean(isPixOnlinePronto(configPixOnline) && lojaId);
 
   // Limpa cobrança do Mercado Pago se valor/carrinho/pagamento mudar
   useEffect(() => {
@@ -300,7 +308,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
     const storeScope = lojaId || 'loja_matriz_01';
 
     if (formaPagamento === 'pix' && carrinho.length > 0 && totalVenda > 0) {
-      if (modoMercadoPagoAtivo) return;
+      if (modoMercadoPagoAtivo || pixOnlinePronto) return;
       const chaveLimpa = String(chavePix || '').trim();
       if (!chaveLimpa) return;
 
@@ -338,6 +346,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
     displayHabilitado,
     pausarDisplayPix,
     modoMercadoPagoAtivo,
+    pixOnlinePronto,
     formaPagamento,
     carrinho.length,
     totalVenda,
@@ -1366,8 +1375,28 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
           )}
         </div>
 
-        {/* CONTROLE COMPACTO DO DISPLAY PIX CYD QUANDO ATIVO */}
-        {displayHabilitado && formaPagamento === 'pix' && carrinho.length > 0 && totalVenda > 0 && (
+        {/* PIX AUTOMÁTICO MULTI-BANCO COM CONFIRMAÇÃO VIA WEBHOOK */}
+        {pixOnlineConfigurado && formaPagamento === 'pix' && carrinho.length > 0 && totalVenda > 0 && (
+          <CobrancaPixOnlineBox
+            lojaId={lojaId}
+            configPixOnline={configPixOnline}
+            valor={totalVenda}
+            descricao={`Venda Caixa - ${nomeDisplay}`}
+            origem="pdv"
+            bloqueado={!sessaoCaixaAberta || !validacaoDesconto.valido}
+            compacto
+            displayHabilitado={displayHabilitado}
+            usarNuvemDisplay={usarNuvemDisplay}
+            nomeDisplay={nomeDisplay}
+            onAbrirConfigPixOnline={onAbrirConfigPixOnline}
+            onPagamentoAprovado={() => {
+              void handleFinalizarRef.current();
+            }}
+          />
+        )}
+
+        {/* CONTROLE COMPACTO DO DISPLAY PIX CYD QUANDO ATIVO (QUANDO PIX AUTOMÁTICO NÃO ESTIVER PRONTO) */}
+        {displayHabilitado && !pixOnlinePronto && formaPagamento === 'pix' && carrinho.length > 0 && totalVenda > 0 && (
           <div
             style={{
               background: '#f0fdf4',

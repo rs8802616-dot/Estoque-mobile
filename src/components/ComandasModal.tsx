@@ -16,6 +16,8 @@ import {
 } from '../lib/displayPixClient';
 import { ConfigMaquininha } from '../lib/maquininhaClient';
 import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
+import { ConfigPixOnline, isPixOnlinePronto } from '../lib/pixOnlineClient';
+import { CobrancaPixOnlineBox } from './CobrancaPixOnlineBox';
 
 type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
 
@@ -49,6 +51,8 @@ export interface ComandasPanelProps {
   pausarDisplayPix?: boolean;
   configMaquininha?: ConfigMaquininha | null;
   onAbrirConfigMaquininha?: () => void;
+  configPixOnline?: ConfigPixOnline | null;
+  onAbrirConfigPixOnline?: () => void;
 }
 
 interface ComandasModalProps extends Omit<ComandasPanelProps, 'modoLateral' | 'onExpandir'> {
@@ -89,6 +93,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   pausarDisplayPix = false,
   configMaquininha,
   onAbrirConfigMaquininha,
+  configPixOnline,
+  onAbrirConfigPixOnline,
 }) => {
   const [filtroStatus, setFiltroStatus] = useState<'aberta' | 'fechada'>('aberta');
   const [buscaComanda, setBuscaComanda] = useState<string>('');
@@ -319,6 +325,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   const displayHabilitado = Boolean(displayPixConfig?.ativo || displayUsbConectado);
   const usarNuvemDisplay = Boolean(displayPixConfig?.ativo && loja?.id);
   const nomeDisplay = String(displayPixConfig?.nomeExibicao || loja?.marca || loja?.nome || 'Loja').trim();
+  const pixOnlineConfigurado = Boolean(configPixOnline?.ativo && loja?.id);
+  const pixOnlinePronto = Boolean(isPixOnlinePronto(configPixOnline) && loja?.id);
   const valorDigitadoComandaNum = parseFloat(valorPagamentoStr.replace(',', '.'));
   const valorPixCobrarDisplay =
     !isNaN(valorDigitadoComandaNum) && valorDigitadoComandaNum > 0
@@ -339,6 +347,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       exibindoPagamentoComanda &&
       formaPagamento === 'pix' &&
       valorPixCobrarDisplay > 0 &&
+      !pixOnlinePronto &&
       chavePix &&
       chavePix.trim()
     ) {
@@ -378,6 +387,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     pausarDisplayPix,
     exibindoPagamentoComanda,
     formaPagamento,
+    pixOnlinePronto,
     valorPixCobrarDisplay,
     chavePix,
     nomeDisplay,
@@ -1183,13 +1193,35 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                       )}
 
                       {formaPagamento === 'pix' && (
-                        <PixQrCodeBox
-                          chavePix={chavePix}
-                          nomeLoja={loja?.nome}
-                          cidadeLoja={loja?.cidade}
-                          valor={saldoRestante}
-                          compacto
-                        />
+                        <>
+                          {pixOnlineConfigurado && valorPixCobrarDisplay > 0 && (
+                            <CobrancaPixOnlineBox
+                              lojaId={loja?.id}
+                              configPixOnline={configPixOnline}
+                              valor={valorPixCobrarDisplay}
+                              descricao={`Comanda #${comandaAtiva.numeroComanda} - ${comandaAtiva.nomeCliente}`}
+                              origem="comanda"
+                              bloqueado={!sessaoCaixaAberta}
+                              compacto={modoLateral}
+                              displayHabilitado={displayHabilitado}
+                              usarNuvemDisplay={usarNuvemDisplay}
+                              nomeDisplay={nomeDisplay}
+                              onAbrirConfigPixOnline={onAbrirConfigPixOnline}
+                              onPagamentoAprovado={() => {
+                                handleRegistrarPagamentoRef.current();
+                              }}
+                            />
+                          )}
+                          {!pixOnlinePronto && (
+                            <PixQrCodeBox
+                              chavePix={chavePix}
+                              nomeLoja={loja?.nome}
+                              cidadeLoja={loja?.cidade}
+                              valor={saldoRestante}
+                              compacto
+                            />
+                          )}
+                        </>
                       )}
 
                       {loja?.configFiscal?.habilitado && (
