@@ -144,6 +144,7 @@ import {
   obterConfigMaquininhaServidor,
 } from './lib/maquininhaClient';
 import { ConfigPixOnlineModal } from './components/ConfigPixOnlineModal';
+import { CentralPagamentosFiscalModal } from './components/CentralPagamentosFiscalModal';
 import {
   ConfigPixOnline,
   carregarConfigPixOnlineLocal,
@@ -1539,6 +1540,7 @@ export default function App() {
   const [configMaquininha, setConfigMaquininha] = useState<ConfigMaquininha | null>(null);
   const [modalConfigPixOnlineVisivel, setModalConfigPixOnlineVisivel] = useState<boolean>(false);
   const [configPixOnline, setConfigPixOnline] = useState<ConfigPixOnline | null>(null);
+  const [modalCentralPagamentosVisivel, setModalCentralPagamentosVisivel] = useState<boolean>(false);
   const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
   const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
   const [botoesOcultosPdvInput, setBotoesOcultosPdvInput] = useState<BotaoTopoPdvId[]>([]);
@@ -12418,136 +12420,48 @@ export default function App() {
                   </div>
                 )}
 
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
-                  <div
-                    className="sidebar-item"
-                    onClick={() => abrirTelaPeloMenu('fiscal', () => setModalConfigFiscalVisivel(true))}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <Receipt size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
-                      <span>Configuração Fiscal (NFC-e / Focus)</span>
-                    </span>
-                  </div>
-                )}
+                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (() => {
+                  const qtdPagamentosFiscalAtivos = [
+                    Boolean(lojaAtualObj?.configFiscal?.habilitado),
+                    Boolean(chavePixEfetiva),
+                    isPixOnlinePronto(configPixOnline),
+                    Boolean(configDisplayPix?.ativo || displayUsbConectado),
+                    isMaquininhaPronta(configMaquininha),
+                  ].filter(Boolean).length;
 
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
-                  <div
-                    className="sidebar-item"
-                    onClick={() => {
-                      setMenuAtivo(false);
-                      abrirModalConfigPix();
-                    }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <QrCode size={15} style={{ color: '#16a34a', flexShrink: 0 }} />
-                      <span>Chave PIX da Loja (QR Code)</span>
-                    </span>
-                  </div>
-                )}
-
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
-                  <div
-                    className="sidebar-item"
-                    onClick={() => {
-                      setMenuAtivo(false);
-                      setModalConfigPixOnlineVisivel(true);
-                    }}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <Zap size={15} style={{ color: '#059669', flexShrink: 0 }} />
-                      <span>PIX Automático (Banco + Webhook)</span>
-                    </span>
-                    {isPixOnlinePronto(configPixOnline) && (
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          padding: '2px 7px',
-                          borderRadius: '999px',
-                          background: '#dcfce7',
-                          color: '#166534',
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                        }}
-                        title={`Conectado: ${descreverProvedorPixOnline(configPixOnline!.provedor)}`}
-                      >
-                        {configPixOnline?.provedor === 'mercadopago'
-                          ? 'MP'
-                          : configPixOnline?.provedor === 'woovi'
-                          ? 'Woovi'
-                          : configPixOnline?.provedor === 'asaas'
-                          ? 'Asaas'
-                          : 'PagBank'}
+                  return (
+                    <div
+                      className="sidebar-item"
+                      onClick={() => {
+                        setMenuAtivo(false);
+                        setModalCentralPagamentosVisivel(true);
+                      }}
+                      style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                        <Wallet size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                        <span>Pagamentos &amp; Fiscal</span>
                       </span>
-                    )}
-                  </div>
-                )}
-
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
-                  <div
-                    className="sidebar-item"
-                    onClick={() => {
-                      setMenuAtivo(false);
-                      setModalConfigDisplayPixVisivel(true);
-                    }}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <Monitor size={15} style={{ color: '#d97706', flexShrink: 0 }} />
-                      <span>Display PIX (ESP32 CYD)</span>
-                    </span>
-                    {(configDisplayPix?.ativo || displayUsbConectado) && (
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          padding: '2px 7px',
-                          borderRadius: '999px',
-                          background: '#dcfce7',
-                          color: '#166534',
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {displayUsbConectado ? 'USB' : 'Ativo'}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
-                  <div
-                    className="sidebar-item"
-                    onClick={() => {
-                      setMenuAtivo(false);
-                      setModalConfigMaquininhaVisivel(true);
-                    }}
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}
-                  >
-                    <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <CreditCard size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
-                      <span>Maquininha de Cartão (Point / Stone)</span>
-                    </span>
-                    {isMaquininhaPronta(configMaquininha) && (
-                      <span
-                        style={{
-                          fontSize: '10px',
-                          fontWeight: 800,
-                          padding: '2px 7px',
-                          borderRadius: '999px',
-                          background: '#dcfce7',
-                          color: '#166534',
-                          flexShrink: 0,
-                          whiteSpace: 'nowrap',
-                        }}
-                        title={`Conectada: ${descreverProvedorMaquininha(configMaquininha!.provedor)}`}
-                      >
-                        {configMaquininha?.provedor === 'stone_connect' ? 'Stone' : 'Point'}
-                      </span>
-                    )}
-                  </div>
-                )}
+                      {qtdPagamentosFiscalAtivos > 0 && (
+                        <span
+                          style={{
+                            fontSize: '10px',
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: '999px',
+                            background: '#dcfce7',
+                            color: '#166534',
+                            flexShrink: 0,
+                            whiteSpace: 'nowrap',
+                          }}
+                          title="Módulos de Pagamento e Fiscal configurados nesta loja"
+                        >
+                          {qtdPagamentosFiscalAtivos} {qtdPagamentosFiscalAtivos === 1 ? 'ativo' : 'ativos'}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
                   <div
@@ -18969,6 +18883,23 @@ export default function App() {
           </div>
         );
       })()}
+
+      {/* CENTRAL UNIFICADA DE PAGAMENTOS & FISCAL */}
+      <CentralPagamentosFiscalModal
+        visivel={modalCentralPagamentosVisivel}
+        onFechar={() => setModalCentralPagamentosVisivel(false)}
+        loja={lojaAtualObj || null}
+        chavePixLoja={chavePixEfetiva}
+        configPixOnline={configPixOnline}
+        configDisplayPix={configDisplayPix}
+        displayUsbConectado={displayUsbConectado}
+        configMaquininha={configMaquininha}
+        onAbrirFiscal={() => setModalConfigFiscalVisivel(true)}
+        onAbrirChavePix={() => abrirModalConfigPix()}
+        onAbrirPixOnline={() => setModalConfigPixOnlineVisivel(true)}
+        onAbrirDisplayPix={() => setModalConfigDisplayPixVisivel(true)}
+        onAbrirMaquininha={() => setModalConfigMaquininhaVisivel(true)}
+      />
 
       {/* MODAL DO DISPLAY PIX DE BALCÃO (ESP32 CHEAP YELLOW DISPLAY) */}
       <ConfigDisplayPixModal
