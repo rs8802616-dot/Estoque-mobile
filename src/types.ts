@@ -384,6 +384,40 @@ export interface ComandaLocal {
   vendaIdGerada?: string;
 }
 
+export interface ItemOrcamento {
+  codigo: string;
+  nome: string;
+  quantidade: number;
+  preco_unitario: number;
+  subtotal: number;
+  preco_custo?: number;
+  variacaoDetalhe?: string;
+  tipoCadastro?: 'padrao' | 'interno';
+  estoqueIlimitado?: boolean;
+}
+
+export type StatusOrcamento = 'aberto' | 'convertido' | 'cancelado';
+
+export interface Orcamento {
+  id: string;
+  lojaId: string;
+  numero: number;
+  nomeCliente: string;
+  telefone?: string;
+  observacao?: string;
+  status: StatusOrcamento;
+  itens: ItemOrcamento[];
+  subtotal: number;
+  desconto: number;
+  valorTotal: number;
+  criadoEm: number; // epoch ms
+  atualizadoEm: number; // epoch ms
+  validoAte?: string; // YYYY-MM-DD
+  operadorNome?: string;
+  vendaIdGerada?: string;
+  convertidoEm?: number;
+}
+
 export interface CompraFiadoItem {
   codigo: string;
   nome: string;

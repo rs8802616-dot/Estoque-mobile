@@ -1,4 +1,4 @@
-import { PedidoDelivery, Supermercado } from '../types';
+import { Orcamento, PedidoDelivery, Supermercado } from '../types';
 import { formatarNumeroPedido } from './formatters';
 
 function esc(v: unknown): string {
@@ -272,4 +272,72 @@ export function imprimirComandaPedidoDelivery(
   `;
 
   imprimirCupomTermico(container, larguraBobina, `Comanda_Pedido_${pedido.numeroPedido || 'Delivery'}`);
+}
+
+/**
+ * Imprime o orçamento em bobina térmica (80mm ou 58mm).
+ * Não é documento fiscal: serve apenas para o cliente levar/consultar os valores.
+ */
+export function imprimirOrcamentoTermico(
+  orc: Orcamento,
+  loja?: Supermercado | null,
+  larguraBobina: '80mm' | '58mm' = '80mm'
+): void {
+  const container = document.createElement('div');
+  container.className = 'cupom-termico-box';
+  const moeda = (v: number) => `R$ ${(Number(v) || 0).toFixed(2).replace('.', ',')}`;
+  const qtd = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))).replace('.', ','));
+  const validade = orc.validoAte && /^\d{4}-\d{2}-\d{2}$/.test(orc.validoAte)
+    ? orc.validoAte.split('-').reverse().join('/')
+    : '';
+
+  container.innerHTML = `
+    <div class="cupom-header" style="text-align: center; margin-bottom: 6px;">
+      <h3 style="font-weight: 900; font-size: 13px; text-transform: uppercase; margin: 0 0 2px 0;">${esc(loja?.nome || 'ORÇAMENTO')}</h3>
+      ${loja?.cnpj ? `<p style="font-size: 10px; margin: 0;">CNPJ: ${esc(loja.cnpj)}</p>` : ''}
+      ${loja?.telefone ? `<p style="font-size: 10px; margin: 0;">Tel: ${esc(loja.telefone)}</p>` : ''}
+      <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
+      <p style="font-weight: 900; font-size: 12px; margin: 2px 0;">ORÇAMENTO Nº ${esc(String(orc.numero).padStart(4, '0'))}</p>
+      <p style="font-size: 10px; margin: 0;">${esc(new Date(orc.criadoEm).toLocaleString('pt-BR'))}</p>
+      <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
+    </div>
+    <div style="margin-bottom: 6px; font-size: 11px;">
+      <p style="margin: 1px 0;"><strong>Cliente:</strong> ${esc(orc.nomeCliente)}</p>
+      ${orc.telefone ? `<p style="margin: 1px 0;"><strong>WhatsApp:</strong> ${esc(orc.telefone)}</p>` : ''}
+    </div>
+    <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
+    <table style="width: 100%; border-collapse: collapse; font-size: 11px;">
+      <tbody>
+        ${orc.itens
+          .map(
+            (it) => `
+          <tr>
+            <td style="vertical-align: top; padding: 2px 0;">${esc(qtd(it.quantidade))}x ${esc(it.nome)}${it.variacaoDetalhe ? ` <span style="font-size: 9px;">(${esc(it.variacaoDetalhe)})</span>` : ''}</td>
+            <td style="text-align: right; vertical-align: top; padding: 2px 0; white-space: nowrap;">${moeda(it.subtotal)}</td>
+          </tr>`
+          )
+          .join('')}
+      </tbody>
+    </table>
+    <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
+    <div class="cupom-totais" style="font-size: 11px;">
+      ${
+        orc.desconto > 0
+          ? `<div style="display: flex; justify-content: space-between; margin: 1px 0;"><span>Subtotal:</span><span>${moeda(orc.subtotal)}</span></div>
+             <div style="display: flex; justify-content: space-between; margin: 1px 0;"><span>Desconto:</span><span>-${moeda(orc.desconto)}</span></div>`
+          : ''
+      }
+      <div style="display: flex; justify-content: space-between; font-weight: 900; font-size: 13px; border-top: 1px solid #000; padding-top: 3px; margin-top: 3px;">
+        <span>TOTAL:</span><span>${moeda(orc.valorTotal)}</span>
+      </div>
+      ${validade ? `<p style="margin-top: 4px;"><strong>Válido até:</strong> ${esc(validade)}</p>` : ''}
+      ${orc.observacao ? `<p style="margin-top: 2px;"><strong>Obs.:</strong> ${esc(orc.observacao)}</p>` : ''}
+    </div>
+    <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>
+    <div class="cupom-footer" style="text-align: center; font-size: 9px; margin-top: 4px;">
+      <p>Orçamento sem valor fiscal. Preços sujeitos a alteração após a validade.</p>
+    </div>
+  `;
+
+  imprimirCupomTermico(container, larguraBobina, `Orcamento_${orc.numero}`);
 }

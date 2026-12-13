@@ -103,11 +103,19 @@ import {
   ConfigFiscalLoja,
   NfceRegistro,
   ComandaLocal,
+  Orcamento,
   SegmentoLoja,
   DespesaLoja,
 } from './types';
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
+import { OrcamentosModal, type DadosNovoOrcamento } from './components/OrcamentosModal';
+import {
+  lojaUsaOrcamentoNoLugarDeComanda,
+  montarOrcamentoDoCarrinho,
+  proximoNumeroOrcamento,
+  resolverItensOrcamentoNoEstoque,
+} from './utils/orcamentoUtils';
 import { emitirNfceVenda, consultarNfceVenda, cancelarNfceVenda } from './lib/focusNfeService';
 import {
   autenticarMasterServidor,
@@ -311,6 +319,8 @@ import {
   subscribeDespesasLoja,
   subscribeComandasLocais,
   salvarComandaLocalFirestore,
+  subscribeOrcamentos,
+  salvarOrcamentoFirestore,
   salvarSupermercadoFirestore,
   salvarItemEstoqueFirestore,
   salvarProdutoCatalogoFirestore,
@@ -1593,6 +1603,7 @@ export default function App() {
   const [salvandoConfigEstoque, setSalvandoConfigEstoque] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
   const [comandasLocais, setComandasLocais] = useState<ComandaLocal[]>([]);
+  const [orcamentos, setOrcamentos] = useState<Orcamento[]>([]);
   const [fotoTemp, setFotoTemp] = useState<string>('');
   const [msgCad, setMsgCad] = useState<React.ReactNode>('');
 
@@ -5170,6 +5181,7 @@ export default function App() {
         'logs_auditoria_',
         'movimentacoes_caixa_',
         'comandas_locais_',
+        'orcamentos_loja_',
         'pedidos_delivery_',
         'config_supermercado_',
         'sessao_caixa_',
@@ -5215,6 +5227,7 @@ export default function App() {
     setListaOperadores([]);
     setPedidosDelivery([]);
     setComandasLocais([]);
+    setOrcamentos([]);
     setOperadorAtivoId(null);
     setSessaoTokenAtivo('');
     setMotivoCaixaObrigatorio(null);
@@ -5238,6 +5251,10 @@ export default function App() {
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
   const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
   const modoCadastroLivreAtivo = lojaUsaCadastroLivreSemEan(lojaAtualObj);
+  const usaOrcamento = lojaUsaOrcamentoNoLugarDeComanda(lojaAtualObj);
+  const qtdAbertosComandasOuOrcamentos = usaOrcamento
+    ? orcamentos.filter((o) => o.status === 'aberto').length
+    : comandasLocais.filter((c) => c.status === 'aberta').length;
   const listaCategoriasSugeridasLoja = useMemo(
     () =>
       ehLojaUtilidadesLar
@@ -9258,11 +9275,176 @@ export default function App() {
     setAbaPainelLateral('comandas');
   };
 
+  // ==========================================
+  // ORÇAMENTOS (substituem Comandas em lojas de Utilidades do Lar)
+  // ==========================================
+  useEffect(() => {
+    if (!supermercadoAtual || !usaOrcamento) {
+      setOrcamentos([]);
+      return;
+    }
+    try {
+      const salvo = localStorage.getItem(`orcamentos_loja_${supermercadoAtual}`);
+      const parsed = salvo ? JSON.parse(salvo) : [];
+      setOrcamentos(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setOrcamentos([]);
+    }
+    if (isModoCliente || ((telaLoginVisivel || !sessaoServidorVerificada) && !painelFallbackLocal)) {
+      return;
+    }
+    const unsub = subscribeOrcamentos(supermercadoAtual, (lista) => {
+      setOrcamentos(lista);
+    });
+    return () => {
+      if (typeof unsub === 'function') unsub();
+    };
+  }, [supermercadoAtual, usaOrcamento, isModoCliente, telaLoginVisivel, firebaseAuthUid, painelFallbackLocal, sessaoServidorVerificada]);
+
+  const persistirOrcamentos = (novaLista: Orcamento[], alterado?: Orcamento) => {
+    setOrcamentos(novaLista);
+    if (supermercadoAtual) {
+      safeLocalStorageSet(`orcamentos_loja_${supermercadoAtual}`, JSON.stringify(novaLista));
+    }
+    if (alterado) {
+      salvarOrcamentoFirestore(alterado).catch(() => {});
+    }
+  };
+
+  const handleCriarOrcamentoDoCarrinho = (dados: DadosNovoOrcamento): Orcamento | null => {
+    if (carrinho.length === 0) return null;
+    const opAtivo = listaOperadores.find((op) => op.id === operadorAtivoId);
+    const novo = montarOrcamentoDoCarrinho({
+      carrinho,
+      lojaId: supermercadoAtual,
+      numero: proximoNumeroOrcamento(orcamentos),
+      nomeCliente: dados.nomeCliente,
+      telefone: dados.telefone,
+      observacao: dados.observacao,
+      descontoValor: dados.descontoValor,
+      validadeDias: dados.validadeDias,
+      operadorNome: opAtivo?.nome || 'Administrador',
+      obterVariacaoDetalhe: (codigo) =>
+        estoque.find((e) => e.codigo === codigo && e.variacaoDetalhe)?.variacaoDetalhe,
+    });
+    persistirOrcamentos([novo, ...orcamentos], novo);
+    limparCarrinho();
+    registrarLogAuditoria(
+      'Orçamento Criado',
+      `Orçamento #${novo.numero} (${novo.nomeCliente}) no valor de R$ ${novo.valorTotal.toFixed(2)}`
+    );
+    return novo;
+  };
+
+  const handleAtualizarStatusOrcamento = (orc: Orcamento, status: Orcamento['status']) => {
+    const agora = Date.now();
+    const atualizado: Orcamento = {
+      ...orc,
+      status,
+      atualizadoEm: agora,
+      ...(status === 'convertido' ? { convertidoEm: agora } : {}),
+    };
+    persistirOrcamentos(
+      orcamentos.map((o) => (o.id === orc.id ? atualizado : o)),
+      atualizado
+    );
+  };
+
+  const handleCancelarOrcamento = (orc: Orcamento) => {
+    handleAtualizarStatusOrcamento(orc, 'cancelado');
+    registrarLogAuditoria('Orçamento Cancelado', `Orçamento #${orc.numero} (${orc.nomeCliente}) cancelado`);
+  };
+
+  const handleReabrirOrcamento = (orc: Orcamento) => {
+    handleAtualizarStatusOrcamento(orc, 'aberto');
+  };
+
+  const handleLevarOrcamentoParaCaixa = (orc: Orcamento) => {
+    if (!sessaoCaixaAtiva || sessaoCaixaAtiva.status !== 'aberto') {
+      alert(
+        '⚠️ O Caixa está FECHADO!\n\nPara levar o orçamento para a venda, abra o turno do caixa primeiro (informando o troco inicial).'
+      );
+      setModalComandasVisivel(false);
+      setModalCaixaVisivel(true);
+      return;
+    }
+
+    const { encontrados, naoEncontrados, quantidadeReduzida } = resolverItensOrcamentoNoEstoque(
+      orc,
+      estoque,
+      permitirVendaSemEstoque
+    );
+    if (encontrados.length === 0) {
+      alert('Nenhum item deste orçamento está disponível no estoque agora.');
+      return;
+    }
+
+    const novoCarrinho = [...carrinho];
+    encontrados.forEach(({ itemEstoque, quantidade, preco_unitario }) => {
+      const ilimitado = ehProdutoEstoqueIlimitado(itemEstoque);
+      const itemId = `${itemEstoque.codigo}_${itemEstoque.validade}_${itemEstoque.lote}`;
+      const idx = novoCarrinho.findIndex((c) => c.id === itemId);
+      if (idx >= 0) {
+        const qtdNova = parseFloat((novoCarrinho[idx].quantidade + quantidade).toFixed(3));
+        novoCarrinho[idx] = {
+          ...novoCarrinho[idx],
+          quantidade: qtdNova,
+          preco_unitario,
+          subtotal: parseFloat((qtdNova * preco_unitario).toFixed(2)),
+        };
+      } else {
+        const catRel = catalogoGlobal.find((c) => c.codigo === itemEstoque.codigo);
+        novoCarrinho.push({
+          id: itemId,
+          codigo: itemEstoque.codigo,
+          nome: obterNomeProduto(itemEstoque.codigo, itemEstoque.nome),
+          marca: catRel?.marca || itemEstoque.marca,
+          categoria: catRel?.categoria || itemEstoque.categoria,
+          quantidade,
+          preco_unitario,
+          preco_custo: itemEstoque.preco_custo,
+          subtotal: parseFloat((quantidade * preco_unitario).toFixed(2)),
+          lote: itemEstoque.lote,
+          validade: itemEstoque.validade,
+          foto: obterFotoProduto(itemEstoque.codigo, itemEstoque.foto),
+          estoqueDisponivel: ilimitado ? 99999 : itemEstoque.quantidade,
+          tipoCadastro: itemEstoque.tipoCadastro,
+          estoqueIlimitado: ilimitado,
+        });
+      }
+    });
+    salvarCarrinho(novoCarrinho);
+    handleAtualizarStatusOrcamento(orc, 'convertido');
+    registrarLogAuditoria(
+      'Orçamento Levado ao Caixa',
+      `Orçamento #${orc.numero} (${orc.nomeCliente}) enviado ao carrinho do caixa`
+    );
+    fecharAbaDefinitivo('comandas');
+    tocarBeepCaixa();
+
+    const avisos: string[] = [];
+    if (orc.desconto > 0) {
+      avisos.push(`• O orçamento tinha desconto de R$ ${orc.desconto.toFixed(2)} — aplique-o no fechamento da venda.`);
+    }
+    naoEncontrados.forEach((nome) => avisos.push(`• "${nome}" não existe mais no estoque e ficou de fora.`));
+    quantidadeReduzida.forEach((q) =>
+      avisos.push(
+        q.disponivel > 0
+          ? `• "${q.nome}": pedido ${q.pedido} un, só há ${q.disponivel} un em estoque.`
+          : `• "${q.nome}": sem estoque no momento e ficou de fora.`
+      )
+    );
+    if (avisos.length > 0) {
+      alert(`Orçamento levado para o caixa.\n\n${avisos.join('\n')}`);
+    }
+  };
+
   const comandaAtivaLateral =
     comandasLocais.find((c) => c.id === comandaLateralSelecionadaId && c.status === 'aberta') ||
     null;
 
   const modoComandaLateralAtivo =
+    !usaOrcamento &&
     colunaDeliveryFixaVisivel &&
     temPermissaoOperador('vender', 'caixa') &&
     abaPainelLateral === 'comandas' &&
@@ -11644,11 +11826,11 @@ export default function App() {
               ? 'delivery'
               : !podeDeliveryLateral && podeCaixaLateral && abaPainelLateral === 'delivery'
                 ? 'caixa'
-                : abaPainelLateral;
+                : usaOrcamento && abaPainelLateral === 'comandas' ? 'caixa' : abaPainelLateral;
             const qtdPendentesDelivery = pedidosDelivery.filter((p) => p.status === 'pendente').length;
             const qtdItensCarrinho = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
             const qtdComandasAbertas = comandasLocais.filter((c) => c.status === 'aberta').length;
-            const qtdAbasVisiveis = (podeCaixaLateral ? 2 : 0) + (podeDeliveryLateral ? 1 : 0);
+            const qtdAbasVisiveis = (podeCaixaLateral ? (usaOrcamento ? 1 : 2) : 0) + (podeDeliveryLateral ? 1 : 0);
 
             return (
               <div
@@ -11706,7 +11888,7 @@ export default function App() {
                   </button>
                 )}
 
-                {podeCaixaLateral && (
+                {podeCaixaLateral && !usaOrcamento && (
                   <button
                     type="button"
                     onClick={() => setAbaPainelLateral('comandas')}
@@ -12158,9 +12340,9 @@ export default function App() {
                     >
                       <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <Receipt size={15} style={{ color: '#2563eb', flexShrink: 0 }} />
-                        <span>Comandas / Mesas (Consumo Local)</span>
+                        <span>{usaOrcamento ? 'Orçamentos' : 'Comandas / Mesas (Consumo Local)'}</span>
                       </span>
-                      {comandasLocais.filter((c) => c.status === 'aberta').length > 0 && (
+                      {qtdAbertosComandasOuOrcamentos > 0 && (
                         <span
                           style={{
                             fontSize: '0.65rem',
@@ -12172,7 +12354,7 @@ export default function App() {
                             color: '#166534',
                           }}
                         >
-                          {comandasLocais.filter((c) => c.status === 'aberta').length} abertas
+                          {qtdAbertosComandasOuOrcamentos} {usaOrcamento ? 'em aberto' : 'abertas'}
                         </span>
                       )}
                     </div>
@@ -13841,7 +14023,7 @@ export default function App() {
                   ? 'delivery'
                   : !podeDeliveryLateral && podeCaixaLateral && abaPainelLateral === 'delivery'
                     ? 'caixa'
-                    : abaPainelLateral;
+                    : usaOrcamento && abaPainelLateral === 'comandas' ? 'caixa' : abaPainelLateral;
 
                 return (
                   <div
@@ -13868,7 +14050,17 @@ export default function App() {
                           nfceHabilitada={Boolean(lojaAtualObj?.configFiscal?.habilitado)}
                           nfceAutoPadrao={Boolean(lojaAtualObj?.configFiscal?.emitirAutomaticoNoPdv)}
                           nfceAmbiente={lojaAtualObj?.configFiscal?.ambiente || 'homologacao'}
-                          onEnviarParaComanda={handleEnviarCarrinhoParaComanda}
+                          onEnviarParaComanda={
+                            usaOrcamento
+                              ? () => abrirTelaPeloMenu('comandas', () => setModalComandasVisivel(true))
+                              : handleEnviarCarrinhoParaComanda
+                          }
+                          rotuloBotaoComanda={usaOrcamento ? '📋 Orçamento' : undefined}
+                          tituloBotaoComanda={
+                            usaOrcamento
+                              ? 'Gerar um orçamento com os itens do carrinho (não baixa estoque)'
+                              : undefined
+                          }
                           chavePix={chavePixEfetiva}
                           nomeLoja={nomeSupermercadoAtivo}
                           cidadeLoja={lojaAtualObj?.cidade || ''}
@@ -19469,6 +19661,14 @@ export default function App() {
         onAlterarQuantidade={alterarQuantidadeCarrinho}
         onRemoverItem={removerItemCarrinho}
         onLimparCarrinho={limparCarrinho}
+        onGerarOrcamento={
+          usaOrcamento
+            ? () => {
+                setModalCarrinhoVisivel(false);
+                abrirTelaPeloMenu('comandas', () => setModalComandasVisivel(true));
+              }
+            : undefined
+        }
         onAdicionarOutroProduto={() => setModalCarrinhoVisivel(false)}
         onFinalizarVenda={finalizarVendaCarrinho}
         onAdicionarItemRapido={(item, qtd = 1) => adicionarAoCarrinho(item, qtd)}
@@ -20039,38 +20239,52 @@ export default function App() {
         onConfigAtualizada={(novaCfg) => setConfigPixOnline(novaCfg)}
       />
 
-      {/* MODAL DE COMANDAS / MESAS (CONSUMO LOCAL E DIVISÃO DE CONTA) */}
-      <ComandasModal
-        visivel={modalComandasVisivel}
-        onFechar={() => fecharAbaDefinitivo('comandas')}
-        comandas={comandasLocais}
-        estoque={estoque}
-        loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
-        sessaoCaixaAberta={!!(sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto')}
-        onAbrirCaixaModal={() => {
-          setModalComandasVisivel(false);
-          setModalCaixaVisivel(true);
-        }}
-        onCriarComanda={handleCriarComandaLocal}
-        onAtualizarComanda={handleAtualizarComandaLocal}
-        onFecharComandaComVenda={handleFecharComandaComVenda}
-        onCancelarComanda={handleCancelarComandaLocal}
-        obterFotoProduto={obterFotoProduto}
-        chavePix={chavePixEfetiva}
-        permitirVendaSemEstoque={permitirVendaSemEstoque}
-        displayPixConfig={configDisplayPix}
-        displayUsbConectado={displayUsbConectado}
-        configMaquininha={configMaquininha}
-        onAbrirConfigMaquininha={() => {
-          setModalComandasVisivel(false);
-          setModalConfigMaquininhaVisivel(true);
-        }}
-        configPixOnline={configPixOnline}
-        onAbrirConfigPixOnline={() => {
-          setModalComandasVisivel(false);
-          setModalConfigPixOnlineVisivel(true);
-        }}
-      />
+      {/* MODAL DE ORÇAMENTOS (UTILIDADES DO LAR) OU COMANDAS / MESAS (ADEGA/MERCADO) */}
+      {usaOrcamento ? (
+        <OrcamentosModal
+          visivel={modalComandasVisivel}
+          onFechar={() => fecharAbaDefinitivo('comandas')}
+          orcamentos={orcamentos}
+          carrinho={carrinho}
+          loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
+          onCriarDoCarrinho={handleCriarOrcamentoDoCarrinho}
+          onLevarParaCaixa={handleLevarOrcamentoParaCaixa}
+          onCancelar={handleCancelarOrcamento}
+          onReabrir={handleReabrirOrcamento}
+        />
+      ) : (
+        <ComandasModal
+          visivel={modalComandasVisivel}
+          onFechar={() => fecharAbaDefinitivo('comandas')}
+          comandas={comandasLocais}
+          estoque={estoque}
+          loja={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
+          sessaoCaixaAberta={!!(sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto')}
+          onAbrirCaixaModal={() => {
+            setModalComandasVisivel(false);
+            setModalCaixaVisivel(true);
+          }}
+          onCriarComanda={handleCriarComandaLocal}
+          onAtualizarComanda={handleAtualizarComandaLocal}
+          onFecharComandaComVenda={handleFecharComandaComVenda}
+          onCancelarComanda={handleCancelarComandaLocal}
+          obterFotoProduto={obterFotoProduto}
+          chavePix={chavePixEfetiva}
+          permitirVendaSemEstoque={permitirVendaSemEstoque}
+          displayPixConfig={configDisplayPix}
+          displayUsbConectado={displayUsbConectado}
+          configMaquininha={configMaquininha}
+          onAbrirConfigMaquininha={() => {
+            setModalComandasVisivel(false);
+            setModalConfigMaquininhaVisivel(true);
+          }}
+          configPixOnline={configPixOnline}
+          onAbrirConfigPixOnline={() => {
+            setModalComandasVisivel(false);
+            setModalConfigPixOnlineVisivel(true);
+          }}
+        />
+      )}
 
       {/* MODAL DE IMPRESSÃO DE ETIQUETAS DE PRATELEIRA */}
       <EtiquetasModal
@@ -20521,7 +20735,7 @@ export default function App() {
           notificacoes: { label: 'Alertas' },
           whatsapp: { label: 'WhatsApp' },
           catalogo: { label: 'Catálogo' },
-          comandas: { label: 'Comandas' },
+          comandas: { label: usaOrcamento ? 'Orçamentos' : 'Comandas' },
           fiscal: { label: 'Fiscal' },
           despesas: { label: 'Despesas' },
         };

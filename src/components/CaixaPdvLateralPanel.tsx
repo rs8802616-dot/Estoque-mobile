@@ -57,6 +57,8 @@ interface CaixaPdvLateralPanelProps {
   nfceAutoPadrao?: boolean;
   nfceAmbiente?: 'homologacao' | 'producao';
   onEnviarParaComanda?: () => void;
+  rotuloBotaoComanda?: string;
+  tituloBotaoComanda?: string;
   chavePix?: string;
   nomeLoja?: string;
   cidadeLoja?: string;
@@ -96,6 +98,8 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   nfceAutoPadrao = false,
   nfceAmbiente = 'homologacao',
   onEnviarParaComanda,
+  rotuloBotaoComanda,
+  tituloBotaoComanda,
   chavePix,
   nomeLoja,
   cidadeLoja,
@@ -508,7 +512,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
             <button
               type="button"
               onClick={onEnviarParaComanda}
-              title="Salvar itens do carrinho em uma comanda de cliente"
+              title={tituloBotaoComanda || 'Salvar itens do carrinho em uma comanda de cliente'}
               style={{
                 padding: '5px 9px',
                 borderRadius: '8px',
@@ -520,7 +524,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
                 cursor: 'pointer',
               }}
             >
-              🍽️ Comanda
+              {rotuloBotaoComanda || '🍽️ Comanda'}
             </button>
           )}
           {carrinho.length > 0 && (

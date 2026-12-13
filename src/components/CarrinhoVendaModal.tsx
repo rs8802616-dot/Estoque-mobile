@@ -66,6 +66,7 @@ interface CarrinhoVendaModalProps {
   onAlterarQuantidade: (id: string, novaQtd: number) => void;
   onRemoverItem: (id: string) => void;
   onLimparCarrinho: () => void;
+  onGerarOrcamento?: () => void;
   onAdicionarOutroProduto: () => void;
   onFinalizarVenda: (
     formaPagamento: 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado',
@@ -110,6 +111,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   onAlterarQuantidade,
   onRemoverItem,
   onLimparCarrinho,
+  onGerarOrcamento,
   onAdicionarOutroProduto,
   onFinalizarVenda,
   estoqueDisponivel,
@@ -1364,22 +1366,42 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                 Itens no Carrinho ({carrinho.length} tipo{carrinho.length > 1 ? 's' : ''} • {totalItensQtd} un)
               </span>
               {carrinho.length > 0 && (
-                <button
-                  type="button"
-                  onClick={onLimparCarrinho}
-                  style={{
-                    background: 'transparent',
-                    border: 'none',
-                    color: '#dc2626',
-                    fontSize: '0.75rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    textDecoration: 'underline',
-                    padding: '2px',
-                  }}
-                >
-                  Esvaziar Carrinho
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {onGerarOrcamento && (
+                    <button
+                      type="button"
+                      onClick={onGerarOrcamento}
+                      style={{
+                        background: '#ecfdf5',
+                        border: '1px solid #86efac',
+                        color: '#0f766e',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        borderRadius: '6px',
+                        padding: '3px 8px',
+                      }}
+                    >
+                      📋 Orçamento
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onLimparCarrinho}
+                    style={{
+                      background: 'transparent',
+                      border: 'none',
+                      color: '#dc2626',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                      padding: '2px',
+                    }}
+                  >
+                    Esvaziar Carrinho
+                  </button>
+                </div>
               )}
             </div>
 

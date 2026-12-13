@@ -117,6 +117,16 @@ service cloud.firestore {
     //         criadoEm >= 0 (required), atualizadoEm >= 0 (required),
     //         criadoPor (<= 120), pagoPor (<= 120).
     //
+    // Collection: orcamentos_loja
+    // Document ID: {orcamentoId}
+    // Fields: id (required <= 128), lojaId (required, immutable <= 128), numero >= 0 (required),
+    //         nomeCliente (required <= 150), status ('aberto' | 'convertido' | 'cancelado', required),
+    //         itens (list 1..200, required), valorTotal >= 0 (required),
+    //         criadoEm >= 0 (required), atualizadoEm >= 0 (required),
+    //         telefone (<= 40), observacao (<= 500), subtotal >= 0, desconto >= 0,
+    //         validoAte (<= 20, YYYY-MM-DD), operadorNome (<= 150), vendaIdGerada (<= 128),
+    //         convertidoEm >= 0.
+    //
     // =========================================================================
 
     // =========================================================================
@@ -745,6 +755,36 @@ service cloud.firestore {
         && isOptionalString(data, 'pagoPor', 120);
     }
 
+    function isValidOrcamentoLoja(data) {
+      return data.keys().hasAll([
+          'id', 'lojaId', 'numero', 'nomeCliente', 'status',
+          'itens', 'valorTotal', 'criadoEm', 'atualizadoEm'
+        ])
+        && data.keys().hasOnly([
+          'id', 'lojaId', 'numero', 'nomeCliente', 'status',
+          'itens', 'valorTotal', 'criadoEm', 'atualizadoEm',
+          'telefone', 'observacao', 'subtotal', 'desconto', 'validoAte',
+          'operadorNome', 'vendaIdGerada', 'convertidoEm'
+        ])
+        && isNonEmptyString(data.id, 128)
+        && isNonEmptyString(data.lojaId, 128)
+        && isValidNumber(data.numero)
+        && isNonEmptyString(data.nomeCliente, 150)
+        && data.status is string && data.status in ['aberto', 'convertido', 'cancelado']
+        && data.itens is list && data.itens.size() > 0 && data.itens.size() <= 200
+        && isValidNumber(data.valorTotal)
+        && isValidNumber(data.criadoEm)
+        && isValidNumber(data.atualizadoEm)
+        && isOptionalString(data, 'telefone', 40)
+        && isOptionalString(data, 'observacao', 500)
+        && isOptionalNonNegNumber(data, 'subtotal')
+        && isOptionalNonNegNumber(data, 'desconto')
+        && isOptionalString(data, 'validoAte', 20)
+        && isOptionalString(data, 'operadorNome', 150)
+        && isOptionalString(data, 'vendaIdGerada', 128)
+        && isOptionalNonNegNumber(data, 'convertidoEm');
+    }
+
     // =========================================================================
     // 1. CREDENCIAIS MASTER E CONFIGURAÇÕES SENSÍVEIS (BLOQUEIO TOTAL NO CLIENTE)
     // =========================================================================
@@ -1002,6 +1042,18 @@ service cloud.firestore {
       allow create: if isValidDespesaLoja(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
       allow update: if isValidDespesaLoja(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
+    }
+
+    // =========================================================================
+    // 15. ORÇAMENTOS DA LOJA
+    // =========================================================================
+    match /orcamentos_loja/{orcamentoId} {
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidOrcamentoLoja(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isValidOrcamentoLoja(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }

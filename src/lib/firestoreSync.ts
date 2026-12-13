@@ -32,6 +32,7 @@ import {
   ClienteDevedor,
   ComandaLocal,
   DespesaLoja,
+  Orcamento,
   PedidoDelivery,
   ConfiguracaoDelivery,
 } from '../types';
@@ -1833,6 +1834,46 @@ export function subscribeComandasLocais(lojaId: string, callback: (comandas: Com
     () => {
       try {
         const salvo = localStorage.getItem(`comandas_locais_${lojaId}`);
+        if (salvo) {
+          const parsed = JSON.parse(salvo);
+          if (Array.isArray(parsed)) callback(parsed);
+        }
+      } catch {}
+    }
+  );
+}
+
+// =========================================================================
+// ORÇAMENTOS DA LOJA (substitui Comandas em lojas de Utilidades do Lar)
+// =========================================================================
+
+export async function salvarOrcamentoFirestore(orcamento: Orcamento): Promise<void> {
+  try {
+    const cleanId = sanitizarIdDoc(orcamento.id);
+    await setDoc(doc(db, 'orcamentos_loja', cleanId), limparUndefined(orcamento), { merge: true });
+  } catch (err) {
+    console.warn('Aviso ao salvar orçamento no Firestore (mantido localmente):', err);
+  }
+}
+
+export function subscribeOrcamentos(lojaId: string, callback: (orcamentos: Orcamento[]) => void) {
+  if (!lojaId) return () => {};
+  const q = query(collection(db, 'orcamentos_loja'), where('lojaId', '==', lojaId));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const lista: Orcamento[] = [];
+      snapshot.forEach((docSnap) => {
+        const o = { ...docSnap.data(), id: docSnap.id } as Orcamento;
+        if (o && o.id) lista.push(o);
+      });
+      lista.sort((a, b) => (b.criadoEm || 0) - (a.criadoEm || 0));
+      safeLocalStorageSet(`orcamentos_loja_${lojaId}`, JSON.stringify(lista));
+      callback(lista);
+    },
+    () => {
+      try {
+        const salvo = localStorage.getItem(`orcamentos_loja_${lojaId}`);
         if (salvo) {
           const parsed = JSON.parse(salvo);
           if (Array.isArray(parsed)) callback(parsed);
