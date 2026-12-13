@@ -109,7 +109,8 @@ service cloud.firestore {
     //         dataPagamento (<= 25), formaPagamento ('pix' | 'boleto' | 'dinheiro' | 'cartao' | 'transferencia'),
     //         codigoBoleto (<= 120), numeroDocumento (<= 80), parcelaAtual (int 1..120),
     //         totalParcelas (int 1..120), grupoParcelamentoId (<= 128), diasAvisoAntecipado (0..90),
-    //         observacao (<= 500), criadoEm >= 0 (required), atualizadoEm >= 0 (required),
+    //         observacao (<= 500), fotoBoleto (<= 550000), fotoBoletoNome (<= 120),
+    //         criadoEm >= 0 (required), atualizadoEm >= 0 (required),
     //         criadoPor (<= 120), pagoPor (<= 120).
     //
     // =========================================================================
@@ -635,6 +636,7 @@ service cloud.firestore {
           'valor', 'dataVencimento', 'status', 'dataPagamento', 'formaPagamento',
           'codigoBoleto', 'numeroDocumento', 'parcelaAtual', 'totalParcelas',
           'grupoParcelamentoId', 'diasAvisoAntecipado', 'observacao',
+          'fotoBoleto', 'fotoBoletoNome',
           'criadoEm', 'atualizadoEm', 'criadoPor', 'pagoPor'
         ])
         && isNonEmptyString(data.id, 128)
@@ -655,6 +657,8 @@ service cloud.firestore {
         && isOptionalString(data, 'grupoParcelamentoId', 128)
         && (!('diasAvisoAntecipado' in data) || data.diasAvisoAntecipado == null || (data.diasAvisoAntecipado is number && data.diasAvisoAntecipado >= 0 && data.diasAvisoAntecipado <= 90))
         && isOptionalString(data, 'observacao', 500)
+        && isOptionalString(data, 'fotoBoleto', 550000)
+        && isOptionalString(data, 'fotoBoletoNome', 120)
         && isValidNumber(data.criadoEm)
         && isValidNumber(data.atualizadoEm)
         && isOptionalString(data, 'criadoPor', 120)

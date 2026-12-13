@@ -19,6 +19,8 @@ import {
   AlertCircle,
   FileText,
   Wallet,
+  ZoomIn,
+  Download,
 } from 'lucide-react';
 import { DespesaLoja, ItemEstoque, Supermercado, ProdutoCatalogo } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -28,6 +30,7 @@ import {
   formatarDataBR,
   obterRotuloCategoriaDespesa,
 } from '../utils/despesasUtils';
+import { ehFotoBoletoSegura } from '../utils/boletoParser';
 
 export interface ProdutoEstoqueBaixoAgrupado {
   codigo: string;
@@ -89,6 +92,7 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
 }) => {
   const [abaAtiva, setAbaAtiva] = useState<'estoque_baixo' | 'validade' | 'boletos' | 'resumo'>(abaInicial);
   const [codigoBoletoCopiadoId, setCodigoBoletoCopiadoId] = useState<string | null>(null);
+  const [fotoBoletoAmpliada, setFotoBoletoAmpliada] = useState<DespesaLoja | null>(null);
   const [busca, setBusca] = useState<string>('');
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'zerados' | 'criticos' | 'baixos'>('todos');
   const [copiado, setCopiado] = useState<boolean>(false);
@@ -105,10 +109,17 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
   React.useEffect(() => {
     if (visivel) {
       setAbaAtiva(abaInicial);
+      setFotoBoletoAmpliada(null);
+    } else {
+      setFotoBoletoAmpliada(null);
     }
   }, [visivel, abaInicial]);
 
   const handleVoltarOuFechar = () => {
+    if (fotoBoletoAmpliada) {
+      setFotoBoletoAmpliada(null);
+      return;
+    }
     if (itemPerdaModal) {
       setItemPerdaModal(null);
       return;
@@ -1377,11 +1388,38 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                               {diasParaVencer === 1 ? ' (Lembrete 1 dia antes)' : ''}
                             </div>
                           </div>
-                          <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
-                            {Number(despesa.valor || 0).toLocaleString('pt-BR', {
-                              style: 'currency',
-                              currency: 'BRL',
-                            })}
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', flexShrink: 0 }}>
+                            {ehFotoBoletoSegura(despesa.fotoBoleto) && (
+                              <button
+                                type="button"
+                                onClick={() => setFotoBoletoAmpliada(despesa)}
+                                title="Clique para ver a foto do boleto"
+                                style={{
+                                  width: '42px',
+                                  height: '42px',
+                                  borderRadius: '8px',
+                                  border: '1px solid #cbd5e1',
+                                  padding: 0,
+                                  overflow: 'hidden',
+                                  background: '#f8fafc',
+                                  cursor: 'pointer',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                <img
+                                  src={despesa.fotoBoleto}
+                                  alt={`Foto ${despesa.descricao}`}
+                                  loading="lazy"
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
+                              </button>
+                            )}
+                            <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                              {Number(despesa.valor || 0).toLocaleString('pt-BR', {
+                                style: 'currency',
+                                currency: 'BRL',
+                              })}
+                            </div>
                           </div>
                         </div>
 
@@ -1394,6 +1432,32 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                             borderTop: '1px solid #f1f5f9',
                           }}
                         >
+                          {ehFotoBoletoSegura(despesa.fotoBoleto) && (
+                            <button
+                              type="button"
+                              onClick={() => setFotoBoletoAmpliada(despesa)}
+                              style={{
+                                flex: 1,
+                                height: '30px',
+                                background: '#eff6ff',
+                                color: '#1d4ed8',
+                                border: '1px solid #bfdbfe',
+                                padding: '0 8px',
+                                borderRadius: '7px',
+                                fontSize: '0.73rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <ZoomIn size={13} />
+                              <span>Ver Foto</span>
+                            </button>
+                          )}
+
                           {despesa.codigoBoleto && (
                             <button
                               type="button"
@@ -1483,12 +1547,36 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                             • {formatarDataBR(despesa.dataVencimento)} ({rotulo})
                           </span>
                         </div>
-                        <b style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
-                          {Number(despesa.valor || 0).toLocaleString('pt-BR', {
-                            style: 'currency',
-                            currency: 'BRL',
-                          })}
-                        </b>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                          {ehFotoBoletoSegura(despesa.fotoBoleto) && (
+                            <button
+                              type="button"
+                              onClick={() => setFotoBoletoAmpliada(despesa)}
+                              style={{
+                                background: '#eff6ff',
+                                color: '#1d4ed8',
+                                border: '1px solid #bfdbfe',
+                                padding: '2px 7px',
+                                borderRadius: '6px',
+                                fontSize: '0.68rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '3px',
+                              }}
+                            >
+                              <ZoomIn size={11} />
+                              <span>Ver Foto</span>
+                            </button>
+                          )}
+                          <b style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
+                            {Number(despesa.valor || 0).toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </b>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1880,6 +1968,184 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                 >
                   Cancelar
                 </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUBMODAL LIGHTBOX: FOTO DO BOLETO NA CENTRAL DE NOTIFICAÇÕES */}
+      {fotoBoletoAmpliada && ehFotoBoletoSegura(fotoBoletoAmpliada.fotoBoleto) && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(2, 6, 23, 0.85)',
+            zIndex: 10070,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '12px',
+          }}
+          onClick={() => setFotoBoletoAmpliada(null)}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              borderRadius: '14px',
+              width: '100%',
+              maxWidth: '720px',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                padding: '12px 16px',
+                borderBottom: '1px solid #e2e8f0',
+                background: '#f8fafc',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+              }}
+            >
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                  {fotoBoletoAmpliada.descricao}
+                </div>
+                <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '2px' }}>
+                  Vencimento: <b>{formatarDataBR(fotoBoletoAmpliada.dataVencimento)}</b> •{' '}
+                  <b>
+                    {Number(fotoBoletoAmpliada.valor || 0).toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: 'BRL',
+                    })}
+                  </b>
+                  {fotoBoletoAmpliada.fornecedor ? ` • ${fotoBoletoAmpliada.fornecedor}` : ''}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFotoBoletoAmpliada(null)}
+                style={{
+                  background: '#e2e8f0',
+                  border: 'none',
+                  borderRadius: '8px',
+                  width: '32px',
+                  height: '32px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: '#334155',
+                  flexShrink: 0,
+                }}
+                aria-label="Fechar foto"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                flex: 1,
+                overflow: 'auto',
+                background: '#0f172a',
+                padding: '12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <img
+                src={fotoBoletoAmpliada.fotoBoleto}
+                alt={`Foto ${fotoBoletoAmpliada.descricao}`}
+                style={{
+                  maxWidth: '100%',
+                  maxHeight: '68vh',
+                  objectFit: 'contain',
+                  borderRadius: '8px',
+                  background: '#ffffff',
+                }}
+              />
+            </div>
+
+            <div
+              style={{
+                padding: '10px 16px',
+                borderTop: '1px solid #e2e8f0',
+                background: '#ffffff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                {fotoBoletoAmpliada.fotoBoletoNome || 'Foto do boleto'}
+              </span>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                {fotoBoletoAmpliada.codigoBoleto && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(fotoBoletoAmpliada.codigoBoleto || '').catch(() => {});
+                      setCodigoBoletoCopiadoId(fotoBoletoAmpliada.id);
+                      setTimeout(() => setCodigoBoletoCopiadoId(null), 2200);
+                    }}
+                    style={{
+                      height: '32px',
+                      padding: '0 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      background: '#f8fafc',
+                      color: '#334155',
+                      fontSize: '0.75rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                    }}
+                  >
+                    {codigoBoletoCopiadoId === fotoBoletoAmpliada.id ? (
+                      <Check size={14} color="#16a34a" />
+                    ) : (
+                      <Copy size={14} />
+                    )}
+                    <span>
+                      {codigoBoletoCopiadoId === fotoBoletoAmpliada.id ? 'Copiado!' : 'Copiar Código'}
+                    </span>
+                  </button>
+                )}
+
+                <a
+                  href={fotoBoletoAmpliada.fotoBoleto}
+                  download={fotoBoletoAmpliada.fotoBoletoNome || 'boleto.webp'}
+                  rel="noopener noreferrer"
+                  style={{
+                    height: '32px',
+                    padding: '0 12px',
+                    borderRadius: '8px',
+                    background: '#16a34a',
+                    color: '#ffffff',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    textDecoration: 'none',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <Download size={14} />
+                  <span>Baixar Foto</span>
+                </a>
               </div>
             </div>
           </div>

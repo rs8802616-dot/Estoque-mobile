@@ -4,6 +4,7 @@ import {
   FormaPagamentoDespesa,
   TipoDespesaLoja,
 } from '../types';
+import { ehFotoBoletoSegura } from './boletoParser';
 import { calcularDiasParaVencer, parseDataFlexivel } from './relatoriosFinanceiros';
 
 export const DIAS_AVISO_BOLETO_PADRAO = 1;
@@ -350,6 +351,8 @@ export interface ParamsGerarParcelasDespesa {
   codigoBoleto?: string;
   numeroDocumento?: string;
   diasAvisoAntecipado?: number;
+  fotoBoleto?: string;
+  fotoBoletoNome?: string;
   observacao?: string;
   criadoPor?: string;
   jaPago?: boolean;
@@ -394,6 +397,11 @@ export function gerarParcelasDespesa(params: ParamsGerarParcelasDespesa): Despes
   const fornecedorLimpo = String(params.fornecedor || '').trim().slice(0, 150);
   const codBoletoLimpo = String(params.codigoBoleto || '').trim().slice(0, 120);
   const numDocLimpo = String(params.numeroDocumento || '').trim().slice(0, 80);
+  const fotoBoletoBruta = String(params.fotoBoleto || '').trim();
+  const fotoBoletoLimpa = ehFotoBoletoSegura(fotoBoletoBruta) ? fotoBoletoBruta : '';
+  const fotoBoletoNomeLimpo = fotoBoletoLimpa
+    ? String(params.fotoBoletoNome || '').trim().slice(0, 120)
+    : '';
   const obsLimpa = String(params.observacao || '').trim().slice(0, 500);
   const criadoPorLimpo = String(params.criadoPor || '').trim().slice(0, 120);
   const pagoParcelaUnica = Boolean(params.jaPago && qtd === 1);
@@ -439,6 +447,12 @@ export function gerarParcelasDespesa(params: ParamsGerarParcelasDespesa): Despes
           }
         : {}),
       diasAvisoAntecipado: diasAviso,
+      ...(fotoBoletoLimpa && (qtd === 1 || i === 0)
+        ? {
+            fotoBoleto: fotoBoletoLimpa,
+            ...(fotoBoletoNomeLimpo ? { fotoBoletoNome: fotoBoletoNomeLimpo } : {}),
+          }
+        : {}),
       ...(obsLimpa ? { observacao: obsLimpa } : {}),
       criadoEm: agora,
       atualizadoEm: agora,

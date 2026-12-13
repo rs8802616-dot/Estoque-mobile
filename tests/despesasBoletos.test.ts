@@ -8,6 +8,15 @@ import {
   somarDiasDataIso,
   somarMesesDataIso,
 } from '../src/utils/despesasUtils';
+import {
+  calcularModulo10Febraban,
+  calcularModulo11BoletoBancario,
+  calcularModulo11ChaveNfe,
+  codigoBarrasArrecadacaoParaLinhaDigitavel,
+  decodificarCodigoFinanceiro,
+  ehFotoBoletoSegura,
+  extrairDadosFinanceirosXmlNfe,
+} from '../src/utils/boletoParser';
 import type { DespesaLoja } from '../src/types';
 
 function criarDespesaMock(overrides: Partial<DespesaLoja> = {}): DespesaLoja {
@@ -256,4 +265,142 @@ test('gerarParcelasDespesa suporta valor_por_parcela em dias e parcela única j�
   assert.equal(paga[0].formaPagamento, 'pix');
   assert.equal(paga[0].pagoPor, 'André');
   assert.equal(paga[0].grupoParcelamentoId, undefined);
+});
+
+test('decodificarCodigoFinanceiro lê boleto bancário 44 e 47 dígitos pré e pós-reset FEBRABAN', () => {
+  // Pós-reset FEBRABAN: 22/02/2025 = fator 1000 -> 20/12/2026 = fator 1666
+  const refPos = new Date(2026, 11, 12, 12, 0, 0);
+  const base43Pos = '341' + '9' + '1666' + '0000125045' + '1090000123456789012345678';
+  const dvPos = calcularModulo11BoletoBancario(base43Pos);
+  const bar44Pos = base43Pos.slice(0, 4) + String(dvPos) + base43Pos.slice(4);
+
+  const lido44 = decodificarCodigoFinanceiro(bar44Pos, refPos);
+  assert.ok(lido44);
+  assert.equal(lido44.especie, 'boleto_bancario');
+  assert.equal(lido44.codigoBanco, '341');
+  assert.equal(lido44.nomeBanco, 'Itaú Unibanco');
+  assert.equal(lido44.valor, 1250.45);
+  assert.equal(lido44.dataVencimento, '2026-12-20');
+  assert.equal(lido44.codigoBarras, bar44Pos);
+
+  const lido47 = decodificarCodigoFinanceiro(lido44.linhaDigitavelFormatada, refPos);
+  assert.ok(lido47);
+  assert.equal(lido47.especie, 'boleto_bancario');
+  assert.equal(lido47.codigoBarras, bar44Pos);
+  assert.equal(lido47.valor, 1250.45);
+  assert.equal(lido47.dataVencimento, '2026-12-20');
+
+  // Pré-reset FEBRABAN: 15/06/2024
+  const refPre = new Date(2024, 5, 1, 12, 0, 0);
+  const fatorPre = Math.round((Date.UTC(2024, 5, 15) - Date.UTC(1997, 9, 7)) / 86_400_000);
+  const base43Pre =
+    '001' + '9' + String(fatorPre).padStart(4, '0') + '0000050000' + '0000001234567890123456789';
+  const dvPre = calcularModulo11BoletoBancario(base43Pre);
+  const bar44Pre = base43Pre.slice(0, 4) + String(dvPre) + base43Pre.slice(4);
+
+  const lidoPre = decodificarCodigoFinanceiro(bar44Pre, refPre);
+  assert.ok(lidoPre);
+  assert.equal(lidoPre.especie, 'boleto_bancario');
+  assert.equal(lidoPre.codigoBanco, '001');
+  assert.equal(lidoPre.nomeBanco, 'Banco do Brasil');
+  assert.equal(lidoPre.valor, 500);
+  assert.equal(lidoPre.dataVencimento, '2024-06-15');
+});
+
+test('decodificarCodigoFinanceiro lê conta de concessionária 44 e 48 dígitos', () => {
+  const base43 = '836' + '00000038990' + '00001234567890123456789012345';
+  const dv = calcularModulo10Febraban(base43);
+  const bar44 = base43.slice(0, 3) + String(dv) + base43.slice(3);
+  const linha48 = codigoBarrasArrecadacaoParaLinhaDigitavel(bar44);
+
+  const lido44 = decodificarCodigoFinanceiro(bar44);
+  assert.ok(lido44);
+  assert.equal(lido44.especie, 'arrecadacao');
+  assert.equal(lido44.tipoSugerido, 'despesa');
+  assert.equal(lido44.categoriaSugerida, 'energia_agua_internet');
+  assert.equal(lido44.valor, 389.9);
+
+  const lido48 = decodificarCodigoFinanceiro(linha48);
+  assert.ok(lido48);
+  assert.equal(lido48.especie, 'arrecadacao');
+  assert.equal(lido48.codigoBarras, bar44);
+  assert.equal(lido48.valor, 389.9);
+  assert.equal(lido48.categoriaSugerida, 'energia_agua_internet');
+});
+
+test('decodificarCodigoFinanceiro identifica chave NF-e de 44 dígitos sem colidir com boleto', () => {
+  const base43 = '35' + '2612' + '11222333000181' + '55' + '001' + '000004812' + '1' + '12345678';
+  const dv = calcularModulo11ChaveNfe(base43);
+  const chaveNfe = base43 + String(dv);
+
+  const lido = decodificarCodigoFinanceiro(chaveNfe);
+  assert.ok(lido);
+  assert.equal(lido.especie, 'nfe');
+  assert.equal(lido.numeroNF, '4812');
+  assert.equal(lido.uf, 'SP');
+  assert.equal(lido.cnpjFormatado, '11.222.333/0001-81');
+  assert.equal(lido.tipoSugerido, 'boleto');
+});
+
+test('extrairDadosFinanceirosXmlNfe lê emitente, valor total, NF e duplicatas de vencimento', () => {
+  const xmlExemplo = `
+    <nfeProc>
+      <NFe>
+        <infNFe Id="NFe35261211222333000181550010000048121123456780">
+          <ide><nNF>4812</nNF><dhEmi>2026-12-10T14:22:00-03:00</dhEmi></ide>
+          <emit><CNPJ>11222333000181</CNPJ><xNome>Distribuidora Paulista Ltda</xNome><xFant>Ambev Distribuidora</xFant></emit>
+          <total><ICMSTot><vNF>1845.50</vNF></ICMSTot></total>
+          <cobr>
+            <dup><nDup>001</nDup><dVenc>2026-12-28</dVenc><vDup>922.75</vDup></dup>
+            <dup><nDup>002</nDup><dVenc>2027-01-28</dVenc><vDup>922.75</vDup></dup>
+          </cobr>
+        </infNFe>
+      </NFe>
+    </nfeProc>
+  `;
+
+  const dados = extrairDadosFinanceirosXmlNfe(xmlExemplo);
+  assert.ok(dados);
+  assert.equal(dados.fornecedorNome, 'Ambev Distribuidora');
+  assert.equal(dados.fornecedorCnpj, '11222333000181');
+  assert.equal(dados.numeroNF, '4812');
+  assert.equal(dados.valorTotalNF, 1845.5);
+  assert.equal(dados.duplicatas.length, 2);
+  assert.deepEqual(dados.duplicatas[0], {
+    numero: '001',
+    dataVencimento: '2026-12-28',
+    valor: 922.75,
+  });
+});
+
+test('ehFotoBoletoSegura valida formatos permitidos e gerarParcelasDespesa anexa foto só na 1a parcela', () => {
+  const webpValido = 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+  const jpegValido = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/';
+  assert.equal(ehFotoBoletoSegura(webpValido), true);
+  assert.equal(ehFotoBoletoSegura(jpegValido), true);
+  assert.equal(ehFotoBoletoSegura('https://firebasestorage.googleapis.com/v0/b/adega/boleto.webp'), true);
+  assert.equal(ehFotoBoletoSegura('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), false);
+  assert.equal(ehFotoBoletoSegura('javascript:alert(1)'), false);
+  assert.equal(ehFotoBoletoSegura('http://inseguro.com/boleto.jpg'), false);
+
+  const parcelas = gerarParcelasDespesa({
+    lojaId: 'adega_andre',
+    tipo: 'boleto',
+    descricao: 'Pedido Cerveja',
+    categoria: 'fornecedor_mercadoria',
+    valorBase: 900,
+    dataPrimeiroVencimento: '2026-12-15',
+    quantidadeParcelas: 3,
+    fotoBoleto: webpValido,
+    fotoBoletoNome: 'boleto_cerveja.webp',
+    agoraMs: 1700000003000,
+  });
+
+  assert.equal(parcelas.length, 3);
+  assert.equal(parcelas[0].fotoBoleto, webpValido);
+  assert.equal(parcelas[0].fotoBoletoNome, 'boleto_cerveja.webp');
+  assert.equal(parcelas[1].fotoBoleto, undefined);
+  assert.equal(parcelas[1].fotoBoletoNome, undefined);
+  assert.equal(parcelas[2].fotoBoleto, undefined);
+  assert.equal(parcelas[2].fotoBoletoNome, undefined);
 });

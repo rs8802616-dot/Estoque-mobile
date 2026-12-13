@@ -1,21 +1,36 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
   Calendar,
+  Camera,
   Check,
   CheckCircle2,
   Copy,
+  Download,
   FileText,
+  Flashlight,
+  ImagePlus,
+  Loader2,
   Pencil,
   Plus,
   Receipt,
   RotateCcw,
+  ScanBarcode,
   Search,
   Trash2,
   Wallet,
   X,
+  ZoomIn,
 } from 'lucide-react';
+import {
+  BarcodeFormat,
+  BinaryBitmap,
+  DecodeHintType,
+  HybridBinarizer,
+  MultiFormatReader,
+  RGBLuminanceSource,
+} from '@zxing/library';
 import {
   CategoriaDespesaLoja,
   DespesaLoja,
@@ -34,11 +49,34 @@ import {
   obterRotuloCategoriaDespesa,
   obterRotuloFormaPagamentoDespesa,
 } from '../utils/despesasUtils';
+import {
+  decodificarCodigoFinanceiro,
+  ehFotoBoletoSegura,
+  extrairDadosFinanceirosXmlNfe,
+} from '../utils/boletoParser';
+import { removerSufixoBipado } from '../utils/barcodeScanner';
 import { correspondeBusca } from '../utils/buscaUtils';
 import { obterDataLocalISO } from '../lib/dateUtils';
+import {
+  calcularTamanhoImagemKB,
+  comprimirImagemParaArmazenamento,
+} from '../lib/imageCompressor';
+import {
+  alternarLanternaCamera,
+  obterStreamCameraOtimizado,
+  prepararVideoElement,
+} from '../lib/barcodeScanner';
+import { tocarBeepCaixa } from '../lib/soundUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 
 export type FiltroStatusDespesasModal = 'todos' | 'alertas' | 'pendentes' | 'pagos';
+
+export interface CodigoBipadoDespesas {
+  codigo: string;
+  timestamp: number;
+  targetId?: string | null;
+  preValue?: string | null;
+}
 
 interface DespesasBoletosModalProps {
   visivel: boolean;
@@ -51,6 +89,7 @@ interface DespesasBoletosModalProps {
   onSalvarDespesas: (itens: DespesaLoja[]) => Promise<void> | void;
   onExcluirDespesa: (despesaId: string) => Promise<void> | void;
   filtroInicial?: FiltroStatusDespesasModal;
+  codigoBipadoExterno?: CodigoBipadoDespesas | null;
 }
 
 function formatarMoeda(valor: number): string {
@@ -81,6 +120,7 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
   onSalvarDespesas,
   onExcluirDespesa,
   filtroInicial = 'todos',
+  codigoBipadoExterno = null,
 }) => {
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatusDespesasModal>(filtroInicial);
@@ -106,28 +146,527 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
   const [codigoBoleto, setCodigoBoleto] = useState('');
   const [numeroDocumento, setNumeroDocumento] = useState('');
   const [observacao, setObservacao] = useState('');
+  const [fotoBoleto, setFotoBoleto] = useState('');
+  const [fotoBoletoNome, setFotoBoletoNome] = useState('');
+  const [processandoFoto, setProcessandoFoto] = useState(false);
   const [jaPago, setJaPago] = useState(false);
   const [formaPagamentoForm, setFormaPagamentoForm] = useState<FormaPagamentoDespesa>('boleto');
 
-  // Baixa rápida (pagar item da lista)
+  // Leitura inteligente (máquina leitora / colar / câmera) e consultas assíncronas
+  const [feedbackLeitura, setFeedbackLeitura] = useState<{
+    tipo: 'sucesso' | 'info' | 'erro';
+    texto: string;
+  } | null>(null);
+  const [consultandoCodigo, setConsultandoCodigo] = useState(false);
+  const [cameraScannerAberta, setCameraScannerAberta] = useState(false);
+  const [erroCameraScanner, setErroCameraScanner] = useState<string | null>(null);
+  const [lanternaScannerAtiva, setLanternaScannerAtiva] = useState(false);
+
+  // Baixa rápida (pagar item da lista) e visualizador de foto
   const [despesaBaixando, setDespesaBaixando] = useState<DespesaLoja | null>(null);
   const [formaBaixa, setFormaBaixa] = useState<FormaPagamentoDespesa>('pix');
   const [dataBaixa, setDataBaixa] = useState(() => obterDataLocalISO(new Date()));
+  const [fotoAmpliadaDespesa, setFotoAmpliadaDespesa] = useState<DespesaLoja | null>(null);
 
   const [codigoCopiadoId, setCodigoCopiadoId] = useState<string | null>(null);
+
+  // Refs para evitar race conditions em leituras assíncronas e câmera
+  const consultaSeqRef = useRef(0);
+  const ultimoCodigoProcessadoRef = useRef('');
+  const ultimoTimestampBipRef = useRef(0);
+  const descricaoRef = useRef(descricao);
+  descricaoRef.current = descricao;
+  const fornecedorRef = useRef(fornecedor);
+  fornecedorRef.current = fornecedor;
+  const codigoBoletoRef = useRef(codigoBoleto);
+  codigoBoletoRef.current = codigoBoleto;
+  const videoScannerRef = useRef<HTMLVideoElement | null>(null);
+  const streamScannerRef = useRef<MediaStream | null>(null);
+
+  const encerrarStreamScanner = () => {
+    const stream = streamScannerRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {}
+      });
+      streamScannerRef.current = null;
+    }
+    if (videoScannerRef.current) {
+      try {
+        videoScannerRef.current.srcObject = null;
+      } catch {}
+    }
+    setLanternaScannerAtiva(false);
+  };
+
+  const processarCodigoFinanceiro = async (
+    codigoBruto: string,
+    origem: 'maquina' | 'colado' | 'camera' | 'manual'
+  ) => {
+    const entrada = String(codigoBruto || '').trim();
+    if (!entrada) return;
+
+    const seq = ++consultaSeqRef.current;
+    setErroForm(null);
+    ultimoCodigoProcessadoRef.current = entrada;
+
+    const res = decodificarCodigoFinanceiro(entrada);
+    if (!res) {
+      setCodigoBoleto(entrada.slice(0, 120));
+      codigoBoletoRef.current = entrada.slice(0, 120);
+      if (origem === 'maquina' || origem === 'manual') {
+        setFeedbackLeitura({
+          tipo: 'info',
+          texto:
+            'Código inserido, mas não reconhecido como boleto bancário, conta de concessionária ou chave NF-e válida.',
+        });
+      }
+      return;
+    }
+
+    if (res.especie === 'boleto_bancario') {
+      setTipo('boleto');
+      if (categoria === 'aluguel' || categoria === 'energia_agua_internet') {
+        setCategoria('fornecedor_mercadoria');
+      }
+      setFormaPagamentoForm('boleto');
+      setCodigoBoleto(res.linhaDigitavelFormatada);
+      codigoBoletoRef.current = res.linhaDigitavelFormatada;
+
+      if (res.valor > 0) {
+        setValorInput(res.valor.toFixed(2).replace('.', ','));
+      }
+      if (res.dataVencimento) {
+        setDataVencimento(res.dataVencimento);
+      }
+      if (!descricaoRef.current.trim()) {
+        setDescricao(res.descricaoSugerida);
+        descricaoRef.current = res.descricaoSugerida;
+      }
+
+      const detalhes: string[] = [res.nomeBanco];
+      if (res.valor > 0) detalhes.push(`Valor ${formatarMoeda(res.valor)}`);
+      if (res.dataVencimento) detalhes.push(`Vencimento ${formatarDataBR(res.dataVencimento)}`);
+      setFeedbackLeitura({
+        tipo: 'sucesso',
+        texto: `Boleto reconhecido (${detalhes.join(' • ')}). O nome do fornecedor não vem gravado no código do boleto — informe se desejar ou bipe a chave da NF-e.`,
+      });
+      return;
+    }
+
+    if (res.especie === 'arrecadacao') {
+      setTipo('despesa');
+      setCategoria(res.categoriaSugerida);
+      setFormaPagamentoForm('pix');
+      setCodigoBoleto(res.linhaDigitavelFormatada);
+      codigoBoletoRef.current = res.linhaDigitavelFormatada;
+
+      if (res.valor > 0) {
+        setValorInput(res.valor.toFixed(2).replace('.', ','));
+      }
+      if (!descricaoRef.current.trim()) {
+        setDescricao(res.descricaoSugerida);
+        descricaoRef.current = res.descricaoSugerida;
+      }
+
+      setFeedbackLeitura({
+        tipo: 'sucesso',
+        texto: `Conta de concessionária / arrecadação lida (${res.segmentoNome}${
+          res.valor > 0 ? ` • ${formatarMoeda(res.valor)}` : ''
+        }).`,
+      });
+      return;
+    }
+
+    // NF-e / NFC-e / CT-e / NFS-e ("código da nota")
+    setTipo('boleto');
+    setCategoria('fornecedor_mercadoria');
+    setFormaPagamentoForm('boleto');
+    setNumeroDocumento(`NF ${res.numeroNF}`);
+
+    // Não deixa a chave da NF-e poluir o campo de linha digitável do boleto
+    const atualDigitosCodigo = codigoBoletoRef.current.replace(/\D/g, '');
+    if (atualDigitosCodigo === res.chaveAcesso || atualDigitosCodigo === entrada.replace(/\D/g, '')) {
+      setCodigoBoleto('');
+      codigoBoletoRef.current = '';
+    }
+
+    const fornPlaceholder = `Fornecedor CNPJ ${res.cnpjFormatado}`;
+    const descPlaceholder = res.descricaoSugerida;
+    if (!fornecedorRef.current.trim()) {
+      setFornecedor(fornPlaceholder);
+      fornecedorRef.current = fornPlaceholder;
+    }
+    if (!descricaoRef.current.trim()) {
+      setDescricao(descPlaceholder);
+      descricaoRef.current = descPlaceholder;
+    }
+
+    setConsultandoCodigo(true);
+    setFeedbackLeitura({
+      tipo: 'info',
+      texto: `Chave ${res.modelo} Nº ${res.numeroNF} lida! Buscando fornecedor e valor da nota...`,
+    });
+
+    let nomeFornecedorEncontrado = '';
+    let valorNotaEncontrado = 0;
+    let vencimentoEncontrado = '';
+    let origemDados = '';
+
+    try {
+      if (res.especie === 'nfe') {
+        const ctrlXml = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timerXml = ctrlXml ? window.setTimeout(() => ctrlXml.abort(), 5000) : null;
+        try {
+          const respXml = await fetch(`https://ws.meudanfe.com.br/api/v1/get/nfe/xml/${res.chaveAcesso}`, {
+            method: 'GET',
+            headers: { Accept: 'application/xml, text/xml, */*' },
+            signal: ctrlXml ? ctrlXml.signal : undefined,
+          });
+          if (respXml.ok) {
+            const xmlTexto = await respXml.text();
+            const dadosXml = extrairDadosFinanceirosXmlNfe(xmlTexto);
+            if (dadosXml) {
+              if (dadosXml.fornecedorNome) {
+                nomeFornecedorEncontrado = dadosXml.fornecedorNome;
+              }
+              if (dadosXml.duplicatas.length > 0) {
+                if (dadosXml.duplicatas[0].valor > 0) {
+                  valorNotaEncontrado = dadosXml.duplicatas[0].valor;
+                }
+                if (/^\d{4}-\d{2}-\d{2}$/.test(dadosXml.duplicatas[0].dataVencimento)) {
+                  vencimentoEncontrado = dadosXml.duplicatas[0].dataVencimento;
+                }
+              }
+              if (valorNotaEncontrado <= 0 && dadosXml.valorTotalNF > 0) {
+                valorNotaEncontrado = dadosXml.valorTotalNF;
+              }
+              origemDados = 'XML NF-e';
+            }
+          }
+        } catch {
+          // Falha silenciosa — segue para fallback CNPJ na BrasilAPI
+        } finally {
+          if (timerXml) window.clearTimeout(timerXml);
+        }
+      }
+
+      if (consultaSeqRef.current !== seq) return;
+
+      if (!nomeFornecedorEncontrado && res.cnpjRaw.length === 14) {
+        const ctrlCnpj = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timerCnpj = ctrlCnpj ? window.setTimeout(() => ctrlCnpj.abort(), 5000) : null;
+        try {
+          const respCnpj = await fetch(`https://brasilapi.com.br/api/cnpj/v1/${res.cnpjRaw}`, {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            signal: ctrlCnpj ? ctrlCnpj.signal : undefined,
+          });
+          if (respCnpj.ok) {
+            const json = await respCnpj.json().catch(() => null);
+            const nomeApi =
+              (typeof json?.nome_fantasia === 'string' && json.nome_fantasia.trim()) ||
+              (typeof json?.razao_social === 'string' && json.razao_social.trim()) ||
+              '';
+            if (nomeApi) {
+              nomeFornecedorEncontrado = nomeApi.slice(0, 150);
+              if (!origemDados) origemDados = 'Receita/CNPJ';
+            }
+          }
+        } catch {
+          // Segue com CNPJ formatado caso offline ou timeout
+        } finally {
+          if (timerCnpj) window.clearTimeout(timerCnpj);
+        }
+      }
+
+      if (consultaSeqRef.current !== seq) return;
+
+      if (nomeFornecedorEncontrado) {
+        const fornAtual = fornecedorRef.current.trim();
+        if (!fornAtual || fornAtual === fornPlaceholder) {
+          setFornecedor(nomeFornecedorEncontrado);
+          fornecedorRef.current = nomeFornecedorEncontrado;
+        }
+        const descAtual = descricaoRef.current.trim();
+        if (!descAtual || descAtual === descPlaceholder) {
+          const novaDesc = `Compra NF ${res.numeroNF} - ${nomeFornecedorEncontrado}`.slice(0, 175);
+          setDescricao(novaDesc);
+          descricaoRef.current = novaDesc;
+        }
+      }
+
+      if (valorNotaEncontrado > 0) {
+        setValorInput(valorNotaEncontrado.toFixed(2).replace('.', ','));
+      }
+      if (vencimentoEncontrado && /^\d{4}-\d{2}-\d{2}$/.test(vencimentoEncontrado)) {
+        setDataVencimento(vencimentoEncontrado);
+      }
+
+      const resumoNota: string[] = [`NF ${res.numeroNF}`];
+      if (nomeFornecedorEncontrado) resumoNota.push(nomeFornecedorEncontrado);
+      else resumoNota.push(`CNPJ ${res.cnpjFormatado}`);
+      if (valorNotaEncontrado > 0) resumoNota.push(`Valor ${formatarMoeda(valorNotaEncontrado)}`);
+      if (vencimentoEncontrado) resumoNota.push(`Venc. ${formatarDataBR(vencimentoEncontrado)}`);
+
+      setFeedbackLeitura({
+        tipo: 'sucesso',
+        texto: `${origemDados ? `[${origemDados}] ` : ''}Chave da nota aplicada (${resumoNota.join(' • ')}). Agora você pode bipar o boleto para preencher valor/vencimento ou anexar a foto.`,
+      });
+    } finally {
+      if (consultaSeqRef.current === seq) {
+        setConsultandoCodigo(false);
+      }
+    }
+  };
 
   useEffect(() => {
     if (visivel) {
       setFiltroStatus(filtroInicial);
       setDespesaBaixando(null);
+      setFotoAmpliadaDespesa(null);
       setErroForm(null);
     } else {
+      consultaSeqRef.current += 1;
+      setConsultandoCodigo(false);
+      setCameraScannerAberta(false);
+      encerrarStreamScanner();
+      setFotoAmpliadaDespesa(null);
       setFormAberto(false);
       setEditandoDespesa(null);
     }
   }, [visivel, filtroInicial]);
 
+  useEffect(() => {
+    if (!visivel || !codigoBipadoExterno || !codigoBipadoExterno.codigo) return;
+    if (codigoBipadoExterno.timestamp === ultimoTimestampBipRef.current) return;
+    ultimoTimestampBipRef.current = codigoBipadoExterno.timestamp;
+
+    if (!formAberto) {
+      setEditandoDespesa(null);
+      setTipo('boleto');
+      setDescricao('');
+      descricaoRef.current = '';
+      setFornecedor('');
+      fornecedorRef.current = '';
+      setCategoria('fornecedor_mercadoria');
+      setValorInput('');
+      setDataVencimento(obterDataLocalISO(new Date()));
+      setDiasAvisoAntecipado(DIAS_AVISO_BOLETO_PADRAO);
+      setQuantidadeParcelas(1);
+      setFrequenciaParcelas('mensal');
+      setModoValorParcela('dividir_total');
+      setCodigoBoleto('');
+      codigoBoletoRef.current = '';
+      setNumeroDocumento('');
+      setObservacao('');
+      setFotoBoleto('');
+      setFotoBoletoNome('');
+      setJaPago(false);
+      setFormaPagamentoForm('boleto');
+      setErroForm(null);
+      setFormAberto(true);
+    } else if (codigoBipadoExterno.targetId && codigoBipadoExterno.targetId !== 'desp-codigo-boleto') {
+      const { targetId, preValue, codigo } = codigoBipadoExterno;
+      if (targetId === 'desp-descricao') {
+        setDescricao((v) => {
+          const limpo = removerSufixoBipado(v, codigo, preValue);
+          descricaoRef.current = limpo;
+          return limpo;
+        });
+      } else if (targetId === 'desp-fornecedor') {
+        setFornecedor((v) => {
+          const limpo = removerSufixoBipado(v, codigo, preValue);
+          fornecedorRef.current = limpo;
+          return limpo;
+        });
+      } else if (targetId === 'desp-valor') {
+        setValorInput((v) => removerSufixoBipado(v, codigo, preValue));
+      } else if (targetId === 'desp-doc') {
+        setNumeroDocumento((v) => removerSufixoBipado(v, codigo, preValue));
+      } else if (targetId === 'desp-obs') {
+        setObservacao((v) => removerSufixoBipado(v, codigo, preValue));
+      }
+    }
+
+    void processarCodigoFinanceiro(codigoBipadoExterno.codigo, 'maquina');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visivel, codigoBipadoExterno]);
+
+  useEffect(() => {
+    if (!visivel || !cameraScannerAberta) {
+      encerrarStreamScanner();
+      return;
+    }
+
+    let ativo = true;
+    let intervalo: number | null = null;
+    let decodificando = false;
+
+    const iniciarCamera = async () => {
+      setErroCameraScanner(null);
+      try {
+        const stream = await obterStreamCameraOtimizado('environment');
+        if (!ativo) {
+          stream.getTracks().forEach((t) => {
+            try {
+              t.stop();
+            } catch {}
+          });
+          return;
+        }
+        streamScannerRef.current = stream;
+        const videoEl = videoScannerRef.current;
+        if (!videoEl) return;
+        await prepararVideoElement(videoEl, stream);
+        if (!ativo) return;
+
+        const hints = new Map<DecodeHintType, unknown>();
+        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+          BarcodeFormat.ITF,
+          BarcodeFormat.CODE_128,
+          BarcodeFormat.QR_CODE,
+        ]);
+        hints.set(DecodeHintType.TRY_HARDER, true);
+        const zxingReader = new MultiFormatReader();
+        zxingReader.setHints(hints);
+
+        let nativeDetector: { detect: (el: HTMLVideoElement) => Promise<{ rawValue?: string }[]> } | null = null;
+        if (typeof window !== 'undefined' && 'BarcodeDetector' in window) {
+          try {
+            nativeDetector = new (window as unknown as {
+              BarcodeDetector: new (opts: { formats: string[] }) => {
+                detect: (el: HTMLVideoElement) => Promise<{ rawValue?: string }[]>;
+              };
+            }).BarcodeDetector({ formats: ['itf', 'code_128', 'qr_code'] });
+          } catch {
+            nativeDetector = null;
+          }
+        }
+
+        const canvas0 = document.createElement('canvas');
+        const canvas90 = document.createElement('canvas');
+
+        const tentarZxingNoCanvas = (canvas: HTMLCanvasElement): string | null => {
+          const ctx = canvas.getContext('2d', { willReadFrequently: true });
+          if (!ctx) return null;
+          const w = canvas.width;
+          const h = canvas.height;
+          if (w <= 0 || h <= 0) return null;
+          const imgData = ctx.getImageData(0, 0, w, h);
+          const rgba = imgData.data;
+          const luminances = new Uint8ClampedArray(w * h);
+          for (let i = 0; i < luminances.length; i += 1) {
+            const o = i * 4;
+            luminances[i] = (rgba[o] * 306 + rgba[o + 1] * 601 + rgba[o + 2] * 117) >> 10;
+          }
+          try {
+            const bitmap = new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(luminances, w, h)));
+            const decoded = zxingReader.decode(bitmap);
+            const txt = decoded?.getText()?.trim();
+            if (txt && decodificarCodigoFinanceiro(txt)) {
+              return txt;
+            }
+          } catch {}
+          return null;
+        };
+
+        intervalo = window.setInterval(async () => {
+          if (!ativo || decodificando) return;
+          const vid = videoScannerRef.current;
+          if (!vid || vid.readyState < 2 || vid.videoWidth <= 0 || vid.videoHeight <= 0) return;
+
+          decodificando = true;
+          try {
+            if (nativeDetector) {
+              try {
+                const found = await nativeDetector.detect(vid);
+                for (const item of found || []) {
+                  const val = String(item?.rawValue || '').trim();
+                  if (val && decodificarCodigoFinanceiro(val)) {
+                    ativo = false;
+                    tocarBeepCaixa();
+                    setCameraScannerAberta(false);
+                    encerrarStreamScanner();
+                    void processarCodigoFinanceiro(val, 'camera');
+                    return;
+                  }
+                }
+              } catch {}
+            }
+
+            const maxW = 1100;
+            const scale = Math.min(1, maxW / vid.videoWidth);
+            const cw = Math.max(1, Math.round(vid.videoWidth * scale));
+            const ch = Math.max(1, Math.round(vid.videoHeight * scale));
+            canvas0.width = cw;
+            canvas0.height = ch;
+            const ctx0 = canvas0.getContext('2d', { willReadFrequently: true });
+            if (ctx0) {
+              ctx0.drawImage(vid, 0, 0, cw, ch);
+              const lido0 = tentarZxingNoCanvas(canvas0);
+              if (lido0) {
+                ativo = false;
+                tocarBeepCaixa();
+                setCameraScannerAberta(false);
+                encerrarStreamScanner();
+                void processarCodigoFinanceiro(lido0, 'camera');
+                return;
+              }
+
+              // Rotaciona 90° para boletos lidos na vertical pelo celular
+              canvas90.width = ch;
+              canvas90.height = cw;
+              const ctx90 = canvas90.getContext('2d', { willReadFrequently: true });
+              if (ctx90) {
+                ctx90.save();
+                ctx90.translate(ch / 2, cw / 2);
+                ctx90.rotate(Math.PI / 2);
+                ctx90.drawImage(canvas0, -cw / 2, -ch / 2);
+                ctx90.restore();
+                const lido90 = tentarZxingNoCanvas(canvas90);
+                if (lido90) {
+                  ativo = false;
+                  tocarBeepCaixa();
+                  setCameraScannerAberta(false);
+                  encerrarStreamScanner();
+                  void processarCodigoFinanceiro(lido90, 'camera');
+                  return;
+                }
+              }
+            }
+          } finally {
+            decodificando = false;
+          }
+        }, 220);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Não foi possível acessar a câmera.';
+        if (ativo) setErroCameraScanner(msg);
+      }
+    };
+
+    void iniciarCamera();
+
+    return () => {
+      ativo = false;
+      if (intervalo !== null) window.clearInterval(intervalo);
+      encerrarStreamScanner();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visivel, cameraScannerAberta]);
+
   const handleFecharHierarquico = () => {
+    if (cameraScannerAberta) {
+      setCameraScannerAberta(false);
+      encerrarStreamScanner();
+      return;
+    }
+    if (fotoAmpliadaDespesa) {
+      setFotoAmpliadaDespesa(null);
+      return;
+    }
     if (despesaBaixando) {
       setDespesaBaixando(null);
       return;
@@ -237,7 +776,49 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
 
   if (!visivel) return null;
 
+  const handleSelecionarFotoBoleto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setProcessandoFoto(true);
+    setErroForm(null);
+    try {
+      const tentativas: [number, number][] = [
+        [1080, 0.72],
+        [800, 0.62],
+        [640, 0.52],
+        [480, 0.45],
+      ];
+      let resultadoFinal = '';
+      for (const [dim, qual] of tentativas) {
+        const comprimida = await comprimirImagemParaArmazenamento(file, dim, qual);
+        if (comprimida && comprimida.length <= 500_000 && ehFotoBoletoSegura(comprimida)) {
+          resultadoFinal = comprimida;
+          break;
+        }
+      }
+
+      if (!resultadoFinal) {
+        setErroForm('A foto ficou muito pesada ou em formato inválido. Tente outra foto mais nítida do boleto.');
+        return;
+      }
+
+      setFotoBoleto(resultadoFinal);
+      setFotoBoletoNome(file.name ? file.name.slice(0, 120) : 'boleto.webp');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Falha ao processar a foto do boleto.';
+      setErroForm(msg);
+    } finally {
+      setProcessandoFoto(false);
+      e.target.value = '';
+    }
+  };
+
   const abrirNovoFormulario = (tipoInicial: TipoDespesaLoja = 'boleto') => {
+    consultaSeqRef.current += 1;
+    setConsultandoCodigo(false);
+    setFeedbackLeitura(null);
+    ultimoCodigoProcessadoRef.current = '';
     setEditandoDespesa(null);
     setTipo(tipoInicial);
     setDescricao('');
@@ -252,6 +833,8 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
     setCodigoBoleto('');
     setNumeroDocumento('');
     setObservacao('');
+    setFotoBoleto('');
+    setFotoBoletoNome('');
     setJaPago(false);
     setFormaPagamentoForm(tipoInicial === 'boleto' ? 'boleto' : 'pix');
     setErroForm(null);
@@ -259,6 +842,10 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
   };
 
   const abrirEdicaoFormulario = (despesa: DespesaLoja) => {
+    consultaSeqRef.current += 1;
+    setConsultandoCodigo(false);
+    setFeedbackLeitura(null);
+    ultimoCodigoProcessadoRef.current = '';
     setEditandoDespesa(despesa);
     setTipo(despesa.tipo);
     setDescricao(despesa.descricao);
@@ -271,6 +858,8 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
     setCodigoBoleto(despesa.codigoBoleto || '');
     setNumeroDocumento(despesa.numeroDocumento || '');
     setObservacao(despesa.observacao || '');
+    setFotoBoleto(ehFotoBoletoSegura(despesa.fotoBoleto) ? String(despesa.fotoBoleto) : '');
+    setFotoBoletoNome(despesa.fotoBoletoNome || '');
     setJaPago(despesa.status === 'pago');
     setFormaPagamentoForm(
       despesa.formaPagamento || (despesa.tipo === 'boleto' ? 'boleto' : 'pix')
@@ -316,6 +905,12 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
           ...(fornecedor.trim() ? { fornecedor: fornecedor.trim().slice(0, 150) } : {}),
           ...(codigoBoleto.trim() ? { codigoBoleto: codigoBoleto.trim().slice(0, 120) } : {}),
           ...(numeroDocumento.trim() ? { numeroDocumento: numeroDocumento.trim().slice(0, 80) } : {}),
+          ...(ehFotoBoletoSegura(fotoBoleto)
+            ? {
+                fotoBoleto: fotoBoleto.trim(),
+                ...(fotoBoletoNome.trim() ? { fotoBoletoNome: fotoBoletoNome.trim().slice(0, 120) } : {}),
+              }
+            : {}),
           ...(observacao.trim() ? { observacao: observacao.trim().slice(0, 500) } : {}),
           ...(jaPago
             ? {
@@ -328,6 +923,12 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
         if (!fornecedor.trim()) delete atualizada.fornecedor;
         if (!codigoBoleto.trim()) delete atualizada.codigoBoleto;
         if (!numeroDocumento.trim()) delete atualizada.numeroDocumento;
+        if (!ehFotoBoletoSegura(fotoBoleto)) {
+          delete atualizada.fotoBoleto;
+          delete atualizada.fotoBoletoNome;
+        } else if (!fotoBoletoNome.trim()) {
+          delete atualizada.fotoBoletoNome;
+        }
         if (!observacao.trim()) delete atualizada.observacao;
         if (!jaPago) {
           delete atualizada.dataPagamento;
@@ -353,6 +954,8 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
           codigoBoleto,
           numeroDocumento,
           diasAvisoAntecipado,
+          fotoBoleto,
+          fotoBoletoNome,
           observacao,
           criadoPor: operadorNome || 'Operador',
           jaPago,
@@ -569,6 +1172,7 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                     Descrição *
                   </label>
                   <input
+                    id="desp-descricao"
                     type="text"
                     maxLength={175}
                     value={descricao}
@@ -588,6 +1192,7 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                     Fornecedor / Beneficiário
                   </label>
                   <input
+                    id="desp-fornecedor"
                     type="text"
                     maxLength={150}
                     value={fornecedor}
@@ -623,6 +1228,7 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                       : 'Valor (R$) *'}
                   </label>
                   <input
+                    id="desp-valor"
                     type="text"
                     inputMode="decimal"
                     value={valorInput}
@@ -668,6 +1274,7 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                     Nº Documento / Nota Fiscal
                   </label>
                   <input
+                    id="desp-doc"
                     type="text"
                     maxLength={80}
                     value={numeroDocumento}
@@ -677,18 +1284,238 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                   />
                 </div>
 
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Linha Digitável / Código de Barras do Boleto (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={120}
-                    value={codigoBoleto}
-                    onChange={(e) => setCodigoBoleto(e.target.value)}
-                    placeholder="Cole os números do boleto para copiar fácil na hora de pagar"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono text-slate-900"
-                  />
+                <div className="sm:col-span-2 space-y-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <label
+                      htmlFor="desp-codigo-boleto"
+                      className="block text-xs font-bold text-slate-700"
+                    >
+                      Linha Digitável / Código do Boleto ou Chave da Nota (opcional)
+                    </label>
+                    <span className="text-[10.5px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                      <ScanBarcode className="w-3 h-3" />
+                      <span>Bipe com a máquina USB, use a câmera ou cole</span>
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <input
+                      id="desp-codigo-boleto"
+                      type="text"
+                      maxLength={120}
+                      value={codigoBoleto}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCodigoBoleto(val);
+                        codigoBoletoRef.current = val;
+                        const somenteDigitos = val.replace(/\D/g, '');
+                        if (
+                          somenteDigitos.length >= 44 &&
+                          val.trim() !== ultimoCodigoProcessadoRef.current
+                        ) {
+                          void processarCodigoFinanceiro(val, 'colado');
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          if (codigoBoleto.trim()) {
+                            void processarCodigoFinanceiro(codigoBoleto, 'manual');
+                          }
+                        }
+                      }}
+                      placeholder="Bipe o código de barras do boleto, da conta ou a chave da NF-e para preencher"
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                    />
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {codigoBoleto.replace(/\D/g, '').length >= 20 && (
+                        <button
+                          type="button"
+                          disabled={consultandoCodigo}
+                          onClick={() => void processarCodigoFinanceiro(codigoBoleto, 'manual')}
+                          className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        >
+                          {consultandoCodigo ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <ScanBarcode className="w-3.5 h-3.5" />
+                          )}
+                          <span>Ler Código</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setCameraScannerAberta(true)}
+                        className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                        title="Ler código de barras ou QR da nota pela câmera"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Câmera</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {(consultandoCodigo || feedbackLeitura) && (
+                    <div
+                      className={`px-3 py-2 rounded-xl border text-[11.5px] font-bold flex items-start gap-2 ${
+                        feedbackLeitura?.tipo === 'sucesso'
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                          : feedbackLeitura?.tipo === 'erro'
+                          ? 'bg-red-50 border-red-200 text-red-800'
+                          : 'bg-sky-50 border-sky-200 text-sky-900'
+                      }`}
+                    >
+                      {consultandoCodigo ? (
+                        <Loader2 className="w-4 h-4 shrink-0 animate-spin text-sky-700 mt-0.5" />
+                      ) : feedbackLeitura?.tipo === 'sucesso' ? (
+                        <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 shrink-0 text-sky-700 mt-0.5" />
+                      )}
+                      <span className="leading-snug">{feedbackLeitura?.texto}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* ANEXO DA FOTO DO BOLETO / COMPROVANTE */}
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <div className="text-xs font-black text-slate-800 flex items-center gap-1.5">
+                        <ImagePlus className="w-4 h-4 text-emerald-600" />
+                        <span>Foto do Boleto / Comprovante (opcional)</span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        Anexe a foto do boleto físico ou print para conferir fácil direto no alerta da tela.
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                        <Camera className="w-3.5 h-3.5" />
+                        <span>Tirar Foto</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          disabled={processandoFoto}
+                          onChange={(e) => void handleSelecionarFotoBoleto(e)}
+                        />
+                      </label>
+
+                      <label className="px-3 py-1.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer">
+                        <ImagePlus className="w-3.5 h-3.5 text-sky-600" />
+                        <span>Escolher Imagem</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={processandoFoto}
+                          onChange={(e) => void handleSelecionarFotoBoleto(e)}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {processandoFoto && (
+                    <div className="text-xs font-bold text-slate-600 flex items-center gap-2">
+                      <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                      <span>Otimizando e comprimindo imagem do boleto...</span>
+                    </div>
+                  )}
+
+                  {ehFotoBoletoSegura(fotoBoleto) && (
+                    <div className="bg-white rounded-xl border border-slate-200 p-2.5 flex items-center gap-3 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFotoAmpliadaDespesa({
+                            id: editandoDespesa?.id || 'preview_form',
+                            lojaId,
+                            tipo,
+                            descricao: descricao.trim() || 'Foto do Boleto Anexada',
+                            categoria,
+                            fornecedor: fornecedor.trim() || undefined,
+                            valor: parseValorMonetario(valorInput),
+                            dataVencimento,
+                            status: jaPago ? 'pago' : 'pendente',
+                            codigoBoleto: codigoBoleto.trim() || undefined,
+                            fotoBoleto,
+                            fotoBoletoNome: fotoBoletoNome || 'boleto.webp',
+                            criadoEm: Date.now(),
+                            atualizadoEm: Date.now(),
+                          })
+                        }
+                        className="relative group rounded-lg overflow-hidden border border-slate-200 w-20 h-20 bg-slate-100 shrink-0 cursor-pointer"
+                        title="Clique para ampliar a foto do boleto"
+                      >
+                        <img
+                          src={fotoBoleto}
+                          alt="Prévia do boleto"
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                          <ZoomIn className="w-5 h-5" />
+                        </span>
+                      </button>
+
+                      <div className="flex-1 min-w-[160px] space-y-1">
+                        <div className="text-xs font-black text-slate-800 truncate">
+                          {fotoBoletoNome || 'Foto do boleto anexada'}
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Tamanho otimizado: <b>{calcularTamanhoImagemKB(fotoBoleto)} KB</b>
+                        </div>
+                        {!editandoDespesa && quantidadeParcelas > 1 && (
+                          <div className="text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1">
+                            Em parcelamentos, esta foto fica na 1ª parcela. Depois você pode editar cada parcela para anexar sua folha.
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFotoAmpliadaDespesa({
+                              id: editandoDespesa?.id || 'preview_form',
+                              lojaId,
+                              tipo,
+                              descricao: descricao.trim() || 'Foto do Boleto Anexada',
+                              categoria,
+                              fornecedor: fornecedor.trim() || undefined,
+                              valor: parseValorMonetario(valorInput),
+                              dataVencimento,
+                              status: jaPago ? 'pago' : 'pendente',
+                              codigoBoleto: codigoBoleto.trim() || undefined,
+                              fotoBoleto,
+                              fotoBoletoNome: fotoBoletoNome || 'boleto.webp',
+                              criadoEm: Date.now(),
+                              atualizadoEm: Date.now(),
+                            })
+                          }
+                          className="px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                          <span>Ampliar</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFotoBoleto('');
+                            setFotoBoletoNome('');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-red-200 hover:bg-red-50 text-red-600 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remover</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -792,6 +1619,7 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Observações</label>
                 <textarea
+                  id="desp-obs"
                   rows={2}
                   maxLength={500}
                   value={observacao}
@@ -1102,9 +1930,30 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                             )}
                           </div>
 
-                          <div className="text-right shrink-0">
-                            <div className="text-base sm:text-lg font-black text-slate-900">
-                              {formatarMoeda(despesa.valor)}
+                          <div className="flex items-start gap-2.5 shrink-0">
+                            {ehFotoBoletoSegura(despesa.fotoBoleto) && (
+                              <button
+                                type="button"
+                                onClick={() => setFotoAmpliadaDespesa(despesa)}
+                                className="relative group w-12 h-12 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shrink-0 cursor-pointer"
+                                title="Clique para ver a foto do boleto ampliada"
+                              >
+                                <img
+                                  src={despesa.fotoBoleto}
+                                  alt={`Boleto ${despesa.descricao}`}
+                                  loading="lazy"
+                                  className="w-full h-full object-cover"
+                                />
+                                <span className="absolute inset-0 bg-slate-900/35 opacity-0 group-hover:opacity-100 transition flex items-center justify-center text-white">
+                                  <ZoomIn className="w-4 h-4" />
+                                </span>
+                              </button>
+                            )}
+
+                            <div className="text-right">
+                              <div className="text-base sm:text-lg font-black text-slate-900">
+                                {formatarMoeda(despesa.valor)}
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -1130,6 +1979,16 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                         )}
 
                         <div className="flex items-center justify-end gap-1.5 flex-wrap pt-1 border-t border-slate-100">
+                          {ehFotoBoletoSegura(despesa.fotoBoleto) && (
+                            <button
+                              type="button"
+                              onClick={() => setFotoAmpliadaDespesa(despesa)}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-50 border border-sky-200 hover:bg-sky-100 text-sky-800 text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <ZoomIn className="w-3.5 h-3.5" />
+                              <span>Ver Foto</span>
+                            </button>
+                          )}
                           {!estaPago ? (
                             <button
                               type="button"
@@ -1272,6 +2131,186 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
                 >
                   Confirmar Pagamento
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SUBMODAL LIGHTBOX: FOTO DO BOLETO AMPLIADA */}
+        {fotoAmpliadaDespesa && ehFotoBoletoSegura(fotoAmpliadaDespesa.fotoBoleto) && (
+          <div
+            className="fixed inset-0 bg-slate-950/85 flex items-center justify-center p-2 sm:p-4"
+            style={{ zIndex: 10070 }}
+            onClick={() => setFotoAmpliadaDespesa(null)}
+          >
+            <div
+              className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[92vh] flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50">
+                <div className="min-w-0">
+                  <div className="text-sm font-black text-slate-900 truncate">
+                    {fotoAmpliadaDespesa.descricao}
+                  </div>
+                  <div className="text-xs text-slate-600 flex flex-wrap gap-x-3">
+                    {fotoAmpliadaDespesa.fornecedor && (
+                      <span>
+                        Fornecedor: <b>{fotoAmpliadaDespesa.fornecedor}</b>
+                      </span>
+                    )}
+                    {fotoAmpliadaDespesa.valor > 0 && (
+                      <span>
+                        Valor: <b>{formatarMoeda(fotoAmpliadaDespesa.valor)}</b>
+                      </span>
+                    )}
+                    {fotoAmpliadaDespesa.dataVencimento && (
+                      <span>
+                        Vencimento: <b>{formatarDataBR(fotoAmpliadaDespesa.dataVencimento)}</b>
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setFotoAmpliadaDespesa(null)}
+                  className="p-2 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 cursor-pointer shrink-0"
+                  aria-label="Fechar imagem"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-auto bg-slate-900/95 p-3 flex items-center justify-center">
+                <img
+                  src={fotoAmpliadaDespesa.fotoBoleto}
+                  alt={`Foto ${fotoAmpliadaDespesa.descricao}`}
+                  className="max-w-full max-h-[68vh] object-contain rounded-lg shadow-lg bg-white"
+                />
+              </div>
+
+              <div className="px-4 py-3 border-t border-slate-200 bg-white flex items-center justify-between gap-2 flex-wrap">
+                <div className="text-[11px] text-slate-500 truncate max-w-xs">
+                  {fotoAmpliadaDespesa.fotoBoletoNome || 'Imagem do boleto'}
+                </div>
+                <div className="flex items-center gap-2">
+                  {fotoAmpliadaDespesa.codigoBoleto && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopiarCodigo(fotoAmpliadaDespesa)}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {codigoCopiadoId === fotoAmpliadaDespesa.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {codigoCopiadoId === fotoAmpliadaDespesa.id
+                          ? 'Código Copiado!'
+                          : 'Copiar Código'}
+                      </span>
+                    </button>
+                  )}
+
+                  <a
+                    href={fotoAmpliadaDespesa.fotoBoleto}
+                    download={fotoAmpliadaDespesa.fotoBoletoNome || 'boleto.webp'}
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Baixar Foto</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* SUBMODAL DE CÂMERA: LEITOR DE CÓDIGO DE BARRAS DE BOLETO / CHAVE NF-E */}
+        {cameraScannerAberta && (
+          <div
+            className="fixed inset-0 bg-slate-950/85 flex items-center justify-center p-2 sm:p-4"
+            style={{ zIndex: 10075 }}
+            onClick={() => {
+              setCameraScannerAberta(false);
+              encerrarStreamScanner();
+            }}
+          >
+            <div
+              className="bg-slate-900 text-white rounded-2xl border border-slate-700 shadow-2xl w-full max-w-lg overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ScanBarcode className="w-5 h-5 text-emerald-400" />
+                  <div>
+                    <h4 className="text-sm font-black">Leitor de Boleto / Nota Fiscal</h4>
+                    <p className="text-[11px] text-slate-400">
+                      Aponte para o código de barras do boleto, da conta ou QR/código da NF-e
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCameraScannerAberta(false);
+                    encerrarStreamScanner();
+                  }}
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  aria-label="Fechar câmera"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="relative bg-black aspect-[4/3] flex items-center justify-center overflow-hidden">
+                <video
+                  ref={videoScannerRef}
+                  muted
+                  playsInline
+                  autoPlay
+                  className="w-full h-full object-cover"
+                />
+                <div className="pointer-events-none absolute inset-x-6 top-1/2 -translate-y-1/2 h-24 rounded-xl border-2 border-emerald-400/90 shadow-[0_0_0_9999px_rgba(2,6,23,0.45)] flex items-center justify-center">
+                  <div className="w-full h-0.5 bg-red-500/80" />
+                </div>
+              </div>
+
+              {erroCameraScanner && (
+                <div className="px-4 py-2.5 bg-red-950/90 border-t border-red-800 text-xs font-bold text-red-200">
+                  ⚠️ {erroCameraScanner}
+                </div>
+              )}
+
+              <div className="px-4 py-3 bg-slate-900 border-t border-slate-800 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const novoEstado = !lanternaScannerAtiva;
+                    const ok = await alternarLanternaCamera(streamScannerRef.current, novoEstado);
+                    if (ok) setLanternaScannerAtiva(novoEstado);
+                  }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    lanternaScannerAtiva
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
+                >
+                  <Flashlight className="w-3.5 h-3.5" />
+                  <span>{lanternaScannerAtiva ? 'Lanterna Ligada' : 'Lanterna'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCameraScannerAberta(false);
+                    encerrarStreamScanner();
+                  }}
+                  className="px-4 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  Cancelar
                 </button>
               </div>
             </div>

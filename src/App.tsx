@@ -1217,6 +1217,22 @@ export default function App() {
     return telaSalvaInicial === 'modal_despesas';
   });
   const [filtroInicialDespesas, setFiltroInicialDespesas] = useState<FiltroStatusDespesasModal>('todos');
+  const [ultimoBipDespesas, setUltimoBipDespesas] = useState<{
+    codigo: string;
+    timestamp: number;
+    targetId?: string | null;
+    preValue?: string | null;
+  } | null>(null);
+
+  const serializarDespesasParaCacheLocal = (lista: DespesaLoja[]): string =>
+    JSON.stringify(
+      lista.map((item) => {
+        if (!item || !item.fotoBoleto) return item;
+        const copia = { ...item };
+        delete copia.fotoBoleto;
+        return copia;
+      })
+    );
 
   // User-Defined Low Stock Reorder Threshold
   const [limiarEstoqueMinimo, setLimiarEstoqueMinimo] = useState<number>(() => {
@@ -2685,7 +2701,7 @@ export default function App() {
     // Subscribe to Despesas & Boletos for active store
     const unsubDespesas = subscribeDespesasLoja(supermercadoAtual, (listaDesp) => {
       setDespesasLoja(listaDesp);
-      safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, JSON.stringify(listaDesp));
+      safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, serializarDespesasParaCacheLocal(listaDesp));
     });
 
     return () => {
@@ -5414,7 +5430,11 @@ export default function App() {
   };
 
   // Hardware Barcode Scanner Handler (Leitor Físico USB / Bluetooth)
-  const processarBipHardware = (codigoLido: string) => {
+  const processarBipHardware = (
+    codigoLido: string,
+    targetId?: string | null,
+    preValue?: string | null
+  ) => {
     const codLimpo = codigoLido.trim();
     if (!codLimpo) return;
 
@@ -5460,6 +5480,17 @@ export default function App() {
       buscarProdutoPeloCodigo(codLimpo, {
         origemBip: true,
         sobrescreverCampos: !codigoEditando,
+      });
+      return;
+    }
+
+    if (modalDespesasVisivel) {
+      tocarBeepCaixa();
+      setUltimoBipDespesas({
+        codigo: codLimpo,
+        timestamp: Date.now(),
+        targetId: targetId ?? null,
+        preValue: preValue ?? null,
       });
       return;
     }
@@ -5540,6 +5571,9 @@ export default function App() {
 
   const modalCadastroVisivelRef = useRef<boolean>(modalCadastroVisivel);
   modalCadastroVisivelRef.current = modalCadastroVisivel;
+
+  const modalDespesasVisivelRef = useRef<boolean>(modalDespesasVisivel);
+  modalDespesasVisivelRef.current = modalDespesasVisivel;
 
   const telaLoginVisivelRef = useRef<boolean>(telaLoginVisivel);
   telaLoginVisivelRef.current = telaLoginVisivel;
@@ -5648,16 +5682,20 @@ export default function App() {
         now: Date.now(),
         targetId,
         targetValue,
-        aceitarTab: modalCadastroVisivelRef.current,
+        aceitarTab: modalCadastroVisivelRef.current || modalDespesasVisivelRef.current,
       });
 
       if (resultado.disparou) {
         e.preventDefault();
         e.stopPropagation();
-        if (resultado.targetId && resultado.targetId !== 'cad-cod') {
+        if (
+          resultado.targetId &&
+          resultado.targetId !== 'cad-cod' &&
+          resultado.targetId !== 'desp-codigo-boleto'
+        ) {
           restaurarCampoPoluidoRef.current(resultado.targetId, resultado.preValue, resultado.codigo);
         }
-        processarBipHardwareRef.current(resultado.codigo);
+        processarBipHardwareRef.current(resultado.codigo, resultado.targetId, resultado.preValue);
       }
     };
 
@@ -10521,7 +10559,7 @@ export default function App() {
     });
 
     setDespesasLoja(listaAtualizada);
-    safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, JSON.stringify(listaAtualizada));
+    safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, serializarDespesasParaCacheLocal(listaAtualizada));
     notificarSincronizacao();
 
     await Promise.all(itensSalvar.map((item) => salvarDespesaLojaFirestore(item)));
@@ -10542,7 +10580,7 @@ export default function App() {
     const alvo = despesasLoja.find((d) => d.id === despesaId);
     const novaLista = despesasLoja.filter((d) => d.id !== despesaId);
     setDespesasLoja(novaLista);
-    safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, JSON.stringify(novaLista));
+    safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, serializarDespesasParaCacheLocal(novaLista));
     notificarSincronizacao();
 
     await excluirDespesaLojaFirestore(despesaId);
@@ -18578,6 +18616,7 @@ export default function App() {
         onSalvarDespesas={handleSalvarDespesasLoja}
         onExcluirDespesa={handleExcluirDespesaLoja}
         filtroInicial={filtroInicialDespesas}
+        codigoBipadoExterno={ultimoBipDespesas}
       />
 
       {/* POPUP DE ALERTA DE ACESSO RESTRITO / PERMISSÃO NEGADA */}

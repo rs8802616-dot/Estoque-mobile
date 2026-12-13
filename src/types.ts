@@ -735,6 +735,8 @@ export interface DespesaLoja {
   totalParcelas?: number;
   grupoParcelamentoId?: string;
   diasAvisoAntecipado?: number; // Padrão 1 (avisa 1 dia antes e no dia do vencimento)
+  fotoBoleto?: string;
+  fotoBoletoNome?: string;
   observacao?: string;
   criadoEm: number;
   atualizadoEm: number;
