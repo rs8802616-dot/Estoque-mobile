@@ -39,7 +39,8 @@ export interface ItemEstoque {
   foto?: string;
   tipoCadastro?: 'padrao' | 'interno'; // 'interno' para produtos de adega/balcão sem código de barras (espetinhos, doses, etc)
   estoqueIlimitado?: boolean; // Se true, não tem limite de quantidade, sempre permite vender/dar baixa
-  exclusivoLoja?: boolean; // Se true, não vai para o catálogo global compartilhado, fica 100% restrito à adega
+  exclusivoLoja?: boolean; // Se true, não vai para o catálogo global compartilhado, fica 100% restrito à loja
+  variacaoDetalhe?: string; // Cor, Material, Tamanho ou Medida opcional (ex: "Inox • 300ml • Azul")
   ncm?: string;
   cfop?: string;
   csosn?: string;
@@ -70,7 +71,10 @@ export interface PermissoesLoja {
   manual_ajuda: boolean;      // 📘 Manual de Instruções e Tutoriais
   delivery?: boolean;         // 🛵 Gestão de Pedidos e Delivery (Estilo Zé Delivery)
   editar_foto_produto_codigo_barras?: boolean; // 🖼️ Permitir editar/trocar a foto de produtos com código de barras já cadastrados
+  cadastro_livre_sem_codigo_barras?: boolean;  // 🏠 Permitir cadastro livre com código opcional, geração automática e validade opcional (Utilidades do Lar / Variedades)
 }
+
+export type SegmentoLoja = 'adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar';
 
 export interface PermissoesOperador {
   // Frente de Caixa & Vendas (PDV)
@@ -230,6 +234,7 @@ export interface Supermercado {
   chavePix?: string;           // Chave PIX da loja para QR Code no PDV e Cupom
   permitirVendaSemEstoque?: boolean; // Permite vender e dar baixa no PDV mesmo com estoque zerado (0 un)
   botoesOcultosPdv?: BotaoTopoPdvId[]; // Botões da tela principal do PDV ocultos pelo Admin (mantém menu 3 traços fixo)
+  segmentoLoja?: SegmentoLoja; // Segmento da loja definido pelo Dono do App (padrão 'adega_bebidas')
   configFiscal?: ConfigFiscalLoja;
 }
 

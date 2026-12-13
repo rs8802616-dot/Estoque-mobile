@@ -103,6 +103,7 @@ import {
   ConfigFiscalLoja,
   NfceRegistro,
   ComandaLocal,
+  SegmentoLoja,
   DespesaLoja,
 } from './types';
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
@@ -356,6 +357,19 @@ import {
   podeEditarFotoProdutoNoCadastro,
   resolverFotoFinalAoSalvarEstoque,
 } from './utils/permissaoFotoProdutoUtils';
+import {
+  OPCOES_SEGMENTO_LOJA,
+  CATEGORIAS_UTILIDADES_LAR,
+  ATALHOS_PREFIXO_UTILIDADES_LAR,
+  SUGESTOES_VARIACAO_LAR,
+  obterSegmentoLoja,
+  ehLojaSegmentoUtilidadesLar,
+  lojaUsaCadastroLivreSemEan,
+  gerarEan13InternoUnicoParaLoja,
+  ehCodigoGeradoInternoLoja,
+  inferirPrefixoPorCategoriaLar,
+  alternarTermoVariacaoDetalhe,
+} from './utils/segmentoLojaUtils';
 import {
   isDeliveryHabilitadoParaLoja,
   tokenFirebasePertenceAoMaster,
@@ -1321,6 +1335,7 @@ export default function App() {
   const [regLojaLimiteCaixas, setRegLojaLimiteCaixas] = useState<number>(5);
   const [regLojaLimiteSupervisores, setRegLojaLimiteSupervisores] = useState<number>(2);
   const [regLojaPermissoes, setRegLojaPermissoes] = useState<PermissoesLoja>(PERMISSOES_LOJA_PADRAO);
+  const [regLojaSegmento, setRegLojaSegmento] = useState<SegmentoLoja>('adega_bebidas');
   const [senhaVisivel, setSenhaVisivel] = useState<boolean>(false);
   const [msgRegLoja, setMsgRegLoja] = useState<React.ReactNode>('');
 
@@ -1557,6 +1572,8 @@ export default function App() {
   const [cadCusto, setCadCusto] = useState<string>('');
   const [cadPreco, setCadPreco] = useState<string>('');
   const [cadMargemLucro, setCadMargemLucro] = useState<string>('');
+  const [cadVariacaoDetalhe, setCadVariacaoDetalhe] = useState<string>('');
+  const [mostrarValidadeLoteOpcional, setMostrarValidadeLoteOpcional] = useState<boolean>(false);
   const [modalEntradaNotaVisivel, setModalEntradaNotaVisivel] = useState<boolean>(false);
   const [modalConfigFiscalVisivel, setModalConfigFiscalVisivel] = useState<boolean>(false);
   const [modalConfigPixVisivel, setModalConfigPixVisivel] = useState<boolean>(false);
@@ -1744,7 +1761,7 @@ export default function App() {
   const itemCatalogoExistente = useMemo(() => {
     if (tipoProdutoCadastro === 'interno') return undefined;
     const codLimpo = (cadCod || '').trim();
-    if (!codLimpo) return undefined;
+    if (!codLimpo || ehCodigoGeradoInternoLoja(codLimpo)) return undefined;
     return catalogoGlobal.find((c) => c.codigo?.trim() === codLimpo);
   }, [cadCod, catalogoGlobal, tipoProdutoCadastro]);
 
@@ -3655,6 +3672,7 @@ export default function App() {
     setRegLojaLimiteCaixas(5);
     setRegLojaLimiteSupervisores(2);
     setRegLojaPermissoes(PERMISSOES_LOJA_PADRAO);
+    setRegLojaSegmento('adega_bebidas');
     setSenhaVisivel(false);
     setMsgRegLoja('');
     setBuscaMasterBd('');
@@ -3695,6 +3713,7 @@ export default function App() {
       manual_ajuda: status,
       delivery: prev.delivery ?? false,
       editar_foto_produto_codigo_barras: prev.editar_foto_produto_codigo_barras ?? false,
+      cadastro_livre_sem_codigo_barras: prev.cadastro_livre_sem_codigo_barras ?? false,
     }));
   };
 
@@ -3784,6 +3803,89 @@ export default function App() {
         {novoStatusFoto
           ? `📸 Edição de foto em produtos com código de barras LIBERADA para "${loja.nome}"!`
           : `🔒 Edição de foto em produtos com código de barras BLOQUEADA para "${loja.nome}"!`}
+      </span>
+    );
+    setTimeout(() => setMsgRegLoja(''), 4000);
+  };
+
+  // Ativar / Desativar Modo Cadastro Livre (código de barras opcional + sem exigir validade, ideal p/ Utilidades do Lar)
+  const alternarCadastroLivreLoja = async (idLoja: string) => {
+    const loja = listaSupermercados.find((l) => l.id === idLoja);
+    if (!loja) return;
+    const listaAnterior = [...listaSupermercados];
+    const regPermAnterior = { ...regLojaPermissoes };
+    const regSegAnterior = regLojaSegmento;
+    const atualAtivo = lojaUsaCadastroLivreSemEan(loja);
+    const novoStatusLivre = !atualAtivo;
+    const novoSegmento: SegmentoLoja = novoStatusLivre
+      ? loja.segmentoLoja && loja.segmentoLoja !== 'adega_bebidas'
+        ? loja.segmentoLoja
+        : 'utilidades_lar'
+      : loja.segmentoLoja === 'utilidades_lar'
+      ? 'adega_bebidas'
+      : obterSegmentoLoja(loja);
+
+    const novaLista = listaSupermercados.map((l) => {
+      if (l.id === idLoja) {
+        return {
+          ...l,
+          segmentoLoja: novoSegmento,
+          permissoesLoja: {
+            ...PERMISSOES_LOJA_PADRAO,
+            ...(l.permissoesLoja || {}),
+            cadastro_livre_sem_codigo_barras: novoStatusLivre,
+          },
+        };
+      }
+      return l;
+    });
+
+    setListaSupermercados(novaLista);
+    localStorage.setItem('lista_supermercados_app', JSON.stringify(novaLista));
+
+    const lojaAtualizada = novaLista.find((l) => l.id === idLoja);
+    if (lojaAtualizada) {
+      localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAtualizada));
+    }
+
+    if (lojaEditandoId === idLoja) {
+      setRegLojaSegmento(novoSegmento);
+      setRegLojaPermissoes((prev) => ({
+        ...prev,
+        cadastro_livre_sem_codigo_barras: novoStatusLivre,
+      }));
+    }
+
+    if (lojaAtualizada) {
+      const resSave = await salvarSupermercadoComoMaster(lojaAtualizada);
+      if (!resSave.ok) {
+        setListaSupermercados(listaAnterior);
+        localStorage.setItem('lista_supermercados_app', JSON.stringify(listaAnterior));
+        const lojaAntiga = listaAnterior.find((l) => l.id === idLoja);
+        if (lojaAntiga) {
+          localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaAntiga));
+        }
+        if (lojaEditandoId === idLoja) {
+          setRegLojaPermissoes(regPermAnterior);
+          setRegLojaSegmento(regSegAnterior);
+        }
+        setMsgRegLoja(
+          <span style={{ color: '#dc2626', fontWeight: 700 }}>
+            ❌ {resSave.permissaoNegada
+              ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente.'
+              : `Erro ao salvar no Firestore: ${resSave.erro || 'falha desconhecida'}`}
+          </span>
+        );
+        setTimeout(() => setMsgRegLoja(''), 8000);
+        return;
+      }
+    }
+
+    setMsgRegLoja(
+      <span style={{ color: novoStatusLivre ? '#059669' : '#0284c7', fontWeight: 700 }}>
+        {novoStatusLivre
+          ? `🍽️ Modo Utilidades do Lar / Cadastro Livre ATIVADO para "${loja.nome}"!`
+          : `🍺 Modo Padrão (Código de Barras EAN) ATIVADO para "${loja.nome}"!`}
       </span>
     );
     setTimeout(() => setMsgRegLoja(''), 4000);
@@ -3928,7 +4030,9 @@ export default function App() {
           ...PERMISSOES_LOJA_PADRAO,
           ...regLojaPermissoes,
           editar_foto_produto_codigo_barras: regLojaPermissoes.editar_foto_produto_codigo_barras === true,
+          cadastro_livre_sem_codigo_barras: regLojaPermissoes.cadastro_livre_sem_codigo_barras === true,
         },
+        segmentoLoja: regLojaSegmento,
         limiteCaixas: limCaixasNum,
         limiteSupervisores: limSupNum,
         status: lojaExistente?.status || 'ativo',
@@ -4013,6 +4117,7 @@ export default function App() {
     setRegLojaSenha('');
     setRegLojaConfirmarSenha('');
     setRegLojaPermissoes(PERMISSOES_LOJA_PADRAO);
+    setRegLojaSegmento('adega_bebidas');
 
     setTimeout(() => {
       setMsgRegLoja('');
@@ -4179,9 +4284,11 @@ export default function App() {
     setRegLojaConfirmarSenha('');
     setRegLojaLimiteCaixas(loja.limiteCaixas !== undefined && loja.limiteCaixas !== null ? loja.limiteCaixas : 5);
     setRegLojaLimiteSupervisores(loja.limiteSupervisores !== undefined && loja.limiteSupervisores !== null ? loja.limiteSupervisores : 2);
+    setRegLojaSegmento(obterSegmentoLoja(loja));
     setRegLojaPermissoes({
       ...PERMISSOES_LOJA_PADRAO,
       ...(loja.permissoesLoja || {}),
+      cadastro_livre_sem_codigo_barras: lojaUsaCadastroLivreSemEan(loja),
     });
     setSenhaVisivel(true);
     setMsgRegLoja(<span style={{ color: 'var(--primario)' }}>Editando: {loja.nome || ''}</span>);
@@ -5094,11 +5201,21 @@ export default function App() {
   const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
   const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
+  const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
+  const modoCadastroLivreAtivo = lojaUsaCadastroLivreSemEan(lojaAtualObj);
+  const listaCategoriasSugeridasLoja = useMemo(
+    () =>
+      ehLojaUtilidadesLar
+        ? [...CATEGORIAS_UTILIDADES_LAR, ...LISTA_CATEGORIAS]
+        : LISTA_CATEGORIAS,
+    [ehLojaUtilidadesLar]
+  );
 
   const existeBarcodeNoEstoqueAtual = useMemo(() => {
     if (tipoProdutoCadastro === 'interno') return false;
-    if (codigoEditando) return true;
     const codLimpo = (cadCod || '').trim();
+    if (codLimpo && ehCodigoGeradoInternoLoja(codLimpo)) return false;
+    if (codigoEditando) return true;
     if (!codLimpo) return false;
     return estoque.some(
       (it) => !isItemSemCodigoBarras(it) && String(it.codigo || '').trim() === codLimpo
@@ -5114,6 +5231,7 @@ export default function App() {
         lojaAtual: lojaAtualObj,
         existeNoCatalogoGlobal: Boolean(itemCatalogoExistente),
         existeNoEstoqueLoja: existeBarcodeNoEstoqueAtual,
+        codigoProduto: cadCod,
       }),
     [
       perfilAtivo,
@@ -5122,6 +5240,7 @@ export default function App() {
       lojaAtualObj,
       itemCatalogoExistente,
       existeBarcodeNoEstoqueAtual,
+      cadCod,
     ]
   );
   const podeEditarFotoProduto = analisePermissaoFotoCadastro.podeEditar;
@@ -5593,6 +5712,7 @@ export default function App() {
     else if (targetId === 'cad-custo') setCadCusto((v) => removerSufixoBipado(v, codigoLido, preValue));
     else if (targetId === 'cad-margem') setCadMargemLucro((v) => removerSufixoBipado(v, codigoLido, preValue));
     else if (targetId === 'cad-preco') setCadPreco((v) => removerSufixoBipado(v, codigoLido, preValue));
+    else if (targetId === 'cad-variacao') setCadVariacaoDetalhe((v) => removerSufixoBipado(v, codigoLido, preValue));
     else if (targetId === 'busca') setBusca((v) => removerSufixoBipado(v, codigoLido, preValue));
   };
 
@@ -6814,19 +6934,30 @@ export default function App() {
 
   const resetarCamposCadastro = (tipo: 'padrao' | 'interno' = 'padrao') => {
     setTipoProdutoCadastro(tipo);
-    setCadEstoqueIlimitado(tipo === 'interno');
+    setCadEstoqueIlimitado(tipo === 'interno' && !ehLojaUtilidadesLar);
     setCodigoEditando(null);
     setFotoTemp('');
+    setCadVariacaoDetalhe('');
+    setMostrarValidadeLoteOpcional(false);
     if (tipo === 'interno') {
-      setCadCod(gerarCodigoInternoAutomatico('ESP'));
-      setCadCategoria('🍢 Espetinhos & Churrasco');
-      setCadMarca('Produção Própria / Adega');
-      setCadQtd('99999');
-      setCadVal('');
-      setCadLote('PROD_INTERNA');
+      if (ehLojaUtilidadesLar) {
+        setCadCod(gerarCodigoInternoUnicoParaLoja(estoque, 'LAR'));
+        setCadCategoria('🍽️ Louças, Pratos & Travessas');
+        setCadMarca('');
+        setCadQtd('1');
+        setCadVal('');
+        setCadLote('');
+      } else {
+        setCadCod(gerarCodigoInternoAutomatico('ESP'));
+        setCadCategoria('🍢 Espetinhos & Churrasco');
+        setCadMarca('Produção Própria / Adega');
+        setCadQtd('99999');
+        setCadVal('');
+        setCadLote('PROD_INTERNA');
+      }
     } else {
       setCadCod('');
-      setCadCategoria('');
+      setCadCategoria(ehLojaUtilidadesLar && modoCadastroLivreAtivo ? '🍽️ Louças, Pratos & Travessas' : '');
       setCadMarca('');
       setCadQtd('1');
       setCadLote('');
@@ -7240,17 +7371,26 @@ export default function App() {
 
     if (!p) return;
 
-    const isInterno = p.tipoCadastro === 'interno' || p.exclusivoLoja === true;
+    const isInterno = modoCadastroLivreAtivo
+      ? p.tipoCadastro === 'interno'
+      : p.tipoCadastro === 'interno' || p.exclusivoLoja === true;
     const ehIlimitadoEdit = ehProdutoEstoqueIlimitado(p);
     setModoCadastroItem('estoque');
     setTipoProdutoCadastro(isInterno ? 'interno' : 'padrao');
     setCadEstoqueIlimitado(ehIlimitadoEdit);
     setCodigoEditando({ codigo: cod, validade: val, lote });
     setCadCod(p.codigo || '');
-    const nomeAtual = (cat?.nome && cat.nome.trim()) || p.nome || '';
+    const nomeAtual = (!p.exclusivoLoja && cat?.nome && cat.nome.trim()) || p.nome || '';
     setCadNome(nomeAtual);
-    setCadMarca(cat?.marca || p.marca || '');
-    setCadCategoria(cat?.categoria || p.categoria || '');
+    setCadMarca((!p.exclusivoLoja && cat?.marca) || p.marca || '');
+    setCadCategoria((!p.exclusivoLoja && cat?.categoria) || p.categoria || '');
+    setCadVariacaoDetalhe(p.variacaoDetalhe || '');
+    setMostrarValidadeLoteOpcional(
+      Boolean(
+        (p.validade && p.validade !== '2099-12-31') ||
+          (p.lote && p.lote !== 'PROD_INTERNA')
+      )
+    );
     setCadQtd(ehIlimitadoEdit ? '1' : String(p.quantidade ?? 1));
     setCadLote(p.lote || '');
     setCadVal(p.validade || '');
@@ -7455,11 +7595,16 @@ export default function App() {
       return;
     }
 
-    // MODO ESTOQUE DA LOJA / ADEGA
+    // MODO ESTOQUE DA LOJA / ADEGA / UTILIDADES DO LAR
     const isInterno = tipoProdutoCadastro === 'interno';
+    const variacaoLimpa = cadVariacaoDetalhe.trim().slice(0, 160);
     let codigoFinal = codigoDigitado;
-    if (isInterno && !codigoFinal) {
-      codigoFinal = gerarCodigoInternoAutomatico('ESP');
+    if ((isInterno || modoCadastroLivreAtivo) && !codigoFinal) {
+      const prefAuto =
+        ehLojaUtilidadesLar || modoCadastroLivreAtivo
+          ? inferirPrefixoPorCategoriaLar(categoriaDigitada)
+          : 'ESP';
+      codigoFinal = gerarCodigoInternoUnicoParaLoja(estoque, prefAuto);
     }
 
     const qtdDigitada =
@@ -7476,7 +7621,11 @@ export default function App() {
       setMsgCad(
         <span style={{ color: 'var(--erro)' }}>
           {qtdInvalida
-            ? 'Preencha todos os campos obrigatórios (Código, Nome, Quantidade e Preço de Venda)!'
+            ? modoCadastroLivreAtivo
+              ? 'Preencha Nome, Quantidade e Preço de Venda!'
+              : 'Preencha todos os campos obrigatórios (Código, Nome, Quantidade e Preço de Venda)!'
+            : modoCadastroLivreAtivo
+            ? 'Preencha o Nome e o Preço de Venda do produto!'
             : 'Preencha todos os campos obrigatórios (Código, Nome e Preço de Venda)!'}
         </span>
       );
@@ -7491,19 +7640,23 @@ export default function App() {
         fotoFinal = await materializarFotoProdutoParaBanco(fotoFinal, codigoFinal);
       }
 
-      // 1. Grava no Catálogo Global de Produtos se NÃO for produto exclusivamente interno ou se tiver código de barras padrão
-      const ehCodigoComBarrasValido =
+      // 1. Grava no Catálogo Global de Produtos SOMENTE se for EAN comercial padrão (nunca envia códigos curtos ou EAN-13 internos 040...)
+      const ehCodigoInternoOuProprio = isInterno || ehCodigoGeradoInternoLoja(codigoFinal);
+      const ehCodigoComBarrasValido = Boolean(
         codigoFinal &&
-        !codigoFinal.startsWith('ESP') &&
-        !codigoFinal.startsWith('BAL') &&
-        !codigoFinal.startsWith('COK') &&
-        codigoFinal.length >= 6;
+          !ehCodigoInternoOuProprio &&
+          !codigoFinal.startsWith('ESP') &&
+          !codigoFinal.startsWith('BAL') &&
+          !codigoFinal.startsWith('COK') &&
+          codigoFinal.length >= 6
+      );
 
       const existeNoEstoqueAntes =
         Boolean(codigoEditando) ||
-        estoque.some(
-          (e) => !isItemSemCodigoBarras(e) && String(e.codigo || '').trim() === codigoFinal
-        );
+        (!ehCodigoInternoOuProprio &&
+          estoque.some(
+            (e) => !isItemSemCodigoBarras(e) && String(e.codigo || '').trim() === codigoFinal
+          ));
 
       const itemOriginalFoto =
         (codigoEditando
@@ -7518,10 +7671,9 @@ export default function App() {
           (e) => !isItemSemCodigoBarras(e) && String(e.codigo || '').trim() === codigoFinal
         );
 
-      const indexCatExistente =
-        !isInterno || ehCodigoComBarrasValido
-          ? catalogoGlobal.findIndex((c) => c.codigo === codigoFinal)
-          : -1;
+      const indexCatExistente = ehCodigoComBarrasValido
+        ? catalogoGlobal.findIndex((c) => c.codigo === codigoFinal)
+        : -1;
 
       const permFotoSalvamento = podeEditarFotoProdutoNoCadastro({
         perfilAtivo,
@@ -7530,13 +7682,14 @@ export default function App() {
         lojaAtual: lojaAtualObj,
         existeNoCatalogoGlobal: indexCatExistente !== -1,
         existeNoEstoqueLoja: existeNoEstoqueAntes,
+        codigoProduto: codigoFinal,
       }).podeEditar;
 
       let nomeFinal = nomeDigitado;
       let marcaFinal = marcaDigitada;
       let categoriaFinal = categoriaDigitada;
 
-      if (!isInterno || ehCodigoComBarrasValido) {
+      if (ehCodigoComBarrasValido) {
         const novoCatalogo = [...catalogoGlobal];
         const indexCat = novoCatalogo.findIndex((c) => c.codigo === codigoFinal);
 
@@ -7668,11 +7821,22 @@ export default function App() {
           const itemBasePreservado = (idx !== -1 ? lista[idx] : null) || codigoEditando || null;
           const itemMontado: ItemEstoque = {
             ...(itemBasePreservado || {}),
-            codigo_barras: isInterno ? undefined : codigoFinal,
+            codigo_barras: isInterno
+              ? undefined
+              : /^\d{8,14}$/.test(codigoFinal)
+              ? codigoFinal
+              : undefined,
             codigo: codigoFinal,
             nome: nomeFinal,
-            marca: marcaFinal || (isInterno ? 'Produção Própria / Adega' : ''),
-            categoria: categoriaFinal || (isInterno ? '🍢 Balcão / Adega' : 'Geral'),
+            marca: marcaFinal || (isInterno && !ehLojaUtilidadesLar ? 'Produção Própria / Adega' : ''),
+            categoria:
+              categoriaFinal ||
+              (ehLojaUtilidadesLar
+                ? '🍽️ Louças, Pratos & Travessas'
+                : isInterno
+                ? '🍢 Balcão / Adega'
+                : 'Geral'),
+            variacaoDetalhe: variacaoLimpa,
             quantidade:
               idx !== -1 && !codigoEditando
                 ? isInterno && cadEstoqueIlimitado
@@ -7688,7 +7852,7 @@ export default function App() {
             foto: fotoFinal,
             tipoCadastro: isInterno ? 'interno' : 'padrao',
             estoqueIlimitado: isInterno ? cadEstoqueIlimitado : false,
-            exclusivoLoja: isInterno,
+            exclusivoLoja: ehCodigoInternoOuProprio,
           };
 
           if (idx !== -1) {
@@ -7697,7 +7861,7 @@ export default function App() {
             lista.push(itemMontado);
           }
 
-          // Propaga nome, marca, categoria e foto para todos os lotes do mesmo código
+          // Propaga nome, marca, categoria, variação e foto para todos os lotes do mesmo código
           return lista.map((p) => {
             if (p.codigo === codigoFinal) {
               return {
@@ -7705,6 +7869,7 @@ export default function App() {
                 nome: nomeFinal,
                 marca: marcaFinal || p.marca,
                 categoria: categoriaFinal || p.categoria,
+                variacaoDetalhe: variacaoLimpa,
                 foto: fotoFinal,
                 ...(isInterno ? { estoqueIlimitado: cadEstoqueIlimitado } : {}),
               };
@@ -7738,11 +7903,22 @@ export default function App() {
         const dadosItemEstoque: ItemEstoque = {
           ...(itemBaseClosure || {}),
           lojaId: itemBaseClosure?.lojaId || supermercadoAtual,
-          codigo_barras: isInterno ? undefined : codigoFinal,
+          codigo_barras: isInterno
+            ? undefined
+            : /^\d{8,14}$/.test(codigoFinal)
+            ? codigoFinal
+            : undefined,
           codigo: codigoFinal,
           nome: nomeFinal,
-          marca: marcaFinal || (isInterno ? 'Produção Própria / Adega' : ''),
-          categoria: categoriaFinal || (isInterno ? '🍢 Balcão / Adega' : 'Geral'),
+          marca: marcaFinal || (isInterno && !ehLojaUtilidadesLar ? 'Produção Própria / Adega' : ''),
+          categoria:
+            categoriaFinal ||
+            (ehLojaUtilidadesLar
+              ? '🍽️ Louças, Pratos & Travessas'
+              : isInterno
+              ? '🍢 Balcão / Adega'
+              : 'Geral'),
+          variacaoDetalhe: variacaoLimpa,
           quantidade:
             indexExistenteClosure !== -1 && !codigoEditando
               ? isInterno && cadEstoqueIlimitado
@@ -7758,7 +7934,7 @@ export default function App() {
           foto: fotoFinal,
           tipoCadastro: isInterno ? 'interno' : 'padrao',
           estoqueIlimitado: isInterno ? cadEstoqueIlimitado : false,
-          exclusivoLoja: isInterno,
+          exclusivoLoja: ehCodigoInternoOuProprio,
         };
 
         // Atualiza imediatamente o React State usando functional updater (garante que nenhum snapshot intermediário apague o item)
@@ -7799,6 +7975,7 @@ export default function App() {
                 nome: nomeFinal,
                 marca: marcaFinal || p.marca,
                 categoria: categoriaFinal || p.categoria,
+                variacaoDetalhe: variacaoLimpa,
                 foto: fotoFinal,
                 ...(isInterno ? { estoqueIlimitado: cadEstoqueIlimitado } : {}),
               },
@@ -7813,8 +7990,8 @@ export default function App() {
       setMsgCad(
         <span style={{ color: 'var(--sucesso)' }}>
           ✅ {isInterno
-            ? `🍢 Produto Interno salvo com sucesso e atualizado na Área de Vendas!`
-            : (codigoEditando ? 'Produto, foto e nome atualizados com sucesso no Banco de Dados Firestore!' : `Produto e foto salvos diretamente no Banco de Dados e no estoque de ${nomeSupermercadoAtivo}!`)}
+            ? `${ehLojaUtilidadesLar ? '🏠 Produto' : '🍢 Produto Interno'} salvo com sucesso e atualizado na Área de Vendas!`
+            : (codigoEditando ? 'Produto, foto e nome atualizados com sucesso no Banco de Dados Firestore!' : `Produto (${codigoFinal}) salvo com sucesso no estoque de ${nomeSupermercadoAtivo}!`)}
         </span>
       );
       notificarSincronizacao();
@@ -7823,7 +8000,13 @@ export default function App() {
         if (continuarCadastrandoAposSalvar) {
           resetarCamposCadastro(tipoProdutoCadastro);
           setMsgCad(null);
-          setTimeout(() => document.getElementById('cad-cod')?.focus(), 100);
+          setTimeout(
+            () =>
+              document
+                .getElementById(modoCadastroLivreAtivo ? 'cad-nome' : 'cad-cod')
+                ?.focus(),
+            100
+          );
         } else {
           setCodigoEditando(null);
           setModalCadastroVisivel(false);
@@ -10673,11 +10856,17 @@ export default function App() {
         p.nome,
         nomeResolvido,
         p.marca,
-        catRel?.marca
+        catRel?.marca,
+        p.categoria,
+        p.variacaoDetalhe
       );
     if (!matchBusca) return false;
-    if (filtroTipoProduto === 'interno') return p.tipoCadastro === 'interno';
-    if (filtroTipoProduto === 'padrao') return p.tipoCadastro !== 'interno';
+    if (filtroTipoProduto === 'interno') {
+      return ehLojaUtilidadesLar ? isItemSemCodigoBarras(p) : p.tipoCadastro === 'interno';
+    }
+    if (filtroTipoProduto === 'padrao') {
+      return ehLojaUtilidadesLar ? !isItemSemCodigoBarras(p) : p.tipoCadastro !== 'interno';
+    }
     return true;
   });
 
@@ -10689,8 +10878,12 @@ export default function App() {
     });
   }
 
-  const countInternos = estoque.filter((p) => p.tipoCadastro === 'interno').length;
-  const countPadrao = estoque.filter((p) => p.tipoCadastro !== 'interno').length;
+  const countInternos = estoque.filter((p) =>
+    ehLojaUtilidadesLar ? isItemSemCodigoBarras(p) : p.tipoCadastro === 'interno'
+  ).length;
+  const countPadrao = estoque.filter((p) =>
+    ehLojaUtilidadesLar ? !isItemSemCodigoBarras(p) : p.tipoCadastro !== 'interno'
+  ).length;
 
   // Group items by product barcode for clean main dashboard layout
   const agrupados: Record<
@@ -11090,14 +11283,22 @@ export default function App() {
                 onClick={() => {
                   abrirCadastro('estoque', 'padrao');
                 }}
-                title="Cadastrar Produto com Código de Barras"
+                title={
+                  modoCadastroLivreAtivo
+                    ? 'Cadastrar Produto (Com ou Sem Código de Barras)'
+                    : 'Cadastrar Produto com Código de Barras'
+                }
               >
                 <ScanBarcode size={16} strokeWidth={2.2} />
-                <span className="texto-btn-header">Com Código</span>
+                <span className="texto-btn-header">
+                  {modoCadastroLivreAtivo ? '+ Produto' : 'Com Código'}
+                </span>
               </button>
             )}
 
-            {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarBotaoPdv('balcao') && (
+            {temPermissaoOperador('cadastrar_produtos', 'estoque') &&
+              mostrarBotaoPdv('balcao') &&
+              !ehLojaUtilidadesLar && (
               <button
                 className="btn btn-sem-codigo-header"
                 style={{
@@ -12114,12 +12315,18 @@ export default function App() {
                     >
                       <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                         <PlusCircle size={15} style={{ color: '#059669', flexShrink: 0 }} />
-                        <span>Adicionar Item ao Estoque</span>
+                        <span>
+                          {modoCadastroLivreAtivo
+                            ? 'Cadastrar Produto (Com ou Sem Cód.)'
+                            : 'Adicionar Item ao Estoque'}
+                        </span>
                       </span>
                     </div>
                   )}
 
-                  {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarNaLateralSeOculto('balcao') && (
+                  {temPermissaoOperador('cadastrar_produtos', 'estoque') &&
+                    mostrarNaLateralSeOculto('balcao') &&
+                    !ehLojaUtilidadesLar && (
                     <div
                       className="sidebar-item"
                       onClick={() => abrirTelaPeloMenu('cadastro', () => abrirCadastro('estoque', 'interno'))}
@@ -13130,7 +13337,11 @@ export default function App() {
                 }}
               >
                 <Tag size={14} strokeWidth={2.2} />
-                <span>Balcão & Adega ({countInternos})</span>
+                <span>
+                  {ehLojaUtilidadesLar
+                    ? `Código Próprio / Avulsos (${countInternos})`
+                    : `Balcão & Adega (${countInternos})`}
+                </span>
               </button>
 
               <button
@@ -13154,7 +13365,11 @@ export default function App() {
                 }}
               >
                 <ScanBarcode size={14} strokeWidth={2.2} />
-                <span>Industrial / EAN ({countPadrao})</span>
+                <span>
+                  {ehLojaUtilidadesLar
+                    ? `Com Cód. Fábrica (${countPadrao})`
+                    : `Industrial / EAN (${countPadrao})`}
+                </span>
               </button>
 
               {(vencidosOuHoje.length > 0 ||
@@ -13304,7 +13519,9 @@ export default function App() {
               {itensPdvPaginados.length === 0 ? (
                 <div className="vazio">
                   {filtroTipoProduto === 'interno'
-                    ? 'Nenhum produto interno/balcão cadastrado nesta loja. Toque em "+ Balcão" para cadastrar espetinhos, doses ou itens sem código de barras.'
+                    ? ehLojaUtilidadesLar
+                      ? 'Nenhum produto avulso/código próprio cadastrado nesta loja. Toque em "+ Produto" para cadastrar itens sem código de barras.'
+                      : 'Nenhum produto interno/balcão cadastrado nesta loja. Toque em "+ Balcão" para cadastrar espetinhos, doses ou itens sem código de barras.'
                     : 'Nenhum produto cadastrado no estoque desta loja.'}
                 </div>
               ) : (
@@ -13377,7 +13594,7 @@ export default function App() {
                               boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
                             }}
                           >
-                            🍢 Adega
+                            {ehLojaUtilidadesLar ? '🏠 Loja' : '🍢 Adega'}
                           </div>
                         )}
                         {qtdNaComanda > 0 ? (
@@ -13430,7 +13647,7 @@ export default function App() {
                           >
                             {p.nome}
                           </div>
-                          <div className="detalhe" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                          <div className="detalhe" style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
                             <span>Cód: {p.codigo}</span>
                             {isInternoCard && (
                               <span
@@ -13447,6 +13664,28 @@ export default function App() {
                               </span>
                             )}
                           </div>
+                          {itemCompleto?.variacaoDetalhe && (
+                            <div
+                              style={{
+                                marginTop: '2px',
+                                fontSize: '0.7rem',
+                                fontWeight: 700,
+                                color: '#0369a1',
+                                background: '#f0f9ff',
+                                border: '1px solid #bae6fd',
+                                borderRadius: '5px',
+                                padding: '1px 6px',
+                                display: 'inline-block',
+                                maxWidth: '100%',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                              title={itemCompleto.variacaoDetalhe}
+                            >
+                              {itemCompleto.variacaoDetalhe}
+                            </div>
+                          )}
                         </div>
                         <div style={{ marginTop: '4px' }}>
                           <div className="detalhe">
@@ -13878,7 +14117,15 @@ export default function App() {
                 const hojeStr = obterDataLocalISO();
 
                 let lista = estoque.filter((p) => {
-                  const matchBusca = correspondeBusca(t, p.codigo, p.codigo_barras, p.nome, p.marca, p.categoria);
+                  const matchBusca = correspondeBusca(
+                    t,
+                    p.codigo,
+                    p.codigo_barras,
+                    p.nome,
+                    p.marca,
+                    p.categoria,
+                    p.variacaoDetalhe
+                  );
                   if (!matchBusca) return false;
 
                   if (filtroStatusEstoque === 'vencidos') {
@@ -15245,6 +15492,84 @@ export default function App() {
                       </div>
                     </div>
 
+                    {/* SEGMENTO / RAMO DE ATUAÇÃO DA LOJA */}
+                    <div
+                      style={{
+                        background: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0f172a' }}>
+                          Segmento / Tipo de Loja
+                        </div>
+                        <div style={{ fontSize: '0.71rem', color: '#64748b' }}>
+                          Adapta categorias, tela de cadastro e obrigatoriedade de código de barras/validade
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        {OPCOES_SEGMENTO_LOJA.map((op) => {
+                          const selecionado = regLojaSegmento === op.id;
+                          return (
+                            <div
+                              key={op.id}
+                              onClick={() => {
+                                setRegLojaSegmento(op.id);
+                                setRegLojaPermissoes((prev) => ({
+                                  ...prev,
+                                  cadastro_livre_sem_codigo_barras: op.id === 'utilidades_lar',
+                                }));
+                              }}
+                              style={{
+                                padding: '9px 11px',
+                                borderRadius: '9px',
+                                cursor: 'pointer',
+                                userSelect: 'none',
+                                background: selecionado
+                                  ? op.id === 'utilidades_lar'
+                                    ? '#fffbeb'
+                                    : '#f0f9ff'
+                                  : '#ffffff',
+                                border: selecionado
+                                  ? op.id === 'utilidades_lar'
+                                    ? '1.5px solid #f59e0b'
+                                    : '1.5px solid #0284c7'
+                                  : '1px solid #e2e8f0',
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                gap: '9px',
+                              }}
+                            >
+                              <input
+                                type="radio"
+                                checked={selecionado}
+                                onChange={() => {}}
+                                style={{
+                                  marginTop: '3px',
+                                  accentColor: op.id === 'utilidades_lar' ? '#d97706' : '#0284c7',
+                                  cursor: 'pointer',
+                                }}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a' }}>
+                                  {op.icone} {op.rotulo}
+                                </div>
+                                <div style={{ fontSize: '0.7rem', color: '#64748b', lineHeight: 1.35 }}>
+                                  {op.resumo}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     {/* EXTENSÃO DE DELIVERY */}
                     <div
                       onClick={() => alternarPermissaoLoja('delivery')}
@@ -15342,6 +15667,57 @@ export default function App() {
                         checked={regLojaPermissoes.editar_foto_produto_codigo_barras === true}
                         onChange={() => {}}
                         style={{ width: '17px', height: '17px', accentColor: '#16a34a', cursor: 'pointer', flexShrink: 0 }}
+                      />
+                    </div>
+
+                    {/* PERMISSÃO DE CADASTRO LIVRE (SEM OBRIGAR CÓDIGO DE BARRAS E VALIDADE — UTILIDADES DO LAR) */}
+                    <div
+                      onClick={() => alternarPermissaoLoja('cadastro_livre_sem_codigo_barras')}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: '10px',
+                        cursor: 'pointer',
+                        userSelect: 'none',
+                        background: regLojaPermissoes.cadastro_livre_sem_codigo_barras === true ? '#fffbeb' : '#f8fafc',
+                        border: regLojaPermissoes.cadastro_livre_sem_codigo_barras === true ? '1px solid #fcd34d' : '1px solid #e2e8f0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <div
+                          style={{
+                            width: '32px',
+                            height: '32px',
+                            borderRadius: '8px',
+                            background: regLojaPermissoes.cadastro_livre_sem_codigo_barras === true ? '#d97706' : '#e2e8f0',
+                            color: regLojaPermissoes.cadastro_livre_sem_codigo_barras === true ? '#ffffff' : '#64748b',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                          }}
+                        >
+                          <Package size={16} />
+                        </div>
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>
+                            Cadastro Livre (Sem Obrigar Código de Barras & Validade)
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                            {regLojaPermissoes.cadastro_livre_sem_codigo_barras === true
+                              ? 'Ativo — cadastra com ou sem código de barras, gera código/etiqueta e não exige validade'
+                              : 'Padrão — exige código de barras EAN na tela principal de cadastro'}
+                          </div>
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={regLojaPermissoes.cadastro_livre_sem_codigo_barras === true}
+                        onChange={() => {}}
+                        style={{ width: '17px', height: '17px', accentColor: '#d97706', cursor: 'pointer', flexShrink: 0 }}
                       />
                     </div>
 
@@ -15508,6 +15884,7 @@ export default function App() {
                             setRegLojaLimiteCaixas(5);
                             setRegLojaLimiteSupervisores(2);
                             setRegLojaPermissoes(PERMISSOES_LOJA_PADRAO);
+                            setRegLojaSegmento('adega_bebidas');
                             setSenhaVisivel(false);
                             setMsgRegLoja('');
                           }}
@@ -15634,6 +16011,8 @@ export default function App() {
                         const isAtiva = loja.id === supermercadoAtual;
                         const temDelivery = loja.permissoesLoja?.delivery !== false;
                         const podeEditarFotoEan = lojaPodeEditarFotoCodigoBarras(loja);
+                        const temCadastroLivre = lojaUsaCadastroLivreSemEan(loja);
+                        const segLoja = obterSegmentoLoja(loja);
                         const linksExclusivos = obterLinksExclusivosLoja(loja);
                         const copiadoAdmin = linkCopiadoFeedback === `${loja.id}_admin`;
                         const copiadoCardapio = linkCopiadoFeedback === `${loja.id}_cardapio`;
@@ -15707,6 +16086,24 @@ export default function App() {
                                       }}
                                     >
                                       {podeEditarFotoEan ? 'Foto EAN: Liberada' : 'Foto EAN: Bloqueada'}
+                                    </span>
+                                    <span
+                                      style={{
+                                        background: temCadastroLivre ? '#fffbeb' : '#f1f5f9',
+                                        color: temCadastroLivre ? '#b45309' : '#64748b',
+                                        border: `1px solid ${temCadastroLivre ? '#fde68a' : '#e2e8f0'}`,
+                                        fontSize: '0.68rem',
+                                        padding: '1px 8px',
+                                        borderRadius: '999px',
+                                        fontWeight: 700,
+                                      }}
+                                    >
+                                      {segLoja === 'utilidades_lar'
+                                        ? '🍽️ Utilidades do Lar'
+                                        : segLoja === 'mercado_mercearia'
+                                        ? '🛒 Minimercado'
+                                        : '🍺 Adega'}
+                                      {temCadastroLivre ? ' (Cód. Livre)' : ''}
                                     </span>
                                   </div>
 
@@ -15918,6 +16315,28 @@ export default function App() {
                                 >
                                   <Camera size={13} />
                                   <span>{podeEditarFotoEan ? 'Bloquear Foto EAN' : 'Liberar Foto EAN'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => alternarCadastroLivreLoja(loja.id)}
+                                  style={{
+                                    background: temCadastroLivre ? '#fffbeb' : '#ffffff',
+                                    color: temCadastroLivre ? '#b45309' : '#475569',
+                                    border: `1px solid ${temCadastroLivre ? '#fde68a' : '#cbd5e1'}`,
+                                    borderRadius: '7px',
+                                    padding: '5px 9px',
+                                    fontSize: '0.73rem',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                  }}
+                                  title="Ativar ou desativar o Modo Utilidades do Lar / Cadastro Livre (código de barras opcional, geração de código e sem exigir validade)"
+                                >
+                                  <Package size={13} />
+                                  <span>{temCadastroLivre ? 'Desativar Cód. Livre' : 'Ativar Casa & Lar'}</span>
                                 </button>
 
                                 <button
@@ -17517,12 +17936,26 @@ export default function App() {
           <div className="cab-modal modal-cadastro-cab" id="titulo-modal-cad">
             <span style={{ flex: 1, minWidth: 0 }}>
               {tipoProdutoCadastro === 'interno'
-                ? (codigoEditando ? `✏️ Editar Produto Próprio / Balcão (${nomeSupermercadoAtivo})` : '🍢 Novo Produto Próprio / Balcão (Sem Código de Barras)')
-                : (perfilAtivo === 'dona_app'
-                    ? (modoCadastroItem === 'master'
-                        ? (codigoEditando ? '👑 Editar Item no Banco de Dados Master' : '👑 Cadastrar Item no Banco Master')
-                        : (codigoEditando ? `✏️ Editar Produto com Código de Barras (${nomeSupermercadoAtivo})` : `➕ Novo Produto com Código de Barras (${nomeSupermercadoAtivo})`))
-                    : (codigoEditando ? `✏️ Editar Produto com Código de Barras (${nomeSupermercadoAtivo})` : `➕ Novo Produto com Código de Barras (${nomeSupermercadoAtivo})`))}
+                ? ehLojaUtilidadesLar
+                  ? codigoEditando
+                    ? `✏️ Editar Produto Avulso (${nomeSupermercadoAtivo})`
+                    : `🍽️ Novo Produto Avulso / Sem Código (${nomeSupermercadoAtivo})`
+                  : codigoEditando
+                  ? `✏️ Editar Produto Próprio / Balcão (${nomeSupermercadoAtivo})`
+                  : '🍢 Novo Produto Próprio / Balcão (Sem Código de Barras)'
+                : perfilAtivo === 'dona_app' && modoCadastroItem === 'master'
+                ? codigoEditando
+                  ? '👑 Editar Item no Banco de Dados Master'
+                  : '👑 Cadastrar Item no Banco Master'
+                : modoCadastroLivreAtivo
+                ? codigoEditando
+                  ? `✏️ Editar Produto (${nomeSupermercadoAtivo})`
+                  : ehLojaUtilidadesLar
+                  ? `🍽️ Novo Produto — Casa & Lar (${nomeSupermercadoAtivo})`
+                  : `➕ Novo Produto — Código Opcional (${nomeSupermercadoAtivo})`
+                : codigoEditando
+                ? `✏️ Editar Produto com Código de Barras (${nomeSupermercadoAtivo})`
+                : `➕ Novo Produto com Código de Barras (${nomeSupermercadoAtivo})`}
             </span>
             <button
               type="button"
@@ -17622,7 +18055,11 @@ export default function App() {
                           type="text"
                           id="cad-cod"
                           className="input-modal"
-                          placeholder="Ex: ESP-01, DOS-01, GEL-01"
+                          placeholder={
+                            ehLojaUtilidadesLar
+                              ? 'Ex: COP-01, LOU-01, TAL-01'
+                              : 'Ex: ESP-01, DOS-01, GEL-01'
+                          }
                           value={cadCod}
                           onChange={(e) => setCadCod(e.target.value)}
                           required
@@ -17645,23 +18082,33 @@ export default function App() {
                             alignItems: 'center',
                             gap: '4px',
                           }}
-                          onClick={() => setCadCod(gerarCodigoInternoAutomatico(cadCod.slice(0, 3) || 'ESP'))}
+                          onClick={() =>
+                            setCadCod(
+                              gerarCodigoInternoUnicoParaLoja(
+                                estoque,
+                                cadCod.slice(0, 3) || (ehLojaUtilidadesLar ? 'LAR' : 'ESP')
+                              )
+                            )
+                          }
                           title="Gerar próximo código sequencial"
                         >
                           🔄 Próximo
                         </button>
                       </div>
-                      {/* Atalhos Rápidos de Prefixos para Adegas */}
+                      {/* Atalhos Rápidos de Prefixos por Segmento */}
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px', alignItems: 'center' }}>
                         <span style={{ fontSize: '0.74rem', color: '#64748b', marginRight: '4px' }}>Prefixos:</span>
-                        {[
-                          { pref: 'ESP', label: '🍢 Espetinho', cat: '🍢 Espetinhos & Churrasco' },
-                          { pref: 'DOS', label: '🍺 Dose', cat: '🍺 Doses & Destilados' },
-                          { pref: 'GEL', label: '🧊 Gelo/Carvão', cat: '🧊 Gelo & Carvão' },
-                          { pref: 'BAL', label: '📌 Balcão', cat: '📌 Balcão & Doces' },
-                          { pref: 'ASS', label: '🍗 Assados', cat: '🍗 Assados & Porções' },
-                          { pref: 'COK', label: '🍹 Drinks', cat: '🍹 Coquetéis & Drinks' },
-                        ].map((btn) => (
+                        {(ehLojaUtilidadesLar
+                          ? ATALHOS_PREFIXO_UTILIDADES_LAR
+                          : [
+                              { pref: 'ESP', label: '🍢 Espetinho', cat: '🍢 Espetinhos & Churrasco' },
+                              { pref: 'DOS', label: '🍺 Dose', cat: '🍺 Doses & Destilados' },
+                              { pref: 'GEL', label: '🧊 Gelo/Carvão', cat: '🧊 Gelo & Carvão' },
+                              { pref: 'BAL', label: '📌 Balcão', cat: '📌 Balcão & Doces' },
+                              { pref: 'ASS', label: '🍗 Assados', cat: '🍗 Assados & Porções' },
+                              { pref: 'COK', label: '🍹 Drinks', cat: '🍹 Coquetéis & Drinks' },
+                            ]
+                        ).map((btn) => (
                           <button
                             key={btn.pref}
                             type="button"
@@ -17676,7 +18123,7 @@ export default function App() {
                               cursor: 'pointer',
                             }}
                             onClick={() => {
-                              setCadCod(gerarCodigoInternoAutomatico(btn.pref));
+                              setCadCod(gerarCodigoInternoUnicoParaLoja(estoque, btn.pref));
                               setCadCategoria(btn.cat);
                             }}
                           >
@@ -17692,7 +18139,11 @@ export default function App() {
                         type="text"
                         id="cad-nome"
                         className="input-modal"
-                        placeholder="Ex: Espetinho de Carne Bovina, Dose de Gin Trop..."
+                        placeholder={
+                          ehLojaUtilidadesLar
+                            ? 'Ex: Colher de Sopa Inox Avulsa, Prato Fundo Vidro...'
+                            : 'Ex: Espetinho de Carne Bovina, Dose de Gin Trop...'
+                        }
                         value={cadNome}
                         onChange={(e) => setCadNome(e.target.value)}
                         required
@@ -17705,7 +18156,11 @@ export default function App() {
                         type="text"
                         id="cad-categoria"
                         className="input-modal"
-                        placeholder="Ex: 🍢 Espetinhos & Churrasco"
+                        placeholder={
+                          ehLojaUtilidadesLar
+                            ? 'Ex: 🍽️ Louças, Pratos & Travessas'
+                            : 'Ex: 🍢 Espetinhos & Churrasco'
+                        }
                         value={cadCategoria}
                         onChange={(e) => setCadCategoria(e.target.value)}
                       />
@@ -17801,213 +18256,481 @@ export default function App() {
                     </div>
                   </>
                 ) : (
-                  /* FLUXO PADRÃO INDUSTRIAL COM CÓDIGO DE BARRAS (EAN) */
-                  <>
-                    <div className="grupo-input">
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
-                        <label className="rotulo-campo" style={{ marginBottom: 0 }}>Código de Barras (EAN / GTIN)</label>
-                      </div>
-                      <div className="modal-cadastro-ean-acoes">
-                        <div className="linha-input" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                          <input
-                            type="text"
-                            id="cad-cod"
-                            className="input-modal"
-                            placeholder="Ex: 7891000379585"
-                            value={cadCod}
-                            onChange={(e) => setCadCod(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') {
-                                e.preventDefault();
-                                buscarProdutoPeloCodigo(cadCod);
-                              }
-                            }}
-                            required
-                          />
-                          <button
-                            type="button"
-                            className="btn-buscar-ean"
-                            style={{
-                              padding: '0 12px',
-                              height: '42px',
-                              fontWeight: 700,
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: '4px',
-                              whiteSpace: 'nowrap',
-                              background: '#f0f9ff',
-                              color: '#0369a1',
-                              borderRadius: '8px',
-                              border: '1px solid #bae6fd',
-                              cursor: 'pointer',
-                              fontSize: '0.82rem',
-                            }}
-                            onClick={() => buscarProdutoPeloCodigo(cadCod)}
-                            disabled={buscandoProdutoCodigo || !cadCod.trim()}
-                            title="Buscar produto pelo código de barras digitado"
-                          >
-                            {buscandoProdutoCodigo ? '⏳' : '🔍 Buscar'}
-                          </button>
-                          <button type="button" className="btn-cam-pequeno" onClick={abrirLeitorCadastro} title="Escanear Código de Barras com Câmera">
-                            📷
-                          </button>
+                  /* FLUXO PADRÃO INDUSTRIAL OU HÍBRIDO LIVRE (COM OU SEM CÓDIGO DE BARRAS) */
+                  (() => {
+                    const ehCadastroLivreNoModal =
+                      modoCadastroLivreAtivo && (perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque');
+                    return (
+                      <>
+                        <div className="grupo-input">
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+                            <label className="rotulo-campo" style={{ marginBottom: 0 }}>
+                              {ehCadastroLivreNoModal
+                                ? 'Código de Barras ou Código Interno (Opcional)'
+                                : 'Código de Barras (EAN / GTIN)'}
+                            </label>
+                            {ehCadastroLivreNoModal && (
+                              <span
+                                style={{
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  color: '#b45309',
+                                  background: '#fffbeb',
+                                  border: '1px solid #fde68a',
+                                  borderRadius: '999px',
+                                  padding: '1px 8px',
+                                }}
+                              >
+                                Se deixar vazio, gera código automático
+                              </span>
+                            )}
+                          </div>
+                          <div className="modal-cadastro-ean-acoes">
+                            <div className="linha-input" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                              <input
+                                type="text"
+                                id="cad-cod"
+                                className="input-modal"
+                                placeholder={
+                                  ehCadastroLivreNoModal
+                                    ? 'Bipe a caixa (se tiver) ou gere código / etiqueta abaixo'
+                                    : 'Ex: 7891000379585'
+                                }
+                                value={cadCod}
+                                onChange={(e) => setCadCod(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    if (cadCod.trim() && !ehCodigoGeradoInternoLoja(cadCod)) {
+                                      buscarProdutoPeloCodigo(cadCod);
+                                    }
+                                  }
+                                }}
+                                required={!ehCadastroLivreNoModal}
+                              />
+                              <button
+                                type="button"
+                                className="btn-buscar-ean"
+                                style={{
+                                  padding: '0 12px',
+                                  height: '42px',
+                                  fontWeight: 700,
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '4px',
+                                  whiteSpace: 'nowrap',
+                                  background: '#f0f9ff',
+                                  color: '#0369a1',
+                                  borderRadius: '8px',
+                                  border: '1px solid #bae6fd',
+                                  cursor: 'pointer',
+                                  fontSize: '0.82rem',
+                                }}
+                                onClick={() => buscarProdutoPeloCodigo(cadCod)}
+                                disabled={buscandoProdutoCodigo || !cadCod.trim() || ehCodigoGeradoInternoLoja(cadCod)}
+                                title="Buscar produto pelo código de barras digitado"
+                              >
+                                {buscandoProdutoCodigo ? '⏳' : '🔍 Buscar'}
+                              </button>
+                              <button type="button" className="btn-cam-pequeno" onClick={abrirLeitorCadastro} title="Escanear Código de Barras com Câmera">
+                                📷
+                              </button>
+                            </div>
+
+                            {ehCadastroLivreNoModal ? (
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCadCod(
+                                      gerarCodigoInternoUnicoParaLoja(
+                                        estoque,
+                                        inferirPrefixoPorCategoriaLar(cadCategoria),
+                                        codigoEditando?.codigo || ''
+                                      )
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    minWidth: '145px',
+                                    padding: '7px 10px',
+                                    borderRadius: '8px',
+                                    background: '#fffbeb',
+                                    color: '#92400e',
+                                    border: '1px solid #fcd34d',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  title="Gera um código curto fácil de digitar no caixa (ex: COP-01, LOU-01)"
+                                >
+                                  ⚡ Gerar Código Curto
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCadCod(
+                                      gerarEan13InternoUnicoParaLoja(
+                                        estoque,
+                                        supermercadoAtual,
+                                        codigoEditando?.codigo || ''
+                                      )
+                                    )
+                                  }
+                                  style={{
+                                    flex: 1,
+                                    minWidth: '175px',
+                                    padding: '7px 10px',
+                                    borderRadius: '8px',
+                                    background: '#ecfdf5',
+                                    color: '#065f46',
+                                    border: '1px solid #a7f3d0',
+                                    fontSize: '0.76rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                  }}
+                                  title="Gera um código de barras EAN-13 próprio da loja para imprimir na aba Etiquetas e bipar com o leitor"
+                                >
+                                  🏷️ Gerar Cód. Barras p/ Etiqueta
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                className="modal-cadastro-btn-pesquisar"
+                                onClick={() => setModalPesquisaCatalogoVisivel(true)}
+                                title="Pesquisar produto pelo nome no catálogo oficial e APIs (ex: Picanha, Heineken, Nescau...) para preencher código, foto e dados"
+                              >
+                                🔍 Pesquisar Produto
+                              </button>
+                            )}
+                          </div>
+
+                          {ehCadastroLivreNoModal && ehLojaUtilidadesLar && (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px', alignItems: 'center' }}>
+                              <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginRight: '2px' }}>
+                                Setor rápido:
+                              </span>
+                              {ATALHOS_PREFIXO_UTILIDADES_LAR.map((btn) => {
+                                const ativo = cadCategoria === btn.cat || cadCod.startsWith(`${btn.pref}-`);
+                                return (
+                                  <button
+                                    key={btn.pref}
+                                    type="button"
+                                    onClick={() => {
+                                      setCadCategoria(btn.cat);
+                                      const codAtual = cadCod.trim();
+                                      if (!codAtual || /^[A-Za-z]{2,6}-\d+$/.test(codAtual)) {
+                                        setCadCod(
+                                          gerarCodigoInternoUnicoParaLoja(
+                                            estoque,
+                                            btn.pref,
+                                            codigoEditando?.codigo || ''
+                                          )
+                                        );
+                                      }
+                                    }}
+                                    style={{
+                                      background: ativo ? '#0284c7' : '#f1f5f9',
+                                      color: ativo ? '#ffffff' : '#334155',
+                                      border: 'none',
+                                      borderRadius: '6px',
+                                      padding: '4px 8px',
+                                      fontSize: '0.72rem',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                    }}
+                                  >
+                                    {btn.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
 
-                        <button
-                          type="button"
-                          className="modal-cadastro-btn-pesquisar"
-                          onClick={() => setModalPesquisaCatalogoVisivel(true)}
-                          title="Pesquisar produto pelo nome no catálogo oficial e APIs (ex: Picanha, Heineken, Nescau...) para preencher código, foto e dados"
-                        >
-                          🔍 Pesquisar Produto
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grupo-input">
-                      <label className="rotulo-campo">Nome Detalhado do Produto</label>
-                      <input
-                        type="text"
-                        id="cad-nome"
-                        className="input-modal"
-                        placeholder="Ex: Achocolatado em Pó Nestlé Nescau 2.0 Lata 370g"
-                        value={cadNome}
-                        disabled={isProdutoBloqueadoParaEdicaoMestre}
-                        readOnly={isProdutoBloqueadoParaEdicaoMestre}
-                        style={{
-                          background: isProdutoBloqueadoParaEdicaoMestre ? '#f8fafc' : '#ffffff',
-                          color: isProdutoBloqueadoParaEdicaoMestre ? '#334155' : 'inherit',
-                          cursor: isProdutoBloqueadoParaEdicaoMestre ? 'not-allowed' : 'text',
-                          borderColor: isProdutoBloqueadoParaEdicaoMestre ? '#cbd5e1' : undefined,
-                        }}
-                        onChange={(e) => setCadNome(e.target.value)}
-                        required
-                      />
-                    </div>
-
-                    <div className="modal-cadastro-linha-2">
-                      <div className="grupo-input">
-                        <label className="rotulo-campo">Marca</label>
-                        <input
-                          type="text"
-                          id="cad-marca"
-                          className="input-modal"
-                          placeholder="Ex: Nestlé, Coca-Cola, Piracanjuba"
-                          value={cadMarca}
-                          disabled={isProdutoBloqueadoParaEdicaoMestre}
-                          readOnly={isProdutoBloqueadoParaEdicaoMestre}
-                          style={{
-                            background: isProdutoBloqueadoParaEdicaoMestre ? '#f8fafc' : '#ffffff',
-                            color: isProdutoBloqueadoParaEdicaoMestre ? '#334155' : 'inherit',
-                            cursor: isProdutoBloqueadoParaEdicaoMestre ? 'not-allowed' : 'text',
-                            borderColor: isProdutoBloqueadoParaEdicaoMestre ? '#cbd5e1' : undefined,
-                          }}
-                          onChange={(e) => setCadMarca(e.target.value)}
-                        />
-                      </div>
-
-                      <div className="grupo-input">
-                        <label className="rotulo-campo">Categoria do Produto</label>
-                        <div className="linha-input">
+                        <div className="grupo-input">
+                          <label className="rotulo-campo">Nome Detalhado do Produto</label>
                           <input
                             type="text"
-                            id="cad-categoria"
-                            list="lista-categorias-sugestoes"
+                            id="cad-nome"
                             className="input-modal"
-                            placeholder="Ex: Bebidas, Laticínios..."
-                            value={cadCategoria}
+                            placeholder={
+                              ehLojaUtilidadesLar
+                                ? 'Ex: Jogo 6 Copos Vidro 300ml, Prato Fundo Porcelana, Colher Inox...'
+                                : 'Ex: Achocolatado em Pó Nestlé Nescau 2.0 Lata 370g'
+                            }
+                            value={cadNome}
                             disabled={isProdutoBloqueadoParaEdicaoMestre}
                             readOnly={isProdutoBloqueadoParaEdicaoMestre}
                             style={{
-                              marginBottom: 0,
-                              minWidth: 0,
-                              flex: 1,
                               background: isProdutoBloqueadoParaEdicaoMestre ? '#f8fafc' : '#ffffff',
                               color: isProdutoBloqueadoParaEdicaoMestre ? '#334155' : 'inherit',
                               cursor: isProdutoBloqueadoParaEdicaoMestre ? 'not-allowed' : 'text',
                               borderColor: isProdutoBloqueadoParaEdicaoMestre ? '#cbd5e1' : undefined,
                             }}
-                            onChange={(e) => setCadCategoria(e.target.value)}
-                          />
-                          {!isProdutoBloqueadoParaEdicaoMestre && (
-                            <select
-                              className="input-modal"
-                              style={{ width: 'auto', minWidth: '108px', maxWidth: '125px', marginBottom: 0, fontSize: '0.78rem', background: '#f8fafc', padding: '7px 6px' }}
-                              value=""
-                              onChange={(e) => {
-                                if (e.target.value) setCadCategoria(e.target.value);
-                              }}
-                              title="Selecionar das categorias sugeridas"
-                            >
-                              <option value="">📂 Sugestões...</option>
-                              {LISTA_CATEGORIAS.map((cat) => (
-                                <option key={cat} value={cat}>
-                                  {cat}
-                                </option>
-                              ))}
-                            </select>
-                          )}
-                        </div>
-                        <datalist id="lista-categorias-sugestoes">
-                          {agruparCategoriasUnicas([
-                            ...LISTA_CATEGORIAS,
-                            ...catalogoGlobal.map((c) => c.categoria),
-                            ...estoque.map((e) => e.categoria),
-                          ]).map((cat) => (
-                            <option key={cat.chave} value={cat.label} />
-                          ))}
-                        </datalist>
-                      </div>
-                    </div>
-
-                    {/* CAMPOS DO ESTOQUE DA LOJA (Quantidade, Lote, Validade) */}
-                    {(perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') && (
-                      <div className="modal-cadastro-linha-3">
-                        <div className="grupo-input">
-                          <label className="rotulo-campo">Quantidade em Estoque</label>
-                          <input
-                            type="number"
-                            id="cad-qtd"
-                            className="input-modal"
-                            placeholder="Qtd"
-                            min="1"
-                            value={cadQtd}
-                            onChange={(e) => setCadQtd(e.target.value)}
+                            onChange={(e) => setCadNome(e.target.value)}
                             required
                           />
                         </div>
 
-                        <div className="grupo-input">
-                          <label className="rotulo-campo">Lote do Produto</label>
-                          <div className="linha-input">
+                        <div className="modal-cadastro-linha-2">
+                          <div className="grupo-input">
+                            <label className="rotulo-campo">Marca</label>
                             <input
                               type="text"
-                              id="cad-lote"
+                              id="cad-marca"
                               className="input-modal"
-                              placeholder="Ex: LOTE-104526 (opcional)"
-                              value={cadLote}
-                              onChange={(e) => setCadLote(e.target.value)}
+                              placeholder={
+                                ehLojaUtilidadesLar
+                                  ? 'Ex: Tramontina, Nadir, Plasútil, Marinex'
+                                  : 'Ex: Nestlé, Coca-Cola, Piracanjuba'
+                              }
+                              value={cadMarca}
+                              disabled={isProdutoBloqueadoParaEdicaoMestre}
+                              readOnly={isProdutoBloqueadoParaEdicaoMestre}
+                              style={{
+                                background: isProdutoBloqueadoParaEdicaoMestre ? '#f8fafc' : '#ffffff',
+                                color: isProdutoBloqueadoParaEdicaoMestre ? '#334155' : 'inherit',
+                                cursor: isProdutoBloqueadoParaEdicaoMestre ? 'not-allowed' : 'text',
+                                borderColor: isProdutoBloqueadoParaEdicaoMestre ? '#cbd5e1' : undefined,
+                              }}
+                              onChange={(e) => setCadMarca(e.target.value)}
                             />
-                            <button type="button" className="btn-cam-pequeno" onClick={abrirLeitorLote} title="Fotografar Carimbo de Lote e Validade com IA">
-                              📷
-                            </button>
+                          </div>
+
+                          <div className="grupo-input">
+                            <label className="rotulo-campo">Categoria do Produto</label>
+                            <div className="linha-input">
+                              <input
+                                type="text"
+                                id="cad-categoria"
+                                list="lista-categorias-sugestoes"
+                                className="input-modal"
+                                placeholder={
+                                  ehLojaUtilidadesLar
+                                    ? 'Ex: Louças, Copos, Talheres, Plásticos...'
+                                    : 'Ex: Bebidas, Laticínios...'
+                                }
+                                value={cadCategoria}
+                                disabled={isProdutoBloqueadoParaEdicaoMestre}
+                                readOnly={isProdutoBloqueadoParaEdicaoMestre}
+                                style={{
+                                  marginBottom: 0,
+                                  minWidth: 0,
+                                  flex: 1,
+                                  background: isProdutoBloqueadoParaEdicaoMestre ? '#f8fafc' : '#ffffff',
+                                  color: isProdutoBloqueadoParaEdicaoMestre ? '#334155' : 'inherit',
+                                  cursor: isProdutoBloqueadoParaEdicaoMestre ? 'not-allowed' : 'text',
+                                  borderColor: isProdutoBloqueadoParaEdicaoMestre ? '#cbd5e1' : undefined,
+                                }}
+                                onChange={(e) => setCadCategoria(e.target.value)}
+                              />
+                              {!isProdutoBloqueadoParaEdicaoMestre && (
+                                <select
+                                  className="input-modal"
+                                  style={{ width: 'auto', minWidth: '108px', maxWidth: '125px', marginBottom: 0, fontSize: '0.78rem', background: '#f8fafc', padding: '7px 6px' }}
+                                  value=""
+                                  onChange={(e) => {
+                                    if (e.target.value) setCadCategoria(e.target.value);
+                                  }}
+                                  title="Selecionar das categorias sugeridas"
+                                >
+                                  <option value="">📂 Sugestões...</option>
+                                  {listaCategoriasSugeridasLoja.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                      {cat}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                            <datalist id="lista-categorias-sugestoes">
+                              {agruparCategoriasUnicas([
+                                ...listaCategoriasSugeridasLoja,
+                                ...catalogoGlobal.map((c) => c.categoria),
+                                ...estoque.map((e) => e.categoria),
+                              ]).map((cat) => (
+                                <option key={cat.chave} value={cat.label} />
+                              ))}
+                            </datalist>
                           </div>
                         </div>
 
-                        <div className="grupo-input">
-                          <label className="rotulo-campo">Data de Validade</label>
-                          <input
-                            type="date"
-                            id="cad-val"
-                            className="input-modal"
-                            value={cadVal}
-                            onChange={(e) => setCadVal(e.target.value)}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </>
+                        {/* CAMPO OPCIONAL DE MATERIAL / COR / MEDIDA (IDEAL PARA UTILIDADES DO LAR E BAZAR) */}
+                        {(perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') &&
+                          (ehLojaUtilidadesLar || ehCadastroLivreNoModal || Boolean(cadVariacaoDetalhe.trim())) && (
+                            <div className="grupo-input">
+                              <label className="rotulo-campo">
+                                Material / Cor / Medida (opcional)
+                              </label>
+                              <input
+                                type="text"
+                                id="cad-variacao"
+                                maxLength={160}
+                                className="input-modal"
+                                placeholder="Ex: Inox • 300ml • Transparente • Jogo 6 pçs"
+                                value={cadVariacaoDetalhe}
+                                onChange={(e) => setCadVariacaoDetalhe(e.target.value)}
+                              />
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
+                                {SUGESTOES_VARIACAO_LAR.map((termo) => {
+                                  const marcado = cadVariacaoDetalhe
+                                    .toLowerCase()
+                                    .split('•')
+                                    .map((p) => p.trim())
+                                    .includes(termo.toLowerCase());
+                                  return (
+                                    <button
+                                      key={termo}
+                                      type="button"
+                                      onClick={() =>
+                                        setCadVariacaoDetalhe((atual) =>
+                                          alternarTermoVariacaoDetalhe(atual, termo)
+                                        )
+                                      }
+                                      style={{
+                                        padding: '2px 7px',
+                                        borderRadius: '999px',
+                                        fontSize: '0.69rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                        border: marcado ? '1px solid #0284c7' : '1px solid #cbd5e1',
+                                        background: marcado ? '#e0f2fe' : '#f8fafc',
+                                        color: marcado ? '#0369a1' : '#475569',
+                                      }}
+                                    >
+                                      {marcado ? `✓ ${termo}` : `+ ${termo}`}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+
+                        {/* CAMPOS DO ESTOQUE DA LOJA (Quantidade, e Lote/Validade recolhidos quando cadastro livre) */}
+                        {(perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') && (
+                          ehCadastroLivreNoModal ? (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                              <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
+                                <div className="grupo-input" style={{ flex: '1 1 140px', marginBottom: 0 }}>
+                                  <label className="rotulo-campo">Quantidade em Estoque</label>
+                                  <input
+                                    type="number"
+                                    id="cad-qtd"
+                                    className="input-modal"
+                                    style={{ marginBottom: 0 }}
+                                    placeholder="Qtd"
+                                    min="1"
+                                    value={cadQtd}
+                                    onChange={(e) => setCadQtd(e.target.value)}
+                                    required
+                                  />
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => setMostrarValidadeLoteOpcional((v) => !v)}
+                                  style={{
+                                    height: '40px',
+                                    padding: '0 12px',
+                                    borderRadius: '8px',
+                                    border: mostrarValidadeLoteOpcional ? '1px solid #0284c7' : '1px solid #cbd5e1',
+                                    background: mostrarValidadeLoteOpcional ? '#f0f9ff' : '#f8fafc',
+                                    color: mostrarValidadeLoteOpcional ? '#0369a1' : '#475569',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {mostrarValidadeLoteOpcional
+                                    ? '▲ Ocultar Validade / Lote'
+                                    : '📅 Tem Validade / Lote? (opcional)'}
+                                </button>
+                              </div>
+
+                              {mostrarValidadeLoteOpcional && (
+                                <div className="modal-cadastro-linha-2">
+                                  <div className="grupo-input">
+                                    <label className="rotulo-campo">Lote (opcional)</label>
+                                    <div className="linha-input">
+                                      <input
+                                        type="text"
+                                        id="cad-lote"
+                                        className="input-modal"
+                                        placeholder="Ex: LOTE-01"
+                                        value={cadLote}
+                                        onChange={(e) => setCadLote(e.target.value)}
+                                      />
+                                      <button type="button" className="btn-cam-pequeno" onClick={abrirLeitorLote} title="Fotografar Carimbo de Lote e Validade com IA">
+                                        📷
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  <div className="grupo-input">
+                                    <label className="rotulo-campo">Data de Validade (opcional)</label>
+                                    <input
+                                      type="date"
+                                      id="cad-val"
+                                      className="input-modal"
+                                      value={cadVal}
+                                      onChange={(e) => setCadVal(e.target.value)}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="modal-cadastro-linha-3">
+                              <div className="grupo-input">
+                                <label className="rotulo-campo">Quantidade em Estoque</label>
+                                <input
+                                  type="number"
+                                  id="cad-qtd"
+                                  className="input-modal"
+                                  placeholder="Qtd"
+                                  min="1"
+                                  value={cadQtd}
+                                  onChange={(e) => setCadQtd(e.target.value)}
+                                  required
+                                />
+                              </div>
+
+                              <div className="grupo-input">
+                                <label className="rotulo-campo">Lote do Produto</label>
+                                <div className="linha-input">
+                                  <input
+                                    type="text"
+                                    id="cad-lote"
+                                    className="input-modal"
+                                    placeholder="Ex: LOTE-104526 (opcional)"
+                                    value={cadLote}
+                                    onChange={(e) => setCadLote(e.target.value)}
+                                  />
+                                  <button type="button" className="btn-cam-pequeno" onClick={abrirLeitorLote} title="Fotografar Carimbo de Lote e Validade com IA">
+                                    📷
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="grupo-input">
+                                <label className="rotulo-campo">Data de Validade</label>
+                                <input
+                                  type="date"
+                                  id="cad-val"
+                                  className="input-modal"
+                                  value={cadVal}
+                                  onChange={(e) => setCadVal(e.target.value)}
+                                />
+                              </div>
+                            </div>
+                          )
+                        )}
+                      </>
+                    );
+                  })()
                 )}
               </div>
 

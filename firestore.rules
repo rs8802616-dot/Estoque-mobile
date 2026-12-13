@@ -13,13 +13,15 @@ service cloud.firestore {
     // Collection: lojas_publico
     // Document ID: {lojaId}
     // Fields: id, nome, slug, telefone, cidade, endereco, status, taxa_entrega,
-    //         taxas_bairro (list <= 200), permissoesLoja (map <= 64).
+    //         taxas_bairro (list <= 200), permissoesLoja (map <= 64),
+    //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar', optional).
     //         Credential/token/fiscal fields & cnpj are FORBIDDEN.
     //
     // Collection: supermercados
     // Document ID: {lojaId}
     // Fields: id (immutable), nome, slug, marca, logo_url, cnpj, senha/hashes,
     //         tokens, endereco, cidade, telefone, status ('ativo' | 'bloqueado'),
+    //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar', optional),
     //         permissoesLoja, taxas_bairro, limites, configFiscal.
     //
     // Collection: produtos_catalogo / catalogo_global
@@ -30,7 +32,8 @@ service cloud.firestore {
     // Collection: estoque
     // Document ID: {itemId}
     // Fields: lojaId (required, immutable), nome (required), preco_venda >= 0,
-    //         quantidade >= 0, optional metadata & fiscal fields.
+    //         quantidade >= 0, variacaoDetalhe (string <= 160, optional),
+    //         optional metadata & fiscal fields.
     //
     // Collection: vendas
     // Document ID: {vendaId}
@@ -245,7 +248,8 @@ service cloud.firestore {
         && isOptionalString(data, 'status', 32)
         && isOptionalNonNegNumber(data, 'taxa_entrega')
         && isOptionalList(data, 'taxas_bairro', 200)
-        && isOptionalMap(data, 'permissoesLoja', 64);
+        && isOptionalMap(data, 'permissoesLoja', 64)
+        && (!('segmentoLoja' in data) || data.segmentoLoja == null || (data.segmentoLoja is string && data.segmentoLoja in ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar']));
     }
 
     function isValidSupermercado(data) {
@@ -280,6 +284,7 @@ service cloud.firestore {
         && isOptionalString(data, 'token_garcom', 128)
         && isOptionalString(data, 'token_cozinha', 128)
         && isOptionalString(data, 'token_caixa', 128)
+        && (!('segmentoLoja' in data) || data.segmentoLoja == null || (data.segmentoLoja is string && data.segmentoLoja in ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar']))
         && isOptionalMap(data, 'configFiscal', 64);
     }
 
@@ -323,6 +328,7 @@ service cloud.firestore {
         && isOptionalString(data, 'tipoCadastro', 32)
         && isOptionalBool(data, 'estoqueIlimitado')
         && isOptionalBool(data, 'exclusivoLoja')
+        && isOptionalString(data, 'variacaoDetalhe', 160)
         && isOptionalString(data, 'ncm', 32)
         && isOptionalString(data, 'cfop', 32)
         && isOptionalString(data, 'csosn', 32)

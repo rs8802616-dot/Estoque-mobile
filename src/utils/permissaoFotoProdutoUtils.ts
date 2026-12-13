@@ -1,4 +1,5 @@
 import type { Supermercado } from '../types';
+import { ehCodigoGeradoInternoLoja } from './segmentoLojaUtils';
 
 export interface ParamsPermissaoFotoCadastro {
   perfilAtivo: 'dona_app' | 'admin_loja' | 'caixa';
@@ -7,6 +8,7 @@ export interface ParamsPermissaoFotoCadastro {
   lojaAtual?: Pick<Supermercado, 'permissoesLoja'> | null;
   existeNoCatalogoGlobal: boolean;
   existeNoEstoqueLoja: boolean;
+  codigoProduto?: string;
 }
 
 export interface ResultadoPermissaoFotoCadastro {
@@ -43,6 +45,7 @@ export function podeEditarFotoProdutoNoCadastro(
   if (
     params.tipoProdutoCadastro === 'interno' ||
     params.perfilAtivo === 'dona_app' ||
+    (params.codigoProduto !== undefined && ehCodigoGeradoInternoLoja(params.codigoProduto)) ||
     (!params.existeNoCatalogoGlobal && !params.existeNoEstoqueLoja) ||
     lojaPodeEditarFotoCodigoBarras(params.lojaAtual)
   ) {
