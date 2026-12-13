@@ -56,6 +56,7 @@ import {
   Ban,
   UploadCloud,
   Monitor,
+  FileText,
 } from 'lucide-react';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
@@ -102,6 +103,7 @@ import {
   ConfigFiscalLoja,
   NfceRegistro,
   ComandaLocal,
+  DespesaLoja,
 } from './types';
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
@@ -169,6 +171,8 @@ import {
   removerSufixoBipado,
 } from './utils/barcodeScanner';
 import { calcularAlertasEstoque } from './utils/alertasEstoque';
+import { calcularAlertasDespesas } from './utils/despesasUtils';
+import { DespesasBoletosModal, FiltroStatusDespesasModal } from './components/DespesasBoletosModal';
 import { calcularDiasParaVencer, ehProdutoEstoqueIlimitado } from './utils/relatoriosFinanceiros';
 import { DEFAULT_CONFIG_DELIVERY } from './utils/deliveryHorarios';
 import { CarrinhoVendaModal } from './components/CarrinhoVendaModal';
@@ -303,6 +307,7 @@ import {
   subscribeVendas,
   subscribeOperadores,
   subscribeClientesDevedores,
+  subscribeDespesasLoja,
   subscribeComandasLocais,
   salvarComandaLocalFirestore,
   salvarSupermercadoFirestore,
@@ -314,6 +319,7 @@ import {
   salvarVendaFirestore,
   salvarOperadorFirestore,
   salvarClienteDevedorFirestore,
+  salvarDespesaLojaFirestore,
   excluirItemEstoqueFirestore,
   excluirTodosLotesProdutoEstoqueFirestore,
   excluirProdutoCatalogoFirestore,
@@ -321,6 +327,7 @@ import {
   limparTodasLojasDeTesteFirestore,
   excluirOperadorFirestore,
   excluirClienteDevedorFirestore,
+  excluirDespesaLojaFirestore,
   inicializarDadosIniciaisFirestore,
   migrarTodosCadastrosParaNovoBanco,
   migrarDiretamenteDoBancoAntigoParaNovo,
@@ -1193,17 +1200,23 @@ export default function App() {
     | 'catalogo'
     | 'comandas'
     | 'fiscal'
+    | 'despesas'
   )[]>([]);
   const [modalPesquisaCatalogoVisivel, setModalPesquisaCatalogoVisivel] = useState<boolean>(false);
   const [modalVendaVisivel, setModalVendaVisivel] = useState<boolean>(false);
   const [modalNotificacoesVisivel, setModalNotificacoesVisivel] = useState<boolean>(() => {
     return telaSalvaInicial.startsWith('modal_notificacoes_');
   });
-  const [abaNotificacoesInicial, setAbaNotificacoesInicial] = useState<'estoque_baixo' | 'validade' | 'resumo'>(() => {
+  const [abaNotificacoesInicial, setAbaNotificacoesInicial] = useState<'estoque_baixo' | 'validade' | 'boletos' | 'resumo'>(() => {
     if (telaSalvaInicial === 'modal_notificacoes_validade') return 'validade';
+    if (telaSalvaInicial === 'modal_notificacoes_boletos') return 'boletos';
     if (telaSalvaInicial === 'modal_notificacoes_resumo') return 'resumo';
     return 'estoque_baixo';
   });
+  const [modalDespesasVisivel, setModalDespesasVisivel] = useState<boolean>(() => {
+    return telaSalvaInicial === 'modal_despesas';
+  });
+  const [filtroInicialDespesas, setFiltroInicialDespesas] = useState<FiltroStatusDespesasModal>('todos');
 
   // User-Defined Low Stock Reorder Threshold
   const [limiarEstoqueMinimo, setLimiarEstoqueMinimo] = useState<number>(() => {
@@ -1898,6 +1911,16 @@ export default function App() {
     }
   });
 
+  const [despesasLoja, setDespesasLoja] = useState<DespesaLoja[]>(() => {
+    try {
+      const storeId = localStorage.getItem('supermercadoAtualId') || 'loja_matriz_01';
+      const salvo = localStorage.getItem(`despesas_loja_${storeId}`);
+      return salvo ? JSON.parse(salvo) : [];
+    } catch {
+      return [];
+    }
+  });
+
   // Stock Filtering & Sorting
   const [filtroCategoriaEstoque, setFiltroCategoriaEstoque] = useState<string>('todas');
   const [filtroStatusEstoque, setFiltroStatusEstoque] = useState<'todos' | 'vencidos' | 'vencendo30' | 'baixo'>('todos');
@@ -2382,12 +2405,14 @@ export default function App() {
       setClientesDevedores([]);
       setLogsAuditoria([]);
       setMovimentacoesCaixa([]);
+      setDespesasLoja([]);
     } else {
       setVendas(lerArrayLocal<Venda>(`vendas_${supermercadoAtual}`));
       setListaOperadores(lerArrayLocal<OperadorCaixa>(`operadores_caixa_${supermercadoAtual}`));
       setClientesDevedores(lerArrayLocal<ClienteDevedor>(`clientes_devedores_${supermercadoAtual}`));
       setLogsAuditoria(lerArrayLocal<any>(`logs_auditoria_${supermercadoAtual}`));
       setMovimentacoesCaixa(lerArrayLocal<MovimentacaoCaixa>(`movimentacoes_caixa_${supermercadoAtual}`));
+      setDespesasLoja(lerArrayLocal<DespesaLoja>(`despesas_loja_${supermercadoAtual}`));
     }
 
     const limiarSalvo = Number(localStorage.getItem(`limiar_estoque_minimo_${supermercadoAtual}`));
@@ -2657,6 +2682,12 @@ export default function App() {
       }
     });
 
+    // Subscribe to Despesas & Boletos for active store
+    const unsubDespesas = subscribeDespesasLoja(supermercadoAtual, (listaDesp) => {
+      setDespesasLoja(listaDesp);
+      safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, JSON.stringify(listaDesp));
+    });
+
     return () => {
       unsubEstoque();
       unsubPedidosDelivery();
@@ -2665,6 +2696,7 @@ export default function App() {
       unsubOperadores();
       unsubDevedores();
       unsubLogs();
+      unsubDespesas();
     };
   }, [supermercadoAtual, firebaseAuthUid, telaLoginVisivel, isModoCliente, painelFallbackLocal, sessaoServidorVerificada]);
 
@@ -2907,6 +2939,8 @@ export default function App() {
       telaAtual = 'modal_alertas_whatsapp';
     } else if (modalNotificacoesVisivel) {
       telaAtual = `modal_notificacoes_${abaNotificacoesInicial}`;
+    } else if (modalDespesasVisivel) {
+      telaAtual = 'modal_despesas';
     } else if (modalOperadoresVisivel) {
       telaAtual = 'modal_operadores';
     } else if (modalCadastroVisivel) {
@@ -2932,6 +2966,7 @@ export default function App() {
     modalDevedoresVisivel,
     modalAlertasWhatsAppVisivel,
     modalNotificacoesVisivel,
+    modalDespesasVisivel,
     abaNotificacoesInicial,
     modalOperadoresVisivel,
     modalCadastroVisivel,
@@ -6783,7 +6818,8 @@ export default function App() {
     | 'whatsapp'
     | 'catalogo'
     | 'comandas'
-    | 'fiscal';
+    | 'fiscal'
+    | 'despesas';
   type AbaSecundariaSistema = Exclude<AbaNavegacaoSistema, 'inicio'>;
 
   // Registra automaticamente na barra compacta do canto inferior direito qualquer tela aberta
@@ -6807,6 +6843,7 @@ export default function App() {
     if (modalPesquisaCatalogoVisivel) ativasAgora.push('catalogo');
     if (modalComandasVisivel) ativasAgora.push('comandas');
     if (modalConfigFiscalVisivel) ativasAgora.push('fiscal');
+    if (modalDespesasVisivel) ativasAgora.push('despesas');
 
     if (ativasAgora.length > 0) {
       setAbasAbertas((prev) => {
@@ -6833,6 +6870,7 @@ export default function App() {
     modalPesquisaCatalogoVisivel,
     modalComandasVisivel,
     modalConfigFiscalVisivel,
+    modalDespesasVisivel,
     perfilAtivo,
   ]);
 
@@ -6856,6 +6894,7 @@ export default function App() {
     setModalPesquisaCatalogoVisivel(false);
     setModalComandasVisivel(false);
     setModalConfigFiscalVisivel(false);
+    setModalDespesasVisivel(false);
   };
 
   const navegarParaAba = (aba: AbaNavegacaoSistema) => {
@@ -6907,6 +6946,11 @@ export default function App() {
         return;
       }
       setModalConfigFiscalVisivel(true);
+    } else if (aba === 'despesas') {
+      if (!verificarPermissaoOuAvisar('gestao_caixa', 'gestao_caixa', 'Despesas & Boletos')) {
+        return;
+      }
+      setModalDespesasVisivel(true);
     }
   };
 
@@ -6955,6 +6999,8 @@ export default function App() {
       setModalComandasVisivel(false);
     } else if (aba === 'fiscal') {
       setModalConfigFiscalVisivel(false);
+    } else if (aba === 'despesas') {
+      setModalDespesasVisivel(false);
     }
     if (deveReabrirMenu) {
       setMenuAtivo(true);
@@ -10452,8 +10498,77 @@ export default function App() {
     setModalCadastroVisivel(true);
   };
 
+  const nomeOperadorSessao = useMemo(() => {
+    const opAtivo = listaOperadores.find((op) => op.id === operadorAtivoId);
+    if (opAtivo?.nome) return opAtivo.nome;
+    return perfilAtivo === 'dona_app' ? 'Dona do App' : 'Administrador';
+  }, [listaOperadores, operadorAtivoId, perfilAtivo]);
+
+  const handleSalvarDespesasLoja = async (itensSalvar: DespesaLoja[]) => {
+    if (!itensSalvar || itensSalvar.length === 0) return;
+
+    const listaAtualizada = [...despesasLoja];
+    const ehAtualizacaoExistente =
+      itensSalvar.length === 1 && listaAtualizada.some((d) => d.id === itensSalvar[0].id);
+
+    itensSalvar.forEach((item) => {
+      const idx = listaAtualizada.findIndex((d) => d.id === item.id);
+      if (idx !== -1) {
+        listaAtualizada[idx] = item;
+      } else {
+        listaAtualizada.unshift(item);
+      }
+    });
+
+    setDespesasLoja(listaAtualizada);
+    safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, JSON.stringify(listaAtualizada));
+    notificarSincronizacao();
+
+    await Promise.all(itensSalvar.map((item) => salvarDespesaLojaFirestore(item)));
+
+    const primeiro = itensSalvar[0];
+    registrarLogAuditoria(
+      ehAtualizacaoExistente ? 'Atualização Despesa/Boleto' : 'Cadastro Despesa/Boleto',
+      `${primeiro.tipo === 'boleto' ? 'Boleto' : 'Despesa'}: ${primeiro.descricao}` +
+        (itensSalvar.length > 1
+          ? ` (${itensSalvar.length}x parcelas | Total R$ ${itensSalvar
+              .reduce((acc, i) => acc + (Number(i.valor) || 0), 0)
+              .toFixed(2)})`
+          : ` | Valor: R$ ${Number(primeiro.valor || 0).toFixed(2)} | Status: ${primeiro.status}`)
+    );
+  };
+
+  const handleExcluirDespesaLoja = async (despesaId: string) => {
+    const alvo = despesasLoja.find((d) => d.id === despesaId);
+    const novaLista = despesasLoja.filter((d) => d.id !== despesaId);
+    setDespesasLoja(novaLista);
+    safeLocalStorageSet(`despesas_loja_${supermercadoAtual}`, JSON.stringify(novaLista));
+    notificarSincronizacao();
+
+    await excluirDespesaLojaFirestore(despesaId);
+
+    if (alvo) {
+      registrarLogAuditoria(
+        'Exclusão Despesa/Boleto',
+        `${alvo.tipo === 'boleto' ? 'Boleto' : 'Despesa'}: ${alvo.descricao} | Valor: R$ ${Number(alvo.valor || 0).toFixed(2)}`
+      );
+    }
+  };
+
+  const handleDarBaixaRapidaDespesa = async (despesa: DespesaLoja) => {
+    const atualizado: DespesaLoja = {
+      ...despesa,
+      status: 'pago',
+      dataPagamento: obterDataLocalISO(),
+      formaPagamento: despesa.formaPagamento || 'pix',
+      pagoPor: nomeOperadorSessao,
+      atualizadoEm: Date.now(),
+    };
+    await handleSalvarDespesasLoja([atualizado]);
+  };
+
   // Notifications Modal
-  const abrirNotificacoes = (aba: 'estoque_baixo' | 'validade' | 'resumo' = 'estoque_baixo') => {
+  const abrirNotificacoes = (aba: 'estoque_baixo' | 'validade' | 'boletos' | 'resumo' = 'estoque_baixo') => {
     setAbaNotificacoesInicial(aba);
     setModalNotificacoesVisivel(true);
   };
@@ -10494,9 +10609,16 @@ export default function App() {
     [estoque, limiarEstoqueMinimo, catalogoGlobal]
   );
 
+  const diaAtualKeyDespesas = obterDataLocalISO();
+  const alertasDespesasResumo = useMemo(() => {
+    const [ano, mes, dia] = diaAtualKeyDespesas.split('-').map(Number);
+    const refData = ano && mes && dia ? new Date(ano, mes - 1, dia) : new Date();
+    return calcularAlertasDespesas(despesasLoja, refData);
+  }, [despesasLoja, diaAtualKeyDespesas]);
+
   const vencidosOuHoje = alertasEstoqueResumo.vencidosOuHoje.map((a) => a.item);
   const produtosEstoqueBaixoCount = alertasEstoqueResumo.produtosEstoqueBaixo.length;
-  const totalNotificacoes = alertasEstoqueResumo.totalNotificacoes;
+  const totalNotificacoes = alertasEstoqueResumo.totalNotificacoes + alertasDespesasResumo.totalAlertas;
 
   // Filtered Inventory List for Main View
   const termoBusca = busca.trim().toLowerCase();
@@ -10970,7 +11092,15 @@ export default function App() {
             {temPermissaoOperador('alertas_validade', 'alertas') && mostrarBotaoPdv('notificacoes') && (
               <button
                 className="btn btn-notif"
-                onClick={() => abrirNotificacoes(produtosEstoqueBaixoCount > 0 ? 'estoque_baixo' : 'validade')}
+                onClick={() =>
+                  abrirNotificacoes(
+                    produtosEstoqueBaixoCount > 0
+                      ? 'estoque_baixo'
+                      : alertasDespesasResumo.totalAlertas > 0 && vencidosOuHoje.length === 0
+                        ? 'boletos'
+                        : 'validade'
+                  )
+                }
                 title={`Notificações & Alertas (${totalNotificacoes})`}
                 style={{
                   display: 'inline-flex',
@@ -10993,7 +11123,7 @@ export default function App() {
                   id="badgeNotif"
                   style={{
                     display: totalNotificacoes > 0 ? 'block' : 'none',
-                    background: produtosEstoqueBaixoCount > 0 ? '#ef4444' : '#f59e0b',
+                    background: produtosEstoqueBaixoCount > 0 || alertasDespesasResumo.temUrgente ? '#ef4444' : '#f59e0b',
                   }}
                 ></span>
               </button>
@@ -11795,6 +11925,50 @@ export default function App() {
                         }}
                       >
                         {clientesDevedores.filter((c) => c.saldoDevedorTotal > 0).length} ativos
+                      </span>
+                    </div>
+                  )}
+
+                  {temPermissaoOperador('gestao_caixa', 'gestao_caixa') && (
+                    <div
+                      className="sidebar-item"
+                      onClick={() =>
+                        abrirTelaPeloMenu('despesas', () => {
+                          setFiltroInicialDespesas('todos');
+                          setModalDespesasVisivel(true);
+                        })
+                      }
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <FileText size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                        <span>Despesas & Boletos</span>
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.66rem',
+                          fontWeight: 700,
+                          padding: '2px 6px',
+                          borderRadius: '6px',
+                          whiteSpace: 'nowrap',
+                          background:
+                            alertasDespesasResumo.totalAlertas > 0
+                              ? alertasDespesasResumo.temUrgente
+                                ? '#fef2f2'
+                                : '#fffbeb'
+                              : '#ecfdf5',
+                          color:
+                            alertasDespesasResumo.totalAlertas > 0
+                              ? alertasDespesasResumo.temUrgente
+                                ? '#b91c1c'
+                                : '#b45309'
+                              : '#047857',
+                        }}
+                      >
+                        {alertasDespesasResumo.totalAlertas > 0
+                          ? `${alertasDespesasResumo.totalAlertas} ${
+                              alertasDespesasResumo.totalAlertas === 1 ? 'alerta' : 'alertas'
+                            }`
+                          : `${despesasLoja.filter((d) => d.status !== 'pago').length} abertos`}
                       </span>
                     </div>
                   )}
@@ -12945,54 +13119,145 @@ export default function App() {
                 <span>Industrial / EAN ({countPadrao})</span>
               </button>
 
-              {vencidosOuHoje.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => abrirNotificacoes('validade')}
-                  title="Ver produtos vencidos ou que vencem hoje"
+              {(vencidosOuHoje.length > 0 ||
+                (alertasDespesasResumo.totalAlertas > 0 &&
+                  (perfilAtivo === 'dona_app' ||
+                    perfilAtivo === 'admin_loja' ||
+                    temPermissaoOperador('gestao_caixa', 'gestao_caixa') ||
+                    temPermissaoOperador('alertas_validade', 'alertas')))) && (
+                <div
                   style={{
                     marginLeft: 'auto',
-                    padding: '6px 12px',
-                    borderRadius: '8px',
-                    fontSize: '0.78rem',
-                    fontWeight: 600,
-                    border: '1px solid #fecaca',
-                    background: '#ffffff',
-                    color: '#b91c1c',
-                    whiteSpace: 'nowrap',
-                    display: 'inline-flex',
+                    display: 'flex',
                     alignItems: 'center',
-                    gap: '7px',
-                    cursor: 'pointer',
-                    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
-                    transition: 'all 0.15s ease',
+                    gap: '6px',
+                    flexWrap: 'wrap',
                   }}
                 >
-                  <span
-                    style={{
-                      width: '7px',
-                      height: '7px',
-                      borderRadius: '50%',
-                      background: '#ef4444',
-                      flexShrink: 0,
-                    }}
-                  />
-                  <span>
-                    {vencidosOuHoje.length} {vencidosOuHoje.length === 1 ? 'item vencido / hoje' : 'itens vencidos / hoje'}
-                  </span>
-                  <span
-                    style={{
-                      background: '#fef2f2',
-                      color: '#dc2626',
-                      fontSize: '0.7rem',
-                      fontWeight: 700,
-                      padding: '1px 7px',
-                      borderRadius: '6px',
-                    }}
-                  >
-                    Ver
-                  </span>
-                </button>
+                  {vencidosOuHoje.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => abrirNotificacoes('validade')}
+                      title="Ver produtos vencidos ou que vencem hoje"
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '8px',
+                        fontSize: '0.78rem',
+                        fontWeight: 600,
+                        border: '1px solid #fecaca',
+                        background: '#ffffff',
+                        color: '#b91c1c',
+                        whiteSpace: 'nowrap',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '7px',
+                        cursor: 'pointer',
+                        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '7px',
+                          height: '7px',
+                          borderRadius: '50%',
+                          background: '#ef4444',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>
+                        {vencidosOuHoje.length} {vencidosOuHoje.length === 1 ? 'item vencido / hoje' : 'itens vencidos / hoje'}
+                      </span>
+                      <span
+                        style={{
+                          background: '#fef2f2',
+                          color: '#dc2626',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          padding: '1px 7px',
+                          borderRadius: '6px',
+                        }}
+                      >
+                        Ver
+                      </span>
+                    </button>
+                  )}
+
+                  {alertasDespesasResumo.totalAlertas > 0 &&
+                    (perfilAtivo === 'dona_app' ||
+                      perfilAtivo === 'admin_loja' ||
+                      temPermissaoOperador('gestao_caixa', 'gestao_caixa') ||
+                      temPermissaoOperador('alertas_validade', 'alertas')) && (() => {
+                      const urgente = alertasDespesasResumo.temUrgente;
+                      const totalAl = alertasDespesasResumo.totalAlertas;
+                      const qtdVenc = alertasDespesasResumo.vencidas.length;
+                      const qtdHoje = alertasDespesasResumo.vencemHoje.length;
+                      const qtdAmanha = alertasDespesasResumo.vencemAmanha.length;
+                      const qtdAnt = alertasDespesasResumo.vencendoAntecipado.length;
+
+                      let rotuloPilula = `${totalAl} ${totalAl === 1 ? 'boleto a vencer' : 'boletos a vencer'}`;
+                      if (qtdVenc > 0 && qtdHoje === 0 && qtdAmanha === 0 && qtdAnt === 0) {
+                        rotuloPilula = `${totalAl} ${totalAl === 1 ? 'boleto vencido' : 'boletos vencidos'}`;
+                      } else if (qtdVenc > 0 && qtdHoje > 0) {
+                        rotuloPilula = `${totalAl} boletos (vencido / hoje)`;
+                      } else if (qtdVenc > 0) {
+                        rotuloPilula = `${totalAl} boletos (vencido / a vencer)`;
+                      } else if (qtdHoje > 0 && (qtdAmanha > 0 || qtdAnt > 0)) {
+                        rotuloPilula = `${totalAl} boletos (hoje / amanhã)`;
+                      } else if (qtdHoje > 0) {
+                        rotuloPilula = `${totalAl} ${totalAl === 1 ? 'boleto vence hoje' : 'boletos vencem hoje'}`;
+                      } else if (qtdAmanha > 0 && qtdAnt === 0) {
+                        rotuloPilula = `${totalAl} ${totalAl === 1 ? 'boleto vence amanhã' : 'boletos vencem amanhã'}`;
+                      }
+
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => abrirNotificacoes('boletos')}
+                          title="Ver boletos e despesas a vencer ou vencidos"
+                          style={{
+                            padding: '6px 12px',
+                            borderRadius: '8px',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            border: `1px solid ${urgente ? '#fecaca' : '#fde68a'}`,
+                            background: '#ffffff',
+                            color: urgente ? '#b91c1c' : '#b45309',
+                            whiteSpace: 'nowrap',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '7px',
+                            cursor: 'pointer',
+                            boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: '7px',
+                              height: '7px',
+                              borderRadius: '50%',
+                              background: urgente ? '#ef4444' : '#f59e0b',
+                              flexShrink: 0,
+                            }}
+                          />
+                          <span>{rotuloPilula}</span>
+                          <span
+                            style={{
+                              background: urgente ? '#fef2f2' : '#fffbeb',
+                              color: urgente ? '#dc2626' : '#d97706',
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              padding: '1px 7px',
+                              borderRadius: '6px',
+                            }}
+                          >
+                            Ver
+                          </span>
+                        </button>
+                      );
+                    })()}
+                </div>
               )}
             </div>
             )}
@@ -18285,7 +18550,34 @@ export default function App() {
             setModalAlertasWhatsAppVisivel(true);
           }
         }}
+        despesas={despesasLoja}
+        onDarBaixaDespesa={handleDarBaixaRapidaDespesa}
+        onAbrirDespesasModal={(filtro) => {
+          setModalNotificacoesVisivel(false);
+          if (!verificarPermissaoOuAvisar('gestao_caixa', 'gestao_caixa', 'Despesas & Boletos')) return;
+          setFiltroInicialDespesas(filtro || 'todos');
+          setModalDespesasVisivel(true);
+        }}
         abaInicial={abaNotificacoesInicial}
+      />
+
+      {/* MODAL DE DESPESAS & BOLETOS DA LOJA */}
+      <DespesasBoletosModal
+        visivel={modalDespesasVisivel}
+        onFechar={() => fecharAbaDefinitivo('despesas')}
+        despesas={despesasLoja}
+        lojaId={supermercadoAtual}
+        nomeLoja={nomeSupermercadoAtivo}
+        operadorNome={nomeOperadorSessao}
+        podeExcluir={
+          perfilAtivo === 'dona_app' ||
+          perfilAtivo === 'admin_loja' ||
+          listaOperadores.find((op) => op.id === operadorAtivoId)?.cargo === 'Administrador' ||
+          listaOperadores.find((op) => op.id === operadorAtivoId)?.cargo === 'Supervisor'
+        }
+        onSalvarDespesas={handleSalvarDespesasLoja}
+        onExcluirDespesa={handleExcluirDespesaLoja}
+        filtroInicial={filtroInicialDespesas}
       />
 
       {/* POPUP DE ALERTA DE ACESSO RESTRITO / PERMISSÃO NEGADA */}
@@ -19388,7 +19680,9 @@ export default function App() {
                                             ? 'comandas'
                                             : modalConfigFiscalVisivel
                                               ? 'fiscal'
-                                              : 'inicio';
+                                              : modalDespesasVisivel
+                                                ? 'despesas'
+                                                : 'inicio';
 
         const metaAbas: Record<AbaSecundariaSistema, { label: string }> = {
           cadastro: { label: 'Cadastro' },
@@ -19409,6 +19703,7 @@ export default function App() {
           catalogo: { label: 'Catálogo' },
           comandas: { label: 'Comandas' },
           fiscal: { label: 'Fiscal' },
+          despesas: { label: 'Despesas' },
         };
 
         // Só exibe as abas abertas (ou enquanto houver pelo menos 1 aba aberta além do Início)

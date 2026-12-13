@@ -696,6 +696,52 @@ export interface PedidoDelivery {
   entregueEmTimestamp?: number;
 }
 
+export type TipoDespesaLoja = 'boleto' | 'despesa';
+
+export type CategoriaDespesaLoja =
+  | 'fornecedor_mercadoria'
+  | 'aluguel'
+  | 'energia_agua_internet'
+  | 'salarios_equipe'
+  | 'impostos_taxas'
+  | 'manutencao_equipamentos'
+  | 'frete_entregas'
+  | 'outros';
+
+export type StatusDespesaLoja = 'pendente' | 'pago';
+
+export type FormaPagamentoDespesa =
+  | 'pix'
+  | 'boleto'
+  | 'dinheiro'
+  | 'cartao'
+  | 'transferencia';
+
+export interface DespesaLoja {
+  id: string;
+  lojaId: string;
+  tipo: TipoDespesaLoja;
+  descricao: string;
+  categoria: CategoriaDespesaLoja;
+  fornecedor?: string;
+  valor: number;
+  dataVencimento: string; // YYYY-MM-DD
+  status: StatusDespesaLoja;
+  dataPagamento?: string; // YYYY-MM-DD
+  formaPagamento?: FormaPagamentoDespesa;
+  codigoBoleto?: string;
+  numeroDocumento?: string;
+  parcelaAtual?: number;
+  totalParcelas?: number;
+  grupoParcelamentoId?: string;
+  diasAvisoAntecipado?: number; // Padrão 1 (avisa 1 dia antes e no dia do vencimento)
+  observacao?: string;
+  criadoEm: number;
+  atualizadoEm: number;
+  criadoPor?: string;
+  pagoPor?: string;
+}
+
 // ============================================================================
 // CONSTANTES E HELPERS DE LINKS EXCLUSIVOS & TOKENS DE SEGURANÇA
 // ============================================================================

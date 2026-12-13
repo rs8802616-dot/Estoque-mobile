@@ -100,6 +100,18 @@ service cloud.firestore {
     // Fields: lojaId (required, immutable), numeroComanda, nomeCliente,
     //         mesaOuReferencia, telefone, status, itens <= 300, pagamentos <= 100.
     //
+    // Collection: despesas_loja
+    // Document ID: {despesaId}
+    // Fields: id (required <= 128), lojaId (required, immutable <= 128),
+    //         tipo ('boleto' | 'despesa', required), descricao (required <= 200),
+    //         categoria (required <= 60), fornecedor (<= 150), valor >= 0 (required),
+    //         dataVencimento (required, 8..20 chars), status ('pendente' | 'pago', required),
+    //         dataPagamento (<= 25), formaPagamento ('pix' | 'boleto' | 'dinheiro' | 'cartao' | 'transferencia'),
+    //         codigoBoleto (<= 120), numeroDocumento (<= 80), parcelaAtual (int 1..120),
+    //         totalParcelas (int 1..120), grupoParcelamentoId (<= 128), diasAvisoAntecipado (0..90),
+    //         observacao (<= 500), criadoEm >= 0 (required), atualizadoEm >= 0 (required),
+    //         criadoPor (<= 120), pagoPor (<= 120).
+    //
     // =========================================================================
 
     // =========================================================================
@@ -613,6 +625,42 @@ service cloud.firestore {
         && isOptionalString(data, 'vendaIdGerada', 128);
     }
 
+    function isValidDespesaLoja(data) {
+      return data.keys().hasAll([
+          'id', 'lojaId', 'tipo', 'descricao', 'categoria',
+          'valor', 'dataVencimento', 'status', 'criadoEm', 'atualizadoEm'
+        ])
+        && data.keys().hasOnly([
+          'id', 'lojaId', 'tipo', 'descricao', 'categoria', 'fornecedor',
+          'valor', 'dataVencimento', 'status', 'dataPagamento', 'formaPagamento',
+          'codigoBoleto', 'numeroDocumento', 'parcelaAtual', 'totalParcelas',
+          'grupoParcelamentoId', 'diasAvisoAntecipado', 'observacao',
+          'criadoEm', 'atualizadoEm', 'criadoPor', 'pagoPor'
+        ])
+        && isNonEmptyString(data.id, 128)
+        && isNonEmptyString(data.lojaId, 128)
+        && data.tipo is string && data.tipo in ['boleto', 'despesa']
+        && isNonEmptyString(data.descricao, 200)
+        && isNonEmptyString(data.categoria, 60)
+        && isOptionalString(data, 'fornecedor', 150)
+        && isValidNumber(data.valor)
+        && data.dataVencimento is string && data.dataVencimento.size() >= 8 && data.dataVencimento.size() <= 20
+        && data.status is string && data.status in ['pendente', 'pago']
+        && isOptionalString(data, 'dataPagamento', 25)
+        && (!('formaPagamento' in data) || data.formaPagamento == null || (data.formaPagamento is string && data.formaPagamento in ['pix', 'boleto', 'dinheiro', 'cartao', 'transferencia']))
+        && isOptionalString(data, 'codigoBoleto', 120)
+        && isOptionalString(data, 'numeroDocumento', 80)
+        && (!('parcelaAtual' in data) || data.parcelaAtual == null || (data.parcelaAtual is int && data.parcelaAtual >= 1 && data.parcelaAtual <= 120))
+        && (!('totalParcelas' in data) || data.totalParcelas == null || (data.totalParcelas is int && data.totalParcelas >= 1 && data.totalParcelas <= 120))
+        && isOptionalString(data, 'grupoParcelamentoId', 128)
+        && (!('diasAvisoAntecipado' in data) || data.diasAvisoAntecipado == null || (data.diasAvisoAntecipado is number && data.diasAvisoAntecipado >= 0 && data.diasAvisoAntecipado <= 90))
+        && isOptionalString(data, 'observacao', 500)
+        && isValidNumber(data.criadoEm)
+        && isValidNumber(data.atualizadoEm)
+        && isOptionalString(data, 'criadoPor', 120)
+        && isOptionalString(data, 'pagoPor', 120);
+    }
+
     // =========================================================================
     // 1. CREDENCIAIS MASTER E CONFIGURAÇÕES SENSÍVEIS (BLOQUEIO TOTAL NO CLIENTE)
     // =========================================================================
@@ -868,6 +916,20 @@ service cloud.firestore {
         && belongsToLoja(request.resource.data.lojaId);
       allow update: if isSignedIn()
         && isValidComandaLocal(request.resource.data)
+        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
+    }
+
+    // =========================================================================
+    // 14. DESPESAS & BOLETOS DA LOJA
+    // =========================================================================
+    match /despesas_loja/{despesaId} {
+      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow create: if isSignedIn()
+        && isValidDespesaLoja(request.resource.data)
+        && belongsToLoja(request.resource.data.lojaId);
+      allow update: if isSignedIn()
+        && isValidDespesaLoja(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }

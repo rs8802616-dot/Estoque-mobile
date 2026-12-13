@@ -31,6 +31,7 @@ import {
   OperadorCaixa,
   ClienteDevedor,
   ComandaLocal,
+  DespesaLoja,
   PedidoDelivery,
   ConfiguracaoDelivery,
 } from '../types';
@@ -641,6 +642,51 @@ export function subscribeClientesDevedores(lojaId: string, callback: (clientes: 
   );
 }
 
+// Real-time listener for Despesas & Boletos da Loja
+export function subscribeDespesasLoja(lojaId: string, callback: (despesas: DespesaLoja[]) => void) {
+  const colRef = collection(db, 'despesas_loja');
+  const q = query(colRef, where('lojaId', '==', lojaId));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const listaRemota: DespesaLoja[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = { id: docSnap.id, ...docSnap.data() } as DespesaLoja;
+        if (d && d.id) {
+          listaRemota.push(d);
+        }
+      });
+
+      let listaLocal: DespesaLoja[] = [];
+      try {
+        const salvo = localStorage.getItem(`despesas_loja_${lojaId}`);
+        if (salvo) listaLocal = JSON.parse(salvo);
+      } catch (e) {}
+
+      if (listaRemota.length === 0) {
+        if (!snapshot.metadata.fromCache) {
+          safeLocalStorageSet(`despesas_loja_${lojaId}`, JSON.stringify([]));
+          callback([]);
+        } else if (listaLocal.length > 0) {
+          callback(listaLocal);
+        } else {
+          callback([]);
+        }
+        return;
+      }
+
+      safeLocalStorageSet(`despesas_loja_${lojaId}`, JSON.stringify(listaRemota));
+      callback(listaRemota);
+    },
+    (_err) => {
+      try {
+        const salvo = localStorage.getItem(`despesas_loja_${lojaId}`);
+        if (salvo) callback(JSON.parse(salvo));
+      } catch (e) {}
+    }
+  );
+}
+
 // Helper to sanitize document ID strings for Firestore (removes / \ spaces etc)
 export function sanitizarIdDoc(id: string): string {
   if (!id) return 'doc_' + Date.now();
@@ -1170,6 +1216,28 @@ export async function excluirClienteDevedorFirestore(clienteId: string) {
     await deleteDoc(docRef);
   } catch (err) {
     console.error('Erro ao excluir cliente devedor no Firestore:', err);
+  }
+}
+
+// Save or Update Despesa / Boleto da Loja (replace completo para limpar campos opcionais ao reabrir)
+export async function salvarDespesaLojaFirestore(despesa: DespesaLoja) {
+  try {
+    const docId = sanitizarIdDoc(despesa.id);
+    const docRef = doc(db, 'despesas_loja', docId);
+    await setDoc(docRef, limparUndefined(despesa));
+  } catch (err) {
+    console.error('Erro ao salvar despesa/boleto no Firestore:', err);
+  }
+}
+
+// Delete Despesa / Boleto da Loja
+export async function excluirDespesaLojaFirestore(despesaId: string) {
+  try {
+    const docId = sanitizarIdDoc(despesaId);
+    const docRef = doc(db, 'despesas_loja', docId);
+    await deleteDoc(docRef);
+  } catch (err) {
+    console.error('Erro ao excluir despesa/boleto no Firestore:', err);
   }
 }
 

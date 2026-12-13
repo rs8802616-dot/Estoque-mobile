@@ -17,10 +17,17 @@ import {
   CheckCircle2,
   Clock,
   AlertCircle,
+  FileText,
+  Wallet,
 } from 'lucide-react';
-import { ItemEstoque, Supermercado, ProdutoCatalogo } from '../types';
+import { DespesaLoja, ItemEstoque, Supermercado, ProdutoCatalogo } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import { calcularAlertasEstoque } from '../utils/alertasEstoque';
+import {
+  calcularAlertasDespesas,
+  formatarDataBR,
+  obterRotuloCategoriaDespesa,
+} from '../utils/despesasUtils';
 
 export interface ProdutoEstoqueBaixoAgrupado {
   codigo: string;
@@ -57,7 +64,10 @@ interface CentroNotificacoesModalProps {
   onAbrirVenda: (codigo: string, validade: string, lote: string) => void;
   onDarBaixaPerda?: (codigo: string, validade: string, lote: string, qtdPerda: number, motivo?: string) => void;
   onAbrirAlertasWhatsApp: () => void;
-  abaInicial?: 'estoque_baixo' | 'validade' | 'resumo';
+  despesas?: DespesaLoja[];
+  onDarBaixaDespesa?: (despesa: DespesaLoja) => void;
+  onAbrirDespesasModal?: (filtro?: 'todos' | 'alertas' | 'pendentes' | 'pagos') => void;
+  abaInicial?: 'estoque_baixo' | 'validade' | 'boletos' | 'resumo';
 }
 
 export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = ({
@@ -72,9 +82,13 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
   onAbrirVenda,
   onDarBaixaPerda,
   onAbrirAlertasWhatsApp,
+  despesas = [],
+  onDarBaixaDespesa,
+  onAbrirDespesasModal,
   abaInicial = 'estoque_baixo',
 }) => {
-  const [abaAtiva, setAbaAtiva] = useState<'estoque_baixo' | 'validade' | 'resumo'>(abaInicial);
+  const [abaAtiva, setAbaAtiva] = useState<'estoque_baixo' | 'validade' | 'boletos' | 'resumo'>(abaInicial);
+  const [codigoBoletoCopiadoId, setCodigoBoletoCopiadoId] = useState<string | null>(null);
   const [busca, setBusca] = useState<string>('');
   const [filtroStatus, setFiltroStatus] = useState<'todos' | 'zerados' | 'criticos' | 'baixos'>('todos');
   const [copiado, setCopiado] = useState<boolean>(false);
@@ -125,6 +139,8 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
     vencendoEmAte10Dias,
     alertasValidade10Dias: proximoVencimento,
   } = calcularAlertasEstoque(estoque, limiarEstoqueMinimo, catalogoGlobal);
+
+  const alertasDespesas = calcularAlertasDespesas(despesas);
 
   const termoBusca = busca.trim().toLowerCase();
   const produtosBaixosFiltrados = produtosEstoqueBaixo.filter((p) => {
@@ -297,7 +313,7 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
             background: '#f8fafc',
             borderBottom: '1px solid #e2e8f0',
             padding: '6px 12px',
@@ -380,6 +396,50 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
               }}
             >
               {proximoVencimento.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAbaAtiva('boletos')}
+            style={{
+              width: '100%',
+              minWidth: 0,
+              whiteSpace: 'nowrap',
+              padding: '7px 8px',
+              border: abaAtiva === 'boletos' ? '1px solid #cbd5e1' : '1px solid transparent',
+              background: abaAtiva === 'boletos' ? '#ffffff' : 'transparent',
+              color: abaAtiva === 'boletos' ? (alertasDespesas.temUrgente ? '#b91c1c' : '#b45309') : '#64748b',
+              fontWeight: abaAtiva === 'boletos' ? 700 : 600,
+              fontSize: '0.78rem',
+              borderRadius: '8px',
+              cursor: 'pointer',
+              boxShadow: abaAtiva === 'boletos' ? '0 1px 2px rgba(15,23,42,0.06)' : 'none',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '5px',
+            }}
+          >
+            <FileText size={14} style={{ flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>Boletos</span>
+            <span
+              style={{
+                background:
+                  alertasDespesas.totalAlertas > 0
+                    ? alertasDespesas.temUrgente
+                      ? '#ef4444'
+                      : '#f59e0b'
+                    : '#e2e8f0',
+                color: alertasDespesas.totalAlertas > 0 ? '#ffffff' : '#64748b',
+                fontSize: '0.68rem',
+                fontWeight: 700,
+                padding: '1px 6px',
+                borderRadius: '999px',
+                flexShrink: 0,
+              }}
+            >
+              {alertasDespesas.totalAlertas}
             </span>
           </button>
 
@@ -1169,7 +1229,276 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
           )}
 
           {/* ========================================================================= */}
-          {/* ABA 3: RESUMO GERAL DE ALERTAS (4 KPIs EM LINHA RESPONSIVA)               */}
+          {/* ABA 3: BOLETOS & DESPESAS A VENCER / VENCIDAS                            */}
+          {/* ========================================================================= */}
+          {abaAtiva === 'boletos' && (
+            <div>
+              <div
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '10px',
+                  padding: '10px 12px',
+                  marginBottom: '12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '8px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <Wallet size={16} style={{ color: '#059669', flexShrink: 0 }} />
+                  <div style={{ fontSize: '0.78rem', color: '#334155' }}>
+                    <b style={{ color: '#0f172a' }}>Boletos &amp; Despesas:</b>{' '}
+                    {alertasDespesas.vencidas.length} vencido(s), {alertasDespesas.vencemHoje.length}{' '}
+                    hoje, {alertasDespesas.vencemAmanha.length} amanhã • Total:{' '}
+                    <b style={{ color: '#b91c1c' }}>
+                      {alertasDespesas.valorTotalAlertas.toLocaleString('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      })}
+                    </b>
+                  </div>
+                </div>
+                {onAbrirDespesasModal && (
+                  <button
+                    type="button"
+                    onClick={() => onAbrirDespesasModal('alertas')}
+                    style={{
+                      background: '#059669',
+                      color: '#ffffff',
+                      border: 'none',
+                      borderRadius: '7px',
+                      padding: '5px 10px',
+                      height: '28px',
+                      fontWeight: 700,
+                      fontSize: '0.74rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    <Wallet size={13} />
+                    <span>Abrir Despesas &amp; Boletos</span>
+                  </button>
+                )}
+              </div>
+
+              {alertasDespesas.alertasAtivos.length === 0 ? (
+                <div
+                  style={{
+                    textAlign: 'center',
+                    color: '#64748b',
+                    padding: '32px 16px',
+                    background: '#ffffff',
+                    borderRadius: '12px',
+                    border: '1px dashed #cbd5e1',
+                  }}
+                >
+                  <CheckCircle2 size={32} style={{ color: '#16a34a', margin: '0 auto 8px auto' }} />
+                  <div style={{ fontWeight: 700, color: '#0f172a', fontSize: '0.9rem' }}>
+                    Nenhum boleto ou despesa vencida, vencendo hoje ou amanhã
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '4px' }}>
+                    Os avisos aparecem aqui e na tela principal 1 dia antes e no dia do vencimento.
+                  </div>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
+                    gap: '10px',
+                  }}
+                >
+                  {alertasDespesas.alertasAtivos.map(({ despesa, diasParaVencer, statusVisual, rotulo }) => {
+                    const isUrgente = statusVisual === 'vencido' || statusVisual === 'vence_hoje';
+                    const corSeveridade = isUrgente ? '#dc2626' : '#d97706';
+                    const bgBadge = isUrgente ? '#fef2f2' : '#fef3c7';
+                    const textBadge = isUrgente ? '#b91c1c' : '#92400e';
+                    const borderBadge = isUrgente ? '#fecaca' : '#fde68a';
+
+                    return (
+                      <div
+                        key={`bol_alerta_${despesa.id}`}
+                        style={{
+                          background: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderLeft: `4px solid ${corSeveridade}`,
+                          padding: '10px 12px',
+                          borderRadius: '10px',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
+                          boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '8px' }}>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', marginBottom: '3px' }}>
+                              <span
+                                style={{
+                                  background: despesa.tipo === 'boleto' ? '#fef3c7' : '#e0f2fe',
+                                  color: despesa.tipo === 'boleto' ? '#92400e' : '#0369a1',
+                                  fontSize: '0.64rem',
+                                  fontWeight: 800,
+                                  padding: '1px 6px',
+                                  borderRadius: '5px',
+                                  textTransform: 'uppercase',
+                                }}
+                              >
+                                {despesa.tipo === 'boleto' ? 'Boleto' : 'Despesa'}
+                              </span>
+                              <span
+                                style={{
+                                  background: bgBadge,
+                                  color: textBadge,
+                                  border: `1px solid ${borderBadge}`,
+                                  fontSize: '0.66rem',
+                                  fontWeight: 700,
+                                  padding: '1px 6px',
+                                  borderRadius: '999px',
+                                }}
+                              >
+                                {rotulo}
+                              </span>
+                            </div>
+                            <div style={{ color: '#0f172a', fontSize: '0.84rem', fontWeight: 700, lineHeight: 1.3 }}>
+                              {despesa.descricao}
+                            </div>
+                            <div style={{ fontSize: '0.73rem', color: '#64748b', marginTop: '3px', lineHeight: 1.35 }}>
+                              Venc.: <b style={{ color: '#334155' }}>{formatarDataBR(despesa.dataVencimento)}</b>
+                              {despesa.fornecedor ? ` | Forn.: ${despesa.fornecedor}` : ''}
+                              {' | '}
+                              {obterRotuloCategoriaDespesa(despesa.categoria)}
+                              {diasParaVencer === 1 ? ' (Lembrete 1 dia antes)' : ''}
+                            </div>
+                          </div>
+                          <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                            {Number(despesa.valor || 0).toLocaleString('pt-BR', {
+                              style: 'currency',
+                              currency: 'BRL',
+                            })}
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '6px',
+                            flexWrap: 'wrap',
+                            paddingTop: '6px',
+                            borderTop: '1px solid #f1f5f9',
+                          }}
+                        >
+                          {despesa.codigoBoleto && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(despesa.codigoBoleto || '').catch(() => {});
+                                setCodigoBoletoCopiadoId(despesa.id);
+                                setTimeout(() => setCodigoBoletoCopiadoId(null), 2200);
+                              }}
+                              style={{
+                                flex: 1,
+                                height: '30px',
+                                background: '#ffffff',
+                                color: '#334155',
+                                border: '1px solid #cbd5e1',
+                                padding: '0 8px',
+                                borderRadius: '7px',
+                                fontSize: '0.73rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              {codigoBoletoCopiadoId === despesa.id ? <Check size={13} color="#16a34a" /> : <Copy size={13} />}
+                              <span>{codigoBoletoCopiadoId === despesa.id ? 'Copiado!' : 'Copiar Código'}</span>
+                            </button>
+                          )}
+
+                          {onDarBaixaDespesa && (
+                            <button
+                              type="button"
+                              onClick={() => onDarBaixaDespesa(despesa)}
+                              style={{
+                                flex: 1.2,
+                                height: '30px',
+                                background: '#16a34a',
+                                color: '#ffffff',
+                                border: 'none',
+                                padding: '0 10px',
+                                borderRadius: '7px',
+                                fontSize: '0.73rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '4px',
+                              }}
+                            >
+                              <CheckCircle2 size={13} />
+                              <span>Marcar Pago</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {alertasDespesas.proximos7Dias.length > 0 && (
+                <div style={{ marginTop: '14px' }}>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#475569', marginBottom: '6px' }}>
+                    Próximos 7 dias ({alertasDespesas.proximos7Dias.length}):
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {alertasDespesas.proximos7Dias.map(({ despesa, rotulo }) => (
+                      <div
+                        key={`prox7_${despesa.id}`}
+                        style={{
+                          background: '#ffffff',
+                          border: '1px solid #e2e8f0',
+                          borderRadius: '8px',
+                          padding: '8px 10px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          fontSize: '0.76rem',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <b style={{ color: '#0f172a' }}>{despesa.descricao}</b>{' '}
+                          <span style={{ color: '#64748b' }}>
+                            • {formatarDataBR(despesa.dataVencimento)} ({rotulo})
+                          </span>
+                        </div>
+                        <b style={{ color: '#0f172a', whiteSpace: 'nowrap' }}>
+                          {Number(despesa.valor || 0).toLocaleString('pt-BR', {
+                            style: 'currency',
+                            currency: 'BRL',
+                          })}
+                        </b>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* ========================================================================= */}
+          {/* ABA 4: RESUMO GERAL DE ALERTAS (5 KPIs EM LINHA RESPONSIVA)               */}
           {/* ========================================================================= */}
           {abaAtiva === 'resumo' && (
             <div>
@@ -1270,6 +1599,40 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                     Vencendo em até 10 dias
                   </div>
                 </div>
+
+                <div
+                  style={{
+                    background: '#ffffff',
+                    border: `1px solid ${alertasDespesas.temUrgente ? '#fca5a5' : '#fde68a'}`,
+                    borderTop: `4px solid ${alertasDespesas.temUrgente ? '#dc2626' : '#d97706'}`,
+                    borderRadius: '10px',
+                    padding: '14px 12px',
+                    textAlign: 'center',
+                    cursor: 'pointer',
+                  }}
+                  onClick={() => setAbaAtiva('boletos')}
+                >
+                  <FileText
+                    size={20}
+                    style={{
+                      color: alertasDespesas.temUrgente ? '#dc2626' : '#d97706',
+                      margin: '0 auto 6px auto',
+                    }}
+                  />
+                  <div
+                    style={{
+                      fontSize: '1.45rem',
+                      fontWeight: 800,
+                      color: alertasDespesas.temUrgente ? '#991b1b' : '#b45309',
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {alertasDespesas.totalAlertas}
+                  </div>
+                  <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#78350f', marginTop: '4px' }}>
+                    Boletos / Despesas em Alerta
+                  </div>
+                </div>
               </div>
 
               <div
@@ -1303,7 +1666,7 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
           }}
         >
           <span style={{ fontSize: '0.75rem', color: '#64748b', fontWeight: 600 }}>
-            {produtosEstoqueBaixo.length} item(ns) para repor • {proximoVencimento.length} alerta(s) de validade
+            {produtosEstoqueBaixo.length} item(ns) para repor • {proximoVencimento.length} alerta(s) de validade • {alertasDespesas.totalAlertas} boleto(s)/despesa(s)
           </span>
           <button
             type="button"
