@@ -18321,11 +18321,12 @@ export default function App() {
                             )}
                           </div>
                           <div className="modal-cadastro-ean-acoes">
-                            <div className="linha-input" style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                            <div className="linha-input" style={{ display: 'flex', gap: '6px', alignItems: 'center', width: '100%', minWidth: 0 }}>
                               <input
                                 type="text"
                                 id="cad-cod"
                                 className="input-modal"
+                                style={{ flex: 1, minWidth: 0 }}
                                 placeholder={
                                   ehCadastroLivreNoModal
                                     ? 'Bipe a caixa (se tiver) ou gere código / etiqueta abaixo'
@@ -18355,6 +18356,7 @@ export default function App() {
                                   justifyContent: 'center',
                                   gap: '4px',
                                   whiteSpace: 'nowrap',
+                                  flexShrink: 0,
                                   background: '#f0f9ff',
                                   color: '#0369a1',
                                   borderRadius: '8px',
@@ -18368,69 +18370,18 @@ export default function App() {
                               >
                                 {buscandoProdutoCodigo ? '⏳' : '🔍 Buscar'}
                               </button>
-                              <button type="button" className="btn-cam-pequeno" onClick={abrirLeitorCadastro} title="Escanear Código de Barras com Câmera">
+                              <button
+                                type="button"
+                                className="btn-cam-pequeno"
+                                style={{ flexShrink: 0 }}
+                                onClick={abrirLeitorCadastro}
+                                title="Escanear Código de Barras com Câmera"
+                              >
                                 📷
                               </button>
                             </div>
 
-                            {ehCadastroLivreNoModal ? (
-                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCadCod(
-                                      gerarCodigoInternoUnicoParaLoja(
-                                        estoque,
-                                        inferirPrefixoPorCategoriaLar(cadCategoria),
-                                        codigoEditando?.codigo || ''
-                                      )
-                                    )
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    minWidth: '145px',
-                                    padding: '7px 10px',
-                                    borderRadius: '8px',
-                                    background: '#fffbeb',
-                                    color: '#92400e',
-                                    border: '1px solid #fcd34d',
-                                    fontSize: '0.76rem',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                  }}
-                                  title="Gera um código curto fácil de digitar no caixa (ex: COP-01, LOU-01)"
-                                >
-                                  ⚡ Gerar Código Curto
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setCadCod(
-                                      gerarEan13InternoUnicoParaLoja(
-                                        estoque,
-                                        supermercadoAtual,
-                                        codigoEditando?.codigo || ''
-                                      )
-                                    )
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    minWidth: '175px',
-                                    padding: '7px 10px',
-                                    borderRadius: '8px',
-                                    background: '#ecfdf5',
-                                    color: '#065f46',
-                                    border: '1px solid #a7f3d0',
-                                    fontSize: '0.76rem',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                  }}
-                                  title="Gera um código de barras EAN-13 próprio da loja para imprimir na aba Etiquetas e bipar com o leitor"
-                                >
-                                  🏷️ Gerar Cód. Barras p/ Etiqueta
-                                </button>
-                              </div>
-                            ) : (
+                            {!ehCadastroLivreNoModal && (
                               <button
                                 type="button"
                                 className="modal-cadastro-btn-pesquisar"
@@ -18441,6 +18392,78 @@ export default function App() {
                               </button>
                             )}
                           </div>
+
+                          {ehCadastroLivreNoModal && (
+                            <div
+                              style={{
+                                display: 'grid',
+                                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                                gap: '8px',
+                                marginTop: '8px',
+                              }}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCadCod(
+                                    gerarCodigoInternoUnicoParaLoja(
+                                      estoque,
+                                      inferirPrefixoPorCategoriaLar(cadCategoria),
+                                      codigoEditando?.codigo || ''
+                                    )
+                                  )
+                                }
+                                style={{
+                                  minHeight: '36px',
+                                  padding: '7px 10px',
+                                  borderRadius: '8px',
+                                  background: '#fffbeb',
+                                  color: '#92400e',
+                                  border: '1px solid #fcd34d',
+                                  fontSize: '0.77rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '5px',
+                                }}
+                                title="Gera um código curto fácil de digitar no caixa (ex: COP-01, LOU-01)"
+                              >
+                                ⚡ Gerar Código Curto
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setCadCod(
+                                    gerarEan13InternoUnicoParaLoja(
+                                      estoque,
+                                      supermercadoAtual,
+                                      codigoEditando?.codigo || ''
+                                    )
+                                  )
+                                }
+                                style={{
+                                  minHeight: '36px',
+                                  padding: '7px 10px',
+                                  borderRadius: '8px',
+                                  background: '#ecfdf5',
+                                  color: '#065f46',
+                                  border: '1px solid #a7f3d0',
+                                  fontSize: '0.77rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: '5px',
+                                }}
+                                title="Gera um código de barras EAN-13 próprio da loja para imprimir na aba Etiquetas e bipar com o leitor"
+                              >
+                                🏷️ Gerar Cód. Barras p/ Etiqueta
+                              </button>
+                            </div>
+                          )}
 
                           {ehCadastroLivreNoModal && ehLojaUtilidadesLar && (
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px', alignItems: 'center' }}>
@@ -18565,14 +18588,14 @@ export default function App() {
                               {!isProdutoBloqueadoParaEdicaoMestre && (
                                 <select
                                   className="input-modal"
-                                  style={{ width: 'auto', minWidth: '108px', maxWidth: '125px', marginBottom: 0, fontSize: '0.78rem', background: '#f8fafc', padding: '7px 6px' }}
+                                  style={{ width: '92px', flexShrink: 0, marginBottom: 0, fontSize: '0.76rem', background: '#f8fafc', padding: '7px 5px' }}
                                   value=""
                                   onChange={(e) => {
                                     if (e.target.value) setCadCategoria(e.target.value);
                                   }}
                                   title="Selecionar das categorias sugeridas"
                                 >
-                                  <option value="">📂 Sugestões...</option>
+                                  <option value="">📂 Lista</option>
                                   {listaCategoriasSugeridasLoja.map((cat) => (
                                     <option key={cat} value={cat}>
                                       {cat}
