@@ -6846,55 +6846,90 @@ export default function App() {
     };
 
     try {
+      let jaPreenchidoLocalmente = false;
+      let fotoLocalEncontrada = '';
+
       // 1. PRIMEIRO: Verifica se tem aquele produto salvo no estoque local da loja
       const itemEst = estoque.find((e) => String(e.codigo || '').trim() === codLimpo);
       if (itemEst && itemEst.nome) {
+        fotoLocalEncontrada = obterFotoProduto(itemEst.codigo, itemEst.foto) || '';
         aplicarProdutoEncontrado({
           nome: itemEst.nome,
           marca: itemEst.marca,
           categoria: itemEst.categoria,
-          foto: obterFotoProduto(itemEst.codigo, itemEst.foto) || '',
+          foto: fotoLocalEncontrada,
           precoVenda: itemEst.preco_venda,
           precoCusto: itemEst.preco_custo,
         });
-        return;
+        jaPreenchidoLocalmente = true;
+        if (fotoLocalEncontrada.trim().length > 5 || ehCodigoGeradoInternoLoja(codLimpo)) {
+          return;
+        }
       }
 
       // 2. SEGUNDO: Verifica no cache local de produtos em memória
       const itemCat = catalogoGlobal.find((c) => String(c.codigo || '').trim() === codLimpo);
       if (itemCat && itemCat.nome) {
-        aplicarProdutoEncontrado({
-          nome: itemCat.nome || '',
-          marca: itemCat.marca,
-          categoria: itemCat.categoria,
-          foto: itemCat.imagem,
-          precoVenda: itemCat.preco_venda,
-          precoCusto: itemCat.preco_custo,
-        });
-        return;
+        const fotoCatLocal = String(itemCat.imagem || itemCat.foto || itemCat.foto_url || '').trim();
+        if (!jaPreenchidoLocalmente) {
+          aplicarProdutoEncontrado({
+            nome: itemCat.nome || '',
+            marca: itemCat.marca,
+            categoria: itemCat.categoria,
+            foto: fotoCatLocal,
+            precoVenda: itemCat.preco_venda,
+            precoCusto: itemCat.preco_custo,
+          });
+          jaPreenchidoLocalmente = true;
+        } else if (fotoCatLocal.length > 5) {
+          setFotoTemp(fotoCatLocal);
+        }
+        // Só encerra sem consultar a nuvem se já tiver foto válida no cache; caso contrário, busca foto atualizada no Firestore
+        if (fotoCatLocal.length > 5) {
+          return;
+        }
       }
 
-      // 3. TERCEIRO: Se NÃO tiver no estoque nem no cache, aí sim busca no banco de dados Firestore (apenas 1 documento)
+      // 3. TERCEIRO: Se NÃO tiver no estoque/cache ou estiver sem foto, busca no banco de dados Firestore (apenas 1 documento)
       const jaFalhouNoFirestore = codigosNaoEncontradosFirestoreRef.current.has(codLimpo);
       const prodRemoto = jaFalhouNoFirestore ? null : await buscarProdutoCatalogoFirestore(codLimpo);
       if (buscaCodigoSeqRef.current !== seqAtual) return;
       if (prodRemoto && prodRemoto.nome) {
-        aplicarProdutoEncontrado({
-          nome: prodRemoto.nome,
-          marca: prodRemoto.marca,
-          categoria: prodRemoto.categoria,
-          foto: prodRemoto.imagem,
-          precoVenda: prodRemoto.preco_venda,
-          precoCusto: prodRemoto.preco_custo,
-        });
+        const fotoRemota = String(prodRemoto.imagem || prodRemoto.foto || prodRemoto.foto_url || '').trim();
+        if (!jaPreenchidoLocalmente) {
+          aplicarProdutoEncontrado({
+            nome: prodRemoto.nome,
+            marca: prodRemoto.marca,
+            categoria: prodRemoto.categoria,
+            foto: fotoRemota,
+            precoVenda: prodRemoto.preco_venda,
+            precoCusto: prodRemoto.preco_custo,
+          });
+          jaPreenchidoLocalmente = true;
+        } else if (fotoRemota.length > 5) {
+          setFotoTemp(fotoRemota);
+        }
 
-        // Guarda em memória para futuras pesquisas sem custo de leitura
+        // Guarda ou atualiza foto em memória para futuras pesquisas sem custo de leitura
         setCatalogoGlobal((prev) => {
-          if (prev.some((p) => p.codigo === prodRemoto.codigo)) return prev;
+          const idxExist = prev.findIndex((p) => p.codigo === prodRemoto.codigo);
+          if (idxExist >= 0) {
+            if (!fotoRemota || prev[idxExist].imagem === fotoRemota) return prev;
+            const novo = prev.map((p, i) => (i === idxExist ? { ...p, ...prodRemoto, imagem: fotoRemota } : p));
+            safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(novo));
+            return novo;
+          }
           const novo = [...prev, prodRemoto];
           safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(novo));
           return novo;
         });
+        if (fotoRemota.length > 5 || jaPreenchidoLocalmente) {
+          return;
+        }
+      }
+
+      // Se já tinha dados locais da loja/catálogo (apenas sem foto no Firestore), encerra sem sobrescrever com API externa
+      if (jaPreenchidoLocalmente) {
         return;
       }
 
