@@ -106,7 +106,12 @@ import {
   Orcamento,
   SegmentoLoja,
   DespesaLoja,
+  SessaoAtivaDoc,
 } from './types';
+import {
+  resumirPresencaLojas,
+  formatarTempoDesdeSinal,
+} from './utils/presencaLojasUtils';
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
 import { OrcamentosModal, type DadosNovoOrcamento } from './components/OrcamentosModal';
@@ -391,6 +396,8 @@ import {
   monitorarSessaoUnicaDispositivo,
   encerrarSessaoAtivaNoFirestore,
   invalidarSessaoPorSeguranca,
+  atualizarHeartbeatSessaoAtiva,
+  monitorarTodasSessoesAtivas,
 } from './lib/sessionManager';
 
 const LISTA_CATEGORIAS = [
@@ -1342,6 +1349,10 @@ export default function App() {
   const [regLojaConfirmarSenha, setRegLojaConfirmarSenha] = useState<string>('');
   const [lojaGerenciandoSenha, setLojaGerenciandoSenha] = useState<Supermercado | null>(null);
   const [modalAuditoriaLoginVisivel, setModalAuditoriaLoginVisivel] = useState<boolean>(false);
+  const [sessoesAtivasMaster, setSessoesAtivasMaster] = useState<SessaoAtivaDoc[]>([]);
+  const [agoraPresencaMs, setAgoraPresencaMs] = useState<number>(() => Date.now());
+  const [popoverPresencaLojasVisivel, setPopoverPresencaLojasVisivel] = useState<boolean>(false);
+  const popoverPresencaRef = useRef<HTMLDivElement | null>(null);
   const [regLojaLimiteCaixas, setRegLojaLimiteCaixas] = useState<number>(5);
   const [regLojaLimiteSupervisores, setRegLojaLimiteSupervisores] = useState<number>(2);
   const [regLojaPermissoes, setRegLojaPermissoes] = useState<PermissoesLoja>(PERMISSOES_LOJA_PADRAO);
@@ -3198,6 +3209,71 @@ export default function App() {
       if (unsub) unsub();
     };
   }, [perfilAtivo, telaLoginVisivel, supermercadoAtual, operadorAtivoId, sessaoTokenAtivo, firebaseAuthUid]);
+
+  // Heartbeat leve de presença para lojas logadas (permite ao Dono do App ver em tempo real quem está online agora)
+  useEffect(() => {
+    if (isModoCliente || telaLoginVisivel || !firebaseAuthUid || perfilAtivo === 'dona_app' || !sessaoTokenAtivo) {
+      return;
+    }
+    const userKey = obterUserKey({
+      tipo: perfilAtivo,
+      lojaId: supermercadoAtual,
+      operadorId: operadorAtivoId || undefined,
+    });
+    if (!userKey || userKey === 'user_anonimo') return;
+
+    const enviarPulso = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void atualizarHeartbeatSessaoAtiva(userKey);
+    };
+
+    const timerInicial = window.setTimeout(enviarPulso, 2500);
+    const intervalId = window.setInterval(enviarPulso, 60000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') enviarPulso();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      window.clearTimeout(timerInicial);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [isModoCliente, telaLoginVisivel, firebaseAuthUid, perfilAtivo, supermercadoAtual, operadorAtivoId, sessaoTokenAtivo]);
+
+  // Monitoramento em tempo real de lojas online (exclusivo para o Dono do App / Master)
+  useEffect(() => {
+    if (perfilAtivo !== 'dona_app' || telaLoginVisivel || firebaseAuthEhMaster !== true) {
+      setSessoesAtivasMaster([]);
+      setPopoverPresencaLojasVisivel(false);
+      return;
+    }
+    setAgoraPresencaMs(Date.now());
+    const unsub = monitorarTodasSessoesAtivas((lista) => {
+      setSessoesAtivasMaster(lista);
+      setAgoraPresencaMs(Date.now());
+    });
+    const tick = window.setInterval(() => {
+      setAgoraPresencaMs(Date.now());
+    }, 30000);
+
+    return () => {
+      unsub();
+      window.clearInterval(tick);
+    };
+  }, [perfilAtivo, telaLoginVisivel, firebaseAuthEhMaster]);
+
+  // Fecha o popover de lojas online ao clicar fora dele
+  useEffect(() => {
+    if (!popoverPresencaLojasVisivel) return;
+    const aoClicarFora = (e: MouseEvent) => {
+      if (popoverPresencaRef.current && !popoverPresencaRef.current.contains(e.target as Node)) {
+        setPopoverPresencaLojasVisivel(false);
+      }
+    };
+    document.addEventListener('mousedown', aoClicarFora);
+    return () => document.removeEventListener('mousedown', aoClicarFora);
+  }, [popoverPresencaLojasVisivel]);
 
   // Auditoria Handler
   const registrarLogAuditoria = (acao: string, detalhes: string) => {
@@ -5252,6 +5328,13 @@ export default function App() {
   const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
   const modoCadastroLivreAtivo = lojaUsaCadastroLivreSemEan(lojaAtualObj);
   const usaOrcamento = lojaUsaOrcamentoNoLugarDeComanda(lojaAtualObj);
+  const resumoPresencaMaster = useMemo(
+    () =>
+      perfilAtivo === 'dona_app'
+        ? resumirPresencaLojas(listaSupermercados, sessoesAtivasMaster, agoraPresencaMs)
+        : null,
+    [perfilAtivo, listaSupermercados, sessoesAtivasMaster, agoraPresencaMs]
+  );
   const qtdAbertosComandasOuOrcamentos = usaOrcamento
     ? orcamentos.filter((o) => o.status === 'aberto').length
     : comandasLocais.filter((c) => c.status === 'aberta').length;
@@ -11769,12 +11852,240 @@ export default function App() {
                   style={{ fontSize: '0.82rem', padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}
                   title="Alternar visualização de loja como Dono do App"
                 >
-                  {listaSupermercados.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      🏪 {l.nome} {l.status === 'bloqueado' ? '🚫 [BLOQUEADA]' : ''}
-                    </option>
-                  ))}
+                  {listaSupermercados.map((l) => {
+                    const pres = resumoPresencaMaster?.porLoja.get(l.id);
+                    const sufixoStatus =
+                      l.status === 'bloqueado'
+                        ? ' 🚫 [BLOQUEADA]'
+                        : pres?.nivel === 'online'
+                        ? ` 🟢 (${pres.qtdOnlineAgora} online)`
+                        : pres?.nivel === 'sessao_ativa'
+                        ? ' 🟡 (logada)'
+                        : '';
+                    return (
+                      <option key={l.id} value={l.id}>
+                        🏪 {l.nome}
+                        {sufixoStatus}
+                      </option>
+                    );
+                  })}
                 </select>
+
+                {/* INDICADOR EM TEMPO REAL DE LOJAS ONLINE (EXCLUSIVO DONO DO APP) */}
+                <div ref={popoverPresencaRef} style={{ position: 'relative' }}>
+                  {(() => {
+                    const qtdOn = resumoPresencaMaster?.lojasOnline.length || 0;
+                    const qtdAcessosOn = resumoPresencaMaster?.totalAcessosOnline || 0;
+                    const qtdLogadas = resumoPresencaMaster?.lojasSomenteLogadas.length || 0;
+                    const corFundo = qtdOn > 0 ? '#ecfdf5' : qtdLogadas > 0 ? '#fefce8' : '#f8fafc';
+                    const corTexto = qtdOn > 0 ? '#166534' : qtdLogadas > 0 ? '#854d0e' : '#64748b';
+                    const corBorda = qtdOn > 0 ? '#86efac' : qtdLogadas > 0 ? '#fde047' : '#cbd5e1';
+                    const textoBotao =
+                      qtdOn > 0
+                        ? `🟢 ${qtdOn} ${qtdOn === 1 ? 'loja online' : 'lojas online'} (${qtdAcessosOn})`
+                        : qtdLogadas > 0
+                        ? `🟡 ${qtdLogadas} ${qtdLogadas === 1 ? 'logada' : 'logadas'}`
+                        : '⚪ 0 lojas online';
+
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setPopoverPresencaLojasVisivel((v) => !v)}
+                        title="Ver em tempo real quais lojas e usuários estão logados agora (visível apenas para o Dono do App)"
+                        style={{
+                          background: corFundo,
+                          color: corTexto,
+                          border: `1px solid ${corBorda}`,
+                          borderRadius: '8px',
+                          padding: '4px 10px',
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <span>{textoBotao}</span>
+                        <span style={{ fontSize: '0.68rem', opacity: 0.8 }}>{popoverPresencaLojasVisivel ? '▲' : '▼'}</span>
+                      </button>
+                    );
+                  })()}
+
+                  {popoverPresencaLojasVisivel && resumoPresencaMaster && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 6px)',
+                        left: 0,
+                        width: 'min(410px, 92vw)',
+                        maxHeight: '420px',
+                        overflowY: 'auto',
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '12px',
+                        boxShadow: '0 18px 36px rgba(15, 23, 42, 0.22)',
+                        zIndex: 9500,
+                        padding: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' }}>
+                        <div>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                            📡 Lojas Conectadas em Tempo Real
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                            Exclusivo Dono do App • {resumoPresencaMaster.lojasOnline.length} online agora • {resumoPresencaMaster.lojasSomenteLogadas.length} logada(s)
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPopoverPresencaLojasVisivel(false);
+                            setModalAuditoriaLoginVisivel(true);
+                          }}
+                          style={{
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: '6px',
+                            padding: '4px 8px',
+                            fontSize: '0.71rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          🛡️ Auditoria
+                        </button>
+                      </div>
+
+                      {resumoPresencaMaster.lojasOnline.length === 0 && resumoPresencaMaster.lojasSomenteLogadas.length === 0 ? (
+                        <div style={{ textAlign: 'center', padding: '16px 8px', fontSize: '0.8rem', color: '#64748b' }}>
+                          Nenhuma loja com sessão aberta no momento.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {resumoPresencaMaster.lojasOnline.map((item) => {
+                            const lojaObj = listaSupermercados.find((l) => l.id === item.lojaId);
+                            return (
+                              <div
+                                key={item.lojaId}
+                                style={{
+                                  background: '#f0fdf4',
+                                  border: '1px solid #bbf7d0',
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#14532d' }}>
+                                    🟢 {item.lojaNome}
+                                  </div>
+                                  {lojaObj && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        alternarLojaAtiva(lojaObj);
+                                        setPopoverPresencaLojasVisivel(false);
+                                      }}
+                                      style={{
+                                        background: '#16a34a',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Acessar
+                                    </button>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '5px' }}>
+                                  {item.sessoesOnline.map((s) => (
+                                    <div key={s.userKey} style={{ fontSize: '0.72rem', color: '#166534', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                                      <span>
+                                        • <b>{s.cargo || (s.tipo === 'admin_loja' ? 'Admin' : 'Operador')}</b> ({s.usuarioNome}) — {s.dispositivoInfo || 'Navegador'}
+                                      </span>
+                                      <span style={{ whiteSpace: 'nowrap', fontWeight: 700 }}>
+                                        {formatarTempoDesdeSinal(Date.parse(s.ultimaAtividade || s.dataLogin || ''), agoraPresencaMs)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {resumoPresencaMaster.lojasSomenteLogadas.map((item) => {
+                            const lojaObj = listaSupermercados.find((l) => l.id === item.lojaId);
+                            return (
+                              <div
+                                key={item.lojaId}
+                                style={{
+                                  background: '#fefce8',
+                                  border: '1px solid #fde047',
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#713f12' }}>
+                                    🟡 {item.lojaNome} <span style={{ fontWeight: 600, fontSize: '0.7rem' }}>(sessão logada)</span>
+                                  </div>
+                                  {lojaObj && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        alternarLojaAtiva(lojaObj);
+                                        setPopoverPresencaLojasVisivel(false);
+                                      }}
+                                      style={{
+                                        background: '#ca8a04',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Acessar
+                                    </button>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '5px' }}>
+                                  {item.sessoesLogadas.map((s) => (
+                                    <div key={s.userKey} style={{ fontSize: '0.72rem', color: '#854d0e', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                                      <span>
+                                        • <b>{s.cargo || (s.tipo === 'admin_loja' ? 'Admin' : 'Operador')}</b> ({s.usuarioNome}) — {s.dispositivoInfo || 'Navegador'}
+                                      </span>
+                                      <span style={{ whiteSpace: 'nowrap' }}>
+                                        {formatarTempoDesdeSinal(Date.parse(s.ultimaAtividade || s.dataLogin || ''), agoraPresencaMs)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {resumoPresencaMaster.lojasOffline.length > 0 && (
+                        <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px dashed #e2e8f0', fontSize: '0.71rem', color: '#64748b' }}>
+                          <b>⚪ Offline ({resumoPresencaMaster.lojasOffline.length}):</b>{' '}
+                          {resumoPresencaMaster.lojasOffline.map((l) => l.nome).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -16288,6 +16599,33 @@ export default function App() {
                                         Ativa
                                       </span>
                                     )}
+                                    {(() => {
+                                      const presLoja = resumoPresencaMaster?.porLoja.get(loja.id);
+                                      if (!presLoja || presLoja.nivel === 'offline') return null;
+                                      const ehOnlineAgora = presLoja.nivel === 'online';
+                                      return (
+                                        <span
+                                          title={
+                                            ehOnlineAgora
+                                              ? `${presLoja.qtdOnlineAgora} acesso(s) online agora na loja`
+                                              : `${presLoja.qtdSessoesLogadas} sessão(ões) logada(s) sem sinal recente`
+                                          }
+                                          style={{
+                                            background: ehOnlineAgora ? '#dcfce7' : '#fef9c3',
+                                            color: ehOnlineAgora ? '#166534' : '#854d0e',
+                                            border: `1px solid ${ehOnlineAgora ? '#86efac' : '#fde047'}`,
+                                            fontSize: '0.68rem',
+                                            padding: '1px 8px',
+                                            borderRadius: '999px',
+                                            fontWeight: 800,
+                                          }}
+                                        >
+                                          {ehOnlineAgora
+                                            ? `🟢 Online (${presLoja.qtdOnlineAgora})`
+                                            : `🟡 Logada (${presLoja.qtdSessoesLogadas})`}
+                                        </span>
+                                      );
+                                    })()}
                                     <span
                                       style={{
                                         background: temDelivery ? '#e0f2fe' : '#f1f5f9',

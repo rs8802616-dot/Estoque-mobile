@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot, getDoc, deleteDoc, collection, runTransaction } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, onSnapshot, getDoc, deleteDoc, collection, runTransaction } from 'firebase/firestore';
 import { db } from './firebase';
 import { safeLocalStorageSet } from './safeStorage';
 import { SessaoUsuario, SessaoAtivaDoc } from '../types';
@@ -297,6 +297,18 @@ export async function invalidarSessoesLojaPorTrocaSenha(
   if (!lojaId) return;
   const alvos = [`admin_loja_${lojaId}`, ...operadoresIds.map((opId) => `operador_${lojaId}_${opId}`)];
   await Promise.all(alvos.map((key) => invalidarSessaoPorSeguranca(key, motivo)));
+}
+
+// Atualiza o carimbo de presença em tempo real da sessão ativa (heartbeat leve)
+export async function atualizarHeartbeatSessaoAtiva(userKey: string): Promise<void> {
+  if (!userKey) return;
+  try {
+    await updateDoc(doc(db, 'sessoes_ativas', userKey), {
+      ultimaAtividade: new Date().toISOString(),
+    });
+  } catch {
+    // Falha silenciosa se offline ou se o documento não existir mais
+  }
 }
 
 // Monitora todas as sessões ativas em tempo real (para a Central de Auditoria do Dono/Master)
