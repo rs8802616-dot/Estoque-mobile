@@ -3718,22 +3718,81 @@ export default function App() {
   };
 
   // Grava loja como Master e, se outra aba tiver sobrescrito o Firebase Auth com sessão de loja, tenta renovar o token Master uma vez antes de abortar
-  const salvarSupermercadoComoMaster = async (lojaAtualizada: Supermercado) => {
+  const salvarSupermercadoComoMaster = async (
+    lojaAtualizada: Supermercado
+  ): Promise<{
+    ok: boolean;
+    permissaoNegada?: boolean;
+    sessaoMasterValida?: boolean;
+    codigo?: string;
+    erro?: string;
+  }> => {
     let res = await salvarSupermercadoFirestore(lojaAtualizada);
+    let sessaoMasterValida = false;
     if (!res.ok && res.permissaoNegada && perfilAtivo === 'dona_app') {
       const renov = await renovarSessaoFirebaseServidor().catch(() => ({ autenticado: false }));
       if (renov.autenticado && auth?.currentUser) {
         const tokenRes = await auth.currentUser.getIdTokenResult(true).catch(() => null);
         const claims = (tokenRes?.claims || {}) as Record<string, unknown>;
         const ehMaster = tokenFirebasePertenceAoMaster(claims);
+        sessaoMasterValida = ehMaster;
         setFirebaseAuthEhMaster(ehMaster);
         setFirebaseAuthRoleAtual(String(claims.role || ''));
         if (ehMaster) {
           res = await salvarSupermercadoFirestore(lojaAtualizada);
         }
+      } else if (auth?.currentUser && !auth.currentUser.isAnonymous) {
+        const tokenRes = await auth.currentUser.getIdTokenResult().catch(() => null);
+        const claims = (tokenRes?.claims || {}) as Record<string, unknown>;
+        sessaoMasterValida = tokenFirebasePertenceAoMaster(claims);
       }
     }
-    return res;
+    return { ...res, sessaoMasterValida };
+  };
+
+  const renderizarErroSalvarLojaMaster = (resSave: {
+    permissaoNegada?: boolean;
+    sessaoMasterValida?: boolean;
+    codigo?: string;
+    erro?: string;
+  }) => {
+    if (resSave.permissaoNegada && resSave.sessaoMasterValida) {
+      return (
+        <span style={{ color: '#dc2626', fontWeight: 700 }}>
+          ❌ O banco de dados recusou a gravação ({resSave.codigo || 'permission-denied'}) mesmo com sua sessão Master ativa. Recarregue a página e tente novamente.
+        </span>
+      );
+    }
+    if (resSave.permissaoNegada) {
+      return (
+        <span style={{ color: '#dc2626', fontWeight: 700, display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '8px' }}>
+          <span>
+            ❌ Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Use aba anônima para testar lojas.
+          </span>
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              background: '#dc2626',
+              color: '#ffffff',
+              border: '1px solid #b91c1c',
+              padding: '6px 14px',
+              borderRadius: '8px',
+              fontSize: '0.76rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+            }}
+          >
+            🔐 Refazer Login Master
+          </button>
+        </span>
+      );
+    }
+    return (
+      <span style={{ color: '#dc2626', fontWeight: 700 }}>
+        ❌ Erro ao salvar loja no Firestore: {resSave.erro || 'falha desconhecida'}
+      </span>
+    );
   };
 
   // Ativar / Desativar permissão da loja editar foto de produtos com código de barras já cadastrados (Exclusivo Dona do App)
@@ -3786,14 +3845,8 @@ export default function App() {
         if (lojaEditandoId === idLoja) {
           setRegLojaPermissoes(regPermAnterior);
         }
-        setMsgRegLoja(
-          <span style={{ color: '#dc2626', fontWeight: 700 }}>
-            ❌ {resSave.permissaoNegada
-              ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente (dica: use aba anônima para testar a loja).'
-              : `Erro ao salvar no Firestore: ${resSave.erro || 'falha desconhecida'}`}
-          </span>
-        );
-        setTimeout(() => setMsgRegLoja(''), 8000);
+        setMsgRegLoja(renderizarErroSalvarLojaMaster(resSave));
+        setTimeout(() => setMsgRegLoja(''), 12000);
         return;
       }
     }
@@ -3869,14 +3922,8 @@ export default function App() {
           setRegLojaPermissoes(regPermAnterior);
           setRegLojaSegmento(regSegAnterior);
         }
-        setMsgRegLoja(
-          <span style={{ color: '#dc2626', fontWeight: 700 }}>
-            ❌ {resSave.permissaoNegada
-              ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente.'
-              : `Erro ao salvar no Firestore: ${resSave.erro || 'falha desconhecida'}`}
-          </span>
-        );
-        setTimeout(() => setMsgRegLoja(''), 8000);
+        setMsgRegLoja(renderizarErroSalvarLojaMaster(resSave));
+        setTimeout(() => setMsgRegLoja(''), 12000);
         return;
       }
     }
@@ -3938,14 +3985,8 @@ export default function App() {
         if (lojaEditandoId === idLoja) {
           setRegLojaPermissoes(regPermAnterior);
         }
-        setMsgRegLoja(
-          <span style={{ color: '#dc2626', fontWeight: 700 }}>
-            ❌ {resSave.permissaoNegada
-              ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente (dica: use aba anônima para testar a loja).'
-              : `Erro ao salvar alteração do Delivery no Firestore: ${resSave.erro || 'falha desconhecida'}`}
-          </span>
-        );
-        setTimeout(() => setMsgRegLoja(''), 8000);
+        setMsgRegLoja(renderizarErroSalvarLojaMaster(resSave));
+        setTimeout(() => setMsgRegLoja(''), 12000);
         return;
       }
     }
@@ -4052,14 +4093,8 @@ export default function App() {
 
     const resSave = await salvarSupermercadoComoMaster(dadosLoja);
     if (!resSave.ok) {
-      setMsgRegLoja(
-        <span style={{ color: '#dc2626', fontWeight: 700 }}>
-          ❌ {resSave.permissaoNegada
-            ? 'Não foi possível salvar no banco de dados: sua sessão Master foi substituída por um login de loja em outra aba deste navegador (ou expirou). Clique em "Refazer Login Master" e tente novamente (dica: use aba anônima para testar a loja).'
-            : `Erro ao salvar loja no Firestore: ${resSave.erro || 'falha desconhecida'}`}
-        </span>
-      );
-      setTimeout(() => setMsgRegLoja(''), 8000);
+      setMsgRegLoja(renderizarErroSalvarLojaMaster(resSave));
+      setTimeout(() => setMsgRegLoja(''), 12000);
       return;
     }
 

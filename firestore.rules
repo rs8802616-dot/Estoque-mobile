@@ -20,7 +20,8 @@ service cloud.firestore {
     // Collection: supermercados
     // Document ID: {lojaId}
     // Fields: id (immutable), nome, slug, marca, logo_url, cnpj, senha/hashes,
-    //         tokens, endereco, cidade, telefone, status ('ativo' | 'bloqueado'),
+    //         tokens, chavePix, permitirVendaSemEstoque, botoesOcultosPdv,
+    //         endereco, cidade, telefone, status ('ativo' | 'bloqueado'),
     //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar', optional),
     //         permissoesLoja, taxas_bairro, limites, configFiscal.
     //
@@ -122,65 +123,95 @@ service cloud.firestore {
     // FUNÇÕES AUXILIARES DE SEGURANÇA E RBAC (Princípio do Menor Privilégio)
     // =========================================================================
 
+    function isNonAnonFirebaseClaim(fb) {
+      return fb == null || fb.get('sign_in_provider', '') != 'anonymous';
+    }
+
     function isSignedIn() {
       return request.auth != null
-        && (!('firebase' in request.auth.token)
-          || request.auth.token.firebase == null
-          || request.auth.token.firebase.get('sign_in_provider', '') != 'anonymous');
+        && isNonAnonFirebaseClaim(request.auth.token.get('firebase', null));
+    }
+
+    function isMasterClaims(t) {
+      return t.get('role', '') in ['master', 'dona_app'] ||
+        t.get('is_master', false) == true ||
+        t.get('admin', false) == true ||
+        (
+          t.get('email', '') == 'musuario688@gmail.com' &&
+          t.get('email_verified', false) == true
+        );
     }
 
     function isDonaApp() {
+      return isSignedIn() && isMasterClaims(request.auth.token);
+    }
+
+    function isSameTenantId(tokenLojaId, lojaId) {
+      return tokenLojaId is string && tokenLojaId != '' && tokenLojaId == lojaId;
+    }
+
+    function belongsToLojaNoMaster(lojaId) {
       return isSignedIn() && (
-        request.auth.token.get('role', '') in ['master', 'dona_app'] ||
-        request.auth.token.get('is_master', false) == true ||
-        request.auth.token.get('admin', false) == true ||
-        (
-          request.auth.token.get('email', '') == 'musuario688@gmail.com' &&
-          request.auth.token.get('email_verified', false) == true
-        )
+        request.auth.uid == lojaId ||
+        isSameTenantId(request.auth.token.get('lojaId', ''), lojaId)
       );
     }
 
     function belongsToLoja(lojaId) {
       return isSignedIn() && (
-        isDonaApp() ||
+        isMasterClaims(request.auth.token) ||
         request.auth.uid == lojaId ||
-        (
-          request.auth.token.get('lojaId', '') is string &&
-          request.auth.token.get('lojaId', '') != '' &&
-          request.auth.token.get('lojaId', '') == lojaId
-        )
+        isSameTenantId(request.auth.token.get('lojaId', ''), lojaId)
       );
     }
 
     function isAdminLoja(lojaId) {
-      return isDonaApp() || (
-        belongsToLoja(lojaId) &&
-        request.auth.token.get('role', '') in ['admin_loja', 'admin']
+      return isSignedIn() && (
+        isMasterClaims(request.auth.token) || (
+          (request.auth.uid == lojaId || isSameTenantId(request.auth.token.get('lojaId', ''), lojaId)) &&
+          request.auth.token.get('role', '') in ['admin_loja', 'admin']
+        )
       );
     }
 
     function isGerenteOuAdminLoja(lojaId) {
-      return isDonaApp() || (
-        belongsToLoja(lojaId) &&
-        request.auth.token.get('role', '') in ['admin_loja', 'admin', 'gerente']
+      return isSignedIn() && (
+        isMasterClaims(request.auth.token) || (
+          (request.auth.uid == lojaId || isSameTenantId(request.auth.token.get('lojaId', ''), lojaId)) &&
+          request.auth.token.get('role', '') in ['admin_loja', 'admin', 'gerente']
+        )
       );
     }
 
     function canUpdateLojaScoped(data, prevData) {
-      return belongsToLoja(data.lojaId) && (
-        isDonaApp() ||
-        (belongsToLoja(prevData.lojaId) && data.lojaId == prevData.lojaId)
+      return isSignedIn() && (
+        isMasterClaims(request.auth.token) || (
+          'lojaId' in prevData &&
+          data.lojaId == prevData.lojaId &&
+          (request.auth.uid == data.lojaId || isSameTenantId(request.auth.token.get('lojaId', ''), data.lojaId))
+        )
+      );
+    }
+
+    function canGerenteOuAdminUpdateLojaScoped(data, prevData) {
+      return isSignedIn() && (
+        isMasterClaims(request.auth.token) || (
+          'lojaId' in prevData &&
+          data.lojaId == prevData.lojaId &&
+          (request.auth.uid == data.lojaId || isSameTenantId(request.auth.token.get('lojaId', ''), data.lojaId)) &&
+          request.auth.token.get('role', '') in ['admin_loja', 'admin', 'gerente']
+        )
       );
     }
 
     function isOwnSessaoAtiva(userKey, data) {
       return isSignedIn() && (
-        isDonaApp() ||
+        isMasterClaims(request.auth.token) ||
         (
-          ('lojaId' in data) && data.lojaId is string && belongsToLoja(data.lojaId) &&
+          ('lojaId' in data) && data.lojaId is string &&
+          (request.auth.uid == data.lojaId || isSameTenantId(request.auth.token.get('lojaId', ''), data.lojaId)) &&
           (
-            isAdminLoja(data.lojaId) ||
+            request.auth.token.get('role', '') in ['admin_loja', 'admin'] ||
             userKey == ('operador_' + data.lojaId + '_' + request.auth.token.get('operadorId', '')) ||
             (
               ('operadorId' in data) &&
@@ -204,28 +235,68 @@ service cloud.firestore {
       return val is number && val >= 0;
     }
 
+    function isNullOrString(val, maxLen) {
+      return (val is string && val.size() <= maxLen) || val == null;
+    }
+
     function isOptionalString(data, field, maxLen) {
-      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+      return isNullOrString(data.get(field, ''), maxLen);
+    }
+
+    function isNullOrNonNegNumber(val) {
+      return (val is number && val >= 0) || val == null;
     }
 
     function isOptionalNonNegNumber(data, field) {
-      return !(field in data) || data[field] == null || isValidNumber(data[field]);
+      return isNullOrNonNegNumber(data.get(field, 0));
+    }
+
+    function isNullOrNumber(val) {
+      return val is number || val == null;
     }
 
     function isOptionalNumber(data, field) {
-      return !(field in data) || data[field] == null || data[field] is number;
+      return isNullOrNumber(data.get(field, 0));
+    }
+
+    function isNullOrBool(val) {
+      return val is bool || val == null;
     }
 
     function isOptionalBool(data, field) {
-      return !(field in data) || data[field] == null || data[field] is bool;
+      return isNullOrBool(data.get(field, false));
+    }
+
+    function isNullOrMap(val, maxKeys) {
+      return val == null || (val is map && val.size() <= maxKeys);
     }
 
     function isOptionalMap(data, field, maxKeys) {
-      return !(field in data) || data[field] == null || (data[field] is map && data[field].size() <= maxKeys);
+      return isNullOrMap(data.get(field, null), maxKeys);
+    }
+
+    function isNullOrList(val, maxSize) {
+      return val == null || (val is list && val.size() <= maxSize);
     }
 
     function isOptionalList(data, field, maxSize) {
-      return !(field in data) || data[field] == null || (data[field] is list && data[field].size() <= maxSize);
+      return isNullOrList(data.get(field, null), maxSize);
+    }
+
+    function isNullOrEnum(val, allowed) {
+      return val == null || (val is string && val in allowed);
+    }
+
+    function isOptionalEnum(data, field, allowed) {
+      return isNullOrEnum(data.get(field, null), allowed);
+    }
+
+    function isNullOrStringOrNumber(val, maxLen) {
+      return val is number || (val is string && val.size() <= maxLen) || val == null;
+    }
+
+    function isOptionalStringOrNumber(data, field, maxLen) {
+      return isNullOrStringOrNumber(data.get(field, 0), maxLen);
     }
 
     // =========================================================================
@@ -249,7 +320,7 @@ service cloud.firestore {
         && isOptionalNonNegNumber(data, 'taxa_entrega')
         && isOptionalList(data, 'taxas_bairro', 200)
         && isOptionalMap(data, 'permissoesLoja', 64)
-        && (!('segmentoLoja' in data) || data.segmentoLoja == null || (data.segmentoLoja is string && data.segmentoLoja in ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar']));
+        && isOptionalEnum(data, 'segmentoLoja', ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar']);
     }
 
     function isValidSupermercado(data) {
@@ -271,7 +342,7 @@ service cloud.firestore {
         && isOptionalString(data, 'endereco', 300)
         && isOptionalString(data, 'cidade', 120)
         && isOptionalString(data, 'telefone', 40)
-        && (!('status' in data) || data.status == null || data.status in ['ativo', 'bloqueado'])
+        && isOptionalEnum(data, 'status', ['ativo', 'bloqueado'])
         && isOptionalString(data, 'motivoBloqueio', 500)
         && isOptionalString(data, 'dataCadastro', 64)
         && isOptionalMap(data, 'permissoesLoja', 64)
@@ -284,7 +355,10 @@ service cloud.firestore {
         && isOptionalString(data, 'token_garcom', 128)
         && isOptionalString(data, 'token_cozinha', 128)
         && isOptionalString(data, 'token_caixa', 128)
-        && (!('segmentoLoja' in data) || data.segmentoLoja == null || (data.segmentoLoja is string && data.segmentoLoja in ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar']))
+        && isOptionalString(data, 'chavePix', 200)
+        && isOptionalBool(data, 'permitirVendaSemEstoque')
+        && isOptionalList(data, 'botoesOcultosPdv', 32)
+        && isOptionalEnum(data, 'segmentoLoja', ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar'])
         && isOptionalMap(data, 'configFiscal', 64);
     }
 
@@ -344,7 +418,7 @@ service cloud.firestore {
         && data.itens is list
         && data.itens.size() <= 500
         && isOptionalString(data, 'id', 128)
-        && (!('numeroVenda' in data) || data.numeroVenda == null || data.numeroVenda is number || (data.numeroVenda is string && data.numeroVenda.size() <= 64))
+        && isOptionalStringOrNumber(data, 'numeroVenda', 64)
         && isOptionalString(data, 'data', 40)
         && isOptionalString(data, 'hora', 20)
         && isOptionalNonNegNumber(data, 'timestamp')
@@ -457,7 +531,7 @@ service cloud.firestore {
         && isOptionalString(data, 'dataAbertura', 40)
         && isOptionalString(data, 'horaAbertura', 20)
         && isOptionalNonNegNumber(data, 'timestampAbertura')
-        && (!('status' in data) || data.status == null || data.status in ['aberto', 'fechado'])
+        && isOptionalEnum(data, 'status', ['aberto', 'fechado'])
         && isOptionalNonNegNumber(data, 'valorInicialSuprimento')
         && isOptionalString(data, 'dataFechamento', 40)
         && isOptionalString(data, 'horaFechamento', 20)
@@ -566,18 +640,18 @@ service cloud.firestore {
         && data.itens.size() > 0
         && data.itens.size() <= 200
         && isOptionalString(data, 'id', 128)
-        && (!('numeroPedido' in data) || data.numeroPedido == null || data.numeroPedido is number || (data.numeroPedido is string && data.numeroPedido.size() <= 64))
+        && isOptionalStringOrNumber(data, 'numeroPedido', 64)
         && isOptionalString(data, 'data', 40)
         && isOptionalString(data, 'hora', 20)
         && isOptionalNonNegNumber(data, 'timestamp')
-        && (!('cliente' in data) || data.cliente == null || (
+        && (data.get('cliente', null) == null || (
           data.cliente is map && data.cliente.size() <= 16
           && isOptionalString(data.cliente, 'nome', 150)
           && isOptionalString(data.cliente, 'telefone', 40)
           && isOptionalString(data.cliente, 'cpf', 32)
           && isOptionalBool(data.cliente, 'maior18AnosConfirmado')
         ))
-        && (!('enderecoEntrega' in data) || data.enderecoEntrega == null || (
+        && (data.get('enderecoEntrega', null) == null || (
           data.enderecoEntrega is map && data.enderecoEntrega.size() <= 16
           && isOptionalString(data.enderecoEntrega, 'logradouro', 250)
           && isOptionalString(data.enderecoEntrega, 'numero', 40)
@@ -592,7 +666,7 @@ service cloud.firestore {
         && isOptionalString(data, 'formaPagamento', 50)
         && isOptionalBool(data, 'pagamentoConfirmado')
         && isOptionalNonNegNumber(data, 'trocoPara')
-        && (!('status' in data) || data.status == null || data.status in ['pendente', 'em_separacao', 'pronto', 'saiu_para_entrega', 'entregue', 'cancelado'])
+        && isOptionalEnum(data, 'status', ['pendente', 'em_separacao', 'pronto', 'saiu_para_entrega', 'entregue', 'cancelado'])
         && isOptionalString(data, 'tipo_pedido', 32)
         && isOptionalString(data, 'mesaNumero', 32)
         && isOptionalString(data, 'atendenteNome', 150)
@@ -620,7 +694,7 @@ service cloud.firestore {
         && isOptionalString(data, 'nomeCliente', 150)
         && isOptionalString(data, 'mesaOuReferencia', 100)
         && isOptionalString(data, 'telefone', 40)
-        && (!('status' in data) || data.status == null || data.status in ['aberta', 'fechada', 'cancelada'])
+        && isOptionalEnum(data, 'status', ['aberta', 'fechada', 'cancelada'])
         && isOptionalList(data, 'itens', 300)
         && isOptionalList(data, 'pagamentos', 100)
         && isOptionalNonNegNumber(data, 'qtdPessoasDivisao')
@@ -655,13 +729,13 @@ service cloud.firestore {
         && data.dataVencimento is string && data.dataVencimento.size() >= 8 && data.dataVencimento.size() <= 20
         && data.status is string && data.status in ['pendente', 'pago']
         && isOptionalString(data, 'dataPagamento', 25)
-        && (!('formaPagamento' in data) || data.formaPagamento == null || (data.formaPagamento is string && data.formaPagamento in ['pix', 'boleto', 'dinheiro', 'cartao', 'transferencia']))
+        && isOptionalEnum(data, 'formaPagamento', ['pix', 'boleto', 'dinheiro', 'cartao', 'transferencia'])
         && isOptionalString(data, 'codigoBoleto', 120)
         && isOptionalString(data, 'numeroDocumento', 80)
-        && (!('parcelaAtual' in data) || data.parcelaAtual == null || (data.parcelaAtual is int && data.parcelaAtual >= 1 && data.parcelaAtual <= 120))
-        && (!('totalParcelas' in data) || data.totalParcelas == null || (data.totalParcelas is int && data.totalParcelas >= 1 && data.totalParcelas <= 120))
+        && ((data.get('parcelaAtual', 1) is int && data.get('parcelaAtual', 1) >= 1 && data.get('parcelaAtual', 1) <= 120) || data.get('parcelaAtual', 1) == null)
+        && ((data.get('totalParcelas', 1) is int && data.get('totalParcelas', 1) >= 1 && data.get('totalParcelas', 1) <= 120) || data.get('totalParcelas', 1) == null)
         && isOptionalString(data, 'grupoParcelamentoId', 128)
-        && (!('diasAvisoAntecipado' in data) || data.diasAvisoAntecipado == null || (data.diasAvisoAntecipado is number && data.diasAvisoAntecipado >= 0 && data.diasAvisoAntecipado <= 90))
+        && ((data.get('diasAvisoAntecipado', 0) is number && data.get('diasAvisoAntecipado', 0) >= 0 && data.get('diasAvisoAntecipado', 0) <= 90) || data.get('diasAvisoAntecipado', 0) == null)
         && isOptionalString(data, 'observacao', 500)
         && isOptionalString(data, 'fotoBoleto', 550000)
         && isOptionalString(data, 'fotoBoletoNome', 120)
@@ -696,11 +770,16 @@ service cloud.firestore {
       allow read: if isAdminLoja(lojaId);
       allow create: if isDonaApp()
         && isValidSupermercado(request.resource.data);
-      allow update: if isAdminLoja(lojaId)
-        && isValidSupermercado(request.resource.data)
-        && (!('id' in resource.data) || !('id' in request.resource.data) || request.resource.data.id == resource.data.id)
-        && (isDonaApp() || !('status' in resource.data) || resource.data.status == null || request.resource.data.get('status', '') == resource.data.status)
-        && (isDonaApp() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['permissoesLoja', 'limiteCaixas', 'limiteSupervisores', 'motivoBloqueio']));
+      allow update: if isValidSupermercado(request.resource.data)
+        && (request.resource.data.get('id', null) == resource.data.get('id', null) || resource.data.get('id', null) == null || request.resource.data.get('id', null) == null)
+        && (
+          isDonaApp() || (
+            belongsToLojaNoMaster(lojaId)
+            && request.auth.token.get('role', '') in ['admin_loja', 'admin']
+            && (resource.data.get('status', null) == null || request.resource.data.get('status', '') == resource.data.status)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['permissoesLoja', 'limiteCaixas', 'limiteSupervisores', 'motivoBloqueio', 'segmentoLoja'])
+          )
+        );
       allow delete: if isDonaApp();
     }
 
@@ -730,26 +809,22 @@ service cloud.firestore {
     // =========================================================================
     match /estoque/{itemId} {
       allow read: if true;
-      allow create: if isSignedIn()
-        && isValidEstoqueItem(request.resource.data)
+      allow create: if isValidEstoqueItem(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidEstoqueItem(request.resource.data)
+      allow update: if isValidEstoqueItem(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
-      allow delete: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow delete: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
     }
 
     // =========================================================================
     // 5. VENDAS POR SUPERMERCADO (ISOLADO POR LOJA)
     // =========================================================================
     match /vendas/{vendaId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidVenda(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidVenda(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidVenda(request.resource.data)
-        && (isDonaApp() || (isGerenteOuAdminLoja(resource.data.lojaId) && canUpdateLojaScoped(request.resource.data, resource.data)));
+      allow update: if canGerenteOuAdminUpdateLojaScoped(request.resource.data, resource.data)
+        && isValidVenda(request.resource.data);
       allow delete: if isDonaApp();
     }
 
@@ -757,12 +832,12 @@ service cloud.firestore {
     // 6. OPERADORES E EQUIPE DE CAIXA (RBAC ADMIN_LOJA / DONA_APP)
     // =========================================================================
     match /operadores/{opId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isAdminLoja(request.resource.data.lojaId)
-        && isValidOperador(request.resource.data);
-      allow update: if isAdminLoja(request.resource.data.lojaId)
-        && isValidOperador(request.resource.data)
-        && canUpdateLojaScoped(request.resource.data, resource.data);
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidOperador(request.resource.data)
+        && isAdminLoja(request.resource.data.lojaId);
+      allow update: if isValidOperador(request.resource.data)
+        && isAdminLoja(request.resource.data.lojaId)
+        && (isDonaApp() || ('lojaId' in resource.data && request.resource.data.lojaId == resource.data.lojaId));
       allow delete: if isAdminLoja(resource.data.lojaId);
     }
 
@@ -770,12 +845,10 @@ service cloud.firestore {
     // 7. CLIENTES DEVEDORES (CADERNETA FIADO) POR SUPERMERCADO
     // =========================================================================
     match /clientes_devedores/{clienteId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidClienteDevedor(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidClienteDevedor(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidClienteDevedor(request.resource.data)
+      allow update: if isValidClienteDevedor(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }
@@ -824,28 +897,25 @@ service cloud.firestore {
     // 9. SESSÕES E MOVIMENTAÇÕES DE CAIXA
     // =========================================================================
     match /sessoes_caixa/{sessaoId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidSessaoCaixa(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidSessaoCaixa(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidSessaoCaixa(request.resource.data)
+      allow update: if isValidSessaoCaixa(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data)
         && (
-          isGerenteOuAdminLoja(resource.data.lojaId) ||
-          (belongsToLoja(resource.data.lojaId) && resource.data.get('status', '') == 'aberto')
+          isDonaApp() ||
+          request.auth.token.get('role', '') in ['admin_loja', 'admin', 'gerente'] ||
+          resource.data.get('status', '') == 'aberto'
         );
       allow delete: if isDonaApp();
     }
 
     match /movimentacoes_caixa/{movId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidMovimentacaoCaixa(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidMovimentacaoCaixa(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidMovimentacaoCaixa(request.resource.data)
-        && (isDonaApp() || (isGerenteOuAdminLoja(resource.data.lojaId) && canUpdateLojaScoped(request.resource.data, resource.data)));
+      allow update: if canGerenteOuAdminUpdateLojaScoped(request.resource.data, resource.data)
+        && isValidMovimentacaoCaixa(request.resource.data);
       allow delete: if isDonaApp();
     }
 
@@ -853,9 +923,8 @@ service cloud.firestore {
     // 10. LOGS DE AUDITORIA DO SISTEMA (APPEND-ONLY)
     // =========================================================================
     match /logs_auditoria/{logId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidLogAuditoria(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidLogAuditoria(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
       allow update, delete: if false;
     }
@@ -872,10 +941,10 @@ service cloud.firestore {
     match /termos_concordancia/{termoId} {
       allow read: if isDonaApp()
         || (resource == null && isSignedIn())
-        || (resource != null && 'lojaId' in resource.data && belongsToLoja(resource.data.lojaId));
+        || (resource != null && 'lojaId' in resource.data && belongsToLojaNoMaster(resource.data.lojaId));
       allow create: if isSignedIn()
         && isValidTermoConcordancia(request.resource.data)
-        && (!('lojaId' in request.resource.data) || request.resource.data.lojaId == null || belongsToLoja(request.resource.data.lojaId));
+        && (request.resource.data.get('lojaId', null) == null || belongsToLoja(request.resource.data.lojaId));
       allow update, delete: if false;
     }
 
@@ -884,19 +953,18 @@ service cloud.firestore {
     // =========================================================================
     match /config_delivery/{lojaId} {
       allow get: if true;
-      allow list: if isDonaApp() || belongsToLoja(lojaId);
+      allow list: if isDonaApp() || belongsToLojaNoMaster(lojaId);
       allow create, update: if isGerenteOuAdminLoja(lojaId)
         && isValidConfigDelivery(request.resource.data);
       allow delete: if isAdminLoja(lojaId);
     }
 
     match /pedidos_delivery/{pedidoId} {
-      allow get: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow list: if isDonaApp() || belongsToLoja(resource.data.lojaId);
+      allow get: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow list: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
       allow create: if isValidPedidoDelivery(request.resource.data)
         && (belongsToLoja(request.resource.data.lojaId) || !('status' in request.resource.data) || request.resource.data.status == 'pendente');
-      allow update: if isSignedIn()
-        && isValidPedidoDelivery(request.resource.data)
+      allow update: if isValidPedidoDelivery(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isDonaApp();
     }
@@ -909,23 +977,19 @@ service cloud.firestore {
     // 13. COMANDAS / MESAS DE CONSUMO LOCAL
     // =========================================================================
     match /comandas_locais/{comandaId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidComandaLocal(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidComandaLocal(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidComandaLocal(request.resource.data)
+      allow update: if isValidComandaLocal(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }
 
     match /comandas/{comandaId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidComandaLocal(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidComandaLocal(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidComandaLocal(request.resource.data)
+      allow update: if isValidComandaLocal(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }
@@ -934,12 +998,10 @@ service cloud.firestore {
     // 14. DESPESAS & BOLETOS DA LOJA
     // =========================================================================
     match /despesas_loja/{despesaId} {
-      allow read: if isDonaApp() || belongsToLoja(resource.data.lojaId);
-      allow create: if isSignedIn()
-        && isValidDespesaLoja(request.resource.data)
+      allow read: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
+      allow create: if isValidDespesaLoja(request.resource.data)
         && belongsToLoja(request.resource.data.lojaId);
-      allow update: if isSignedIn()
-        && isValidDespesaLoja(request.resource.data)
+      allow update: if isValidDespesaLoja(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isGerenteOuAdminLoja(resource.data.lojaId);
     }

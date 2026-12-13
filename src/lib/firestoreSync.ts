@@ -57,6 +57,7 @@ export function extrairDadosPublicosLoja(loja: Supermercado): Partial<Supermerca
     taxas_bairro: loja.taxas_bairro,
     status: loja.status,
     permissoesLoja: loja.permissoesLoja,
+    segmentoLoja: loja.segmentoLoja,
   };
 }
 
