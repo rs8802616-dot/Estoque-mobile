@@ -1624,6 +1624,7 @@ export default function App() {
   const [filtroSomenteConfiguradosAcrescimo, setFiltroSomenteConfiguradosAcrescimo] = useState<boolean>(false);
   const [modalAcrescimoPorItemVisivel, setModalAcrescimoPorItemVisivel] = useState<boolean>(false);
   const [categoriaAcrescimoPorItem, setCategoriaAcrescimoPorItem] = useState<string>('todas');
+  const [percentualLoteAcrescimoInput, setPercentualLoteAcrescimoInput] = useState<string>('15');
   const [agoraAcrescimoMs, setAgoraAcrescimoMs] = useState<number>(() => Date.now());
   const [salvandoConfigEstoque, setSalvandoConfigEstoque] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
@@ -20698,135 +20699,40 @@ export default function App() {
                             </label>
                           </div>
 
-                          {/* Modo: Todos os Produtos vs Por Item */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setAcrescimoHorarioInput((prev) => ({ ...prev, modo: 'todos' }))
-                              }
-                              className={`text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
-                                acrescimoHorarioInput.modo === 'todos'
-                                  ? 'border-indigo-500 bg-indigo-50/70'
-                                  : 'border-slate-200 bg-white hover:bg-slate-50'
-                              }`}
-                            >
+                          {/* Botão único para abrir a Tela Visual PDV (Todos os Produtos ou Por Item) */}
+                          <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
                               <div className="text-xs font-extrabold text-slate-900">
-                                📦 Todos os Produtos (mesma %)
+                                {acrescimoHorarioInput.modo === 'todos'
+                                  ? `📦 Todos os produtos (+${Number(acrescimoHorarioInput.percentualGeral || 0)}%)`
+                                  : qtdItensConfigurados > 0
+                                    ? `🎯 ${qtdItensConfigurados} ${qtdItensConfigurados === 1 ? 'produto configurado' : 'produtos configurados'} individualmente`
+                                    : '🎯 Nenhum produto configurado ainda'}
                               </div>
                               <div className="text-[11px] text-slate-600 mt-0.5">
-                                Aplica uma única porcentagem sobre todos os itens no horário escolhido.
-                              </div>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAcrescimoHorarioInput((prev) => ({ ...prev, modo: 'por_item' }));
-                                setModalAcrescimoPorItemVisivel(true);
-                              }}
-                              className={`text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
-                                acrescimoHorarioInput.modo === 'por_item'
-                                  ? 'border-indigo-500 bg-indigo-50/70'
-                                  : 'border-slate-200 bg-white hover:bg-slate-50'
-                              }`}
-                            >
-                              <div className="text-xs font-extrabold text-slate-900">
-                                🎯 Por Item (% individual){' '}
-                                {qtdItensConfigurados > 0 && (
-                                  <span className="text-[10px] font-bold text-indigo-700">
-                                    • {qtdItensConfigurados} item(ns)
-                                  </span>
+                                {acrescimoHorarioInput.modo === 'todos' ? (
+                                  <>
+                                    Exemplo: produto de <b>R$ 10,00</b> →{' '}
+                                    <b className="text-indigo-700">
+                                      R$ {exemploFinal.toFixed(2).replace('.', ',')}
+                                    </b>
+                                    . Abra a tela PDV para ajustar ou escolher por item.
+                                  </>
+                                ) : (
+                                  'Abra a tela PDV para escolher se aplica em todos os produtos ou só em alguns itens.'
                                 )}
                               </div>
-                              <div className="text-[11px] text-slate-600 mt-0.5">
-                                Escolha exatamente quais produtos sobem e qual % cada um recebe.
-                              </div>
-                            </button>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => setModalAcrescimoPorItemVisivel(true)}
+                                className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-2xs"
+                              >
+                                🖥️ Abrir Produtos (Tela PDV)
+                              </button>
+                            </div>
                           </div>
-
-                          {acrescimoHorarioInput.modo === 'todos' ? (
-                            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <label className="text-xs font-bold text-slate-700">
-                                  Acréscimo (%):
-                                </label>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  max="500"
-                                  step="0.5"
-                                  value={acrescimoHorarioInput.percentualGeral}
-                                  onChange={(e) =>
-                                    setAcrescimoHorarioInput((prev) => ({
-                                      ...prev,
-                                      percentualGeral: Math.max(0, Math.min(500, parseFloat(e.target.value) || 0)),
-                                    }))
-                                  }
-                                  className="input-modal"
-                                  style={{ width: '90px', marginBottom: 0, height: '34px', fontWeight: 800 }}
-                                />
-                                {[5, 10, 15, 20, 25, 30].map((pct) => (
-                                  <button
-                                    key={pct}
-                                    type="button"
-                                    onClick={() =>
-                                      setAcrescimoHorarioInput((prev) => ({ ...prev, percentualGeral: pct }))
-                                    }
-                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
-                                      Number(acrescimoHorarioInput.percentualGeral) === pct
-                                        ? 'bg-indigo-600 text-white border-indigo-600'
-                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    +{pct}%
-                                  </button>
-                                ))}
-                              </div>
-                              <div className="text-[11px] text-slate-600">
-                                Exemplo: produto de <b>R$ 10,00</b> →{' '}
-                                <b className="text-indigo-700">
-                                  R$ {exemploFinal.toFixed(2).replace('.', ',')}
-                                </b>
-                              </div>
-                            </div>
-                          ) : (
-                            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                              <div className="min-w-0">
-                                <div className="text-xs font-extrabold text-slate-900">
-                                  {qtdItensConfigurados > 0
-                                    ? `${qtdItensConfigurados} ${qtdItensConfigurados === 1 ? 'produto configurado' : 'produtos configurados'} com acréscimo individual`
-                                    : 'Nenhum produto com porcentagem definida ainda'}
-                                </div>
-                                <div className="text-[11px] text-slate-600 mt-0.5">
-                                  Abra a grade visual igual à tela do PDV para ver foto, preço normal, digitar a % e conferir o valor final na hora.
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                                <button
-                                  type="button"
-                                  onClick={() => setModalAcrescimoPorItemVisivel(true)}
-                                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black cursor-pointer shadow-2xs"
-                                >
-                                  🖥️ Abrir Produtos (Tela PDV)
-                                </button>
-                                {qtdItensConfigurados > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setAcrescimoHorarioInput((prev) => ({
-                                        ...prev,
-                                        percentuaisPorItem: {},
-                                      }))
-                                    }
-                                    className="px-2.5 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
-                                  >
-                                    Limpar ({qtdItensConfigurados})
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          )}
                         </div>
                       )}
                     </div>
@@ -20941,10 +20847,12 @@ export default function App() {
         );
       })()}
 
-      {/* TELA VISUAL ESTILO PDV PARA CONFIGURAR ACRÉSCIMO POR ITEM */}
+      {/* TELA VISUAL ESTILO PDV PARA CONFIGURAR ACRÉSCIMO POR HORÁRIO */}
       {modalConfigEstoqueVisivel && modalAcrescimoPorItemVisivel && (() => {
         const mapaItens = acrescimoHorarioInput.percentuaisPorItem || {};
         const qtdConfigurados = Object.keys(mapaItens).length;
+        const ehModoTodos = acrescimoHorarioInput.modo === 'todos';
+        const pctGeralAtual = Math.max(0, Math.min(500, Number(acrescimoHorarioInput.percentualGeral || 0)));
         const produtosUnicos = Array.from(
           estoque
             .reduce((acc, item) => {
@@ -20959,7 +20867,7 @@ export default function App() {
         const categoriasUnicas = agruparCategoriasUnicas(produtosUnicos.map((p) => p.categoria));
         const termo = buscaItemAcrescimoInput.trim();
         const filtrados = produtosUnicos.filter((it) => {
-          if (filtroSomenteConfiguradosAcrescimo && !(Number(mapaItens[it.codigo] || 0) > 0)) return false;
+          if (!ehModoTodos && filtroSomenteConfiguradosAcrescimo && !(Number(mapaItens[it.codigo] || 0) > 0)) return false;
           if (
             categoriaAcrescimoPorItem !== 'todas' &&
             normalizarChaveCategoria(it.categoria) !== normalizarChaveCategoria(categoriaAcrescimoPorItem)
@@ -20970,14 +20878,21 @@ export default function App() {
         });
 
         const aplicarEmFiltrados = (pct: number) => {
+          const valorLimpo = Math.max(0, Math.min(500, Number(pct) || 0));
           setAcrescimoHorarioInput((prev) => {
             const nextMap = { ...(prev.percentuaisPorItem || {}) };
             filtrados.forEach((it) => {
-              if (pct > 0) nextMap[it.codigo] = pct;
+              if (valorLimpo > 0) nextMap[it.codigo] = valorLimpo;
               else delete nextMap[it.codigo];
             });
-            return { ...prev, percentuaisPorItem: nextMap };
+            return { ...prev, modo: 'por_item', percentuaisPorItem: nextMap };
           });
+        };
+
+        const parsePctInput = (raw: string) => {
+          const norm = raw.replace(',', '.').replace(/[^0-9.]/g, '');
+          if (!norm) return 0;
+          return Math.max(0, Math.min(500, parseFloat(norm) || 0));
         };
 
         return (
@@ -20997,17 +20912,17 @@ export default function App() {
               <div style={{ minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '1rem', fontWeight: 900 }}>
-                    🌙 Acréscimo por Item (Tela Visual PDV)
+                    🌙 Acréscimo por Horário (Tela Visual PDV)
                   </span>
                   <span style={{ fontSize: '0.72rem', fontWeight: 800, background: 'rgba(255,255,255,0.18)', padding: '2px 9px', borderRadius: '999px' }}>
                     {acrescimoHorarioInput.horaInicio} até {acrescimoHorarioInput.horaFim}
                   </span>
                   <span style={{ fontSize: '0.72rem', fontWeight: 800, background: '#22c55e', color: '#ffffff', padding: '2px 9px', borderRadius: '999px' }}>
-                    {qtdConfigurados} configurado(s)
+                    {ehModoTodos ? `Todos (+${pctGeralAtual}%)` : `${qtdConfigurados} item(ns)`}
                   </span>
                 </div>
                 <div style={{ fontSize: '0.74rem', color: '#c7d2fe', marginTop: '2px' }}>
-                  Digite a porcentagem direto no produto para ver o valor atual e o novo valor no horário 24h.
+                  Escolha aplicar em todos os produtos ou definir a % individual em cada item com prévia do valor final.
                 </div>
               </div>
               <button
@@ -21029,6 +20944,96 @@ export default function App() {
               </button>
             </div>
 
+            {/* Seletor de Modo: Todos os Produtos vs Por Item */}
+            <div style={{ background: '#eef2ff', borderBottom: '1px solid #c7d2fe', padding: '10px 18px', display: 'flex', flexDirection: 'column', gap: '8px', flexShrink: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  onClick={() => setAcrescimoHorarioInput((prev) => ({ ...prev, modo: 'todos' }))}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '9px',
+                    border: ehModoTodos ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                    background: ehModoTodos ? '#4f46e5' : '#ffffff',
+                    color: ehModoTodos ? '#ffffff' : '#334155',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  📦 Todos os Produtos (mesma %)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAcrescimoHorarioInput((prev) => ({ ...prev, modo: 'por_item' }))}
+                  style={{
+                    padding: '7px 14px',
+                    borderRadius: '9px',
+                    border: !ehModoTodos ? '2px solid #4f46e5' : '1px solid #cbd5e1',
+                    background: !ehModoTodos ? '#4f46e5' : '#ffffff',
+                    color: !ehModoTodos ? '#ffffff' : '#334155',
+                    fontSize: '0.8rem',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                  }}
+                >
+                  🎯 Por Item (% individual)
+                </button>
+
+                {ehModoTodos && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', marginLeft: 'auto' }}>
+                    <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#1e1b4b' }}>Acréscimo geral:</span>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={pctGeralAtual > 0 ? String(pctGeralAtual) : ''}
+                      placeholder="0"
+                      onChange={(e) =>
+                        setAcrescimoHorarioInput((prev) => ({
+                          ...prev,
+                          percentualGeral: parsePctInput(e.target.value),
+                        }))
+                      }
+                      style={{
+                        width: '70px',
+                        height: '32px',
+                        padding: '4px 8px',
+                        borderRadius: '8px',
+                        border: '1px solid #818cf8',
+                        background: '#ffffff',
+                        fontSize: '0.88rem',
+                        fontWeight: 800,
+                        textAlign: 'center',
+                        outline: 'none',
+                      }}
+                    />
+                    <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#312e81' }}>%</span>
+                    {[5, 10, 15, 20, 25, 30].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() =>
+                          setAcrescimoHorarioInput((prev) => ({ ...prev, percentualGeral: pct }))
+                        }
+                        style={{
+                          padding: '5px 9px',
+                          borderRadius: '7px',
+                          border: pctGeralAtual === pct ? '1px solid #4f46e5' : '1px solid #c7d2fe',
+                          background: pctGeralAtual === pct ? '#4f46e5' : '#ffffff',
+                          color: pctGeralAtual === pct ? '#ffffff' : '#3730a3',
+                          fontSize: '0.73rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        +{pct}%
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Barra de busca, filtro e atalhos em lote */}
             <div style={{ background: '#ffffff', borderBottom: '1px solid #e2e8f0', padding: '10px 18px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', flexShrink: 0 }}>
               <input
@@ -21037,7 +21042,7 @@ export default function App() {
                 onChange={(e) => setBuscaItemAcrescimoInput(e.target.value)}
                 placeholder="🔍 Buscar produto por nome, código ou marca..."
                 className="input-modal"
-                style={{ flex: '1 1 220px', marginBottom: 0, height: '36px', fontSize: '0.84rem' }}
+                style={{ flex: '1 1 200px', marginBottom: 0, height: '36px', fontSize: '0.84rem' }}
               />
               <select
                 value={categoriaAcrescimoPorItem}
@@ -21052,53 +21057,98 @@ export default function App() {
                   </option>
                 ))}
               </select>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={filtroSomenteConfiguradosAcrescimo}
-                  onChange={(e) => setFiltroSomenteConfiguradosAcrescimo(e.target.checked)}
-                  style={{ accentColor: '#4f46e5' }}
-                />
-                <span>Só configurados ({qtdConfigurados})</span>
-              </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b' }}>Nos visíveis:</span>
-                {[10, 15, 20].map((pct) => (
-                  <button
-                    key={pct}
-                    type="button"
-                    onClick={() => aplicarEmFiltrados(pct)}
-                    style={{
-                      padding: '5px 9px',
-                      borderRadius: '7px',
-                      border: '1px solid #c7d2fe',
-                      background: '#eef2ff',
-                      color: '#3730a3',
-                      fontSize: '0.73rem',
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    +{pct}%
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => aplicarEmFiltrados(0)}
-                  style={{
-                    padding: '5px 9px',
-                    borderRadius: '7px',
-                    border: '1px solid #fecaca',
-                    background: '#fff1f2',
-                    color: '#be123c',
-                    fontSize: '0.73rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Zerar
-                </button>
-              </div>
+              {!ehModoTodos && (
+                <>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', fontSize: '0.76rem', fontWeight: 700, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={filtroSomenteConfiguradosAcrescimo}
+                      onChange={(e) => setFiltroSomenteConfiguradosAcrescimo(e.target.checked)}
+                      style={{ accentColor: '#4f46e5' }}
+                    />
+                    <span>Só configurados ({qtdConfigurados})</span>
+                  </label>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#64748b' }}>Nos visíveis:</span>
+                    {[10, 15, 20].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => aplicarEmFiltrados(pct)}
+                        style={{
+                          padding: '5px 9px',
+                          borderRadius: '7px',
+                          border: '1px solid #c7d2fe',
+                          background: '#eef2ff',
+                          color: '#3730a3',
+                          fontSize: '0.73rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        +{pct}%
+                      </button>
+                    ))}
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '2px 4px' }}>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={percentualLoteAcrescimoInput}
+                        onChange={(e) =>
+                          setPercentualLoteAcrescimoInput(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))
+                        }
+                        placeholder="%"
+                        aria-label="Porcentagem personalizada para itens visíveis"
+                        style={{
+                          width: '54px',
+                          height: '26px',
+                          padding: '2px 4px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          background: '#ffffff',
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          textAlign: 'center',
+                          outline: 'none',
+                        }}
+                      />
+                      <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#475569' }}>%</span>
+                      <button
+                        type="button"
+                        onClick={() => aplicarEmFiltrados(parsePctInput(percentualLoteAcrescimoInput))}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          border: 'none',
+                          background: '#4f46e5',
+                          color: '#ffffff',
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        Aplicar
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => aplicarEmFiltrados(0)}
+                      style={{
+                        padding: '5px 9px',
+                        borderRadius: '7px',
+                        border: '1px solid #fecaca',
+                        background: '#fff1f2',
+                        color: '#be123c',
+                        fontSize: '0.73rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Zerar
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
 
             {/* Grade estilo PDV */}
@@ -21111,13 +21161,13 @@ export default function App() {
                 <div
                   style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
                     gap: '12px',
                   }}
                 >
                   {filtrados.map((it) => {
                     const fotoCard = obterFotoProduto(it.codigo, it.foto);
-                    const pctItem = Number(mapaItens[it.codigo] || 0);
+                    const pctItem = ehModoTodos ? pctGeralAtual : Number(mapaItens[it.codigo] || 0);
                     const baseItem = Number(it.preco_venda || 0);
                     const finalItem = Number((baseItem * (1 + pctItem / 100)).toFixed(2));
                     const ativoItem = pctItem > 0;
@@ -21203,52 +21253,67 @@ export default function App() {
                             )}
                           </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                            <input
-                              type="number"
-                              min="0"
-                              max="500"
-                              step="1"
-                              value={pctItem > 0 ? pctItem : ''}
-                              placeholder="0"
-                              onChange={(e) => {
-                                const val = Math.max(0, Math.min(500, parseFloat(e.target.value) || 0));
-                                setAcrescimoHorarioInput((prev) => {
-                                  const nextMap = { ...(prev.percentuaisPorItem || {}) };
-                                  if (val > 0) nextMap[it.codigo] = val;
-                                  else delete nextMap[it.codigo];
-                                  return { ...prev, percentuaisPorItem: nextMap };
-                                });
-                              }}
-                              className="input-modal"
-                              style={{ flex: 1, minWidth: 0, marginBottom: 0, height: '32px', fontSize: '0.82rem', fontWeight: 800, textAlign: 'right' }}
-                            />
-                            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>%</span>
-                            {[10, 15, 20].map((pct) => (
-                              <button
-                                key={pct}
-                                type="button"
-                                onClick={() =>
-                                  setAcrescimoHorarioInput((prev) => ({
-                                    ...prev,
-                                    percentuaisPorItem: { ...(prev.percentuaisPorItem || {}), [it.codigo]: pct },
-                                  }))
-                                }
-                                style={{
-                                  padding: '4px 5px',
-                                  borderRadius: '6px',
-                                  border: pctItem === pct ? '1px solid #4f46e5' : '1px solid #cbd5e1',
-                                  background: pctItem === pct ? '#4f46e5' : '#f8fafc',
-                                  color: pctItem === pct ? '#ffffff' : '#475569',
-                                  fontSize: '0.67rem',
-                                  fontWeight: 800,
-                                  cursor: 'pointer',
+                          {ehModoTodos ? (
+                            <div style={{ fontSize: '0.7rem', fontWeight: 700, color: '#4338ca', background: '#eef2ff', borderRadius: '6px', padding: '4px 6px', textAlign: 'center' }}>
+                              Modo Todos: +{pctGeralAtual}% aplicado
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                              <input
+                                type="text"
+                                inputMode="decimal"
+                                value={pctItem > 0 ? String(pctItem) : ''}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const val = parsePctInput(e.target.value);
+                                  setAcrescimoHorarioInput((prev) => {
+                                    const nextMap = { ...(prev.percentuaisPorItem || {}) };
+                                    if (val > 0) nextMap[it.codigo] = val;
+                                    else delete nextMap[it.codigo];
+                                    return { ...prev, percentuaisPorItem: nextMap };
+                                  });
                                 }}
-                              >
-                                +{pct}
-                              </button>
-                            ))}
-                          </div>
+                                style={{
+                                  width: '60px',
+                                  minWidth: '60px',
+                                  height: '32px',
+                                  padding: '4px 6px',
+                                  borderRadius: '8px',
+                                  border: '1px solid #cbd5e1',
+                                  background: '#ffffff',
+                                  fontSize: '0.84rem',
+                                  fontWeight: 800,
+                                  textAlign: 'center',
+                                  outline: 'none',
+                                }}
+                              />
+                              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#475569' }}>%</span>
+                              {[10, 15, 20].map((pct) => (
+                                <button
+                                  key={pct}
+                                  type="button"
+                                  onClick={() =>
+                                    setAcrescimoHorarioInput((prev) => ({
+                                      ...prev,
+                                      percentuaisPorItem: { ...(prev.percentuaisPorItem || {}), [it.codigo]: pct },
+                                    }))
+                                  }
+                                  style={{
+                                    padding: '4px 6px',
+                                    borderRadius: '6px',
+                                    border: pctItem === pct ? '1px solid #4f46e5' : '1px solid #cbd5e1',
+                                    background: pctItem === pct ? '#4f46e5' : '#f8fafc',
+                                    color: pctItem === pct ? '#ffffff' : '#475569',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  +{pct}
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </div>
                     );

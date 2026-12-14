@@ -220,7 +220,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
               </div>
               <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-slate-800 sm:col-span-2 lg:col-span-2">
                 <strong>5. Configurações & Equipe:</strong> Caixas & Permissões, NFC-e Fiscal, Chave PIX,{' '}
-                <strong>Definições (Estoque Zerado e Botões do PDV)</strong>, Alertas WhatsApp e Tutorial.
+                <strong>Definições (Estoque Zerado, Acréscimo 24h e Botões do PDV)</strong>, Alertas WhatsApp e Tutorial.
               </div>
             </div>
           </div>
@@ -518,12 +518,12 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
         id: 'definicoes_loja_pdv',
         passoNumero: contador++,
         icone: <Settings size={16} />,
-        titulo: 'Definições da Loja: Estoque Zerado & Botões do PDV',
+        titulo: 'Definições da Loja: Estoque Zerado, Acréscimo 24h & Botões do PDV',
         tituloCurto: 'Definições do PDV',
         categoria: '4. Estoque, Notas & Definições',
-        destaque: 'Ocultar botões da tela mantendo tudo no menu ☰',
+        destaque: 'Regras da loja, preço automático 24h/madrugada e botões do PDV',
         keywords:
-          'definicoes configuracao loja venda estoque zerado ocultar botao tela pdv menu 3 tracos fixo barra lateral',
+          'definicoes configuracao loja venda estoque zerado ocultar botao tela pdv menu 3 tracos fixo barra lateral acrescimo horario 24h madrugada porcentagem delivery',
         badgeNovo: true,
         conteudo: (
           <div className="space-y-4">
@@ -533,7 +533,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 <span>Onde fica: Menu ☰ → Configurações & Equipe → Definições</span>
               </div>
               <p className="text-xs sm:text-[13px] leading-relaxed m-0">
-                A nova tela de <strong>Definições</strong> abre em tela cheia para configurar de uma só vez as regras operacionais e os atalhos visíveis para toda a equipe da loja.
+                A tela de <strong>Definições</strong> abre em tela cheia para configurar de uma só vez as regras operacionais, o acréscimo automático por horário (24h/madrugada) e os atalhos visíveis para toda a equipe da loja.
               </p>
             </div>
 
@@ -553,6 +553,26 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 <p className="text-xs text-slate-700 leading-relaxed m-0">
                   Limpe o visual do PDV ocultando botões que você não usa no topo (<code>Com Código</code>, <code>+ Balcão</code>, <code>Sino</code>, <code>Carrinho</code>, <code>Delivery</code>, <code>Painel Lateral</code>, <code>Câmera</code>, <code>Filtros</code> ou <code>Trocar/Sair</code>). Tudo continua funcionando no <strong>Menu ☰</strong>, que é fixo e nunca pode ser ocultado.
                 </p>
+              </div>
+
+              <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-1.5 md:col-span-2">
+                <div className="text-sm font-black text-indigo-950">
+                  3. 🌙 Acréscimo por Horário (Atendimento 24h / Madrugada)
+                </div>
+                <p className="text-xs text-slate-700 leading-relaxed m-0">
+                  Aumenta automaticamente o preço de venda no PDV, Comandas e (opcionalmente) no <strong>Cardápio Digital (Delivery)</strong> durante o horário configurado (ex: <code>22:00</code> às <code>06:00</code>), sem alterar o preço base cadastrado no estoque.
+                </p>
+                <ul className="text-xs text-slate-700 list-disc pl-4 space-y-1 m-0 pt-1">
+                  <li>
+                    Ative a chave do acréscimo e defina a <strong>Hora de Início</strong> e a <strong>Hora de Fim</strong>.
+                  </li>
+                  <li>
+                    Clique em <strong>🖥️ Abrir Produtos (Tela PDV)</strong> para escolher entre aplicar uma porcentagem única em <strong>Todos os Produtos</strong> ou configurar <strong>Por Item (% individual)</strong>.
+                  </li>
+                  <li>
+                    Na grade visual do PDV, você vê a foto, o preço atual e o novo preço na hora, podendo digitar qualquer <code>%</code> em cada produto ou aplicar uma porcentagem personalizada em lote nos itens visíveis (<code>Nos visíveis → Aplicar</code>).
+                  </li>
+                </ul>
               </div>
             </div>
           </div>
