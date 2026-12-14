@@ -194,6 +194,7 @@ import {
 } from './utils/barcodeScanner';
 import { calcularAlertasEstoque } from './utils/alertasEstoque';
 import { calcularAlertasDespesas } from './utils/despesasUtils';
+import { APP_VERSION, forcarAtualizacaoSistema } from './lib/appVersion';
 import { DespesasBoletosModal, FiltroStatusDespesasModal } from './components/DespesasBoletosModal';
 import { calcularDiasParaVencer, ehProdutoEstoqueIlimitado } from './utils/relatoriosFinanceiros';
 import { DEFAULT_CONFIG_DELIVERY } from './utils/deliveryHorarios';
@@ -1625,6 +1626,40 @@ export default function App() {
   const [modalAcrescimoPorItemVisivel, setModalAcrescimoPorItemVisivel] = useState<boolean>(false);
   const [categoriaAcrescimoPorItem, setCategoriaAcrescimoPorItem] = useState<string>('todas');
   const [percentualLoteAcrescimoInput, setPercentualLoteAcrescimoInput] = useState<string>('15');
+  const [novaVersaoDisponivel, setNovaVersaoDisponivel] = useState<string | null>(null);
+  const [bannerAtualizacaoOculto, setBannerAtualizacaoOculto] = useState<boolean>(false);
+  const [atualizandoSistema, setAtualizandoSistema] = useState<boolean>(false);
+
+  // Verifica automaticamente se há versão mais nova publicada no servidor (/version.json)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let ativo = true;
+    const checarVersaoServidor = async () => {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+        const resp = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-store' });
+        if (!resp.ok) return;
+        const dados = (await resp.json()) as { version?: string };
+        const versaoServidor = String(dados?.version || '').trim();
+        if (ativo && versaoServidor && versaoServidor !== APP_VERSION) {
+          setNovaVersaoDisponivel(versaoServidor);
+        }
+      } catch {
+        // Ignora falhas de rede offline
+      }
+    };
+    checarVersaoServidor();
+    const aoVoltarFoco = () => {
+      if (document.visibilityState === 'visible') checarVersaoServidor();
+    };
+    document.addEventListener('visibilitychange', aoVoltarFoco);
+    const timer = window.setInterval(checarVersaoServidor, 5 * 60 * 1000);
+    return () => {
+      ativo = false;
+      document.removeEventListener('visibilitychange', aoVoltarFoco);
+      window.clearInterval(timer);
+    };
+  }, []);
   const [agoraAcrescimoMs, setAgoraAcrescimoMs] = useState<number>(() => Date.now());
   const [salvandoConfigEstoque, setSalvandoConfigEstoque] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
@@ -13655,6 +13690,38 @@ export default function App() {
 
           <button
             type="button"
+            disabled={atualizandoSistema}
+            onClick={() => {
+              setAtualizandoSistema(true);
+              forcarAtualizacaoSistema().catch(() => setAtualizandoSistema(false));
+            }}
+            style={{
+              width: '100%',
+              padding: '9px 12px',
+              borderRadius: '11px',
+              border: novaVersaoDisponivel ? '1px solid #4f46e5' : '1px solid #cbd5e1',
+              background: novaVersaoDisponivel ? '#eef2ff' : '#f8fafc',
+              color: novaVersaoDisponivel ? '#3730a3' : '#334155',
+              fontSize: '0.78rem',
+              fontWeight: 800,
+              cursor: atualizandoSistema ? 'wait' : 'pointer',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '6px',
+            }}
+          >
+            <span>
+              {atualizandoSistema
+                ? 'Atualizando...'
+                : novaVersaoDisponivel
+                  ? `🚀 Atualizar para ${novaVersaoDisponivel}`
+                  : `🔄 Atualizar Sistema (${APP_VERSION})`}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               fecharMenu();
               handleLogout();
@@ -21584,6 +21651,70 @@ export default function App() {
         nomeLoja={nomeSupermercadoAtivo}
         nomeOperador={opAtualLogado?.nome}
       />
+
+      {/* AVISO FLUTUANTE DE NOVA VERSÃO DISPONÍVEL */}
+      {!telaLoginVisivel && novaVersaoDisponivel && !bannerAtualizacaoOculto && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '16px',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 999990,
+            background: '#1e1b4b',
+            color: '#ffffff',
+            borderRadius: '999px',
+            padding: '8px 12px 8px 16px',
+            boxShadow: '0 10px 25px rgba(15, 23, 42, 0.3)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '10px',
+            maxWidth: 'calc(100vw - 24px)',
+            border: '1px solid #6366f1',
+          }}
+        >
+          <span style={{ fontSize: '0.78rem', fontWeight: 700, whiteSpace: 'nowrap' }}>
+            🚀 Nova versão ({novaVersaoDisponivel}) disponível!
+          </span>
+          <button
+            type="button"
+            disabled={atualizandoSistema}
+            onClick={() => {
+              setAtualizandoSistema(true);
+              forcarAtualizacaoSistema().catch(() => setAtualizandoSistema(false));
+            }}
+            style={{
+              background: '#22c55e',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '999px',
+              padding: '5px 12px',
+              fontSize: '0.74rem',
+              fontWeight: 900,
+              cursor: atualizandoSistema ? 'wait' : 'pointer',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {atualizandoSistema ? 'Atualizando...' : '🔄 Atualizar Agora'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setBannerAtualizacaoOculto(true)}
+            aria-label="Fechar aviso de atualização"
+            style={{
+              background: 'transparent',
+              color: '#c7d2fe',
+              border: 'none',
+              fontSize: '0.85rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+              padding: '2px 4px',
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* 6. INTERCEPTAÇÃO DE LOJA SUSPENSA (CONGELA IMEDIATAMENTE SESSÕES ATIVAS DA EQUIPE DA LOJA) */}
       {!telaLoginVisivel && perfilAtivo !== 'dona_app' && isLojaBloqueadaPeloDono && (

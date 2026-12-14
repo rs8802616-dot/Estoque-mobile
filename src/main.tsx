@@ -52,7 +52,7 @@ if (typeof window !== 'undefined') {
   if ('caches' in window) {
     caches.keys().then((names) => {
       names.forEach((name) => {
-        if (name !== 'estoque-mobile-pwa-v277') {
+        if (name !== 'estoque-mobile-pwa-v278') {
           caches.delete(name).catch(() => {});
         }
       });
@@ -62,16 +62,23 @@ if (typeof window !== 'undefined') {
     let recarregandoSw = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (recarregandoSw) return;
-      if (sessionStorage.getItem('sw_auto_reload_v277') === '1') return;
+      if (sessionStorage.getItem('sw_auto_reload_v278') === '1') return;
       recarregandoSw = true;
-      sessionStorage.setItem('sw_auto_reload_v277', '1');
+      sessionStorage.setItem('sw_auto_reload_v278', '1');
       window.location.reload();
     });
-    navigator.serviceWorker.getRegistrations().then((regs) => {
-      regs.forEach((reg) => {
-        reg.update().catch(() => {});
-      });
-    }).catch(() => {});
+    const checarAtualizacaoSw = () => {
+      navigator.serviceWorker.getRegistrations().then((regs) => {
+        regs.forEach((reg) => {
+          reg.update().catch(() => {});
+        });
+      }).catch(() => {});
+    };
+    checarAtualizacaoSw();
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checarAtualizacaoSw();
+    });
+    setInterval(checarAtualizacaoSw, 5 * 60 * 1000);
   }
 }
 

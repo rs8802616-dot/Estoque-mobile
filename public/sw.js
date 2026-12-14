@@ -1,7 +1,7 @@
 // Service Worker para Estoque Mobile Multi-Supermercado
 // Permite funcionamento 100% offline mesmo ao recarregar a página (F5 ou abrir app sem conexão)
 
-const CACHE_NAME = 'estoque-mobile-pwa-v277';
+const CACHE_NAME = 'estoque-mobile-pwa-v278';
 
 const ASSETS_PARA_CACHE_INICIAL = [
   '/',
@@ -60,8 +60,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Ignorar chamadas de APIs locais (/api/*) — nunca cachear
-  if (url.pathname.startsWith('/api/')) {
+  // Ignorar chamadas de APIs locais (/api/*) e verificação de versão — nunca cachear
+  if (url.pathname.startsWith('/api/') || url.pathname === '/version.json') {
     return;
   }
 
@@ -73,8 +73,9 @@ self.addEventListener('fetch', (event) => {
     request.destination === 'style' ||
     url.pathname.startsWith('/assets/')
   ) {
+    const ehDocumento = request.mode === 'navigate' || request.destination === 'document';
     event.respondWith(
-      fetch(request)
+      fetch(ehDocumento ? new Request(request, { cache: 'no-store' }) : request)
         .then((response) => {
           if (response && response.status === 200) {
             const responseClone = response.clone();
