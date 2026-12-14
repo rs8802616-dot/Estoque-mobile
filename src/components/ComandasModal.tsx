@@ -18,6 +18,7 @@ import { ConfigMaquininha } from '../lib/maquininhaClient';
 import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
 import { ConfigPixOnline, isPixOnlinePronto } from '../lib/pixOnlineClient';
 import { CobrancaPixOnlineBox } from './CobrancaPixOnlineBox';
+import { calcularPrecoComAcrescimoHorario, resolverConfigAcrescimoHorario } from '../utils/acrescimoHorarioUtils';
 
 type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
 
@@ -236,14 +237,19 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
         alert(`Estoque disponível insuficiente para "${prod.nome}" (Disponível: ${totalDisponivelItem}).`);
         return;
       }
+      const precoComandaEfetivo = calcularPrecoComAcrescimoHorario(
+        prod.preco_venda || 0,
+        resolverConfigAcrescimoHorario(loja),
+        prod.codigo
+      ).precoFinal;
       novosItens.push({
         id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         codigo: prod.codigo,
         nome: prod.nome,
         quantidade: 1,
-        preco_unitario: prod.preco_venda || 0,
+        preco_unitario: precoComandaEfetivo,
         preco_custo: prod.preco_custo,
-        subtotal: Number((prod.preco_venda || 0).toFixed(2)),
+        subtotal: Number(precoComandaEfetivo.toFixed(2)),
         lote: prod.lote,
         validade: prod.validade,
         tipoCadastro: prod.tipoCadastro,
@@ -1013,7 +1019,11 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                               </span>
                               <span style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                                 <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#15803d' }}>
-                                  R$ {(prod.preco_venda || 0).toFixed(2).replace('.', ',')}
+                                  R$ {calcularPrecoComAcrescimoHorario(
+                                    prod.preco_venda || 0,
+                                    resolverConfigAcrescimoHorario(loja),
+                                    prod.codigo
+                                  ).precoFinal.toFixed(2).replace('.', ',')}
                                 </span>
                                 <span style={{ fontSize: '0.9rem', fontWeight: 900, color: '#2563eb' }}>+</span>
                               </span>

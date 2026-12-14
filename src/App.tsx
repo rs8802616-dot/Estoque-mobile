@@ -107,7 +107,15 @@ import {
   SegmentoLoja,
   DespesaLoja,
   SessaoAtivaDoc,
+  ConfigAcrescimoHorario,
 } from './types';
+import {
+  DEFAULT_ACRESCIMO_HORARIO,
+  calcularPrecoComAcrescimoHorario,
+  estaDentroDoHorarioAcrescimo,
+  resolverConfigAcrescimoHorario,
+  sanitizarConfigAcrescimoHorario,
+} from './utils/acrescimoHorarioUtils';
 import {
   resumirPresencaLojas,
   formatarTempoDesdeSinal,
@@ -1611,6 +1619,10 @@ export default function App() {
   const [modalConfigEstoqueVisivel, setModalConfigEstoqueVisivel] = useState<boolean>(false);
   const [permitirVendaSemEstoqueInput, setPermitirVendaSemEstoqueInput] = useState<boolean>(false);
   const [botoesOcultosPdvInput, setBotoesOcultosPdvInput] = useState<BotaoTopoPdvId[]>([]);
+  const [acrescimoHorarioInput, setAcrescimoHorarioInput] = useState<ConfigAcrescimoHorario>(DEFAULT_ACRESCIMO_HORARIO);
+  const [buscaItemAcrescimoInput, setBuscaItemAcrescimoInput] = useState<string>('');
+  const [filtroSomenteConfiguradosAcrescimo, setFiltroSomenteConfiguradosAcrescimo] = useState<boolean>(false);
+  const [agoraAcrescimoMs, setAgoraAcrescimoMs] = useState<number>(() => Date.now());
   const [salvandoConfigEstoque, setSalvandoConfigEstoque] = useState<boolean>(false);
   const [modalComandasVisivel, setModalComandasVisivel] = useState<boolean>(false);
   const [comandasLocais, setComandasLocais] = useState<ComandaLocal[]>([]);
@@ -4173,6 +4185,7 @@ export default function App() {
         chavePix: lojaExistente?.chavePix,
         permitirVendaSemEstoque: lojaExistente?.permitirVendaSemEstoque,
         botoesOcultosPdv: lojaExistente?.botoesOcultosPdv,
+        acrescimoHorario: lojaExistente?.acrescimoHorario,
         configFiscal: lojaExistente?.configFiscal,
       },
       !lojaExistente
@@ -5322,6 +5335,29 @@ export default function App() {
     });
   }, []);
   const botoesOcultosPdv = resolverBotoesOcultosPdv(lojaAtualObj, configDelivery);
+  const configAcrescimoHorario = resolverConfigAcrescimoHorario(lojaAtualObj, configDelivery);
+  const acrescimoHorarioAtivoAgora = Boolean(
+    configAcrescimoHorario?.ativo &&
+      estaDentroDoHorarioAcrescimo(
+        configAcrescimoHorario.horaInicio,
+        configAcrescimoHorario.horaFim,
+        new Date(agoraAcrescimoMs)
+      )
+  );
+  const obterPrecoVendaEfetivo = (item: { codigo?: string; preco_venda?: number }) =>
+    calcularPrecoComAcrescimoHorario(
+      Number(item?.preco_venda) || 0,
+      configAcrescimoHorario,
+      item?.codigo,
+      new Date(agoraAcrescimoMs)
+    );
+
+  useEffect(() => {
+    if (!configAcrescimoHorario?.ativo) return;
+    setAgoraAcrescimoMs(Date.now());
+    const id = window.setInterval(() => setAgoraAcrescimoMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, [configAcrescimoHorario?.ativo]);
   const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
   const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
@@ -5422,12 +5458,16 @@ export default function App() {
   const abrirModalConfigEstoque = () => {
     setPermitirVendaSemEstoqueInput(permitirVendaSemEstoque);
     setBotoesOcultosPdvInput(botoesOcultosPdv);
+    setAcrescimoHorarioInput(configAcrescimoHorario || DEFAULT_ACRESCIMO_HORARIO);
+    setBuscaItemAcrescimoInput('');
+    setFiltroSomenteConfiguradosAcrescimo(false);
     setModalConfigEstoqueVisivel(true);
   };
 
   const salvarConfigEstoqueLoja = async () => {
     const storeId = supermercadoAtual || 'loja_matriz_01';
     const botoesOcultosLimpos = sanitizarBotoesOcultosPdv(botoesOcultosPdvInput);
+    const acrescimoLimpo = sanitizarConfigAcrescimoHorario(acrescimoHorarioInput);
     setSalvandoConfigEstoque(true);
     try {
       if (lojaAtualObj) {
@@ -5435,6 +5475,7 @@ export default function App() {
           ...lojaAtualObj,
           permitirVendaSemEstoque: permitirVendaSemEstoqueInput,
           botoesOcultosPdv: botoesOcultosLimpos,
+          acrescimoHorario: acrescimoLimpo,
         };
         const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualObj.id ? lojaAtualizada : l));
         setListaSupermercados(novaLista);
@@ -5446,6 +5487,7 @@ export default function App() {
         ...configDelivery,
         permitirVendaSemEstoque: permitirVendaSemEstoqueInput,
         botoesOcultosPdv: botoesOcultosLimpos,
+        acrescimoHorario: acrescimoLimpo,
       };
       setConfigDelivery(novaCfgDelivery);
       safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfgDelivery));
@@ -5456,7 +5498,7 @@ export default function App() {
       }
       registrarLogAuditoria(
         'Definições da Loja Atualizadas',
-        `Venda/baixa com estoque zerado ${permitirVendaSemEstoqueInput ? 'ATIVADA' : 'DESATIVADA'} • ${botoesOcultosLimpos.length} botão(ões) oculto(s) no PDV da loja ${lojaAtualObj?.nome || storeId}`
+        `Venda/baixa com estoque zerado ${permitirVendaSemEstoqueInput ? 'ATIVADA' : 'DESATIVADA'} • Acréscimo 24h ${acrescimoLimpo.ativo ? `ATIVO (${acrescimoLimpo.horaInicio}-${acrescimoLimpo.horaFim})` : 'DESATIVADO'} • ${botoesOcultosLimpos.length} botão(ões) oculto(s) no PDV da loja ${lojaAtualObj?.nome || storeId}`
       );
       notificarSincronizacao();
       setModalConfigEstoqueVisivel(false);
@@ -8213,6 +8255,7 @@ export default function App() {
       ...item,
       nome: obterNomeProduto(item.codigo, item.nome),
       foto: obterFotoProduto(item.codigo, item.foto),
+      preco_venda: obterPrecoVendaEfetivo(item).precoFinal,
     });
     setQtdBaixa(1);
     setMsgVenda('');
@@ -9036,6 +9079,7 @@ export default function App() {
               };
             } else {
               const catRel = catalogoGlobal.find((c) => c.codigo === proxLote.codigo);
+              const precoProxEfetivo = obterPrecoVendaEfetivo(proxLote).precoFinal;
               novoCarrinho.push({
                 id: proxItemId,
                 codigo: proxLote.codigo,
@@ -9043,9 +9087,9 @@ export default function App() {
                 marca: catRel?.marca || proxLote.marca,
                 categoria: catRel?.categoria || proxLote.categoria,
                 quantidade: alocar,
-                preco_unitario: proxLote.preco_venda,
+                preco_unitario: precoProxEfetivo,
                 preco_custo: proxLote.preco_custo,
-                subtotal: parseFloat((alocar * proxLote.preco_venda).toFixed(2)),
+                subtotal: parseFloat((alocar * precoProxEfetivo).toFixed(2)),
                 lote: proxLote.lote,
                 validade: proxLote.validade,
                 foto: obterFotoProduto(proxLote.codigo, proxLote.foto),
@@ -9086,6 +9130,7 @@ export default function App() {
       }
 
       const catRel = catalogoGlobal.find((c) => c.codigo === itemAlvo.codigo);
+      const precoEfetivo = obterPrecoVendaEfetivo(itemAlvo).precoFinal;
       const novoItemCarrinho: ItemCarrinho = {
         id: itemId,
         codigo: itemAlvo.codigo,
@@ -9093,9 +9138,9 @@ export default function App() {
         marca: catRel?.marca || itemAlvo.marca,
         categoria: catRel?.categoria || itemAlvo.categoria,
         quantidade: quantidade,
-        preco_unitario: itemAlvo.preco_venda,
+        preco_unitario: precoEfetivo,
         preco_custo: itemAlvo.preco_custo,
-        subtotal: parseFloat((quantidade * itemAlvo.preco_venda).toFixed(2)),
+        subtotal: parseFloat((quantidade * precoEfetivo).toFixed(2)),
         lote: itemAlvo.lote,
         validade: itemAlvo.validade,
         foto: obterFotoProduto(itemAlvo.codigo, itemAlvo.foto),
@@ -9596,7 +9641,7 @@ export default function App() {
     }
 
     const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const precoUnit = Number(prod.preco_venda || 0);
+    const precoUnit = obterPrecoVendaEfetivo(prod).precoFinal;
     const jaExisteIdx = alvo.itens.findIndex(
       (it) => it.codigo === prod.codigo && Math.abs(it.preco_unitario - precoUnit) < 0.001
     );
@@ -13879,6 +13924,30 @@ export default function App() {
                 <span>Todos ({estoque.length})</span>
               </button>
 
+              {acrescimoHorarioAtivoAgora && configAcrescimoHorario && (
+                <span
+                  title={`Acréscimo de horário 24h ativo das ${configAcrescimoHorario.horaInicio} às ${configAcrescimoHorario.horaFim}`}
+                  style={{
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    fontSize: '0.76rem',
+                    fontWeight: 800,
+                    background: '#eef2ff',
+                    color: '#3730a3',
+                    border: '1px solid #c7d2fe',
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                  }}
+                >
+                  🌙 24h ({configAcrescimoHorario.horaInicio}–{configAcrescimoHorario.horaFim}):{' '}
+                  {configAcrescimoHorario.modo === 'todos'
+                    ? `+${configAcrescimoHorario.percentualGeral}%`
+                    : 'Por item'}
+                </span>
+              )}
+
               <button
                 type="button"
                 onClick={() => setFiltroTipoProduto('interno')}
@@ -14266,8 +14335,35 @@ export default function App() {
                               </>
                             )}
                           </div>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px' }}>
-                            <div className="detalhe preco-destaque">R$ {Number(p.preco_venda || 0).toFixed(2)}</div>
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', gap: '4px' }}>
+                            {(() => {
+                              const resPreco = obterPrecoVendaEfetivo({
+                                codigo: p.codigo,
+                                preco_venda: p.preco_venda,
+                              });
+                              return (
+                                <div className="detalhe preco-destaque" style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                                  <span>R$ {resPreco.precoFinal.toFixed(2)}</span>
+                                  {resPreco.acrescimoAtivo && (
+                                    <span
+                                      title={`Preço normal: R$ ${resPreco.precoBase.toFixed(2)} (+${resPreco.percentualAplicado}% no horário 24h)`}
+                                      style={{
+                                        fontSize: '0.64rem',
+                                        fontWeight: 800,
+                                        background: '#eef2ff',
+                                        color: '#4338ca',
+                                        border: '1px solid #c7d2fe',
+                                        borderRadius: '999px',
+                                        padding: '0 5px',
+                                        lineHeight: 1.4,
+                                      }}
+                                    >
+                                      🌙 +{resPreco.percentualAplicado}%
+                                    </span>
+                                  )}
+                                </div>
+                              );
+                            })()}
                             {itemCompleto && (
                               <button
                                 type="button"
@@ -20460,6 +20556,341 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                {/* Faixa 1.5: Acréscimo Automático por Horário (Atendimento 24h / Madrugada) */}
+                {(() => {
+                  const ativoAgoraPreview =
+                    acrescimoHorarioInput.ativo &&
+                    estaDentroDoHorarioAcrescimo(
+                      acrescimoHorarioInput.horaInicio,
+                      acrescimoHorarioInput.horaFim,
+                      new Date(agoraAcrescimoMs)
+                    );
+                  const mapaItens = acrescimoHorarioInput.percentuaisPorItem || {};
+                  const qtdItensConfigurados = Object.keys(mapaItens).length;
+
+                  const produtosUnicosPorCodigo = Array.from(
+                    estoque
+                      .reduce((acc, item) => {
+                        const cod = String(item?.codigo || '').trim();
+                        if (!cod || acc.has(cod)) return acc;
+                        acc.set(cod, item);
+                        return acc;
+                      }, new Map<string, ItemEstoque>())
+                      .values()
+                  ).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+
+                  const termoAcrescimo = buscaItemAcrescimoInput.trim();
+                  const itensFiltradosAcrescimo = produtosUnicosPorCodigo.filter((it) => {
+                    const temPct = Number(mapaItens[it.codigo] || 0) > 0;
+                    if (filtroSomenteConfiguradosAcrescimo && !temPct) return false;
+                    return correspondeBusca(termoAcrescimo, it.nome, it.codigo, it.marca);
+                  });
+
+                  const exemploBase = 10;
+                  const exemploPct = Math.max(0, Number(acrescimoHorarioInput.percentualGeral) || 0);
+                  const exemploFinal = Number((exemploBase * (1 + exemploPct / 100)).toFixed(2));
+
+                  return (
+                    <div className="rounded-xl border border-indigo-200 bg-white p-4 shadow-2xs space-y-3">
+                      <div className="flex items-start justify-between gap-3 flex-wrap">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-black text-slate-900">
+                              🌙 Acréscimo por Horário (Atendimento 24h / Madrugada)
+                            </span>
+                            {acrescimoHorarioInput.ativo ? (
+                              <span
+                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                                  ativoAgoraPreview
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                }`}
+                              >
+                                {ativoAgoraPreview
+                                  ? `🟢 Ativo agora (${acrescimoHorarioInput.horaInicio}–${acrescimoHorarioInput.horaFim})`
+                                  : `🕒 Agendado (${acrescimoHorarioInput.horaInicio}–${acrescimoHorarioInput.horaFim})`}
+                              </span>
+                            ) : (
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">
+                                Desativado
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                            Aumenta automaticamente o preço de venda durante o horário definido (ideal para atendimento 24h, madrugada ou plantão) sem alterar o preço cadastrado no estoque.
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={acrescimoHorarioInput.ativo}
+                          disabled={salvandoConfigEstoque}
+                          onClick={() =>
+                            setAcrescimoHorarioInput((prev) => ({ ...prev, ativo: !prev.ativo }))
+                          }
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:outline-none ${
+                            acrescimoHorarioInput.ativo ? 'bg-indigo-600' : 'bg-slate-300'
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition ${
+                              acrescimoHorarioInput.ativo ? 'translate-x-5' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
+
+                      {acrescimoHorarioInput.ativo && (
+                        <div className="space-y-3 pt-2 border-t border-slate-100">
+                          {/* Horário de início e fim + Delivery */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
+                            <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                              <span>⏰ Hora de Início</span>
+                              <input
+                                type="time"
+                                value={acrescimoHorarioInput.horaInicio}
+                                onChange={(e) =>
+                                  setAcrescimoHorarioInput((prev) => ({
+                                    ...prev,
+                                    horaInicio: e.target.value || '22:00',
+                                  }))
+                                }
+                                className="input-modal"
+                                style={{ marginBottom: 0, height: '38px' }}
+                              />
+                            </label>
+                            <label className="flex flex-col gap-1 text-[11px] font-bold text-slate-700">
+                              <span>⏰ Hora de Fim</span>
+                              <input
+                                type="time"
+                                value={acrescimoHorarioInput.horaFim}
+                                onChange={(e) =>
+                                  setAcrescimoHorarioInput((prev) => ({
+                                    ...prev,
+                                    horaFim: e.target.value || '06:00',
+                                  }))
+                                }
+                                className="input-modal"
+                                style={{ marginBottom: 0, height: '38px' }}
+                              />
+                            </label>
+                            <label className="flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer min-h-[38px]">
+                              <input
+                                type="checkbox"
+                                checked={acrescimoHorarioInput.aplicarNoDelivery !== false}
+                                onChange={(e) =>
+                                  setAcrescimoHorarioInput((prev) => ({
+                                    ...prev,
+                                    aplicarNoDelivery: e.target.checked,
+                                  }))
+                                }
+                                style={{ width: '16px', height: '16px', accentColor: '#4f46e5' }}
+                              />
+                              <span className="text-[11px] font-bold text-slate-700 leading-tight">
+                                Aplicar também no Cardápio Digital (Delivery)
+                              </span>
+                            </label>
+                          </div>
+
+                          {/* Modo: Todos os Produtos vs Por Item */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAcrescimoHorarioInput((prev) => ({ ...prev, modo: 'todos' }))
+                              }
+                              className={`text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
+                                acrescimoHorarioInput.modo === 'todos'
+                                  ? 'border-indigo-500 bg-indigo-50/70'
+                                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="text-xs font-extrabold text-slate-900">
+                                📦 Todos os Produtos (mesma %)
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                Aplica uma única porcentagem sobre todos os itens no horário escolhido.
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAcrescimoHorarioInput((prev) => ({ ...prev, modo: 'por_item' }))
+                              }
+                              className={`text-left px-3 py-2.5 rounded-xl border transition cursor-pointer ${
+                                acrescimoHorarioInput.modo === 'por_item'
+                                  ? 'border-indigo-500 bg-indigo-50/70'
+                                  : 'border-slate-200 bg-white hover:bg-slate-50'
+                              }`}
+                            >
+                              <div className="text-xs font-extrabold text-slate-900">
+                                🎯 Por Item (% individual){' '}
+                                {qtdItensConfigurados > 0 && (
+                                  <span className="text-[10px] font-bold text-indigo-700">
+                                    • {qtdItensConfigurados} item(ns)
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                Escolha exatamente quais produtos sobem e qual % cada um recebe.
+                              </div>
+                            </button>
+                          </div>
+
+                          {acrescimoHorarioInput.modo === 'todos' ? (
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <label className="text-xs font-bold text-slate-700">
+                                  Acréscimo (%):
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="500"
+                                  step="0.5"
+                                  value={acrescimoHorarioInput.percentualGeral}
+                                  onChange={(e) =>
+                                    setAcrescimoHorarioInput((prev) => ({
+                                      ...prev,
+                                      percentualGeral: Math.max(0, Math.min(500, parseFloat(e.target.value) || 0)),
+                                    }))
+                                  }
+                                  className="input-modal"
+                                  style={{ width: '90px', marginBottom: 0, height: '34px', fontWeight: 800 }}
+                                />
+                                {[5, 10, 15, 20, 25, 30].map((pct) => (
+                                  <button
+                                    key={pct}
+                                    type="button"
+                                    onClick={() =>
+                                      setAcrescimoHorarioInput((prev) => ({ ...prev, percentualGeral: pct }))
+                                    }
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold border cursor-pointer ${
+                                      Number(acrescimoHorarioInput.percentualGeral) === pct
+                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    }`}
+                                  >
+                                    +{pct}%
+                                  </button>
+                                ))}
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                Exemplo: produto de <b>R$ 10,00</b> →{' '}
+                                <b className="text-indigo-700">
+                                  R$ {exemploFinal.toFixed(2).replace('.', ',')}
+                                </b>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <input
+                                  type="text"
+                                  value={buscaItemAcrescimoInput}
+                                  onChange={(e) => setBuscaItemAcrescimoInput(e.target.value)}
+                                  placeholder="🔍 Buscar produto por nome ou código..."
+                                  className="input-modal"
+                                  style={{ flex: '1 1 200px', marginBottom: 0, height: '34px', fontSize: '0.8rem' }}
+                                />
+                                <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer px-2 py-1 rounded-lg bg-white border border-slate-200">
+                                  <input
+                                    type="checkbox"
+                                    checked={filtroSomenteConfiguradosAcrescimo}
+                                    onChange={(e) => setFiltroSomenteConfiguradosAcrescimo(e.target.checked)}
+                                    style={{ accentColor: '#4f46e5' }}
+                                  />
+                                  <span>Só configurados ({qtdItensConfigurados})</span>
+                                </label>
+                                {qtdItensConfigurados > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAcrescimoHorarioInput((prev) => ({
+                                        ...prev,
+                                        percentuaisPorItem: {},
+                                      }))
+                                    }
+                                    className="px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    Limpar todos
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+                                {itensFiltradosAcrescimo.length === 0 ? (
+                                  <div className="text-center text-xs text-slate-500 py-4">
+                                    Nenhum produto encontrado no estoque para configurar.
+                                  </div>
+                                ) : (
+                                  itensFiltradosAcrescimo.slice(0, 60).map((it) => {
+                                    const pctItem = Number(mapaItens[it.codigo] || 0);
+                                    const baseItem = Number(it.preco_venda || 0);
+                                    const finalItem = Number((baseItem * (1 + pctItem / 100)).toFixed(2));
+                                    return (
+                                      <div
+                                        key={it.codigo}
+                                        className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${
+                                          pctItem > 0
+                                            ? 'bg-indigo-50/70 border-indigo-200'
+                                            : 'bg-white border-slate-200'
+                                        }`}
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <div className="text-xs font-bold text-slate-900 truncate">
+                                            {it.nome}
+                                          </div>
+                                          <div className="text-[10px] text-slate-500">
+                                            Cód: {it.codigo} • Base: <b>R$ {baseItem.toFixed(2).replace('.', ',')}</b>
+                                            {pctItem > 0 && (
+                                              <span className="text-indigo-700 font-bold">
+                                                {' '}
+                                                → R$ {finalItem.toFixed(2).replace('.', ',')}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                        <div className="flex items-center gap-1 shrink-0">
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            max="500"
+                                            step="1"
+                                            value={pctItem > 0 ? pctItem : ''}
+                                            placeholder="0"
+                                            onChange={(e) => {
+                                              const val = Math.max(0, Math.min(500, parseFloat(e.target.value) || 0));
+                                              setAcrescimoHorarioInput((prev) => {
+                                                const nextMap = { ...(prev.percentuaisPorItem || {}) };
+                                                if (val > 0) {
+                                                  nextMap[it.codigo] = val;
+                                                } else {
+                                                  delete nextMap[it.codigo];
+                                                }
+                                                return { ...prev, percentuaisPorItem: nextMap };
+                                              });
+                                            }}
+                                            className="input-modal"
+                                            style={{ width: '68px', marginBottom: 0, height: '30px', fontSize: '0.78rem', textAlign: 'right', fontWeight: 700 }}
+                                          />
+                                          <span className="text-xs font-bold text-slate-600">%</span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Faixa 2: Botões visíveis na tela do PDV em grade */}
                 <div className="space-y-2.5">

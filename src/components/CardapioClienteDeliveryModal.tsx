@@ -11,6 +11,10 @@ import {
   DEFAULT_CONFIG_DELIVERY,
   verificarStatusFuncionamentoDelivery,
 } from '../utils/deliveryHorarios';
+import {
+  calcularPrecoComAcrescimoHorario,
+  resolverConfigAcrescimoHorario,
+} from '../utils/acrescimoHorarioUtils';
 import { isCardapioDigitalBloqueado } from '../utils/deliveryPermissaoUtils';
 import { mascaraTelefone } from '../lib/mascaras';
 import { obterDataLocalISO } from '../lib/dateUtils';
@@ -799,15 +803,28 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
     // Subtrai reservas de pedidos pendentes e filtra produtos esgotados (saldo <= 0)
     // Regra absoluta: produtos zerados SEMPRE somem do cardápio do cliente, mesmo se a loja permitir venda sem estoque no PDV
+    const cfgAcrescimo = resolverConfigAcrescimoHorario(loja, configDelivery);
+    const aplicarAcrescimoDelivery = Boolean(cfgAcrescimo?.ativo && cfgAcrescimo.aplicarNoDelivery !== false);
+    const agoraAcrescimo = new Date();
+
     const itensComSaldoLiquido = Array.from(mapaPorCodigo.values()).map((item) => {
       const isIlimitado = ehProdutoEstoqueIlimitado(item);
-      if (isIlimitado) return item;
+      const precoAjustado = aplicarAcrescimoDelivery
+        ? calcularPrecoComAcrescimoHorario(Number(item.preco_venda) || 0, cfgAcrescimo, item.codigo, agoraAcrescimo).precoFinal
+        : Number(item.preco_venda) || 0;
+      if (isIlimitado) {
+        return {
+          ...item,
+          preco_venda: precoAjustado,
+        };
+      }
       const cod = String(item.codigo || '').trim();
       const nome = String(item.nome || '').trim().toLowerCase();
       const reservado = (cod ? reservadoPendentePorCodigo.get(cod) : 0) || (nome ? reservadoPendentePorNome.get(nome) : 0) || 0;
       const saldoLiquido = Math.max(0, (Number(item.quantidade) || 0) - reservado);
       return {
         ...item,
+        preco_venda: precoAjustado,
         quantidade: saldoLiquido,
       };
     });
@@ -815,7 +832,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     return filtrarProdutosVisiveisCardapioCliente(itensComSaldoLiquido).sort((a, b) =>
       (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
     );
-  }, [estoque, pedidosExistentes, loja?.id, obterFotoProduto, obterNomeProduto, configDelivery?.codigosOcultosCardapio]);
+  }, [estoque, pedidosExistentes, loja, configDelivery, obterFotoProduto, obterNomeProduto]);
 
   // Categorias únicas baseadas no estoque real (unificando maiúsculas/minúsculas e acentos)
   const categoriasDisponiveis = useMemo(

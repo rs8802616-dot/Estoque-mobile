@@ -234,8 +234,19 @@ export interface Supermercado {
   chavePix?: string;           // Chave PIX da loja para QR Code no PDV e Cupom
   permitirVendaSemEstoque?: boolean; // Permite vender e dar baixa no PDV mesmo com estoque zerado (0 un)
   botoesOcultosPdv?: BotaoTopoPdvId[]; // Botões da tela principal do PDV ocultos pelo Admin (mantém menu 3 traços fixo)
+  acrescimoHorario?: ConfigAcrescimoHorario; // Acréscimo automático por horário (lojas 24h / madrugada)
   segmentoLoja?: SegmentoLoja; // Segmento da loja definido pelo Dono do App (padrão 'adega_bebidas')
   configFiscal?: ConfigFiscalLoja;
+}
+
+export interface ConfigAcrescimoHorario {
+  ativo: boolean;
+  horaInicio: string; // HH:mm (ex: '22:00')
+  horaFim: string;    // HH:mm (ex: '06:00')
+  modo: 'todos' | 'por_item';
+  percentualGeral: number;
+  percentuaisPorItem?: Record<string, number>;
+  aplicarNoDelivery?: boolean;
 }
 
 export type BotaoTopoPdvId =
@@ -663,6 +674,7 @@ export interface ConfiguracaoDelivery {
   codigosOcultosCardapio?: string[];
   permitirVendaSemEstoque?: boolean; // Espelho operacional por loja para sincronização em tempo real com operadores de caixa
   botoesOcultosPdv?: BotaoTopoPdvId[]; // Espelho operacional dos botões ocultos no PDV
+  acrescimoHorario?: ConfigAcrescimoHorario; // Espelho operacional do acréscimo por horário (24h / madrugada)
 }
 
 export interface ItemPedidoDelivery {
