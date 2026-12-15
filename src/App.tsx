@@ -5475,7 +5475,11 @@ export default function App() {
         const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualObj.id ? lojaAtualizada : l));
         setListaSupermercados(novaLista);
         safeLocalStorageSet('listaSupermercados', JSON.stringify(novaLista));
-        await salvarSupermercadoFirestore(lojaAtualizada);
+        try {
+          await salvarSupermercadoFirestore(lojaAtualizada);
+        } catch (err) {
+          console.warn('⚠️ Aviso ao atualizar espelho da loja no Firestore:', err);
+        }
       }
       const novaCfgDelivery: ConfiguracaoDelivery = {
         ...configDelivery,
@@ -5521,7 +5525,11 @@ export default function App() {
         setListaSupermercados(novaLista);
         safeLocalStorageSet('lista_supermercados_app', JSON.stringify(novaLista));
         safeLocalStorageSet(`config_supermercado_${lojaAtualizada.id}`, JSON.stringify(lojaAtualizada));
-        await salvarSupermercadoFirestore(lojaAtualizada);
+        try {
+          await salvarSupermercadoFirestore(lojaAtualizada);
+        } catch (err) {
+          console.warn('⚠️ Aviso ao atualizar espelho da loja no Firestore:', err);
+        }
       }
       const novaCfgDelivery: ConfiguracaoDelivery = {
         ...configDelivery,
@@ -13487,7 +13495,13 @@ export default function App() {
                   </div>
                 )}
 
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (() => {
+                {(perfilAtivo === 'dona_app' ||
+                  perfilAtivo === 'admin_loja' ||
+                  (perfilAtivo === 'caixa' &&
+                    opAtualLogado?.ativo !== false &&
+                    (opAtualLogado?.cargo === 'Administrador' ||
+                      opAtualLogado?.cargo === 'Supervisor' ||
+                      temPermissaoOperador('gerenciar_equipe')))) && (() => {
                   const qtdPagamentosFiscalAtivos = [
                     Boolean(lojaAtualObj?.configFiscal?.habilitado),
                     Boolean(chavePixEfetiva),
@@ -13530,7 +13544,13 @@ export default function App() {
                   );
                 })()}
 
-                {(perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') && (
+                {(perfilAtivo === 'dona_app' ||
+                  perfilAtivo === 'admin_loja' ||
+                  (perfilAtivo === 'caixa' &&
+                    opAtualLogado?.ativo !== false &&
+                    (opAtualLogado?.cargo === 'Administrador' ||
+                      opAtualLogado?.cargo === 'Supervisor' ||
+                      temPermissaoOperador('gerenciar_equipe')))) && (
                   <div
                     className="sidebar-item"
                     onClick={() => {
