@@ -478,19 +478,20 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
           style={{
             display: 'inline-flex',
             alignItems: 'center',
-            justifyContent: 'center',
-            width: '30px',
-            height: '30px',
-            padding: 0,
+            gap: '5px',
+            padding: '5px 9px',
             borderRadius: '999px',
             border: `1px solid ${sessaoCaixaAberta ? '#86efac' : '#fca5a5'}`,
             background: sessaoCaixaAberta ? '#dcfce7' : '#fee2e2',
-            fontSize: '13px',
+            color: sessaoCaixaAberta ? '#166534' : '#991b1b',
+            fontSize: '12px',
+            fontWeight: 700,
             cursor: 'pointer',
             flexShrink: 0,
+            whiteSpace: 'nowrap',
           }}
         >
-          <span>{sessaoCaixaAberta ? '🟢' : '🔴'}</span>
+          <span>{sessaoCaixaAberta ? '🟢 Aberto' : '🔴 Fechado'}</span>
         </button>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>

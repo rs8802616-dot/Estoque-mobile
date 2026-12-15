@@ -52,7 +52,7 @@ if (typeof window !== 'undefined') {
   if ('caches' in window) {
     caches.keys().then((names) => {
       names.forEach((name) => {
-        if (name !== 'estoque-mobile-pwa-v282') {
+        if (name !== 'estoque-mobile-pwa-v283') {
           caches.delete(name).catch(() => {});
         }
       });
@@ -62,9 +62,9 @@ if (typeof window !== 'undefined') {
     let recarregandoSw = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (recarregandoSw) return;
-      if (sessionStorage.getItem('sw_auto_reload_v282') === '1') return;
+      if (sessionStorage.getItem('sw_auto_reload_v283') === '1') return;
       recarregandoSw = true;
-      sessionStorage.setItem('sw_auto_reload_v282', '1');
+      sessionStorage.setItem('sw_auto_reload_v283', '1');
       window.location.reload();
     });
     const checarAtualizacaoSw = () => {
