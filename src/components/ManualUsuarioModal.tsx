@@ -257,6 +257,9 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 <li>
                   <strong>Câmera, busca ou clique no card:</strong> use a câmera no topo (ou no menu lateral), pesquise sem precisar de acento ou clique em <strong>+ Carrinho</strong>.
                 </li>
+                <li>
+                  <strong>📝 Avulso (Item Sem Cadastro):</strong> na barra superior do Caixa (ao lado de <code>🟢 Aberto</code>, <code>Desconto</code> e <code>🗑️</code>), clique em <strong>📝 Avulso</strong> para vender um produto que não está cadastrado informando apenas <strong>Descrição</strong>, <strong>Valor (R$)</strong> e <strong>Quantidade</strong>.
+                </li>
               </ul>
             </div>
 
@@ -286,7 +289,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                     No canto direito de <strong>Forma de Pagamento</strong>, clique em <strong>👥 Dividir</strong> (2 a 50 pessoas) para mostrar na hora o valor exato por pessoa.
                   </li>
                   <li>
-                    <strong>Regra do Fiado:</strong> quando a forma selecionada for <strong>Fiado</strong>, o botão Dividir é ocultado automaticamente; use a busca por nome ou telefone do cliente.
+                    <strong>Regra do Fiado:</strong> quando a forma selecionada for <strong>Fiado</strong>, o botão Dividir é ocultado automaticamente; use a busca por nome ou telefone do cliente. Ao finalizar a venda no Fiado, o sistema volta sozinho para <strong>PIX</strong> para evitar lançar a próxima compra na conta errada.
                   </li>
                   <li>
                     <strong>PIX e Troco automático:</strong> gere QR Code usando a Chave PIX da loja ou informe o valor recebido em dinheiro para ver o troco exato.
@@ -665,11 +668,11 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
         id: 'caderneta_fiado',
         passoNumero: contador++,
         icone: <CreditCard size={16} />,
-        titulo: 'Caderneta de Devedores (Fiado) & Cobrança WhatsApp',
+        titulo: 'Caderneta de Devedores (Fiado), Edição de Compras & Cobrança',
         tituloCurto: 'Fiado / Devedores',
         categoria: '5. Financeiro, Relatórios & Fiado',
-        destaque: 'Limite de crédito, amortização parcial e extrato',
-        keywords: 'fiado caderneta devedor limite credito pagamento parcial recebimento cobranca whatsapp',
+        destaque: 'Cards compactos, editar/trocar itens, retorno ao PIX e extrato',
+        keywords: 'fiado caderneta devedor limite credito pagamento parcial recebimento cobranca whatsapp editar excluir compra card pix',
         conteudo: (
           <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
             <ul className="pl-5 m-0 space-y-2 text-xs sm:text-[13px] text-slate-700 leading-relaxed list-disc">
@@ -677,7 +680,10 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 <strong>Cadastro e limite:</strong> cadastre em <strong>Menu ☰ → Caixa & Vendas → Devedores / Fiado</strong> com nome, telefone, CPF e limite autorizado.
               </li>
               <li>
-                <strong>Pesquisa rápida na hora da venda:</strong> ao marcar Fiado no PDV, busque por nome ou telefone e aplique desconto se permitido (o botão Dividir fica oculto no Fiado).
+                <strong>Pesquisa rápida e retorno automático ao PIX:</strong> ao marcar Fiado no PDV, busque por nome ou telefone. Após concluir a venda no Fiado, a forma de pagamento retorna automaticamente para <strong>PIX</strong> para evitar lançamentos acidentais no cliente seguinte.
+              </li>
+              <li>
+                <strong>Cards compactos com Edição e Exclusão:</strong> cada compra aparece em card compacto com os itens e botões <strong>✏️ Editar</strong> (alterar descrição, quantidade, valor, <strong>🔄 Trocar</strong> produto pelo item correto do estoque, incluir ou remover itens) e <strong>🗑️ Excluir</strong>, recalculando o saldo devedor na hora.
               </li>
               <li>
                 <strong>Amortização parcial e extrato WhatsApp:</strong> registre pagamentos parciais ou quitação total e envie o extrato dos itens direto para o WhatsApp do cliente.
