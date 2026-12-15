@@ -5725,6 +5725,7 @@ export default function App() {
 
   // Barcode Scanner Camera Logic
   const abrirLeitorCarrinho = () => {
+    destinoLeitorRef.current = 'carrinho';
     setDestinoLeitor('carrinho');
     setUltimoItemScaneadoInfo(null);
     iniciarLeitor();
@@ -5735,22 +5736,26 @@ export default function App() {
     if (sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto') {
       abrirLeitorCarrinho();
     } else {
+      destinoLeitorRef.current = 'busca';
       setDestinoLeitor('busca');
       iniciarLeitor();
     }
   };
 
   const abrirLeitorCadastro = () => {
+    destinoLeitorRef.current = 'cadastro';
     setDestinoLeitor('cadastro');
     iniciarLeitor();
   };
 
   const abrirLeitorLote = () => {
+    destinoLeitorRef.current = 'lote';
     setDestinoLeitor('lote');
     iniciarLeitor();
   };
 
   const abrirLeitorRelatorio = () => {
+    destinoLeitorRef.current = 'relatorio';
     setDestinoLeitor('relatorio');
     iniciarLeitor();
   };
@@ -5938,7 +5943,22 @@ export default function App() {
     else if (targetId === 'cad-margem') setCadMargemLucro((v) => removerSufixoBipado(v, codigoLido, preValue));
     else if (targetId === 'cad-preco') setCadPreco((v) => removerSufixoBipado(v, codigoLido, preValue));
     else if (targetId === 'cad-variacao') setCadVariacaoDetalhe((v) => removerSufixoBipado(v, codigoLido, preValue));
-    else if (targetId === 'busca') setBusca((v) => removerSufixoBipado(v, codigoLido, preValue));
+    else if (targetId === 'busca' || targetId === 'busca-mobile') setBusca((v) => removerSufixoBipado(v, codigoLido, preValue));
+  };
+
+  // Fallback para quando o leitor USB/Bluetooth digita na barra de busca do PDV e envia Enter
+  const submeterBuscaPdvPorEnter = (e: React.FormEvent) => {
+    e.preventDefault();
+    const codLimpo = busca.trim();
+    if (!codLimpo) return;
+    const resBalanca = processarCodigoBarraBalanca(codLimpo, estoque);
+    const achou = resBalanca.isBalanca && resBalanca.itemEncontrado
+      ? resBalanca.itemEncontrado
+      : localizarMelhorLoteEstoque(codLimpo, estoque);
+    if (achou || isCodigoBarrasNumerico(codLimpo)) {
+      processarBipHardware(codLimpo, 'busca', '');
+      setBusca('');
+    }
   };
 
   const restaurarCampoPoluidoRef = useRef(restaurarCampoPoluidoPeloBip);
@@ -6027,7 +6047,11 @@ export default function App() {
         now: Date.now(),
         targetId,
         targetValue,
-        aceitarTab: modalCadastroVisivelRef.current || modalDespesasVisivelRef.current,
+        aceitarTab:
+          modalCadastroVisivelRef.current ||
+          modalDespesasVisivelRef.current ||
+          targetId === 'busca' ||
+          targetId === 'busca-mobile',
       });
 
       if (resultado.disparou) {
@@ -11660,7 +11684,7 @@ export default function App() {
             <form
               role="search"
               autoComplete="off"
-              onSubmit={(e) => e.preventDefault()}
+              onSubmit={submeterBuscaPdvPorEnter}
               className="form-busca-desktop"
             >
               <input
@@ -12420,7 +12444,7 @@ export default function App() {
           <form
             role="search"
             autoComplete="off"
-            onSubmit={(e) => e.preventDefault()}
+            onSubmit={submeterBuscaPdvPorEnter}
             className="campo-busca-mobile-wrapper"
           >
             <span className="icone-lupa-busca-mobile">🔍</span>
