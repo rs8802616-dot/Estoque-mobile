@@ -1287,7 +1287,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  ⚡ Avulso
+                  📝 Avulso
                 </button>
               )}
             </div>
@@ -1295,7 +1295,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
             {avulsoAberto && onAdicionarItemAvulso && (
               <div style={{ marginTop: '8px', padding: '10px', background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#3730a3' }}>
-                  ⚡ Vender Item Sem Cadastro (Avulso)
+                  📝 Vender Item Sem Cadastro (Avulso)
                 </div>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                   <input
