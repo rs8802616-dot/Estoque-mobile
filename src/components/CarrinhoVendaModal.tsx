@@ -81,6 +81,7 @@ interface CarrinhoVendaModalProps {
   ) => Promise<boolean | void> | boolean | void;
   estoqueDisponivel: ItemEstoque[];
   onAdicionarItemRapido: (item: ItemEstoque, quantidade?: number) => void;
+  onAdicionarItemAvulso?: (descricao: string, precoUnitario: number, quantidade?: number) => void;
   clientesDevedores: ClienteDevedor[];
   onAbrirCadastroCliente?: () => void;
   sessaoCaixaAberta: boolean;
@@ -116,6 +117,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   onFinalizarVenda,
   estoqueDisponivel,
   onAdicionarItemRapido,
+  onAdicionarItemAvulso,
   clientesDevedores,
   onAbrirCadastroCliente,
   sessaoCaixaAberta,
@@ -147,6 +149,10 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
   const [pessoasDivisaoInput, setPessoasDivisaoInput] = useState<string>('2');
   const permiteDividirConta = permiteDivisaoContaPorFormaPagamento(formaPagamento);
   const [buscaRapida, setBuscaRapida] = useState<string>('');
+  const [avulsoAberto, setAvulsoAberto] = useState<boolean>(false);
+  const [avulsoDescricao, setAvulsoDescricao] = useState<string>('');
+  const [avulsoValor, setAvulsoValor] = useState<string>('');
+  const [avulsoQtd, setAvulsoQtd] = useState<string>('1');
   const [processando, setProcessando] = useState<boolean>(false);
   const [erroMsg, setErroMsg] = useState<string>('');
   const [cobrancaMp, setCobrancaMp] = useState<{
@@ -576,6 +582,10 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
         descontoAplicado > 0 ? { desconto: descontoAplicado } : undefined
       );
       if (resultado !== false) {
+        if (formaPagamento === 'fiado') {
+          setFormaPagamento('pix');
+          setClienteFiadoId('');
+        }
         setDescontoInput('');
         setDescontoAberto(false);
         setDivisaoAberta(false);
@@ -1260,7 +1270,77 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                   Limpar
                 </button>
               )}
+              {onAdicionarItemAvulso && (
+                <button
+                  type="button"
+                  onClick={() => setAvulsoAberto((prev) => !prev)}
+                  style={{
+                    background: avulsoAberto ? '#4f46e5' : '#eef2ff',
+                    color: avulsoAberto ? '#ffffff' : '#3730a3',
+                    border: '1px solid #c7d2fe',
+                    borderRadius: '8px',
+                    padding: '0 10px',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  ⚡ Avulso
+                </button>
+              )}
             </div>
+
+            {avulsoAberto && onAdicionarItemAvulso && (
+              <div style={{ marginTop: '8px', padding: '10px', background: '#eef2ff', border: '1px solid #c7d2fe', borderRadius: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#3730a3' }}>
+                  ⚡ Vender Item Sem Cadastro (Avulso)
+                </div>
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <input
+                    type="text"
+                    value={avulsoDescricao}
+                    onChange={(e) => setAvulsoDescricao(e.target.value)}
+                    placeholder="Descrição do produto (ex: Gelo, Dose...)"
+                    style={{ flex: '1 1 180px', padding: '7px 9px', borderRadius: '7px', border: '1px solid #c7d2fe', fontSize: '0.82rem', background: '#ffffff' }}
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={avulsoValor}
+                    onChange={(e) => setAvulsoValor(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                    placeholder="Valor R$"
+                    style={{ width: '90px', padding: '7px 9px', borderRadius: '7px', border: '1px solid #c7d2fe', fontSize: '0.82rem', fontWeight: 700, background: '#ffffff' }}
+                  />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={avulsoQtd}
+                    onChange={(e) => setAvulsoQtd(e.target.value.replace(',', '.').replace(/[^0-9.]/g, ''))}
+                    placeholder="Qtd"
+                    style={{ width: '58px', padding: '7px 6px', borderRadius: '7px', border: '1px solid #c7d2fe', fontSize: '0.82rem', fontWeight: 700, textAlign: 'center', background: '#ffffff' }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const desc = avulsoDescricao.trim();
+                      const val = parseFloat(avulsoValor.replace(',', '.')) || 0;
+                      const qtd = Math.max(0.01, parseFloat(avulsoQtd.replace(',', '.')) || 1);
+                      if (!desc || val <= 0) return;
+                      onAdicionarItemAvulso(desc, val, qtd);
+                      setAvulsoDescricao('');
+                      setAvulsoValor('');
+                      setAvulsoQtd('1');
+                      setAvulsoAberto(false);
+                    }}
+                    style={{ padding: '7px 14px', borderRadius: '7px', border: 'none', background: '#4f46e5', color: '#ffffff', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    + Incluir
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* LISTA DE SUGESTÕES RÁPIDAS ENCONTRADAS */}
             {buscaRapida.trim() !== '' && (

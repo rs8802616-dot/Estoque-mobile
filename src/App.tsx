@@ -9021,6 +9021,8 @@ export default function App() {
       setClientesDevedores(novosClientes);
       safeLocalStorageSet(`clientes_devedores_${supermercadoAtual}`, JSON.stringify(novosClientes));
       salvarClienteDevedorFirestore(clienteAtualizado);
+      setFormaPagamento('pix');
+      setClienteFiadoSelecionadoId('');
     }
 
     const novasVendas = [novaVenda, ...vendas];
@@ -9253,6 +9255,36 @@ export default function App() {
   const removerItemCarrinho = (itemId: string) => {
     const novoCarrinho = carrinho.filter((c) => c.id !== itemId);
     salvarCarrinho(novoCarrinho);
+  };
+
+  const adicionarItemAvulsoCarrinho = (
+    descricao: string,
+    precoUnitario: number,
+    quantidade = 1
+  ) => {
+    const nomeLimpo = String(descricao || '').trim();
+    const preco = Number(precoUnitario) || 0;
+    const qtd = Math.max(0.01, Number(quantidade) || 1);
+    if (!nomeLimpo || preco <= 0) return;
+
+    const novoItem: ItemCarrinho = {
+      id: `avulso_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      codigo: `AVULSO_${Date.now().toString().slice(-5)}`,
+      nome: nomeLimpo,
+      marca: 'Avulso',
+      categoria: 'Sem Cadastro',
+      quantidade: qtd,
+      preco_unitario: Number(preco.toFixed(2)),
+      preco_custo: 0,
+      subtotal: Number((qtd * preco).toFixed(2)),
+      lote: 'AVULSO',
+      validade: 'INDETERMINADO',
+      estoqueDisponivel: 99999,
+      tipoCadastro: 'interno',
+      estoqueIlimitado: true,
+    };
+    salvarCarrinho([...carrinho, novoItem]);
+    tocarBeepCaixa();
   };
 
   const limparCarrinho = () => {
@@ -10192,6 +10224,8 @@ export default function App() {
       setClientesDevedores(novosClientes);
       safeLocalStorageSet(`clientes_devedores_${supermercadoAtual}`, JSON.stringify(novosClientes));
       salvarClienteDevedorFirestore(clienteAtualizado);
+      setFormaPagamento('pix');
+      setClienteFiadoSelecionadoId('');
     }
 
     // 7. Salvar Vendas
@@ -14596,6 +14630,7 @@ export default function App() {
                           carrinho={carrinho}
                           onAlterarQuantidade={alterarQuantidadeCarrinho}
                           onRemoverItem={removerItemCarrinho}
+                          onAdicionarItemAvulso={adicionarItemAvulsoCarrinho}
                           onLimparCarrinho={limparCarrinho}
                           onFinalizarVenda={finalizarVendaCarrinho}
                           clientesDevedores={clientesDevedores}
@@ -20257,6 +20292,7 @@ export default function App() {
         onAdicionarOutroProduto={() => setModalCarrinhoVisivel(false)}
         onFinalizarVenda={finalizarVendaCarrinho}
         onAdicionarItemRapido={(item, qtd = 1) => adicionarAoCarrinho(item, qtd)}
+        onAdicionarItemAvulso={adicionarItemAvulsoCarrinho}
         clientesDevedores={clientesDevedores}
         onAbrirCadastroCliente={() => {
           setModalCarrinhoVisivel(false);

@@ -133,6 +133,115 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
   const [erroCamera, setErroCamera] = useState('');
   const [lanternaAtiva, setLanternaAtiva] = useState(false);
   const [modoCamera, setModoCamera] = useState<'environment' | 'user'>('environment');
+
+  // Edição / exclusão de compra fiado já lançada
+  const [compraEditando, setCompraEditando] = useState<CompraFiado | null>(null);
+  const [itensEditandoCompra, setItensEditandoCompra] = useState<CompraFiadoItem[]>([]);
+  const [buscaProdutoEdicao, setBuscaProdutoEdicao] = useState('');
+  const [indiceItemTroca, setIndiceItemTroca] = useState<number | null>(null);
+  const [novoItemDescEdicao, setNovoItemDescEdicao] = useState('');
+  const [novoItemValorEdicao, setNovoItemValorEdicao] = useState('');
+  const [novoItemQtdEdicao, setNovoItemQtdEdicao] = useState('1');
+
+  const abrirEdicaoCompraFiado = (compra: CompraFiado) => {
+    setCompraEditando(compra);
+    const itensBase: CompraFiadoItem[] =
+      compra.itens && compra.itens.length > 0
+        ? compra.itens.map((it) => ({ ...it }))
+        : [
+            {
+              codigo: 'AVULSO',
+              nome: 'Compra no Fiado',
+              quantidade: 1,
+              preco_unitario: Number(compra.valorTotal || 0),
+              subtotal: Number(compra.valorTotal || 0),
+            },
+          ];
+    setItensEditandoCompra(itensBase);
+    setBuscaProdutoEdicao('');
+    setIndiceItemTroca(null);
+    setNovoItemDescEdicao('');
+    setNovoItemValorEdicao('');
+    setNovoItemQtdEdicao('1');
+  };
+
+  const salvarEdicaoCompraFiado = () => {
+    if (!clienteSelecionado || !compraEditando) return;
+    const itensValidos = itensEditandoCompra
+      .filter((it) => it.nome.trim() && Number(it.quantidade) > 0 && Number(it.preco_unitario) >= 0)
+      .map((it) => {
+        const qtd = Number(it.quantidade) || 1;
+        const unit = Number(it.preco_unitario) || 0;
+        return {
+          ...it,
+          nome: it.nome.trim(),
+          quantidade: qtd,
+          preco_unitario: unit,
+          subtotal: Number((qtd * unit).toFixed(2)),
+        };
+      });
+
+    if (itensValidos.length === 0) {
+      alert('Deixe pelo menos 1 item válido na compra ou use o botão Excluir no card para apagar a venda inteira.');
+      return;
+    }
+
+    const novoTotal = Number(itensValidos.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
+    const valorPagoAtual = Number(compraEditando.valorPago || 0);
+    const novoSaldoRestante = Number(Math.max(0, novoTotal - valorPagoAtual).toFixed(2));
+    const novoStatus: CompraFiado['status'] =
+      novoSaldoRestante <= 0.009 ? 'quitada' : valorPagoAtual > 0 ? 'parcial' : 'pendente';
+
+    const novasCompras = (clienteSelecionado.compras || []).map((c) =>
+      c.id === compraEditando.id
+        ? {
+            ...c,
+            itens: itensValidos,
+            valorTotal: novoTotal,
+            saldoRestante: novoSaldoRestante,
+            status: novoStatus,
+          }
+        : c
+    );
+
+    const novoSaldoDevedorTotal = Number(
+      novasCompras.reduce((acc, c) => acc + Math.max(0, Number(c.saldoRestante || 0)), 0).toFixed(2)
+    );
+
+    const clienteAtualizado: ClienteDevedor = {
+      ...clienteSelecionado,
+      compras: novasCompras,
+      saldoDevedorTotal: novoSaldoDevedorTotal,
+    };
+
+    onSalvarCliente(clienteAtualizado);
+    setClienteSelecionado(clienteAtualizado);
+    setCompraEditando(null);
+  };
+
+  const excluirCompraFiado = (compra: CompraFiado) => {
+    if (!clienteSelecionado) return;
+    if (
+      !window.confirm(
+        `Deseja remover a Compra #${compra.id.slice(-6)} (R$ ${Number(compra.valorTotal || 0)
+          .toFixed(2)
+          .replace('.', ',')}) da conta de ${clienteSelecionado.nome}?`
+      )
+    ) {
+      return;
+    }
+    const novasCompras = (clienteSelecionado.compras || []).filter((c) => c.id !== compra.id);
+    const novoSaldoDevedorTotal = Number(
+      novasCompras.reduce((acc, c) => acc + Math.max(0, Number(c.saldoRestante || 0)), 0).toFixed(2)
+    );
+    const clienteAtualizado: ClienteDevedor = {
+      ...clienteSelecionado,
+      compras: novasCompras,
+      saldoDevedorTotal: novoSaldoDevedorTotal,
+    };
+    onSalvarCliente(clienteAtualizado);
+    setClienteSelecionado(clienteAtualizado);
+  };
   const [ultimoItemBipado, setUltimoItemBipado] = useState<{
     nome: string;
     preco: number;
@@ -1484,9 +1593,16 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
 
             {/* CONTEÚDO DAS ABAS DA FICHA */}
             {abaFicha === 'compras' ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))',
+                  gap: '10px',
+                  alignItems: 'start',
+                }}
+              >
                 {clienteSelecionado.compras.length === 0 ? (
-                  <div style={{ textAlign: 'center', padding: '30px', background: '#ffffff', borderRadius: '10px', color: '#64748b' }}>
+                  <div style={{ gridColumn: '1 / -1', textAlign: 'center', padding: '30px', background: '#ffffff', borderRadius: '10px', color: '#64748b' }}>
                     Nenhuma compra fiado registrada para este cliente.
                   </div>
                 ) : (
@@ -1495,107 +1611,141 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
                     .reverse()
                     .map((compra) => {
                       const isExpandida = compraExpandidaId === compra.id;
+                      const itensCompra = compra.itens || [];
+                      const mostrarResumo = !isExpandida && itensCompra.length > 3;
+                      const itensVisiveis = mostrarResumo ? itensCompra.slice(0, 3) : itensCompra;
+
                       return (
                         <div
                           key={compra.id}
                           style={{
                             background: '#ffffff',
-                            borderRadius: '10px',
+                            borderRadius: '12px',
                             border: '1px solid #e2e8f0',
-                            overflow: 'hidden',
+                            padding: '12px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '8px',
+                            boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)',
                           }}
                         >
-                          <div style={{ padding: '12px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                            <div>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                <b style={{ fontSize: '0.9rem', color: '#0f172a' }}>Compra #{compra.id.slice(-6)}</b>
-                                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                                  📅 {compra.data} às {compra.hora}
-                                </span>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '8px' }}>
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                <b style={{ fontSize: '0.86rem', color: '#0f172a' }}>#{compra.id.slice(-6)}</b>
                                 {compra.status === 'quitada' && (
-                                  <span style={{ background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 600 }}>
+                                  <span style={{ background: '#dcfce7', color: '#166534', padding: '1px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700 }}>
                                     🟢 Quitada
                                   </span>
                                 )}
                                 {compra.status === 'parcial' && (
-                                  <span style={{ background: '#fef3c7', color: '#b45309', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 600 }}>
-                                    🟡 Abatida Parcial
+                                  <span style={{ background: '#fef3c7', color: '#b45309', padding: '1px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                    🟡 Parcial
                                   </span>
                                 )}
                                 {compra.status === 'pendente' && (
-                                  <span style={{ background: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: '12px', fontSize: '0.75rem', fontWeight: 600 }}>
-                                    🔴 Pendente Total
+                                  <span style={{ background: '#fee2e2', color: '#991b1b', padding: '1px 7px', borderRadius: '999px', fontSize: '0.68rem', fontWeight: 700 }}>
+                                    🔴 Pendente
                                   </span>
                                 )}
                               </div>
-                              <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '2px' }}>
-                                👤 Atendido por: <b>{compra.operadorNome}</b>
+                              <div style={{ fontSize: '0.72rem', color: '#64748b', marginTop: '2px' }}>
+                                📅 {compra.data} às {compra.hora} • 👤 {compra.operadorNome}
                               </div>
                             </div>
 
-                            <div style={{ textAlign: 'right' }}>
-                              <div style={{ fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>
-                                Total: R$ {Number(compra.valorTotal || 0).toFixed(2).replace('.', ',')}
+                            <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                              <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a' }}>
+                                R$ {Number(compra.valorTotal || 0).toFixed(2).replace('.', ',')}
                               </div>
-                              <div style={{ fontSize: '0.82rem', color: compra.saldoRestante > 0 ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
+                              <div style={{ fontSize: '0.72rem', color: compra.saldoRestante > 0 ? '#dc2626' : '#16a34a', fontWeight: 700 }}>
                                 Resta: R$ {Number(compra.saldoRestante || 0).toFixed(2).replace('.', ',')}
                               </div>
                             </div>
                           </div>
 
-                          <div style={{ padding: '0 14px 10px 14px', display: 'flex', justifyContent: 'flex-start' }}>
-                            <button
-                              style={{
-                                background: '#f1f5f9',
-                                border: '1px solid #cbd5e1',
-                                padding: '4px 10px',
-                                borderRadius: '6px',
-                                fontSize: '0.78rem',
-                                fontWeight: 600,
-                                cursor: 'pointer',
-                              }}
-                              onClick={() => setCompraExpandidaId(isExpandida ? null : compra.id)}
-                            >
-                              {isExpandida ? '▲ Ocultar Itens Comprados' : `▼ Ver Itens Comprados (${compra.itens?.length || 0})`}
-                            </button>
+                          {/* Lista compacta de itens dentro do card */}
+                          <div style={{ background: '#f8fafc', borderRadius: '8px', padding: '8px 10px', border: '1px solid #f1f5f9', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {itensCompra.length === 0 ? (
+                              <div style={{ fontSize: '0.74rem', color: '#64748b', textAlign: 'center' }}>
+                                Itens não especificados nesta venda antiga.
+                              </div>
+                            ) : (
+                              itensVisiveis.map((it, idx) => (
+                                <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: '#334155', borderBottom: idx < itensVisiveis.length - 1 ? '1px dashed #e2e8f0' : 'none', paddingBottom: idx < itensVisiveis.length - 1 ? '3px' : 0 }}>
+                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                                    <b>{it.quantidade}x</b> {it.nome}
+                                  </span>
+                                  <span style={{ fontWeight: 700, color: '#0f172a', flexShrink: 0 }}>
+                                    R$ {Number(it.subtotal || 0).toFixed(2).replace('.', ',')}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                            {itensCompra.length > 3 && (
+                              <button
+                                type="button"
+                                onClick={() => setCompraExpandidaId(isExpandida ? null : compra.id)}
+                                style={{
+                                  marginTop: '2px',
+                                  background: 'transparent',
+                                  border: 'none',
+                                  color: '#0284c7',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  textAlign: 'left',
+                                  padding: 0,
+                                }}
+                              >
+                                {isExpandida ? '▲ Mostrar menos' : `▼ Ver todos os ${itensCompra.length} itens`}
+                              </button>
+                            )}
                           </div>
 
-                          {/* LISTA EXPANDIDA DOS ITENS COMPRADOS */}
-                          {isExpandida && (
-                            <div style={{ background: '#f8fafc', padding: '12px 14px', borderTop: '1px solid #e2e8f0' }}>
-                              <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                                📦 Produtos Adquiridos nesta Compra:
-                              </div>
-                              <table style={{ width: '100%', fontSize: '0.8rem', borderCollapse: 'collapse' }}>
-                                <thead>
-                                  <tr style={{ background: '#e2e8f0', color: '#334155', textAlign: 'left' }}>
-                                    <th style={{ padding: '6px' }}>Produto</th>
-                                    <th style={{ padding: '6px', textAlign: 'center' }}>Qtd</th>
-                                    <th style={{ padding: '6px', textAlign: 'right' }}>Unit. (R$)</th>
-                                    <th style={{ padding: '6px', textAlign: 'right' }}>Subtotal (R$)</th>
-                                  </tr>
-                                </thead>
-                                <tbody>
-                                  {compra.itens && compra.itens.length > 0 ? (
-                                    compra.itens.map((it, idx) => (
-                                      <tr key={idx} style={{ borderBottom: '1px solid #cbd5e1' }}>
-                                        <td style={{ padding: '6px' }}>{it.nome}</td>
-                                        <td style={{ padding: '6px', textAlign: 'center' }}>{it.quantidade}</td>
-                                        <td style={{ padding: '6px', textAlign: 'right' }}>{it.preco_unitario.toFixed(2)}</td>
-                                        <td style={{ padding: '6px', textAlign: 'right', fontWeight: 600 }}>{it.subtotal.toFixed(2)}</td>
-                                      </tr>
-                                    ))
-                                  ) : (
-                                    <tr>
-                                      <td colSpan={4} style={{ padding: '8px', textAlign: 'center', color: '#64748b' }}>
-                                        Itens não especificados nesta venda antiga.
-                                      </td>
-                                    </tr>
-                                  )}
-                                </tbody>
-                              </table>
-                            </div>
-                          )}
+                          {/* Ações do Card: Editar e Excluir */}
+                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', borderTop: '1px solid #f1f5f9', paddingTop: '6px' }}>
+                            <button
+                              type="button"
+                              onClick={() => abrirEdicaoCompraFiado(compra)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                background: '#eff6ff',
+                                color: '#1d4ed8',
+                                border: '1px solid #bfdbfe',
+                                padding: '4px 9px',
+                                borderRadius: '7px',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Pencil size={12} />
+                              <span>Editar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => excluirCompraFiado(compra)}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px',
+                                background: '#fff1f2',
+                                color: '#be123c',
+                                border: '1px solid #fecdd3',
+                                padding: '4px 9px',
+                                borderRadius: '7px',
+                                fontSize: '0.74rem',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Trash2 size={12} />
+                              <span>Excluir</span>
+                            </button>
+                          </div>
                         </div>
                       );
                     })
@@ -3477,6 +3627,349 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
           </div>
         </div>
       )}
+      {/* MODAL DE EDIÇÃO DA COMPRA NO FIADO */}
+      {compraEditando && (() => {
+        const totalEditando = itensEditandoCompra.reduce(
+          (acc, it) => acc + (Number(it.quantidade) || 0) * (Number(it.preco_unitario) || 0),
+          0
+        );
+        const restanteEditando = Math.max(0, totalEditando - Number(compraEditando.valorPago || 0));
+        const produtosEstoqueFiltrados = buscaProdutoEdicao.trim()
+          ? estoque
+              .filter((p) => correspondeBusca(buscaProdutoEdicao.trim(), p.nome, p.codigo, p.marca))
+              .slice(0, 8)
+          : [];
+
+        return (
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15, 23, 42, 0.72)',
+              zIndex: 10050,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '16px',
+            }}
+          >
+            <div
+              style={{
+                background: '#ffffff',
+                borderRadius: '16px',
+                width: '100%',
+                maxWidth: '580px',
+                maxHeight: '90vh',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+                boxShadow: '0 20px 50px rgba(0, 0, 0, 0.35)',
+              }}
+            >
+              <div style={{ padding: '14px 18px', background: '#1e293b', color: '#ffffff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontSize: '0.95rem', fontWeight: 800 }}>
+                    ✏️ Editar Compra #{compraEditando.id.slice(-6)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#cbd5e1' }}>
+                    {clienteSelecionado?.nome} • {compraEditando.data} às {compraEditando.hora}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCompraEditando(null)}
+                  style={{ background: 'transparent', border: 'none', color: '#ffffff', fontSize: '1.1rem', cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div style={{ padding: '14px 18px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {itensEditandoCompra.map((it, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '10px',
+                      padding: '10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <input
+                        type="text"
+                        value={it.nome}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setItensEditandoCompra((prev) =>
+                            prev.map((row, rIdx) => (rIdx === idx ? { ...row, nome: val } : row))
+                          );
+                        }}
+                        placeholder="Descrição do produto"
+                        style={{
+                          flex: '1 1 180px',
+                          padding: '6px 8px',
+                          borderRadius: '7px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '0.82rem',
+                          fontWeight: 700,
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIndiceItemTroca(indiceItemTroca === idx ? null : idx);
+                          setBuscaProdutoEdicao('');
+                        }}
+                        style={{
+                          padding: '6px 8px',
+                          borderRadius: '7px',
+                          border: '1px solid #bfdbfe',
+                          background: '#eff6ff',
+                          color: '#1d4ed8',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                        title="Trocar por outro produto do estoque"
+                      >
+                        🔄 Trocar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setItensEditandoCompra((prev) => prev.filter((_, rIdx) => rIdx !== idx))
+                        }
+                        style={{
+                          padding: '6px 8px',
+                          borderRadius: '7px',
+                          border: '1px solid #fecdd3',
+                          background: '#fff1f2',
+                          color: '#be123c',
+                          fontSize: '0.72rem',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                        }}
+                        title="Remover este item"
+                      >
+                        🗑️
+                      </button>
+                    </div>
+
+                    {indiceItemTroca === idx && (
+                      <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <input
+                          type="text"
+                          value={buscaProdutoEdicao}
+                          onChange={(e) => setBuscaProdutoEdicao(e.target.value)}
+                          placeholder="🔍 Digite o nome ou código do produto correto..."
+                          style={{ padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                        />
+                        {produtosEstoqueFiltrados.length > 0 && (
+                          <div style={{ maxHeight: '140px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                            {produtosEstoqueFiltrados.map((prod, pIdx) => (
+                              <button
+                                key={`${prod.codigo}_${pIdx}`}
+                                type="button"
+                                onClick={() => {
+                                  setItensEditandoCompra((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx
+                                        ? {
+                                            ...row,
+                                            codigo: prod.codigo,
+                                            nome: prod.nome,
+                                            preco_unitario: Number(prod.preco_venda || 0),
+                                            subtotal: Number(
+                                              ((Number(row.quantidade) || 1) * Number(prod.preco_venda || 0)).toFixed(2)
+                                            ),
+                                          }
+                                        : row
+                                    )
+                                  );
+                                  setIndiceItemTroca(null);
+                                  setBuscaProdutoEdicao('');
+                                }}
+                                style={{
+                                  textAlign: 'left',
+                                  padding: '6px 8px',
+                                  borderRadius: '6px',
+                                  border: '1px solid #e2e8f0',
+                                  background: '#f8fafc',
+                                  fontSize: '0.76rem',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                }}
+                              >
+                                <span style={{ fontWeight: 700 }}>{prod.nome}</span>
+                                <span style={{ color: '#0369a1', fontWeight: 800 }}>
+                                  R$ {Number(prod.preco_venda || 0).toFixed(2).replace('.', ',')}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>
+                        <span>Qtd:</span>
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="1"
+                          value={it.quantidade}
+                          onChange={(e) => {
+                            const qtd = Math.max(0, parseFloat(e.target.value) || 0);
+                            setItensEditandoCompra((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? {
+                                      ...row,
+                                      quantidade: qtd,
+                                      subtotal: Number((qtd * (Number(row.preco_unitario) || 0)).toFixed(2)),
+                                    }
+                                  : row
+                              )
+                            );
+                          }}
+                          style={{ width: '68px', padding: '5px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.8rem', fontWeight: 700, textAlign: 'center' }}
+                        />
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.75rem', fontWeight: 700, color: '#475569' }}>
+                        <span>Unit. (R$):</span>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={it.preco_unitario}
+                          onChange={(e) => {
+                            const unit = Math.max(0, parseFloat(e.target.value) || 0);
+                            setItensEditandoCompra((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx
+                                  ? {
+                                      ...row,
+                                      preco_unitario: unit,
+                                      subtotal: Number(((Number(row.quantidade) || 0) * unit).toFixed(2)),
+                                    }
+                                  : row
+                              )
+                            );
+                          }}
+                          style={{ width: '84px', padding: '5px 6px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.8rem', fontWeight: 700, textAlign: 'right' }}
+                        />
+                      </label>
+                      <span style={{ marginLeft: 'auto', fontSize: '0.82rem', fontWeight: 800, color: '#0f172a' }}>
+                        Subtotal: R$ {((Number(it.quantidade) || 0) * (Number(it.preco_unitario) || 0)).toFixed(2).replace('.', ',')}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+
+                {/* Adicionar novo item na compra */}
+                <div style={{ background: '#f0fdf4', border: '1px dashed #86efac', borderRadius: '10px', padding: '10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#166534' }}>
+                    ➕ Adicionar item nesta compra
+                  </div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      value={novoItemDescEdicao}
+                      onChange={(e) => setNovoItemDescEdicao(e.target.value)}
+                      placeholder="Descrição do produto"
+                      style={{ flex: '1 1 160px', padding: '6px 8px', borderRadius: '7px', border: '1px solid #bbf7d0', fontSize: '0.78rem' }}
+                    />
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={novoItemValorEdicao}
+                      onChange={(e) => setNovoItemValorEdicao(e.target.value)}
+                      placeholder="Valor R$"
+                      style={{ width: '80px', padding: '6px 8px', borderRadius: '7px', border: '1px solid #bbf7d0', fontSize: '0.78rem' }}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={novoItemQtdEdicao}
+                      onChange={(e) => setNovoItemQtdEdicao(e.target.value)}
+                      placeholder="Qtd"
+                      style={{ width: '58px', padding: '6px 6px', borderRadius: '7px', border: '1px solid #bbf7d0', fontSize: '0.78rem', textAlign: 'center' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const desc = novoItemDescEdicao.trim();
+                        const val = parseFloat(novoItemValorEdicao.replace(',', '.')) || 0;
+                        const qtd = Math.max(1, parseFloat(novoItemQtdEdicao) || 1);
+                        if (!desc || val <= 0) return;
+                        setItensEditandoCompra((prev) => [
+                          ...prev,
+                          {
+                            codigo: 'AVULSO_' + Date.now().toString().slice(-5),
+                            nome: desc,
+                            quantidade: qtd,
+                            preco_unitario: val,
+                            subtotal: Number((qtd * val).toFixed(2)),
+                          },
+                        ]);
+                        setNovoItemDescEdicao('');
+                        setNovoItemValorEdicao('');
+                        setNovoItemQtdEdicao('1');
+                      }}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: '7px',
+                        border: 'none',
+                        background: '#16a34a',
+                        color: '#ffffff',
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      + Incluir
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ padding: '12px 18px', borderTop: '1px solid #e2e8f0', background: '#f8fafc', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                <div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
+                    Novo Total: R$ {totalEditando.toFixed(2).replace('.', ',')}
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: '#dc2626', fontWeight: 700 }}>
+                    Resta pagar: R$ {restanteEditando.toFixed(2).replace('.', ',')}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    onClick={() => setCompraEditando(null)}
+                    style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#ffffff', color: '#334155', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={salvarEdicaoCompraFiado}
+                    style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#2563eb', color: '#ffffff', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}
+                  >
+                    💾 Salvar Alterações
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

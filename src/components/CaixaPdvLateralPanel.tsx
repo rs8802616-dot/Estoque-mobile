@@ -34,6 +34,7 @@ interface CaixaPdvLateralPanelProps {
   carrinho: ItemCarrinho[];
   onAlterarQuantidade: (itemId: string, novaQtd: number) => void;
   onRemoverItem: (itemId: string) => void;
+  onAdicionarItemAvulso?: (descricao: string, precoUnitario: number, quantidade?: number) => void;
   onLimparCarrinho: () => void;
   onFinalizarVenda: (
     formaPagamento: FormaPagamentoPdv,
@@ -86,6 +87,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   carrinho,
   onAlterarQuantidade,
   onRemoverItem,
+  onAdicionarItemAvulso,
   onLimparCarrinho,
   onFinalizarVenda,
   clientesDevedores,
@@ -123,6 +125,10 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
   const [descontoInput, setDescontoInput] = useState<string>('');
   const descontoInputRef = useRef<HTMLInputElement | null>(null);
+  const [avulsoAberto, setAvulsoAberto] = useState<boolean>(false);
+  const [avulsoDescricao, setAvulsoDescricao] = useState<string>('');
+  const [avulsoValor, setAvulsoValor] = useState<string>('');
+  const [avulsoQtd, setAvulsoQtd] = useState<string>('1');
   const [emitirNfce, setEmitirNfce] = useState<boolean>(nfceAutoPadrao);
   const [cpfNaNota, setCpfNaNota] = useState<string>('');
   const [divisaoAberta, setDivisaoAberta] = useState<boolean>(false);
@@ -269,6 +275,11 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       }
     );
     if (resultado !== false) {
+      if (formaPagamento === 'fiado') {
+        setFormaPagamento('pix');
+        setClienteFiadoId('');
+        setBuscaClienteFiado('');
+      }
       setValorRecebidoDinheiro('');
       setDescontoInput('');
       setDescontoAberto(false);
@@ -563,6 +574,134 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
           }}
         >
           ✅ {ultimoItemBipadoToast}
+        </div>
+      )}
+
+      {/* BOTÃO RÁPIDO PARA VENDA DE ITEM SEM CADASTRO (AVULSO) */}
+      {onAdicionarItemAvulso && (
+        <div
+          style={{
+            padding: '6px 10px',
+            background: '#f8fafc',
+            borderBottom: '1px solid #e2e8f0',
+            flexShrink: 0,
+          }}
+        >
+          {!avulsoAberto ? (
+            <button
+              type="button"
+              onClick={() => setAvulsoAberto(true)}
+              style={{
+                width: '100%',
+                padding: '6px 10px',
+                borderRadius: '8px',
+                border: '1px dashed #6366f1',
+                background: '#eef2ff',
+                color: '#3730a3',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              ⚡ + Vender Item Sem Cadastro (Avulso)
+            </button>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const desc = avulsoDescricao.trim();
+                const val = parseFloat(avulsoValor.replace(',', '.')) || 0;
+                const qtd = Math.max(0.01, parseFloat(avulsoQtd.replace(',', '.')) || 1);
+                if (!desc || val <= 0) return;
+                onAdicionarItemAvulso(desc, val, qtd);
+                setAvulsoDescricao('');
+                setAvulsoValor('');
+                setAvulsoQtd('1');
+                setAvulsoAberto(false);
+              }}
+              style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ fontSize: '11px', fontWeight: 800, color: '#3730a3' }}>
+                  ⚡ Item Sem Cadastro
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setAvulsoAberto(false)}
+                  style={{ background: 'transparent', border: 'none', color: '#64748b', fontSize: '12px', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </div>
+              <input
+                type="text"
+                value={avulsoDescricao}
+                onChange={(e) => setAvulsoDescricao(e.target.value)}
+                placeholder="Descrição do produto (ex: Gelo, Dose...)"
+                autoFocus
+                style={{
+                  width: '100%',
+                  padding: '6px 8px',
+                  borderRadius: '7px',
+                  border: '1px solid #cbd5e1',
+                  fontSize: '12px',
+                  background: '#ffffff',
+                }}
+              />
+              <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={avulsoValor}
+                  onChange={(e) => setAvulsoValor(sanitizarEntradaDecimal(e.target.value))}
+                  placeholder="Valor R$"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '6px 8px',
+                    borderRadius: '7px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    background: '#ffffff',
+                  }}
+                />
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={avulsoQtd}
+                  onChange={(e) => setAvulsoQtd(sanitizarEntradaDecimal(e.target.value))}
+                  placeholder="Qtd"
+                  style={{
+                    width: '54px',
+                    padding: '6px 6px',
+                    borderRadius: '7px',
+                    border: '1px solid #cbd5e1',
+                    fontSize: '12px',
+                    fontWeight: 700,
+                    textAlign: 'center',
+                    background: '#ffffff',
+                  }}
+                />
+                <button
+                  type="submit"
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '7px',
+                    border: 'none',
+                    background: '#4f46e5',
+                    color: '#ffffff',
+                    fontSize: '12px',
+                    fontWeight: 800,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  + Incluir
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
 
