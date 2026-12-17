@@ -14343,6 +14343,10 @@ export default function App() {
                         onClick={() => {
                           if (modoComandaLateralAtivo && itemCompleto) {
                             handleAdicionarProdutoNaComandaAtiva(itemCompleto, 1);
+                          } else if (typeof window !== 'undefined' && window.innerWidth >= 768 && itemCompleto) {
+                            adicionarAoCarrinho(itemCompleto, 1);
+                            setColunaDeliveryFixaVisivel(true);
+                            setAbaPainelLateral('caixa');
                           } else {
                             abrirVenda(p.codigo, primeiraValidade, primeiroLote);
                           }
@@ -14422,6 +14426,10 @@ export default function App() {
                             onClick={() => {
                               if (modoComandaLateralAtivo && itemCompleto) {
                                 handleAdicionarProdutoNaComandaAtiva(itemCompleto, 1);
+                              } else if (typeof window !== 'undefined' && window.innerWidth >= 768 && itemCompleto) {
+                                adicionarAoCarrinho(itemCompleto, 1);
+                                setColunaDeliveryFixaVisivel(true);
+                                setAbaPainelLateral('caixa');
                               } else {
                                 abrirVenda(p.codigo, primeiraValidade, primeiroLote);
                               }
@@ -20147,7 +20155,7 @@ export default function App() {
                     disabled={!sessaoCaixaAtiva || sessaoCaixaAtiva.status !== 'aberto'}
                     onClick={confirmarBaixa}
                   >
-                    ⚡ Baixar Só Este Item
+                    Vender
                   </button>
                 </div>
               </div>
