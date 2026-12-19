@@ -6874,17 +6874,17 @@ export default function App() {
     } else if (codigo) {
       const codLimpo = String(codigo).trim();
 
-      const fotoCache = obterFotoCache(codLimpo);
-      if (fotoCache && typeof fotoCache === 'string' && fotoCache.trim().length > 5) {
-        fotoBruta = fotoCache.trim();
+      const fotoEst = mapaFotoEstoquePorCodigo.get(codLimpo);
+      if (fotoEst) {
+        fotoBruta = fotoEst;
       } else {
-        const cat = mapaCatalogoPorCodigo.get(codLimpo);
-        if (cat?.imagem && cat.imagem.trim().length > 5) {
-          fotoBruta = cat.imagem.trim();
+        const fotoCache = obterFotoCache(codLimpo);
+        if (fotoCache && typeof fotoCache === 'string' && fotoCache.trim().length > 5) {
+          fotoBruta = fotoCache.trim();
         } else {
-          const fotoEst = mapaFotoEstoquePorCodigo.get(codLimpo);
-          if (fotoEst) {
-            fotoBruta = fotoEst;
+          const cat = mapaCatalogoPorCodigo.get(codLimpo);
+          if (cat?.imagem && cat.imagem.trim().length > 5) {
+            fotoBruta = cat.imagem.trim();
           }
         }
       }
@@ -6995,7 +6995,7 @@ export default function App() {
             precoCusto: itemCat.preco_custo,
           });
           jaPreenchidoLocalmente = true;
-        } else if (fotoCatLocal.length > 5) {
+        } else if (fotoCatLocal.length > 5 && !(codigoEditando && fotoTemp.trim().length > 5)) {
           setFotoTemp(fotoCatLocal);
         }
         // Só encerra sem consultar a nuvem se já tiver foto válida no cache; caso contrário, busca foto atualizada no Firestore
@@ -7020,7 +7020,7 @@ export default function App() {
             precoCusto: prodRemoto.preco_custo,
           });
           jaPreenchidoLocalmente = true;
-        } else if (fotoRemota.length > 5) {
+        } else if (fotoRemota.length > 5 && !(codigoEditando && fotoTemp.trim().length > 5)) {
           setFotoTemp(fotoRemota);
         }
 
@@ -7996,6 +7996,9 @@ export default function App() {
               fotoEstoqueOriginal: itemOriginalFoto?.foto,
               ehUrlExternaTerceiro: ehUrlImagemExternaTerceiro,
             });
+            if (codigoFinal && fotoFinal && fotoFinal.length > 10) {
+              salvarImagemIndexedDB(codigoFinal, fotoFinal).catch(() => {});
+            }
           } else {
             let fotoCatSegura = fotoCat;
             if (fotoCat && ehUrlImagemExternaTerceiro(fotoCat)) {
