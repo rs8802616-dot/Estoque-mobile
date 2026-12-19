@@ -545,7 +545,7 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                         type="url"
                         value={form.fiscalContoraBaseUrl || ''}
                         onChange={(e) => atualizarCampo('fiscalContoraBaseUrl', e.target.value)}
-                        placeholder="https://api.fiscal.contora.com.br"
+                        placeholder="https://fiscal.contora.com.br"
                         style={inputStyle}
                       />
                     </div>

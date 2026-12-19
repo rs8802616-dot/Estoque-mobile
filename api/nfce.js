@@ -530,12 +530,13 @@ export default async function handler(req, res) {
       const empresaContora =
         String(contoraEmpresaBody || contoraEmpresaFirestore || '').trim();
       const baseContoraRaw =
-        String(contoraUrlBody || contoraUrlFirestore || 'https://api.fiscal.contora.com.br')
+        String(contoraUrlBody || contoraUrlFirestore || 'https://fiscal.contora.com.br')
           .trim()
-          .replace(/\/+$/, '');
+          .replace(/\/+$/, '')
+          .replace(/\/api\/v1$/i, '');
       const baseContora = baseContoraRaw.startsWith('https://')
         ? baseContoraRaw
-        : 'https://api.fiscal.contora.com.br';
+        : 'https://fiscal.contora.com.br';
 
       if (!tokenContora) {
         return res.status(400).json({
@@ -547,49 +548,92 @@ export default async function handler(req, res) {
       const headersContora = {
         Authorization: `Bearer ${tokenContora}`,
         'Content-Type': 'application/json',
+        Accept: 'application/json',
       };
 
+      const extrairDadosContora = (json) => (json && typeof json === 'object' && json.data ? json.data : json || {});
+      const extrairErroContora = (json, statusCode, fallback) =>
+        json?.message || json?.error?.message || json?.erro || `${fallback} (HTTP ${statusCode})`;
+
       if (acao === 'testar_conexao') {
-        const cnpj = limparDigitos(body.cnpj);
-        const urlTeste = empresaContora
-          ? `${baseContora}/v2/empresas/${encodeURIComponent(empresaContora)}`
-          : cnpj
-            ? `${baseContora}/v2/empresas?cnpj=${cnpj}`
-            : `${baseContora}/v2/empresas`;
-        const resp = await fetch(urlTeste, { method: 'GET', headers: headersContora });
-        const data = await resp.json().catch(() => ({}));
-        if (resp.status === 401 || resp.status === 403) {
+        const respLista = await fetch(`${baseContora}/api/v1/companies`, {
+          method: 'GET',
+          headers: headersContora,
+        });
+        const dataLista = await respLista.json().catch(() => ({}));
+        if (respLista.status === 401 || respLista.status === 403) {
           return res.status(200).json({
             sucesso: false,
             erro: 'Token / API Key da Fiscal Contora inválido ou sem permissão.',
-            detalhe: data,
+            detalhe: dataLista,
           });
         }
+        if (!respLista.ok) {
+          return res.status(200).json({
+            sucesso: false,
+            erro: extrairErroContora(dataLista, respLista.status, 'Falha ao conectar na Fiscal Contora'),
+            detalhe: dataLista,
+          });
+        }
+
+        const cnpj = limparDigitos(body.cnpj);
+        if (empresaContora || cnpj) {
+          const urlEmp = empresaContora
+            ? `${baseContora}/api/v1/companies/${encodeURIComponent(empresaContora)}`
+            : `${baseContora}/api/v1/companies/by-document/${cnpj}`;
+          const respEmp = await fetch(urlEmp, { method: 'GET', headers: headersContora });
+          const dataEmp = await respEmp.json().catch(() => ({}));
+          if (respEmp.status === 404) {
+            return res.status(200).json({
+              sucesso: true,
+              aviso:
+                'Token Fiscal Contora válido! Porém esta empresa/CNPJ ainda não está cadastrada na sua conta Fiscal Contora (cadastre a empresa, CSC e Certificado A1 no painel da Contora).',
+              ambiente,
+              detalhe: dataEmp,
+            });
+          }
+          if (respEmp.ok) {
+            const emp = extrairDadosContora(dataEmp);
+            return res.status(200).json({
+              sucesso: true,
+              ambiente,
+              mensagem: `Conexão e empresa confirmadas na Fiscal Contora${emp?.legal_name || emp?.name ? ` (${emp.legal_name || emp.name})` : ''}!`,
+              detalhe: dataEmp,
+            });
+          }
+        }
+
         return res.status(200).json({
-          sucesso: resp.ok,
+          sucesso: true,
           ambiente,
-          mensagem: resp.ok
-            ? `Conexão confirmada com a Fiscal Contora (${ambiente === 'producao' ? 'Produção' : 'Homologação'}).`
-            : data?.message || data?.erro || `Resposta Fiscal Contora: HTTP ${resp.status}`,
-          detalhe: data,
+          mensagem: `Conexão confirmada com a Fiscal Contora (${ambiente === 'producao' ? 'Produção' : 'Homologação'}).`,
+          detalhe: dataLista,
         });
       }
 
       if (acao === 'consultar') {
         const ref = String(body.ref || '').trim();
         if (!ref) return res.status(400).json({ sucesso: false, erro: 'Referência da NFC-e inválida.' });
-        const resp = await fetch(`${baseContora}/v2/nfce/${encodeURIComponent(ref)}`, {
-          method: 'GET',
-          headers: headersContora,
-        });
-        const data = await resp.json().catch(() => ({}));
-        const stBruto = String(data?.status || '').toLowerCase();
+        const [compPart, docPart] = ref.includes(':') ? ref.split(':', 2) : [empresaContora, ref];
+        if (!compPart || !docPart) {
+          return res.status(400).json({
+            sucesso: false,
+            erro: 'Informe o ID da Empresa na Fiscal Contora para consultar esta NFC-e.',
+          });
+        }
+        const resp = await fetch(
+          `${baseContora}/api/v1/companies/${encodeURIComponent(compPart)}/nfe/drafts/${encodeURIComponent(docPart)}/status`,
+          { method: 'GET', headers: headersContora }
+        );
+        const dataJson = await resp.json().catch(() => ({}));
+        const d = extrairDadosContora(dataJson);
+        const stBruto = String(d?.status || d?.document_status || '').toLowerCase();
         const statusNorm =
-          stBruto === 'autorizado'
+          stBruto === 'authorized' || stBruto === 'autorizado'
             ? 'autorizado'
-            : stBruto === 'cancelado'
+            : stBruto === 'cancelled' || stBruto === 'canceled' || stBruto === 'cancelado'
               ? 'cancelado'
-              : stBruto === 'rejeitado' || stBruto === 'erro' || !resp.ok
+              : stBruto === 'rejected' || stBruto === 'rejeitado' || stBruto === 'error' || stBruto === 'erro' || !resp.ok
                 ? 'erro_autorizacao'
                 : 'processando_autorizacao';
         return res.status(200).json({
@@ -597,16 +641,16 @@ export default async function handler(req, res) {
           ref,
           ambiente,
           status: statusNorm,
-          numero: data?.numero ? String(data.numero) : undefined,
-          serie: data?.serie ? String(data.serie) : undefined,
-          chave: data?.chave_nfe || data?.chave || undefined,
-          danfeUrl: data?.caminho_danfe || data?.danfe_url || undefined,
-          xmlUrl: data?.caminho_xml || data?.xml_url || undefined,
-          qrcodeUrl: data?.qrcode_url || undefined,
-          mensagemSefaz: data?.mensagem_sefaz || data?.message || undefined,
+          numero: d?.number || d?.numero ? String(d.number || d.numero) : undefined,
+          serie: d?.series || d?.serie ? String(d.series || d.serie) : undefined,
+          chave: d?.access_key || d?.chave_nfe || d?.chave || undefined,
+          danfeUrl: d?.danfe_url || d?.pdf_url || d?.caminho_danfe || undefined,
+          xmlUrl: d?.xml_url || d?.caminho_xml || undefined,
+          qrcodeUrl: d?.qrcode_url || undefined,
+          mensagemSefaz: d?.sefaz_message || d?.mensagem_sefaz || dataJson?.message || undefined,
           erro:
             statusNorm === 'erro_autorizacao'
-              ? data?.mensagem_sefaz || data?.message || `Erro HTTP ${resp.status} na Fiscal Contora.`
+              ? d?.sefaz_message || d?.mensagem_sefaz || extrairErroContora(dataJson, resp.status, 'Erro ao consultar NFC-e na Fiscal Contora')
               : undefined,
         });
       }
@@ -620,18 +664,28 @@ export default async function handler(req, res) {
             erro: 'Referência e justificativa (mínimo 15 caracteres) são obrigatórias para cancelar NFC-e.',
           });
         }
-        const resp = await fetch(`${baseContora}/v2/nfce/${encodeURIComponent(ref)}/cancelamento`, {
-          method: 'POST',
-          headers: headersContora,
-          body: JSON.stringify({ justificativa }),
-        });
-        const data = await resp.json().catch(() => ({}));
+        const [compPart, docPart] = ref.includes(':') ? ref.split(':', 2) : [empresaContora, ref];
+        if (!compPart || !docPart) {
+          return res.status(400).json({
+            sucesso: false,
+            erro: 'ID da Empresa na Fiscal Contora ausente para cancelar esta NFC-e.',
+          });
+        }
+        const resp = await fetch(
+          `${baseContora}/api/v1/companies/${encodeURIComponent(compPart)}/nfe/drafts/${encodeURIComponent(docPart)}/cancel`,
+          {
+            method: 'POST',
+            headers: { ...headersContora, 'Idempotency-Key': `cancel-${docPart}-${Date.now()}` },
+            body: JSON.stringify({ reason: justificativa }),
+          }
+        );
+        const dataJson = await resp.json().catch(() => ({}));
         return res.status(200).json({
           sucesso: resp.ok,
           ref,
           status: resp.ok ? 'cancelado' : 'erro_autorizacao',
-          mensagemSefaz: data?.mensagem_sefaz || data?.message || (resp.ok ? 'NFC-e cancelada.' : undefined),
-          erro: !resp.ok ? data?.message || `Erro HTTP ${resp.status} ao cancelar na Fiscal Contora.` : undefined,
+          mensagemSefaz: dataJson?.message || (resp.ok ? 'Cancelamento enfileirado na Fiscal Contora.' : undefined),
+          erro: !resp.ok ? extrairErroContora(dataJson, resp.status, 'Erro ao cancelar NFC-e na Fiscal Contora') : undefined,
         });
       }
 
@@ -644,6 +698,34 @@ export default async function handler(req, res) {
           return res.status(400).json({ sucesso: false, erro: 'Dados da venda incompletos para emissão.' });
         }
 
+        let companyIdContora = empresaContora;
+        if (!companyIdContora) {
+          const cnpjEmitente = limparDigitos(emitente.cnpj);
+          if (!cnpjEmitente) {
+            return res.status(400).json({
+              sucesso: false,
+              erro: 'CNPJ da loja ou ID da Empresa na Fiscal Contora não informado.',
+            });
+          }
+          const respEmp = await fetch(
+            `${baseContora}/api/v1/companies/by-document/${cnpjEmitente}`,
+            { method: 'GET', headers: headersContora }
+          );
+          const empJson = await respEmp.json().catch(() => ({}));
+          const empData = extrairDadosContora(empJson);
+          if (!respEmp.ok || !empData?.id) {
+            return res.status(200).json({
+              sucesso: false,
+              status: 'erro_autorizacao',
+              erro:
+                respEmp.status === 404
+                  ? 'CNPJ da loja ainda não cadastrado na Fiscal Contora. Cadastre a empresa, CSC e Certificado A1 no painel da Contora.'
+                  : extrairErroContora(empJson, respEmp.status, 'Não foi possível localizar a empresa na Fiscal Contora'),
+            });
+          }
+          companyIdContora = String(empData.id);
+        }
+
         const formaPgtoMap = {
           dinheiro: '01',
           cartao_credito: '03',
@@ -651,71 +733,108 @@ export default async function handler(req, res) {
           pix: '17',
           fiado: '05',
         };
+        const cpfDest = limparDigitos(body.cpfNaNota);
+        const numeroNota = Number(emitente.proximoNumeroNfce || Date.now().toString().slice(-6));
+        const serieNota = Number(emitente.serieNfce || 1);
 
-        const payloadContora = {
-          ambiente,
-          ref,
-          modelo: '65',
-          ...(empresaContora ? { emissor: { id_empresa: empresaContora } } : {}),
-          identificacao: {
-            natureza_operacao: 'VENDA DE MERCADORIA',
-            modelo: '65',
-            serie: Number(emitente.serieNfce || 1),
-          },
-          ...(body.cpfNaNota ? { destinatario: { cpf_cnpj: limparDigitos(body.cpfNaNota) } } : {}),
-          itens: venda.itens.map((it, idx) => ({
-            numero_item: idx + 1,
-            codigo_produto: String(it.codigo || `ITEM_${idx + 1}`),
-            descricao: String(it.nome || 'Produto').slice(0, 120),
-            ncm: limparDigitos(it.ncm || padroes.ncmPadrao || '21069090').padEnd(8, '0').slice(0, 8),
-            cfop: limparDigitos(it.cfop || padroes.cfopPadrao || '5102').slice(0, 4),
-            unidade_comercial: String(it.unidade_medida || padroes.unidadePadrao || 'UN').slice(0, 6),
-            quantidade: Number(it.quantidade || 1),
-            valor_unitario: Number(it.preco_unitario || 0),
-            valor_bruto: Number(it.subtotal || Number(it.quantidade || 1) * Number(it.preco_unitario || 0)),
-            tributos: {
-              icms: {
-                origem: Number(it.origem_fiscal || 0),
-                csosn: String(it.csosn || padroes.csosnPadrao || '102'),
+        const payloadDraft = {
+          document_type: 'nfce',
+          payload: {
+            number: numeroNota,
+            series: serieNota,
+            nature_operation: 'Venda ao consumidor',
+            operation_type: 'saida',
+            consumer_final: true,
+            presence_indicator: 1,
+            ...(cpfDest
+              ? {
+                  recipient: {
+                    name: 'Consumidor Final',
+                    document: cpfDest,
+                    state_registration_indicator: 9,
+                  },
+                }
+              : {}),
+            items: venda.itens.map((it, idx) => ({
+              code: String(it.codigo || `ITEM_${idx + 1}`),
+              name: String(it.nome || 'Produto').slice(0, 120),
+              ncm: limparDigitos(it.ncm || padroes.ncmPadrao || '21069090').padEnd(8, '0').slice(0, 8),
+              cfop: limparDigitos(it.cfop || padroes.cfopPadrao || '5102').slice(0, 4),
+              unit: String(it.unidade_medida || padroes.unidadePadrao || 'UN').slice(0, 6),
+              quantity: Number(it.quantidade || 1),
+              unit_price: Number(it.preco_unitario || 0),
+              taxes: {
+                icms: {
+                  code: String(it.csosn || padroes.csosnPadrao || '102'),
+                  origin: Number(it.origem_fiscal || 0),
+                },
+                pis: { code: '49', aliquot: 0 },
+                cofins: { code: '49', aliquot: 0 },
               },
-            },
-          })),
-          pagamentos: [
-            {
-              indicador_forma: formaPgtoMap[String(venda.formaPagamento || 'dinheiro')] || '99',
-              valor: Number(venda.valorTotal || 0),
-            },
-          ],
+            })),
+            payments: [
+              {
+                method: formaPgtoMap[String(venda.formaPagamento || 'dinheiro')] || '99',
+                amount: Number(venda.valorTotal || 0),
+              },
+            ],
+          },
         };
 
-        const resp = await fetch(`${baseContora}/v2/nfce`, {
-          method: 'POST',
-          headers: headersContora,
-          body: JSON.stringify(payloadContora),
-        });
-        const data = await resp.json().catch(() => ({}));
-        const stBruto = String(data?.status || '').toLowerCase();
+        const respDraft = await fetch(
+          `${baseContora}/api/v1/companies/${encodeURIComponent(companyIdContora)}/nfe/drafts`,
+          {
+            method: 'POST',
+            headers: { ...headersContora, 'Idempotency-Key': ref },
+            body: JSON.stringify(payloadDraft),
+          }
+        );
+        const draftJson = await respDraft.json().catch(() => ({}));
+        const draftData = extrairDadosContora(draftJson);
+        const documentId = String(draftData?.id || draftData?.document_id || '').trim();
+        if (!respDraft.ok || !documentId) {
+          return res.status(200).json({
+            sucesso: false,
+            ref,
+            ambiente,
+            status: 'erro_autorizacao',
+            erro: extrairErroContora(draftJson, respDraft.status, 'Erro ao criar rascunho da NFC-e na Fiscal Contora'),
+          });
+        }
+
+        const respDispatch = await fetch(
+          `${baseContora}/api/v1/companies/${encodeURIComponent(companyIdContora)}/nfe/drafts/${encodeURIComponent(documentId)}/dispatch`,
+          {
+            method: 'POST',
+            headers: { ...headersContora, 'Idempotency-Key': `dispatch-${ref}` },
+          }
+        );
+        const dispatchJson = await respDispatch.json().catch(() => ({}));
+        const dispData = extrairDadosContora(dispatchJson);
+        const refCompleta = `${companyIdContora}:${documentId}`;
+        const stBruto = String(dispData?.status || dispData?.document_status || '').toLowerCase();
         const statusNorm =
-          stBruto === 'autorizado'
+          stBruto === 'authorized' || stBruto === 'autorizado'
             ? 'autorizado'
-            : stBruto === 'rejeitado' || stBruto === 'erro' || !resp.ok
+            : stBruto === 'rejected' || stBruto === 'rejeitado' || stBruto === 'error' || stBruto === 'erro' || !respDispatch.ok
               ? 'erro_autorizacao'
               : 'processando_autorizacao';
+
         return res.status(200).json({
-          sucesso: resp.ok && statusNorm !== 'erro_autorizacao',
-          ref,
+          sucesso: respDispatch.ok && statusNorm !== 'erro_autorizacao',
+          ref: refCompleta,
           ambiente,
           status: statusNorm,
-          numero: data?.numero ? String(data.numero) : undefined,
-          serie: data?.serie ? String(data.serie) : String(emitente.serieNfce || 1),
-          chave: data?.chave_nfe || data?.chave || undefined,
-          danfeUrl: data?.caminho_danfe || data?.danfe_url || undefined,
-          xmlUrl: data?.caminho_xml || data?.xml_url || undefined,
-          qrcodeUrl: data?.qrcode_url || undefined,
-          mensagemSefaz: data?.mensagem_sefaz || data?.message || undefined,
+          numero: dispData?.number ? String(dispData.number) : String(numeroNota),
+          serie: dispData?.series ? String(dispData.series) : String(serieNota),
+          chave: dispData?.access_key || dispData?.chave_nfe || undefined,
+          danfeUrl: dispData?.danfe_url || dispData?.pdf_url || undefined,
+          xmlUrl: dispData?.xml_url || undefined,
+          qrcodeUrl: dispData?.qrcode_url || undefined,
+          mensagemSefaz: dispData?.sefaz_message || dispatchJson?.message || undefined,
           erro:
             statusNorm === 'erro_autorizacao'
-              ? data?.mensagem_sefaz || data?.message || `Erro HTTP ${resp.status} ao emitir NFC-e na Fiscal Contora.`
+              ? dispData?.sefaz_message || extrairErroContora(dispatchJson, respDispatch.status, 'Erro ao transmitir NFC-e na Fiscal Contora')
               : undefined,
         });
       }
