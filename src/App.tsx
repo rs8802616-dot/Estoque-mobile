@@ -19703,23 +19703,6 @@ export default function App() {
                       </div>
                     )}
                   </div>
-                  {!podeEditarFotoProduto && (
-                    <div
-                      style={{
-                        marginTop: '6px',
-                        padding: '7px 10px',
-                        borderRadius: '8px',
-                        background: '#fffbeb',
-                        border: '1px solid #fde68a',
-                        color: '#92400e',
-                        fontSize: '0.74rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      🔒 {analisePermissaoFotoCadastro.motivoBloqueio ||
-                        'Edição de foto bloqueada pelo Dono do App para produtos com código de barras já cadastrados.'}
-                    </div>
-                  )}
                 </div>
               </div>
             </div>

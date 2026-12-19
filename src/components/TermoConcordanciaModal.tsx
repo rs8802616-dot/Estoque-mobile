@@ -55,7 +55,7 @@ export const TermoConcordanciaModal: React.FC<TermoConcordanciaModalProps> = ({
       dataAceite: agora.toLocaleDateString('pt-BR'),
       horaAceite: agora.toLocaleTimeString('pt-BR'),
       timestamp: agora.getTime(),
-      versaoTermo: '2026.2-PROD',
+      versaoTermo: '2026.3-PROD',
       aceitou: true,
     };
 
@@ -250,6 +250,60 @@ export const TermoConcordanciaModal: React.FC<TermoConcordanciaModalProps> = ({
             </div>
             <p style={{ margin: 0, fontSize: '0.86rem', color: '#0369a1' }}>
               Ações críticas (vendas, sangrias, estornos e alterações de estoque) são registradas automaticamente com data, hora e usuário. Este termo é exibido <strong>apenas uma única vez</strong> no primeiro acesso da sua conta.
+            </p>
+          </div>
+
+          {/* BLOCO 5 */}
+          <div
+            style={{
+              background: '#fffbeb',
+              border: '1px solid #fde68a',
+              borderRadius: '12px',
+              padding: '12px 14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+              <span style={{ fontSize: '1.2rem' }}>💳</span>
+              <strong style={{ fontSize: '0.94rem', color: '#92400e' }}>5. Sistema Pré-Pago, Renovação e Suspensão</strong>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: '#78350f' }}>
+              O licenciamento e a utilização do sistema funcionam exclusivamente no <strong>modelo pré-pago</strong>. A liberação do acesso, limites de usuários e módulos contratados (como PDV, Delivery, WhatsApp e Fiscal) dependem da confirmação prévia do pagamento do ciclo vigente. Caso não haja renovação até o vencimento, o acesso poderá ser temporariamente suspenso até a regularização, preservando os dados cadastrados durante o período de retenção.
+            </p>
+          </div>
+
+          {/* BLOCO 6 */}
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '12px 14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+              <span style={{ fontSize: '1.2rem' }}>🧾</span>
+              <strong style={{ fontSize: '0.94rem', color: '#0f172a' }}>6. Responsabilidade Fiscal, Preços e Cadastros</strong>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: '#475569' }}>
+              O lojista é integralmente responsável pela exatidão dos preços, tributações (NCM, CFOP, CSOSN/CST), certificados digitais, emissão de notas fiscais (NFC-e) e conformidade legal dos produtos comercializados. A plataforma atua como ferramenta tecnológica de gestão, não substituindo a orientação contábil ou jurídica do estabelecimento.
+            </p>
+          </div>
+
+          {/* BLOCO 7 */}
+          <div
+            style={{
+              background: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: '12px',
+              padding: '12px 14px',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+              <span style={{ fontSize: '1.2rem' }}>🛡️</span>
+              <strong style={{ fontSize: '0.94rem', color: '#0f172a' }}>7. Uso Adequado, Atualizações e Disponibilidade</strong>
+            </div>
+            <p style={{ margin: 0, fontSize: '0.86rem', color: '#475569' }}>
+              É proibido tentar burlar controles de acesso, realizar engenharia reversa, automatizar requisições indevidas ou utilizar o sistema para fins ilícitos. O aplicativo pode receber atualizações técnicas e manutenções programadas para melhoria de desempenho, segurança e estabilidade.
             </p>
           </div>
         </div>
