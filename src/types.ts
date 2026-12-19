@@ -156,11 +156,14 @@ export interface EntregadorDelivery {
 
 export interface ConfigFiscalLoja {
   habilitado: boolean;
-  provedorFiscal?: 'focus_nfe' | 'nuvem_fiscal';
+  provedorFiscal?: 'focus_nfe' | 'nuvem_fiscal' | 'fiscal_contora';
   ambiente: 'homologacao' | 'producao';
   tokenFocusNfe?: string;
   nuvemFiscalClientId?: string;
   nuvemFiscalClientSecret?: string;
+  fiscalContoraToken?: string;
+  fiscalContoraEmpresaId?: string;
+  fiscalContoraBaseUrl?: string;
   razaoSocial?: string;
   nomeFantasia?: string;
   inscricaoEstadual?: string;

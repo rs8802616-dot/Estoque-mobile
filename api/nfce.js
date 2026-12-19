@@ -393,6 +393,9 @@ export default async function handler(req, res) {
       tokenFocusNfe,
       nuvemFiscalClientId: nuvemIdBody,
       nuvemFiscalClientSecret: nuvemSecretBody,
+      fiscalContoraToken: contoraTokenBody,
+      fiscalContoraEmpresaId: contoraEmpresaBody,
+      fiscalContoraBaseUrl: contoraUrlBody,
     } = body;
     const lojaIdBody = String(body.lojaId || '').trim();
 
@@ -489,6 +492,9 @@ export default async function handler(req, res) {
     let provedorFirestore = '';
     let nuvemIdFirestore = '';
     let nuvemSecretFirestore = '';
+    let contoraTokenFirestore = '';
+    let contoraEmpresaFirestore = '';
+    let contoraUrlFirestore = '';
     const lojaParaBuscar = lojaIdBody || claims?.lojaId || '';
     if (serviceAccount && lojaParaBuscar) {
       try {
@@ -502,13 +508,218 @@ export default async function handler(req, res) {
         tokenDoFirestore = String(lojaDoc?.configFiscal?.tokenFocusNfe || '').trim();
         nuvemIdFirestore = String(lojaDoc?.configFiscal?.nuvemFiscalClientId || '').trim();
         nuvemSecretFirestore = String(lojaDoc?.configFiscal?.nuvemFiscalClientSecret || '').trim();
+        contoraTokenFirestore = String(lojaDoc?.configFiscal?.fiscalContoraToken || '').trim();
+        contoraEmpresaFirestore = String(lojaDoc?.configFiscal?.fiscalContoraEmpresaId || '').trim();
+        contoraUrlFirestore = String(lojaDoc?.configFiscal?.fiscalContoraBaseUrl || '').trim();
       } catch {}
     }
 
+    const provedorSolicitado = String(provedorBody || provedorFirestore || 'focus_nfe').trim();
     const provedorFinal =
-      String(provedorBody || provedorFirestore || 'focus_nfe').trim() === 'nuvem_fiscal'
+      provedorSolicitado === 'nuvem_fiscal'
         ? 'nuvem_fiscal'
-        : 'focus_nfe';
+        : provedorSolicitado === 'fiscal_contora'
+          ? 'fiscal_contora'
+          : 'focus_nfe';
+
+    if (provedorFinal === 'fiscal_contora') {
+      const tokenContora =
+        acao === 'testar_conexao'
+          ? String(contoraTokenBody || tokenFocusNfe || '').trim() || contoraTokenFirestore
+          : contoraTokenFirestore || (!serviceAccount ? String(contoraTokenBody || tokenFocusNfe || '').trim() : '');
+      const empresaContora =
+        String(contoraEmpresaBody || contoraEmpresaFirestore || '').trim();
+      const baseContoraRaw =
+        String(contoraUrlBody || contoraUrlFirestore || 'https://api.fiscal.contora.com.br')
+          .trim()
+          .replace(/\/+$/, '');
+      const baseContora = baseContoraRaw.startsWith('https://')
+        ? baseContoraRaw
+        : 'https://api.fiscal.contora.com.br';
+
+      if (!tokenContora) {
+        return res.status(400).json({
+          sucesso: false,
+          erro: 'Token / API Key da Fiscal Contora não configurado para esta loja.',
+        });
+      }
+
+      const headersContora = {
+        Authorization: `Bearer ${tokenContora}`,
+        'Content-Type': 'application/json',
+      };
+
+      if (acao === 'testar_conexao') {
+        const cnpj = limparDigitos(body.cnpj);
+        const urlTeste = empresaContora
+          ? `${baseContora}/v2/empresas/${encodeURIComponent(empresaContora)}`
+          : cnpj
+            ? `${baseContora}/v2/empresas?cnpj=${cnpj}`
+            : `${baseContora}/v2/empresas`;
+        const resp = await fetch(urlTeste, { method: 'GET', headers: headersContora });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 401 || resp.status === 403) {
+          return res.status(200).json({
+            sucesso: false,
+            erro: 'Token / API Key da Fiscal Contora inválido ou sem permissão.',
+            detalhe: data,
+          });
+        }
+        return res.status(200).json({
+          sucesso: resp.ok,
+          ambiente,
+          mensagem: resp.ok
+            ? `Conexão confirmada com a Fiscal Contora (${ambiente === 'producao' ? 'Produção' : 'Homologação'}).`
+            : data?.message || data?.erro || `Resposta Fiscal Contora: HTTP ${resp.status}`,
+          detalhe: data,
+        });
+      }
+
+      if (acao === 'consultar') {
+        const ref = String(body.ref || '').trim();
+        if (!ref) return res.status(400).json({ sucesso: false, erro: 'Referência da NFC-e inválida.' });
+        const resp = await fetch(`${baseContora}/v2/nfce/${encodeURIComponent(ref)}`, {
+          method: 'GET',
+          headers: headersContora,
+        });
+        const data = await resp.json().catch(() => ({}));
+        const stBruto = String(data?.status || '').toLowerCase();
+        const statusNorm =
+          stBruto === 'autorizado'
+            ? 'autorizado'
+            : stBruto === 'cancelado'
+              ? 'cancelado'
+              : stBruto === 'rejeitado' || stBruto === 'erro' || !resp.ok
+                ? 'erro_autorizacao'
+                : 'processando_autorizacao';
+        return res.status(200).json({
+          sucesso: resp.ok && statusNorm !== 'erro_autorizacao',
+          ref,
+          ambiente,
+          status: statusNorm,
+          numero: data?.numero ? String(data.numero) : undefined,
+          serie: data?.serie ? String(data.serie) : undefined,
+          chave: data?.chave_nfe || data?.chave || undefined,
+          danfeUrl: data?.caminho_danfe || data?.danfe_url || undefined,
+          xmlUrl: data?.caminho_xml || data?.xml_url || undefined,
+          qrcodeUrl: data?.qrcode_url || undefined,
+          mensagemSefaz: data?.mensagem_sefaz || data?.message || undefined,
+          erro:
+            statusNorm === 'erro_autorizacao'
+              ? data?.mensagem_sefaz || data?.message || `Erro HTTP ${resp.status} na Fiscal Contora.`
+              : undefined,
+        });
+      }
+
+      if (acao === 'cancelar') {
+        const ref = String(body.ref || '').trim();
+        const justificativa = String(body.justificativa || '').trim();
+        if (!ref || justificativa.length < 15) {
+          return res.status(400).json({
+            sucesso: false,
+            erro: 'Referência e justificativa (mínimo 15 caracteres) são obrigatórias para cancelar NFC-e.',
+          });
+        }
+        const resp = await fetch(`${baseContora}/v2/nfce/${encodeURIComponent(ref)}/cancelamento`, {
+          method: 'POST',
+          headers: headersContora,
+          body: JSON.stringify({ justificativa }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        return res.status(200).json({
+          sucesso: resp.ok,
+          ref,
+          status: resp.ok ? 'cancelado' : 'erro_autorizacao',
+          mensagemSefaz: data?.mensagem_sefaz || data?.message || (resp.ok ? 'NFC-e cancelada.' : undefined),
+          erro: !resp.ok ? data?.message || `Erro HTTP ${resp.status} ao cancelar na Fiscal Contora.` : undefined,
+        });
+      }
+
+      if (acao === 'emitir') {
+        const ref = String(body.ref || '').trim();
+        const venda = body.venda;
+        const emitente = body.emitente || {};
+        const padroes = body.padroes || {};
+        if (!ref || !venda || !Array.isArray(venda.itens) || venda.itens.length === 0) {
+          return res.status(400).json({ sucesso: false, erro: 'Dados da venda incompletos para emissão.' });
+        }
+
+        const formaPgtoMap = {
+          dinheiro: '01',
+          cartao_credito: '03',
+          cartao_debito: '04',
+          pix: '17',
+          fiado: '05',
+        };
+
+        const payloadContora = {
+          ambiente,
+          ref,
+          modelo: '65',
+          ...(empresaContora ? { emissor: { id_empresa: empresaContora } } : {}),
+          identificacao: {
+            natureza_operacao: 'VENDA DE MERCADORIA',
+            modelo: '65',
+            serie: Number(emitente.serieNfce || 1),
+          },
+          ...(body.cpfNaNota ? { destinatario: { cpf_cnpj: limparDigitos(body.cpfNaNota) } } : {}),
+          itens: venda.itens.map((it, idx) => ({
+            numero_item: idx + 1,
+            codigo_produto: String(it.codigo || `ITEM_${idx + 1}`),
+            descricao: String(it.nome || 'Produto').slice(0, 120),
+            ncm: limparDigitos(it.ncm || padroes.ncmPadrao || '21069090').padEnd(8, '0').slice(0, 8),
+            cfop: limparDigitos(it.cfop || padroes.cfopPadrao || '5102').slice(0, 4),
+            unidade_comercial: String(it.unidade_medida || padroes.unidadePadrao || 'UN').slice(0, 6),
+            quantidade: Number(it.quantidade || 1),
+            valor_unitario: Number(it.preco_unitario || 0),
+            valor_bruto: Number(it.subtotal || Number(it.quantidade || 1) * Number(it.preco_unitario || 0)),
+            tributos: {
+              icms: {
+                origem: Number(it.origem_fiscal || 0),
+                csosn: String(it.csosn || padroes.csosnPadrao || '102'),
+              },
+            },
+          })),
+          pagamentos: [
+            {
+              indicador_forma: formaPgtoMap[String(venda.formaPagamento || 'dinheiro')] || '99',
+              valor: Number(venda.valorTotal || 0),
+            },
+          ],
+        };
+
+        const resp = await fetch(`${baseContora}/v2/nfce`, {
+          method: 'POST',
+          headers: headersContora,
+          body: JSON.stringify(payloadContora),
+        });
+        const data = await resp.json().catch(() => ({}));
+        const stBruto = String(data?.status || '').toLowerCase();
+        const statusNorm =
+          stBruto === 'autorizado'
+            ? 'autorizado'
+            : stBruto === 'rejeitado' || stBruto === 'erro' || !resp.ok
+              ? 'erro_autorizacao'
+              : 'processando_autorizacao';
+        return res.status(200).json({
+          sucesso: resp.ok && statusNorm !== 'erro_autorizacao',
+          ref,
+          ambiente,
+          status: statusNorm,
+          numero: data?.numero ? String(data.numero) : undefined,
+          serie: data?.serie ? String(data.serie) : String(emitente.serieNfce || 1),
+          chave: data?.chave_nfe || data?.chave || undefined,
+          danfeUrl: data?.caminho_danfe || data?.danfe_url || undefined,
+          xmlUrl: data?.caminho_xml || data?.xml_url || undefined,
+          qrcodeUrl: data?.qrcode_url || undefined,
+          mensagemSefaz: data?.mensagem_sefaz || data?.message || undefined,
+          erro:
+            statusNorm === 'erro_autorizacao'
+              ? data?.mensagem_sefaz || data?.message || `Erro HTTP ${resp.status} ao emitir NFC-e na Fiscal Contora.`
+              : undefined,
+        });
+      }
+    }
 
     if (provedorFinal === 'nuvem_fiscal') {
       const clientId =

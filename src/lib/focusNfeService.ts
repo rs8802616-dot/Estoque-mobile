@@ -94,6 +94,10 @@ export function validarProntidaoFiscal(loja?: Supermercado | null): ProntidaoFis
     if (!temCredsNuvem) {
       pendencias.push('Credenciais da Nuvem Fiscal (Client ID + Client Secret ou Token)');
     }
+  } else if (provedor === 'fiscal_contora') {
+    if (!cfg?.fiscalContoraToken?.trim() && !cfg?.tokenFocusNfe?.trim()) {
+      pendencias.push('Token / API Key da Fiscal Contora');
+    }
   } else {
     if (!cfg?.tokenFocusNfe?.trim()) pendencias.push('Token da API Focus NFe');
   }
@@ -137,6 +141,9 @@ export async function testarConexaoFocusNfe(
     tokenFocusNfe: configFiscal.tokenFocusNfe || '',
     nuvemFiscalClientId: configFiscal.nuvemFiscalClientId || '',
     nuvemFiscalClientSecret: configFiscal.nuvemFiscalClientSecret || '',
+    fiscalContoraToken: configFiscal.fiscalContoraToken || '',
+    fiscalContoraEmpresaId: configFiscal.fiscalContoraEmpresaId || '',
+    fiscalContoraBaseUrl: configFiscal.fiscalContoraBaseUrl || '',
     cnpj,
   });
 }
@@ -183,6 +190,9 @@ export async function emitirNfceVenda(
     tokenFocusNfe: cfg.tokenFocusNfe || '',
     nuvemFiscalClientId: cfg.nuvemFiscalClientId || '',
     nuvemFiscalClientSecret: cfg.nuvemFiscalClientSecret || '',
+    fiscalContoraToken: cfg.fiscalContoraToken || '',
+    fiscalContoraEmpresaId: cfg.fiscalContoraEmpresaId || '',
+    fiscalContoraBaseUrl: cfg.fiscalContoraBaseUrl || '',
     cpfNaNota: cpfNaNota ?? venda.cpfNaNota ?? '',
     emitente: {
       cnpj: loja.cnpj,
@@ -227,6 +237,9 @@ export async function consultarNfceVenda(
     tokenFocusNfe: cfg?.tokenFocusNfe || '',
     nuvemFiscalClientId: cfg?.nuvemFiscalClientId || '',
     nuvemFiscalClientSecret: cfg?.nuvemFiscalClientSecret || '',
+    fiscalContoraToken: cfg?.fiscalContoraToken || '',
+    fiscalContoraEmpresaId: cfg?.fiscalContoraEmpresaId || '',
+    fiscalContoraBaseUrl: cfg?.fiscalContoraBaseUrl || '',
   });
 }
 
@@ -246,5 +259,8 @@ export async function cancelarNfceVenda(
     tokenFocusNfe: cfg?.tokenFocusNfe || '',
     nuvemFiscalClientId: cfg?.nuvemFiscalClientId || '',
     nuvemFiscalClientSecret: cfg?.nuvemFiscalClientSecret || '',
+    fiscalContoraToken: cfg?.fiscalContoraToken || '',
+    fiscalContoraEmpresaId: cfg?.fiscalContoraEmpresaId || '',
+    fiscalContoraBaseUrl: cfg?.fiscalContoraBaseUrl || '',
   });
 }

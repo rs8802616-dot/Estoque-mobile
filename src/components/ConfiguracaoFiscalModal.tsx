@@ -25,6 +25,9 @@ const CONFIG_INICIAL: ConfigFiscalLoja = {
   tokenFocusNfe: '',
   nuvemFiscalClientId: '',
   nuvemFiscalClientSecret: '',
+  fiscalContoraToken: '',
+  fiscalContoraEmpresaId: '',
+  fiscalContoraBaseUrl: '',
   razaoSocial: '',
   nomeFantasia: '',
   inscricaoEstadual: '',
@@ -96,6 +99,13 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
     setForm((prev) => ({ ...prev, [campo]: valor }));
   };
 
+  const nomeProvedorAtual =
+    form.provedorFiscal === 'nuvem_fiscal'
+      ? 'Nuvem Fiscal'
+      : form.provedorFiscal === 'fiscal_contora'
+        ? 'Fiscal Contora'
+        : 'Focus NFe';
+
   const handleTestarConexao = async () => {
     setTestandoConexao(true);
     setResultadoTeste(null);
@@ -106,16 +116,12 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
       } else if (res.sucesso) {
         setResultadoTeste({
           tipo: 'ok',
-          texto:
-            res.mensagem ||
-            `Conexão validada com sucesso na ${form.provedorFiscal === 'nuvem_fiscal' ? 'Nuvem Fiscal' : 'Focus NFe'}!`,
+          texto: res.mensagem || `Conexão validada com sucesso na ${nomeProvedorAtual}!`,
         });
       } else {
         setResultadoTeste({
           tipo: 'erro',
-          texto:
-            res.erro ||
-            `Não foi possível validar as credenciais na ${form.provedorFiscal === 'nuvem_fiscal' ? 'Nuvem Fiscal' : 'Focus NFe'}.`,
+          texto: res.erro || `Não foi possível validar as credenciais na ${nomeProvedorAtual}.`,
         });
       }
     } catch (err: any) {
@@ -348,11 +354,11 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                 </div>
               )}
               <div style={{ marginTop: '6px', fontSize: '0.74rem', opacity: 0.9 }}>
-                💡 No painel da <b>{form.provedorFiscal === 'nuvem_fiscal' ? 'Nuvem Fiscal' : 'Focus NFe'}</b>, lembre-se de subir o <b>Certificado Digital A1</b> da loja e ativar a emissão de <b>NFC-e</b>.
+                💡 No painel da <b>{nomeProvedorAtual}</b>, lembre-se de subir o <b>Certificado Digital A1</b> da loja e ativar a emissão de <b>NFC-e</b>.
               </div>
             </div>
 
-            {/* PROVEDOR FISCAL (FOCUS NFE OU NUVEM FISCAL) + ATIVAÇÃO */}
+            {/* PROVEDOR FISCAL (FOCUS NFE, NUVEM FISCAL OU FISCAL CONTORA) + ATIVAÇÃO */}
             <div
               style={{
                 backgroundColor: '#ffffff',
@@ -364,7 +370,7 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                 gap: '14px',
               }}
             >
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '10px' }}>
                 <button
                   type="button"
                   onClick={() => atualizarCampo('provedorFiscal', 'focus_nfe')}
@@ -397,6 +403,22 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                   <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>☁️ Nuvem Fiscal (OAuth2)</div>
                   <div style={{ fontSize: '0.74rem', color: '#475569' }}>Autenticação via Client ID + Client Secret</div>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => atualizarCampo('provedorFiscal', 'fiscal_contora')}
+                  style={{
+                    padding: '10px 14px',
+                    borderRadius: '10px',
+                    border: form.provedorFiscal === 'fiscal_contora' ? '2px solid #7c3aed' : '1px solid #cbd5e1',
+                    backgroundColor: form.provedorFiscal === 'fiscal_contora' ? '#f5f3ff' : '#f8fafc',
+                    color: '#0f172a',
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>🧾 Fiscal Contora</div>
+                  <div style={{ fontSize: '0.74rem', color: '#475569' }}>API Key / Token (fiscal.contora.com.br)</div>
+                </button>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', justifyContent: 'space-between' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem', color: '#0f172a' }}>
@@ -423,7 +445,7 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
                 <div>
                   <label style={labelStyle}>
-                    Ambiente ({form.provedorFiscal === 'nuvem_fiscal' ? 'Nuvem Fiscal' : 'Focus NFe'}):
+                    Ambiente ({nomeProvedorAtual}):
                   </label>
                   <select
                     value={form.ambiente}
@@ -479,6 +501,55 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                       </div>
                     </div>
                   </>
+                ) : form.provedorFiscal === 'fiscal_contora' ? (
+                  <>
+                    <div>
+                      <label style={labelStyle}>Token / API Key (Fiscal Contora):</label>
+                      <div style={{ display: 'flex', gap: '6px' }}>
+                        <input
+                          type={mostrarToken ? 'text' : 'password'}
+                          value={form.fiscalContoraToken || ''}
+                          onChange={(e) => atualizarCampo('fiscalContoraToken', e.target.value)}
+                          placeholder="Cole o Token / API Key da Fiscal Contora..."
+                          style={{ ...inputStyle, flex: 1 }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setMostrarToken((v) => !v)}
+                          style={{
+                            padding: '0 10px',
+                            borderRadius: '8px',
+                            border: '1px solid #cbd5e1',
+                            backgroundColor: '#f1f5f9',
+                            cursor: 'pointer',
+                          }}
+                          title={mostrarToken ? 'Ocultar token' : 'Mostrar token'}
+                        >
+                          {mostrarToken ? <EyeOff size={16} /> : <Eye size={16} />}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label style={labelStyle}>ID da Empresa na Fiscal Contora (opcional):</label>
+                      <input
+                        type="text"
+                        value={form.fiscalContoraEmpresaId || ''}
+                        onChange={(e) => atualizarCampo('fiscalContoraEmpresaId', e.target.value)}
+                        placeholder="Ex: uuid ou id da empresa no painel Contora"
+                        style={inputStyle}
+                      />
+                    </div>
+                    <div>
+                      <label style={labelStyle}>URL Base da API Contora (opcional):</label>
+                      <input
+                        type="url"
+                        value={form.fiscalContoraBaseUrl || ''}
+                        onChange={(e) => atualizarCampo('fiscalContoraBaseUrl', e.target.value)}
+                        placeholder="https://api.fiscal.contora.com.br"
+                        style={inputStyle}
+                      />
+                    </div>
+                  </>
                 ) : (
                   <div>
                     <label style={labelStyle}>Token da API Focus NFe (da Loja ou Revenda):</label>
@@ -526,8 +597,8 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                   }}
                 >
                   {testandoConexao
-                    ? `⏳ Testando na ${form.provedorFiscal === 'nuvem_fiscal' ? 'Nuvem Fiscal' : 'Focus NFe'}...`
-                    : `🔌 Testar Conexão ${form.provedorFiscal === 'nuvem_fiscal' ? 'Nuvem Fiscal' : 'Focus NFe'}`}
+                    ? `⏳ Testando na ${nomeProvedorAtual}...`
+                    : `🔌 Testar Conexão ${nomeProvedorAtual}`}
                 </button>
                 {resultadoTeste && (
                   <span
