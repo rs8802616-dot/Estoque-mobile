@@ -27,6 +27,12 @@ import {
   obterCustoUnitarioItem,
   parseDataVenda,
 } from '../utils/relatoriosFinanceiros';
+import {
+  DadosRelatorioExcelA4,
+  exportarRelatorioExcelA4,
+  OPCOES_SECOES_EXCEL,
+  SecaoRelatorioExcelId,
+} from '../utils/relatorioExcelA4';
 
 interface GraficosVendasModalProps {
   visivel: boolean;
@@ -60,6 +66,16 @@ export const GraficosVendasModal: React.FC<GraficosVendasModalProps> = ({
   const [abaAtiva, setAbaAtiva] = useState<
     'grafico' | 'formas_pgto' | 'devolucoes' | 'perdas' | 'estoque_chart' | 'ranking' | 'inteligencia'
   >('grafico');
+  const [modalExcelA4Visivel, setModalExcelA4Visivel] = useState(false);
+  const [secoesExcelSelecionadas, setSecoesExcelSelecionadas] = useState<SecaoRelatorioExcelId[]>([
+    'resumo_executivo',
+    'curva_vendas',
+    'top_produtos',
+    'horarios_pico',
+  ]);
+  const [orientacaoExcelA4, setOrientacaoExcelA4] = useState<'portrait' | 'landscape'>('portrait');
+  const [gerandoExcelA4, setGerandoExcelA4] = useState(false);
+  const [feedbackExcelA4, setFeedbackExcelA4] = useState<string | null>(null);
   const [chartKey, setChartKey] = useState(0);
   const modalRef = useRef<HTMLDivElement>(null);
 
@@ -1584,6 +1600,185 @@ ${top3 || '- Nenhum produto vendido'}
       console.error('Erro ao copiar resumo:', err);
     }
   };
+
+  const obterSecoesPadraoParaAba = (
+    aba: 'grafico' | 'formas_pgto' | 'devolucoes' | 'perdas' | 'estoque_chart' | 'ranking' | 'inteligencia'
+  ): SecaoRelatorioExcelId[] => {
+    switch (aba) {
+      case 'grafico':
+        return ['resumo_executivo', 'curva_vendas', 'top_produtos', 'horarios_pico'];
+      case 'formas_pgto':
+        return ['formas_pagamento', 'resumo_executivo'];
+      case 'devolucoes':
+        return ['devolucoes_estornos', 'resumo_executivo'];
+      case 'perdas':
+        return ['perdas_vencidos'];
+      case 'estoque_chart':
+        return ['visao_estoque'];
+      case 'ranking':
+        return ['ranking_vendas', 'top_produtos'];
+      case 'inteligencia':
+        return ['inteligencia_dono', 'visao_estoque'];
+    }
+  };
+
+  const abrirModalExcelA4 = (
+    abaOrigem: 'grafico' | 'formas_pgto' | 'devolucoes' | 'perdas' | 'estoque_chart' | 'ranking' | 'inteligencia' = abaAtiva
+  ) => {
+    setSecoesExcelSelecionadas(obterSecoesPadraoParaAba(abaOrigem));
+    setFeedbackExcelA4(null);
+    setModalExcelA4Visivel(true);
+  };
+
+  const alternarSecaoExcel = (id: SecaoRelatorioExcelId) => {
+    setSecoesExcelSelecionadas((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleGerarExcelA4 = async () => {
+    if (secoesExcelSelecionadas.length === 0) {
+      setFeedbackExcelA4('Selecione pelo menos uma seção para gerar o relatório.');
+      return;
+    }
+
+    setGerandoExcelA4(true);
+    setFeedbackExcelA4(null);
+    try {
+      let custoPainel = 0;
+      let lucroPainel = 0;
+      vendasPainel.forEach((v) => {
+        const m = calcularMetricasVenda(v, mapaCusto);
+        custoPainel += m.custoTotal;
+        lucroPainel += m.lucroReal;
+      });
+      const margemPainel = faturamentoTotal > 0 ? (lucroPainel / faturamentoTotal) * 100 : 0;
+
+      const dadosExport: DadosRelatorioExcelA4 = {
+        nomeLoja,
+        periodoLabel,
+        dataInicioStr: dataInicioObj.toLocaleDateString('pt-BR'),
+        dataFimStr: dataFimObj.toLocaleDateString('pt-BR'),
+        resumo: {
+          faturamentoTotal,
+          faturamentoAnterior,
+          variacaoPercentual,
+          volumePedidos,
+          ticketMedio,
+          lucroBrutoTotal: lucroPainel,
+          custoTotal: custoPainel,
+          margemMediaPct: margemPainel,
+        },
+        curvaVendas: dadosCurvaVendas.map((p: any) => ({
+          label: String(p.label || ''),
+          faturamento: Number(p.faturamento) || 0,
+          pedidos: Number(p.pedidos) || 0,
+        })),
+        topProdutos: itensAgregados.map((it) => ({
+          codigo: it.codigo,
+          nome: it.nome,
+          categoria: it.categoria || 'Geral',
+          qtdVendida: it.qtdVendida,
+          faturamentoTotal: it.faturamentoTotal,
+        })),
+        horariosPico: dadosHorariosPico,
+        categorias: dadosCategorias.map((c) => ({
+          nome: c.nome,
+          valor: c.valor,
+          porcentagem: c.porcentagem,
+        })),
+        formasPagamento: {
+          labelPeriodo: dadosFormasPagamento.labelPeriodo,
+          totalGeral: dadosFormasPagamento.totalGeral,
+          totalQtd: dadosFormasPagamento.totalQtd,
+          ticketMedioGeral: dadosFormasPagamento.ticketMedioGeral,
+          lista: dadosFormasPagamento.lista.map((f) => ({
+            nome: f.nome,
+            valor: f.valor,
+            qtd: f.qtd,
+            porcentagem: f.porcentagem,
+            ticketMedio: f.ticketMedio,
+          })),
+        },
+        vendasEstornadas,
+        perdas: {
+          totalVencidosQtd: dadosPerdas.totalVencidosQtd,
+          totalVencidosValor: dadosPerdas.totalVencidosValor,
+          totalAVencer7DiasQtd: dadosPerdas.totalAVencer7DiasQtd,
+          totalAVencer7DiasValor: dadosPerdas.totalAVencer7DiasValor,
+          totalAVencer30DiasQtd: dadosPerdas.totalAVencer30DiasQtd,
+          totalAVencer30DiasValor: dadosPerdas.totalAVencer30DiasValor,
+          listaVencidos: dadosPerdas.listaVencidos.map((p) => ({
+            codigo: p.codigo,
+            nome: p.nome,
+            lote: p.lote,
+            validade: p.validade,
+            quantidade: p.qtd,
+            custoUnitario: p.precoCusto,
+            perdaTotalR$: p.perdaTotalR$,
+            diasParaVencer: p.diasParaVencer,
+            status: p.status,
+          })),
+        },
+        estoqueResumo: {
+          totalPecasEstoque: dadosEstoqueGrafico.totalPecasEstoque,
+          totalValorVendaEstoque: dadosEstoqueGrafico.totalValorVendaEstoque,
+          totalValorCustoEstoque: dadosEstoqueGrafico.totalValorCustoEstoque,
+          lucroBrutoProjetado: dadosEstoqueGrafico.lucroBrutoProjetado,
+          itens: estoque,
+        },
+        ranking: {
+          periodoLabel: periodoRanking,
+          maisVendidos: rankingVendas.maisVendidos,
+          menosVendidos: rankingVendas.menosVendidos,
+        },
+        inteligencia: {
+          totalCapitalParado: insightsEstoque.totalCapitalParado,
+          naoInvestir: insightsEstoque.naoInvestir,
+          investirMais: insightsEstoque.investirMais,
+        },
+      };
+
+      const nomeArquivo = await exportarRelatorioExcelA4(dadosExport, {
+        secoes: secoesExcelSelecionadas,
+        orientacao: orientacaoExcelA4,
+      });
+      setFeedbackExcelA4(`✅ Relatório "${nomeArquivo}" gerado em formato A4!`);
+    } catch (err: any) {
+      console.error('Erro ao gerar relatório Excel A4:', err);
+      setFeedbackExcelA4(`❌ Erro ao gerar Excel: ${err?.message || 'falha inesperada'}`);
+    } finally {
+      setGerandoExcelA4(false);
+    }
+  };
+
+  const renderBotaoExcelA4 = (
+    abaOrigem: 'grafico' | 'formas_pgto' | 'devolucoes' | 'perdas' | 'estoque_chart' | 'ranking' | 'inteligencia',
+    texto = '📊 RELATÓRIO EXCEL (A4)'
+  ) => (
+    <button
+      type="button"
+      onClick={() => abrirModalExcelA4(abaOrigem)}
+      style={{
+        background: '#16a34a',
+        color: '#ffffff',
+        border: '1px solid #15803d',
+        borderRadius: '6px',
+        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)',
+        padding: '6px 12px',
+        fontSize: '0.76rem',
+        fontWeight: 800,
+        cursor: 'pointer',
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '6px',
+        whiteSpace: 'nowrap',
+      }}
+      title="Configurar e baixar relatório detalhado em Excel formatado para folha A4"
+    >
+      {texto}
+    </button>
+  );
   // --- FIM DOS CÁLCULOS DO NOVO PAINEL ---
 
   // Return null if not visible AFTER all hooks
@@ -1952,27 +2147,30 @@ ${top3 || '- Nenhum produto vendido'}
                   })}
                 </div>
 
-                {/* Copiar Resumo */}
-                <button
-                  style={{
-                    background: copiadoFeedback ? '#059669' : '#0284c7',
-                    color: '#ffffff',
-                    border: '1px solid #e2e8f0',
-                    borderRadius: '6px',
-                    boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
-                    padding: '6px 14px',
-                    fontSize: '0.76rem',
-                    fontWeight: 800,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    transition: 'background 0.2s ease',
-                  }}
-                  onClick={copiarResumoExecutivo}
-                >
-                  {copiadoFeedback ? '✓ COPIADO!' : '📥 COPIAR RESUMO'}
-                </button>
+                {/* Copiar Resumo + Relatório Excel A4 */}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    style={{
+                      background: copiadoFeedback ? '#059669' : '#0284c7',
+                      color: '#ffffff',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '6px',
+                      boxShadow: '0 1px 2px rgba(15, 23, 42, 0.05)',
+                      padding: '6px 14px',
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      transition: 'background 0.2s ease',
+                    }}
+                    onClick={copiarResumoExecutivo}
+                  >
+                    {copiadoFeedback ? '✓ COPIADO!' : '📥 COPIAR RESUMO'}
+                  </button>
+                  {renderBotaoExcelA4('grafico', '📊 EXCEL A4')}
+                </div>
               </div>
             </div>
 
@@ -3147,7 +3345,8 @@ ${top3 || '- Nenhum produto vendido'}
                   Total de <b style={{ color: '#111827' }}>{dadosFormasPagamento.totalQtd} vendas</b> registradas neste período.
                 </p>
               </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                {renderBotaoExcelA4('formas_pgto', '📊 Exportar Excel (A4)')}
                 <div style={{ background: '#ffffff', padding: '6px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'right' }}>
                   <div style={{ fontSize: '0.7rem', color: '#6b7280', fontWeight: 700 }}>Total Faturado</div>
                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#111827' }}>
@@ -3419,10 +3618,13 @@ ${top3 || '- Nenhum produto vendido'}
                   Acompanhe os valores devolvidos aos clientes ao longo do tempo.
                 </p>
               </div>
-              <div style={{ background: '#ffffff', padding: '6px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'right' }}>
-                <div style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: 700 }}>Total Devolvido</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#dc2626' }}>
-                  R$ {totalEstornosGeral.toFixed(2).replace('.', ',')}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {renderBotaoExcelA4('devolucoes', '📊 Exportar Excel (A4)')}
+                <div style={{ background: '#ffffff', padding: '6px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'right' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: 700 }}>Total Devolvido</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#dc2626' }}>
+                    R$ {totalEstornosGeral.toFixed(2).replace('.', ',')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -3548,10 +3750,13 @@ ${top3 || '- Nenhum produto vendido'}
                   Mapeia produtos com validade vencida ou prestes a vencer.
                 </p>
               </div>
-              <div style={{ background: '#ffffff', padding: '6px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'right' }}>
-                <div style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: 700 }}>Perda em Vencidos</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#dc2626' }}>
-                  R$ {dadosPerdas.totalVencidosValor.toFixed(2).replace('.', ',')}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {renderBotaoExcelA4('perdas', '📊 Exportar Excel (A4)')}
+                <div style={{ background: '#ffffff', padding: '6px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', textAlign: 'right' }}>
+                  <div style={{ fontSize: '0.72rem', color: '#6b7280', fontWeight: 700 }}>Perda em Vencidos</div>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: '#dc2626' }}>
+                    R$ {dadosPerdas.totalVencidosValor.toFixed(2).replace('.', ',')}
+                  </div>
                 </div>
               </div>
             </div>
@@ -3682,6 +3887,17 @@ ${top3 || '- Nenhum produto vendido'}
         {/* ABA 4: VISÃO GERAL DO ESTOQUE */}
         {abaAtiva === 'estoque_chart' && (
           <div className="aba-conteudo-painel" style={{ display: 'flex', flexDirection: 'column', gap: '14px', width: '100%', maxWidth: '100%', minWidth: 0, boxSizing: 'border-box' }}>
+            <div style={{ background: '#ffffff', padding: '12px 14px', borderRadius: '10px', border: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <h3 style={{ fontSize: '0.95rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                  📦 Visão Geral do Estoque
+                </h3>
+                <p style={{ fontSize: '0.78rem', color: '#64748b', margin: '2px 0 0 0' }}>
+                  Resumo de peças, custos, valor de venda e inventário por lote.
+                </p>
+              </div>
+              {renderBotaoExcelA4('estoque_chart', '📊 Exportar Excel (A4)')}
+            </div>
             {/* CARDS RESUMO DO ESTOQUE */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px' }}>
               <div style={{ background: '#ffffff', border: '1px solid #e2e8f0', padding: '12px 14px', borderRadius: '12px', boxShadow: '0 1px 3px rgba(15, 23, 42, 0.05)' }}>
@@ -4038,6 +4254,7 @@ ${top3 || '- Nenhum produto vendido'}
                   >
                     {rankingVendas.totalProdutosDistintos} itens
                   </span>
+                  {renderBotaoExcelA4('ranking', '📊 Excel (A4)')}
                   <div style={{ display: 'inline-flex', flexWrap: 'wrap', gap: '4px', background: '#f8fafc', padding: '3px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                     {opcoesPeriodoRanking.map((p) => {
                       const ativo = periodoRanking === p.id;
@@ -4346,14 +4563,17 @@ ${top3 || '- Nenhum produto vendido'}
                 </p>
               </div>
 
-              {insightsEstoque.totalCapitalParado > 0 && (
-                <div style={{ background: '#FFFFFF', padding: '8px 14px', borderRadius: '8px', border: '1px solid #FECACA', textAlign: 'right', boxShadow: '0 2px 6px rgba(220, 38, 38, 0.08)' }}>
-                  <div style={{ fontSize: '0.72rem', color: '#991B1B', fontWeight: 800 }}>Capital em Estoque Parado</div>
-                  <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#DC2626', fontFamily: 'monospace' }}>
-                    R$ {insightsEstoque.totalCapitalParado.toFixed(2).replace('.', ',')}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {renderBotaoExcelA4('inteligencia', '📊 Exportar Excel (A4)')}
+                {insightsEstoque.totalCapitalParado > 0 && (
+                  <div style={{ background: '#FFFFFF', padding: '8px 14px', borderRadius: '8px', border: '1px solid #FECACA', textAlign: 'right', boxShadow: '0 2px 6px rgba(220, 38, 38, 0.08)' }}>
+                    <div style={{ fontSize: '0.72rem', color: '#991B1B', fontWeight: 800 }}>Capital em Estoque Parado</div>
+                    <div style={{ fontSize: '1.25rem', fontWeight: 900, color: '#DC2626', fontFamily: 'monospace' }}>
+                      R$ {insightsEstoque.totalCapitalParado.toFixed(2).replace('.', ',')}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {/* SEÇÃO 1: EVITAR COMPRAR MAIS (ESTOQUE PARADO - AMBER/ORANGE VIBRANTE) */}
@@ -4476,6 +4696,260 @@ ${top3 || '- Nenhum produto vendido'}
           </div>
         )}
       </div>
+
+      {modalExcelA4Visivel && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.72)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 10050,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '14px',
+          }}
+          onClick={() => !gerandoExcelA4 && setModalExcelA4Visivel(false)}
+        >
+          <div
+            style={{
+              background: '#ffffff',
+              width: '100%',
+              maxWidth: '580px',
+              maxHeight: '90vh',
+              borderRadius: '14px',
+              border: '1px solid #cbd5e1',
+              boxShadow: '0 25px 50px rgba(15, 23, 42, 0.35)',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                background: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)',
+                color: '#ffffff',
+                padding: '14px 18px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px',
+                borderBottom: '3px solid #16a34a',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: '#ffffff' }}>
+                  📊 Exportar Relatório Excel (Folha A4)
+                </h3>
+                <p style={{ margin: '2px 0 0 0', fontSize: '0.76rem', color: '#cbd5e1' }}>
+                  Escolha exatamente quais relatórios detalhados incluir no arquivo `.xlsx` pronto para imprimir em A4.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={gerandoExcelA4}
+                onClick={() => setModalExcelA4Visivel(false)}
+                style={{
+                  background: 'rgba(255,255,255,0.16)',
+                  border: 'none',
+                  color: '#ffffff',
+                  width: '30px',
+                  height: '30px',
+                  borderRadius: '50%',
+                  cursor: 'pointer',
+                  fontWeight: 800,
+                }}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div style={{ padding: '14px 16px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {/* Orientação A4 + Ações Rápidas */}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', justifyContent: 'space-between', alignItems: 'center', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#334155' }}>Folha A4:</span>
+                  <button
+                    type="button"
+                    onClick={() => setOrientacaoExcelA4('portrait')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: orientacaoExcelA4 === 'portrait' ? '1px solid #0284c7' : '1px solid #cbd5e1',
+                      background: orientacaoExcelA4 === 'portrait' ? '#e0f2fe' : '#ffffff',
+                      color: orientacaoExcelA4 === 'portrait' ? '#0369a1' : '#475569',
+                    }}
+                  >
+                    📄 Retrato (Vertical)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrientacaoExcelA4('landscape')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '6px',
+                      fontSize: '0.74rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      border: orientacaoExcelA4 === 'landscape' ? '1px solid #0284c7' : '1px solid #cbd5e1',
+                      background: orientacaoExcelA4 === 'landscape' ? '#e0f2fe' : '#ffffff',
+                      color: orientacaoExcelA4 === 'landscape' ? '#0369a1' : '#475569',
+                    }}
+                  >
+                    📃 Paisagem (Horizontal)
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={() => setSecoesExcelSelecionadas(OPCOES_SECOES_EXCEL.map((o) => o.id))}
+                    style={{
+                      padding: '5px 9px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      color: '#0f172a',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Marcar Tudo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSecoesExcelSelecionadas([])}
+                    style={{
+                      padding: '5px 9px',
+                      borderRadius: '6px',
+                      border: '1px solid #cbd5e1',
+                      background: '#ffffff',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      color: '#64748b',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    Limpar
+                  </button>
+                </div>
+              </div>
+
+              {/* Lista de Seções Selecionáveis */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                {OPCOES_SECOES_EXCEL.map((op) => {
+                  const marcado = secoesExcelSelecionadas.includes(op.id);
+                  return (
+                    <label
+                      key={op.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: '10px',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: marcado ? '1px solid #16a34a' : '1px solid #e2e8f0',
+                        background: marcado ? '#f0fdf4' : '#ffffff',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={marcado}
+                        onChange={() => alternarSecaoExcel(op.id)}
+                        style={{ width: '18px', height: '18px', marginTop: '2px', cursor: 'pointer', accentColor: '#16a34a', flexShrink: 0 }}
+                      />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                          {op.icone} {op.label}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '2px' }}>
+                          {op.descricao}
+                        </div>
+                      </div>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {feedbackExcelA4 && (
+                <div
+                  style={{
+                    padding: '9px 12px',
+                    borderRadius: '8px',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    background: feedbackExcelA4.startsWith('✅') ? '#dcfce7' : '#fee2e2',
+                    color: feedbackExcelA4.startsWith('✅') ? '#166534' : '#991b1b',
+                    border: feedbackExcelA4.startsWith('✅') ? '1px solid #86efac' : '1px solid #fca5a5',
+                  }}
+                >
+                  {feedbackExcelA4}
+                </div>
+              )}
+            </div>
+
+            <div
+              style={{
+                padding: '12px 16px',
+                background: '#f8fafc',
+                borderTop: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '10px',
+                flexWrap: 'wrap',
+              }}
+            >
+              <span style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 700 }}>
+                {secoesExcelSelecionadas.length} seção(ões) selecionada(s)
+              </span>
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button
+                  type="button"
+                  disabled={gerandoExcelA4}
+                  onClick={() => setModalExcelA4Visivel(false)}
+                  style={{
+                    padding: '9px 14px',
+                    borderRadius: '8px',
+                    border: '1px solid #cbd5e1',
+                    background: '#ffffff',
+                    color: '#334155',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Fechar
+                </button>
+                <button
+                  type="button"
+                  disabled={gerandoExcelA4 || secoesExcelSelecionadas.length === 0}
+                  onClick={handleGerarExcelA4}
+                  style={{
+                    padding: '9px 18px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: gerandoExcelA4 || secoesExcelSelecionadas.length === 0 ? '#94a3b8' : '#16a34a',
+                    color: '#ffffff',
+                    fontWeight: 800,
+                    fontSize: '0.84rem',
+                    cursor: gerandoExcelA4 || secoesExcelSelecionadas.length === 0 ? 'not-allowed' : 'pointer',
+                  }}
+                >
+                  {gerandoExcelA4 ? '⏳ Gerando Excel A4...' : '📥 Baixar Relatório Excel (A4)'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
