@@ -793,3 +793,351 @@ export async function exportarRelatorioExcelA4(
 
   return nomeArquivo;
 }
+
+export type SecaoGeralVendasExcelId =
+  | 'resumo_kpis'
+  | 'formas_pagamento'
+  | 'lista_vendas'
+  | 'itens_vendidos'
+  | 'estornos';
+
+export const OPCOES_SECOES_GERAL_VENDAS_EXCEL: {
+  id: SecaoGeralVendasExcelId;
+  label: string;
+  descricao: string;
+  icone: string;
+}[] = [
+  {
+    id: 'resumo_kpis',
+    label: 'Resumo Financeiro (KPIs)',
+    descricao: 'Receita bruta, custo (CMV), lucro líquido real, margem média, ticket médio e estornos.',
+    icone: '📊',
+  },
+  {
+    id: 'formas_pagamento',
+    label: 'Totais por Forma de Pagamento',
+    descricao: 'PIX, Cartão Crédito, Cartão Débito, Dinheiro e Fiado com quantidade e participação %.',
+    icone: '💳',
+  },
+  {
+    id: 'lista_vendas',
+    label: 'Vendas Detalhadas (Linha a Linha)',
+    descricao: 'Todas as vendas filtradas com #ID, data/hora, operador, pagamento, valor, custo e lucro real.',
+    icone: '🧾',
+  },
+  {
+    id: 'itens_vendidos',
+    label: 'Detalhamento de Itens por Venda',
+    descricao: 'Cada produto vendido em cada pedido com quantidade, preço unitário, custo e lucro.',
+    icone: '📦',
+  },
+  {
+    id: 'estornos',
+    label: 'Devoluções & Estornos',
+    descricao: 'Relação de vendas estornadas no filtro atual com operador, motivo e valor.',
+    icone: '↩️',
+  },
+];
+
+export interface DadosRelatorioGeralVendasA4 {
+  nomeLoja: string;
+  filtroResumo: string;
+  kpis: {
+    receitaBruta: number;
+    lucroLiquidoReal: number;
+    margemMediaPct: number;
+    custoCmv: number;
+    ticketMedio: number;
+    totalEstornos: number;
+    qtdConcluidas: number;
+    qtdEstornadas: number;
+    totalItensVendidos: number;
+  };
+  formasPagamento: {
+    nome: string;
+    qtd: number;
+    valor: number;
+  }[];
+  vendas: {
+    id: string;
+    dataHora: string;
+    operador: string;
+    pagamento: string;
+    status: string;
+    qtdItens: number;
+    valorTotal: number;
+    custoTotal: number;
+    lucroReal: number;
+    margemPct: number;
+    motivoEstorno?: string;
+    itens: {
+      codigo: string;
+      nome: string;
+      quantidade: number;
+      precoUnitario: number;
+      custoUnitario: number;
+      subtotal: number;
+      lucroItem: number;
+    }[];
+  }[];
+}
+
+function popularSecaoGeralVendas(
+  ws: Worksheet,
+  secao: SecaoGeralVendasExcelId,
+  dados: DadosRelatorioGeralVendasA4
+) {
+  switch (secao) {
+    case 'resumo_kpis': {
+      adicionarTabelaEstilizada(
+        ws,
+        '📊 RESUMO FINANCEIRO DO RELATÓRIO DE VENDAS',
+        [
+          { header: 'Indicador Financeiro', width: 38 },
+          { header: 'Valor / Resultado', width: 22, align: 'right' },
+          { header: 'Detalhamento', width: 34 },
+        ],
+        [
+          ['Receita Bruta (Concluídas)', dados.kpis.receitaBruta, `${dados.kpis.qtdConcluidas} venda(s) • ${dados.kpis.totalItensVendidos} un`],
+          ['Custo das Mercadorias (CMV)', dados.kpis.custoCmv, 'Custo total dos produtos vendidos'],
+          ['Lucro Líquido Real', dados.kpis.lucroLiquidoReal, `Margem média: ${dados.kpis.margemMediaPct.toFixed(1)}%`],
+          ['Ticket Médio', dados.kpis.ticketMedio, 'Média por venda concluída'],
+          ['Total em Estornos', dados.kpis.totalEstornos, `${dados.kpis.qtdEstornadas} venda(s) estornada(s)`],
+        ]
+      );
+      const baseRow = ws.lastRow!.number - 6;
+      [0, 1, 2, 3, 4].forEach((offset) => {
+        const cell = ws.getCell(baseRow + offset, 2);
+        if (typeof cell.value === 'number') cell.numFmt = FORMATO_MOEDA;
+      });
+      break;
+    }
+
+    case 'formas_pagamento': {
+      const totalValor = dados.formasPagamento.reduce((a, b) => a + b.valor, 0);
+      const totalQtd = dados.formasPagamento.reduce((a, b) => a + b.qtd, 0);
+      adicionarTabelaEstilizada(
+        ws,
+        '💳 TOTAIS POR FORMA DE PAGAMENTO',
+        [
+          { header: 'Forma de Pagamento', width: 28 },
+          { header: 'Qtd Vendas', width: 16, align: 'right', numFmt: '#,##0' },
+          { header: 'Valor Total (R$)', width: 22, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: '% Participação', width: 18, align: 'right', numFmt: FORMATO_PCT },
+        ],
+        dados.formasPagamento.map((f) => [
+          f.nome,
+          f.qtd,
+          f.valor,
+          totalValor > 0 ? f.valor / totalValor : 0,
+        ]),
+        ['TOTAL', totalQtd, totalValor, 1]
+      );
+      break;
+    }
+
+    case 'lista_vendas': {
+      const concluidas = dados.vendas.filter((v) => v.status !== 'Estornada');
+      const totValor = concluidas.reduce((a, b) => a + b.valorTotal, 0);
+      const totCusto = concluidas.reduce((a, b) => a + b.custoTotal, 0);
+      const totLucro = concluidas.reduce((a, b) => a + b.lucroReal, 0);
+      const totItens = concluidas.reduce((a, b) => a + b.qtdItens, 0);
+      adicionarTabelaEstilizada(
+        ws,
+        `🧾 VENDAS DETALHADAS (${dados.vendas.length} registros)`,
+        [
+          { header: '#ID Venda', width: 16 },
+          { header: 'Data / Hora', width: 19 },
+          { header: 'Operador', width: 24 },
+          { header: 'Pagamento', width: 16 },
+          { header: 'Status', width: 13, align: 'center' },
+          { header: 'Itens', width: 10, align: 'right', numFmt: '#,##0' },
+          { header: 'Valor (R$)', width: 16, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: 'Custo (R$)', width: 16, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: 'Lucro Real (R$)', width: 16, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: 'Margem', width: 11, align: 'right', numFmt: FORMATO_PCT },
+        ],
+        dados.vendas.map((v) => [
+          v.id,
+          v.dataHora,
+          v.operador,
+          v.pagamento,
+          v.status,
+          v.qtdItens,
+          v.valorTotal,
+          v.custoTotal,
+          v.lucroReal,
+          v.margemPct / 100,
+        ]),
+        [
+          'TOTAL (CONCLUÍDAS)',
+          '',
+          '',
+          '',
+          '',
+          totItens,
+          totValor,
+          totCusto,
+          totLucro,
+          totValor > 0 ? totLucro / totValor : 0,
+        ]
+      );
+      break;
+    }
+
+    case 'itens_vendidos': {
+      const linhasItens: (string | number)[][] = [];
+      let totalQtd = 0;
+      let totalSub = 0;
+      let totalLucro = 0;
+
+      dados.vendas.forEach((v) => {
+        if (v.status === 'Estornada') return;
+        v.itens.forEach((it) => {
+          totalQtd += it.quantidade;
+          totalSub += it.subtotal;
+          totalLucro += it.lucroItem;
+          linhasItens.push([
+            v.id,
+            v.dataHora,
+            it.codigo,
+            it.nome,
+            it.quantidade,
+            it.precoUnitario,
+            it.custoUnitario,
+            it.subtotal,
+            it.lucroItem,
+          ]);
+        });
+      });
+
+      adicionarTabelaEstilizada(
+        ws,
+        '📦 DETALHAMENTO DE ITENS VENDIDOS (CONCLUÍDAS)',
+        [
+          { header: '#ID Venda', width: 14 },
+          { header: 'Data / Hora', width: 18 },
+          { header: 'Código', width: 16 },
+          { header: 'Produto', width: 34 },
+          { header: 'Qtd', width: 10, align: 'right', numFmt: '#,##0' },
+          { header: 'Unit. (R$)', width: 14, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: 'Custo Unit.', width: 14, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: 'Subtotal (R$)', width: 16, align: 'right', numFmt: FORMATO_MOEDA },
+          { header: 'Lucro (R$)', width: 15, align: 'right', numFmt: FORMATO_MOEDA },
+        ],
+        linhasItens,
+        ['TOTAL ITENS', '', '', '', totalQtd, '', '', totalSub, totalLucro]
+      );
+      break;
+    }
+
+    case 'estornos': {
+      const estornadas = dados.vendas.filter((v) => v.status === 'Estornada');
+      const totalEst = estornadas.reduce((a, b) => a + b.valorTotal, 0);
+      adicionarTabelaEstilizada(
+        ws,
+        `↩️ VENDAS ESTORNADAS (${estornadas.length} registros)`,
+        [
+          { header: '#ID Venda', width: 16 },
+          { header: 'Data / Hora', width: 19 },
+          { header: 'Operador', width: 24 },
+          { header: 'Pagamento', width: 16 },
+          { header: 'Motivo do Estorno', width: 36 },
+          { header: 'Valor Estornado (R$)', width: 20, align: 'right', numFmt: FORMATO_MOEDA },
+        ],
+        estornadas.map((v) => [
+          v.id,
+          v.dataHora,
+          v.operador,
+          v.pagamento,
+          v.motivoEstorno || 'Estorno registrado',
+          v.valorTotal,
+        ]),
+        ['TOTAL ESTORNADO', '', '', '', '', totalEst]
+      );
+      break;
+    }
+  }
+}
+
+export async function gerarWorkbookRelatorioGeralVendasExcelA4(
+  dados: DadosRelatorioGeralVendasA4,
+  opcoes: { secoes: SecaoGeralVendasExcelId[]; orientacao?: 'portrait' | 'landscape' }
+): Promise<Workbook> {
+  const ExcelJSModule = await import('exceljs');
+  const ExcelJS = ExcelJSModule.default || ExcelJSModule;
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'Estoque Mobile';
+  workbook.created = new Date();
+
+  const orientacao = opcoes.orientacao || 'landscape';
+  const secoesSelecionadas: SecaoGeralVendasExcelId[] =
+    opcoes.secoes.length > 0 ? opcoes.secoes : ['resumo_kpis', 'formas_pagamento', 'lista_vendas'];
+
+  const wsGeral = workbook.addWorksheet('Relatório Vendas A4');
+  configurarFolhaA4(wsGeral, orientacao, 2);
+  adicionarCabecalhoDocumento(
+    wsGeral,
+    'RELATÓRIO GERAL DE VENDAS',
+    dados.nomeLoja,
+    dados.filtroResumo,
+    10
+  );
+  secoesSelecionadas.forEach((sec) => popularSecaoGeralVendas(wsGeral, sec, dados));
+
+  const nomesAbas: Record<SecaoGeralVendasExcelId, string> = {
+    resumo_kpis: 'Resumo KPIs',
+    formas_pagamento: 'Formas Pagamento',
+    lista_vendas: 'Vendas Detalhadas',
+    itens_vendidos: 'Itens Vendidos',
+    estornos: 'Estornos',
+  };
+
+  if (secoesSelecionadas.length > 1) {
+    secoesSelecionadas.forEach((sec) => {
+      const wsAba = workbook.addWorksheet(nomesAbas[sec]);
+      configurarFolhaA4(wsAba, orientacao, 2);
+      adicionarCabecalhoDocumento(
+        wsAba,
+        nomesAbas[sec].toUpperCase(),
+        dados.nomeLoja,
+        dados.filtroResumo,
+        8
+      );
+      popularSecaoGeralVendas(wsAba, sec, dados);
+    });
+  }
+
+  return workbook;
+}
+
+export async function exportarRelatorioGeralVendasExcelA4(
+  dados: DadosRelatorioGeralVendasA4,
+  opcoes: { secoes: SecaoGeralVendasExcelId[]; orientacao?: 'portrait' | 'landscape' }
+): Promise<string> {
+  const workbook = await gerarWorkbookRelatorioGeralVendasExcelA4(dados, opcoes);
+  const buffer = await workbook.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+
+  const slugLoja = (dados.nomeLoja || 'loja')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .toLowerCase();
+  const dataArquivo = new Date().toISOString().slice(0, 10);
+  const nomeArquivo = `Relatorio_Geral_Vendas_A4_${slugLoja || 'loja'}_${dataArquivo}.xlsx`;
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = nomeArquivo;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+  return nomeArquivo;
+}
