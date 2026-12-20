@@ -128,6 +128,17 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
     return mapa;
   }, [catalogoGlobal]);
 
+  const [modalExcelA4Visivel, setModalExcelA4Visivel] = useState(false);
+  const [secoesExcelSelecionadas, setSecoesExcelSelecionadas] = useState<SecaoGeralVendasExcelId[]>([
+    'resumo_kpis',
+    'formas_pagamento',
+    'lista_vendas',
+    'itens_vendidos',
+  ]);
+  const [orientacaoExcelA4, setOrientacaoExcelA4] = useState<'portrait' | 'landscape'>('landscape');
+  const [gerandoExcelA4, setGerandoExcelA4] = useState(false);
+  const [feedbackExcelA4, setFeedbackExcelA4] = useState<string | null>(null);
+
   useVoltarHierarquico(visivel, handleVoltarOuFechar);
 
   if (!visivel) return null;
@@ -246,17 +257,6 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
 
   const totalCartoes = totalCredito + totalDebito;
   const countCartoes = countCredito + countDebito;
-
-  const [modalExcelA4Visivel, setModalExcelA4Visivel] = useState(false);
-  const [secoesExcelSelecionadas, setSecoesExcelSelecionadas] = useState<SecaoGeralVendasExcelId[]>([
-    'resumo_kpis',
-    'formas_pagamento',
-    'lista_vendas',
-    'itens_vendidos',
-  ]);
-  const [orientacaoExcelA4, setOrientacaoExcelA4] = useState<'portrait' | 'landscape'>('landscape');
-  const [gerandoExcelA4, setGerandoExcelA4] = useState(false);
-  const [feedbackExcelA4, setFeedbackExcelA4] = useState<string | null>(null);
 
   const handleGerarExcelA4 = async () => {
     if (secoesExcelSelecionadas.length === 0) {
@@ -1088,7 +1088,7 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5">
                                 <span className="font-mono font-black text-xs text-slate-900">
-                                  #{venda.id.slice(-6).toUpperCase()}
+                                  #{String(venda.id || '').slice(-6).toUpperCase()}
                                 </span>
                                 <span className="text-[10px] text-slate-400 font-semibold">
                                   • {metricasVenda.qtdItens} un
@@ -1244,7 +1244,7 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-mono font-black text-xs text-slate-900">
-                                #{venda.id.slice(-6).toUpperCase()}
+                                #{String(venda.id || '').slice(-6).toUpperCase()}
                               </span>
                               {isEstornada ? (
                                 <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
@@ -1426,7 +1426,7 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
             >
               <p style={{ fontSize: '0.88rem', color: '#334155', margin: 0 }}>
                 Tem certeza que deseja estornar a{' '}
-                <b>Venda #{vendaEstornar.id.slice(-6).toUpperCase()}</b> no valor de{' '}
+                <b>Venda #{String(vendaEstornar.id || '').slice(-6).toUpperCase()}</b> no valor de{' '}
                 <b style={{ color: '#dc2626' }}>{formatarMoeda(vendaEstornar.valorTotal || 0)}</b>?
               </p>
 

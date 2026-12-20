@@ -890,7 +890,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                             <div>
                               <div className="flex items-center gap-2">
                                 <span className="font-bold text-slate-900 text-sm">
-                                  {isDelivery ? 'Delivery' : 'Balcão'} #{venda.id.slice(-6)}
+                                  {isDelivery ? 'Delivery' : 'Balcão'} #{String(venda.id || '').slice(-6)}
                                 </span>
                                 {isDelivery && (
                                   <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 border border-sky-200">
@@ -1437,7 +1437,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
             <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-5 space-y-4 shadow-2xl text-slate-800">
               <div className="flex items-center gap-3 text-rose-400">
                 <AlertTriangle className="w-6 h-6" />
-                <h3 className="text-base font-bold">Estornar Venda #{vendaEstornar.id.slice(-6)}?</h3>
+                <h3 className="text-base font-bold">Estornar Venda #{String(vendaEstornar.id || '').slice(-6)}?</h3>
               </div>
               <p className="text-xs text-slate-600">
                 Ao estornar, o valor de <strong>R$ {vendaEstornar.valorTotal.toFixed(2)}</strong> será cancelado e todos os produtos voltarão automaticamente ao estoque da loja.
