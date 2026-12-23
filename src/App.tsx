@@ -14920,6 +14920,36 @@ export default function App() {
                       <option value="menor_qtd">Ordenar: Menor Quantidade</option>
                     </select>
 
+                    {temPermissaoOperador('cadastrar_produtos', 'estoque') && (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{
+                          flex: '0 0 auto',
+                          width: 'auto',
+                          background: '#0284c7',
+                          color: '#fff',
+                          padding: '8px 14px',
+                          fontSize: '0.82rem',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          whiteSpace: 'nowrap',
+                        }}
+                        onClick={() => {
+                          const termoBusca = buscaRelatorio.trim();
+                          abrirCadastro('estoque', 'padrao');
+                          if (/^\d{6,14}$/.test(termoBusca)) {
+                            setCadCod(termoBusca);
+                            buscarProdutoPeloCodigo(termoBusca);
+                          }
+                        }}
+                        title="Cadastrar novo produto no estoque"
+                      >
+                        ➕ Cadastrar Produto
+                      </button>
+                    )}
+
                     <button
                       className="btn btn-salvar"
                       style={{ flex: '0 0 auto', width: 'auto', padding: '8px 14px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
