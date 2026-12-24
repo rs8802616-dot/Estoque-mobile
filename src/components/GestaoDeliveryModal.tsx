@@ -86,6 +86,7 @@ interface GestaoDeliveryModalProps {
     pinDigitado: string
   ) => boolean | { ok: boolean; erro?: string } | Promise<boolean | { ok: boolean; erro?: string }>;
   onAbrirCardapioCliente: () => void;
+  onAbrirPromocoes?: () => void;
   onAbrirNfcePedido?: (pedido: PedidoDelivery) => void;
   estoque: ItemEstoque[];
   lojaAtual: Supermercado | null;
@@ -208,6 +209,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   onRemoverItemPedido,
   onConfirmarEntregaPin,
   onAbrirCardapioCliente,
+  onAbrirPromocoes,
   onAbrirNfcePedido,
   estoque,
   lojaAtual,
@@ -1285,6 +1287,18 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               <Volume2 className="w-4 h-4 text-sky-600" />
               <span className="hidden sm:inline">Toque Motoboy</span>
             </button>
+
+            {onAbrirPromocoes && (
+              <button
+                type="button"
+                onClick={onAbrirPromocoes}
+                className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition cursor-pointer shadow-xs"
+                title="Abrir painel rápido de Promoções e Combos"
+              >
+                <span>🎯</span>
+                <span>Promoções</span>
+              </button>
+            )}
 
             <button
               type="button"

@@ -150,6 +150,7 @@ import {
 import { UnrecognizedLinkView } from './components/UnrecognizedLinkView';
 import { GerenciarSenhaLojaModal } from './components/GerenciarSenhaLojaModal';
 import { CentralAuditoriaModal } from './components/CentralAuditoriaModal';
+import { PromocoesComboModal } from './components/PromocoesComboModal';
 import { ConfigDisplayPixModal } from './components/ConfigDisplayPixModal';
 import {
   ConfigDisplayPix,
@@ -1889,6 +1890,7 @@ export default function App() {
   const [modalGestaoDeliveryVisivel, setModalGestaoDeliveryVisivel] = useState<boolean>(() => {
     return telaSalvaInicial === 'modal_gestao_delivery';
   });
+  const [modalPromocoesDeliveryVisivel, setModalPromocoesDeliveryVisivel] = useState<boolean>(false);
   const [modalCardapioClienteVisivel, setModalCardapioClienteVisivel] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       const urlParams = new URLSearchParams(window.location.search);
@@ -10604,30 +10606,41 @@ export default function App() {
       const hojeIso = obterDataLocalISO();
       const itensSemEstoque: string[] = [];
       (pedidoAlvo.itens || []).forEach((it) => {
-        const codAlvo = String(it.codigo || '').trim();
-        const nomeAlvo = String(it.nome || '').trim().toLowerCase();
-        const qtdPedida = Math.max(0, Number(it.quantidade) || 0);
-        if (qtdPedida <= 0) return;
+        const itensParaValidar =
+          Array.isArray(it.itensCombo) && it.itensCombo.length > 0
+            ? it.itensCombo.map((ic) => ({
+                codigo: ic.codigo,
+                nome: ic.nome,
+                quantidade: Math.max(1, Number(ic.quantidade) || 1) * Math.max(0, Number(it.quantidade) || 0),
+              }))
+            : [{ codigo: it.codigo, nome: it.nome, quantidade: Math.max(0, Number(it.quantidade) || 0) }];
 
-        const lotesDoItem = estoque.filter((e) => {
-          const bateIdentificador =
-            (codAlvo && String(e.codigo || '').trim() === codAlvo) ||
-            (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo);
-          if (!bateIdentificador) return false;
-          const isIlim = ehProdutoEstoqueIlimitado(e);
-          if (!isIlim && e.validade && e.validade < hojeIso) return false;
-          return true;
+        itensParaValidar.forEach((alvoItem) => {
+          const codAlvo = String(alvoItem.codigo || '').trim();
+          const nomeAlvo = String(alvoItem.nome || '').trim().toLowerCase();
+          const qtdPedida = Math.max(0, Number(alvoItem.quantidade) || 0);
+          if (qtdPedida <= 0) return;
+
+          const lotesDoItem = estoque.filter((e) => {
+            const bateIdentificador =
+              (codAlvo && String(e.codigo || '').trim() === codAlvo) ||
+              (!codAlvo && nomeAlvo && String(e.nome || '').trim().toLowerCase() === nomeAlvo);
+            if (!bateIdentificador) return false;
+            const isIlim = ehProdutoEstoqueIlimitado(e);
+            if (!isIlim && e.validade && e.validade < hojeIso) return false;
+            return true;
+          });
+          const isIlimitado = lotesDoItem.some((e) => ehProdutoEstoqueIlimitado(e));
+          if (isIlimitado) return;
+
+          const saldoDisponivel = lotesDoItem.reduce(
+            (acc, e) => acc + Math.max(0, Number(e.quantidade) || 0),
+            0
+          );
+          if (saldoDisponivel < qtdPedida) {
+            itensSemEstoque.push(`• ${alvoItem.nome}: pedido solicita ${qtdPedida} un, mas há apenas ${saldoDisponivel} un válidos em estoque.`);
+          }
         });
-        const isIlimitado = lotesDoItem.some((e) => ehProdutoEstoqueIlimitado(e));
-        if (isIlimitado) return;
-
-        const saldoDisponivel = lotesDoItem.reduce(
-          (acc, e) => acc + Math.max(0, Number(e.quantidade) || 0),
-          0
-        );
-        if (saldoDisponivel < qtdPedida) {
-          itensSemEstoque.push(`• ${it.nome}: pedido solicita ${qtdPedida} un, mas há apenas ${saldoDisponivel} un válidos em estoque.`);
-        }
       });
 
       if (itensSemEstoque.length > 0) {
@@ -10647,35 +10660,46 @@ export default function App() {
         `${String(e.codigo || '').trim()}_${String(e.validade || '').trim()}_${String(e.lote || '').trim()}`;
 
       pedidoAlvo.itens.forEach((it, itemIdx) => {
-        const codAlvo = String(it.codigo || '').trim();
-        const nomeAlvo = String(it.nome || '').trim().toLowerCase();
-        const qtdRestanteAbater = Number(it.quantidade) || 0;
-        if (qtdRestanteAbater <= 0) return;
+        const itensParaAbater =
+          Array.isArray(it.itensCombo) && it.itensCombo.length > 0
+            ? it.itensCombo.map((ic) => ({
+                codigo: ic.codigo,
+                nome: ic.nome,
+                quantidade: Math.max(1, Number(ic.quantidade) || 1) * Math.max(0, Number(it.quantidade) || 0),
+              }))
+            : [{ codigo: it.codigo, nome: it.nome, quantidade: Math.max(0, Number(it.quantidade) || 0) }];
 
-        const {
-          novoEstoque: estoqueAposDelivery,
-          itensAtualizar,
-          itensExcluir,
-          primeiroLoteUsado,
-        } = aplicarBaixaFefoProduto(
-          novoEstoque,
-          { codigo: codAlvo, nome: nomeAlvo, ignorarVencidos: true, hojeIso },
-          qtdRestanteAbater,
-          permitirVendaSemEstoque
-        );
-        novoEstoque = estoqueAposDelivery;
-        if (primeiroLoteUsado) {
-          loteRealPorItem.set(itemIdx, primeiroLoteUsado);
-        }
-        itensAtualizar.forEach((itemAt) => {
-          const k = chaveLoteDelivery(itemAt);
-          itensExcluirMap.delete(k);
-          itensAtualizarMap.set(k, itemAt);
-        });
-        itensExcluir.forEach((itemEx) => {
-          const k = chaveLoteDelivery(itemEx);
-          itensAtualizarMap.delete(k);
-          itensExcluirMap.set(k, itemEx);
+        itensParaAbater.forEach((alvoAbate) => {
+          const codAlvo = String(alvoAbate.codigo || '').trim();
+          const nomeAlvo = String(alvoAbate.nome || '').trim().toLowerCase();
+          const qtdRestanteAbater = Number(alvoAbate.quantidade) || 0;
+          if (qtdRestanteAbater <= 0) return;
+
+          const {
+            novoEstoque: estoqueAposDelivery,
+            itensAtualizar,
+            itensExcluir,
+            primeiroLoteUsado,
+          } = aplicarBaixaFefoProduto(
+            novoEstoque,
+            { codigo: codAlvo, nome: nomeAlvo, ignorarVencidos: true, hojeIso },
+            qtdRestanteAbater,
+            permitirVendaSemEstoque
+          );
+          novoEstoque = estoqueAposDelivery;
+          if (primeiroLoteUsado && !loteRealPorItem.has(itemIdx)) {
+            loteRealPorItem.set(itemIdx, primeiroLoteUsado);
+          }
+          itensAtualizar.forEach((itemAt) => {
+            const k = chaveLoteDelivery(itemAt);
+            itensExcluirMap.delete(k);
+            itensAtualizarMap.set(k, itemAt);
+          });
+          itensExcluir.forEach((itemEx) => {
+            const k = chaveLoteDelivery(itemEx);
+            itensAtualizarMap.delete(k);
+            itensExcluirMap.set(k, itemEx);
+          });
         });
       });
 
@@ -14788,6 +14812,7 @@ export default function App() {
                           onAtualizarPedido={handleAtualizarPedidoLocal}
                           onConfirmarEntregaPin={handleConfirmarEntregaPin}
                           onRemoverItemPedido={handleRemoverItemPedidoDelivery}
+                          onAbrirPromocoes={() => setModalPromocoesDeliveryVisivel(true)}
                           onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
                           onAbrirNfcePedido={(pedido) => {
                             const vendaReal = vendas.find(
@@ -20443,6 +20468,14 @@ export default function App() {
       />
 
       {/* MÓDULO DE GESTÃO DE DELIVERY (ESTILO ZÉ DELIVERY - PAINEL LOJISTA) */}
+      <PromocoesComboModal
+        visivel={modalPromocoesDeliveryVisivel}
+        onFechar={() => setModalPromocoesDeliveryVisivel(false)}
+        configDelivery={configDelivery}
+        estoque={estoque}
+        onSalvarConfigDelivery={handleSalvarConfigDelivery}
+      />
+
       <GestaoDeliveryModal
         visivel={modalGestaoDeliveryVisivel}
         onFechar={() => fecharAbaDefinitivo('delivery')}
@@ -20453,6 +20486,7 @@ export default function App() {
         onAtualizarPedido={handleAtualizarPedidoLocal}
         onRemoverItemPedido={handleRemoverItemPedidoDelivery}
         onConfirmarEntregaPin={handleConfirmarEntregaPin}
+        onAbrirPromocoes={() => setModalPromocoesDeliveryVisivel(true)}
         onAbrirCardapioCliente={() => {
           setModalGestaoDeliveryVisivel(false);
           setModalCardapioClienteVisivel(true);

@@ -485,6 +485,15 @@ export default async function handler(req, res) {
           ...(it?.lote ? { lote: String(it.lote).slice(0, 80) } : {}),
           ...(it?.validade ? { validade: String(it.validade).slice(0, 40) } : {}),
           ...(typeof it?.gelado === 'boolean' ? { gelado: it.gelado } : {}),
+          ...(Array.isArray(it?.itensCombo) && it.itensCombo.length > 0
+            ? {
+                itensCombo: it.itensCombo.slice(0, 30).map((ic) => ({
+                  codigo: String(ic?.codigo || '').trim().slice(0, 80),
+                  nome: String(ic?.nome || 'Item').trim().slice(0, 150),
+                  quantidade: Math.max(1, Number(ic?.quantidade) || 1),
+                })),
+              }
+            : {}),
         })),
         subtotal: Math.max(0, Number(pedidoBruto.subtotal) || 0),
         taxaEntrega: Math.max(0, Number(pedidoBruto.taxaEntrega) || 0),

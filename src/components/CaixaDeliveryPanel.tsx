@@ -48,6 +48,7 @@ interface CaixaDeliveryPanelProps {
   ) => void;
   onAtualizarPedido?: (pedidoAtualizado: PedidoDelivery) => void;
   onRemoverItemPedido?: (pedidoId: string, indiceItem: number, motivo?: string) => void;
+  onAbrirPromocoes?: () => void;
   onConfirmarEntregaPin: (
     id: string,
     pin: string
@@ -175,6 +176,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   onAtualizarStatus,
   onAtualizarPedido,
   onRemoverItemPedido,
+  onAbrirPromocoes,
   onConfirmarEntregaPin,
   onAbrirCardapioCliente,
   onImprimirComanda,
@@ -620,6 +622,18 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {onAbrirPromocoes && (
+            <button
+              type="button"
+              onClick={onAbrirPromocoes}
+              className="px-2 py-1.5 rounded-lg border border-amber-300 bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap shadow-xs"
+              title="Criar ou editar promoções e combos com foto, cor, prazo e baixa automática"
+            >
+              <span>🎯</span>
+              <span>Promoções</span>
+            </button>
+          )}
+
           {/* Botão Testar Toque Delivery */}
           <button
             type="button"

@@ -22,7 +22,11 @@ import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { filtrarProdutosVisiveisCardapioCliente } from '../lib/estoqueZeroUtils';
 import { ehUrlImagemExternaTerceiro } from '../lib/imageCompressor';
 import { agruparCategoriasUnicas, categoriaCorresponde } from '../utils/buscaUtils';
-import { filtrarPromocoesBannerVigentes } from '../utils/promocoesBannerUtils';
+import {
+  calcularCombosDisponiveis,
+  filtrarPromocoesBannerVigentes,
+  obterEstiloBannerPromo,
+} from '../utils/promocoesBannerUtils';
 import { MapaPinVisual } from './MapaPinVisual';
 import {
   calcularProximoNumeroPedidoCiclico,
@@ -1074,6 +1078,20 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
     // Validação estrita de estoque em tempo real no momento exato do envio (impede compra dupla da última unidade)
     for (const c of itensCarrinho) {
+      const itensComboItem = (c.item as any).itensCombo as { codigo: string; nome: string; quantidade: number }[] | undefined;
+      if (Array.isArray(itensComboItem) && itensComboItem.length > 0) {
+        const combosDisp = calcularCombosDisponiveis(itensComboItem, estoque);
+        if (c.qtd > combosDisp) {
+          alert(
+            combosDisp <= 0
+              ? `⚠️ Ops! O combo "${c.item.nome}" esgotou porque um dos itens do combo acabou no estoque.`
+              : `⚠️ Estoque atualizado! Só é possível montar ${combosDisp} unidade(s) do combo "${c.item.nome}".`
+          );
+          return;
+        }
+        continue;
+      }
+
       const isIlimitado = ehProdutoEstoqueIlimitado(c.item);
       if (isIlimitado) continue;
 
@@ -1145,6 +1163,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       foto: c.item.foto,
       lote: c.item.lote,
       validade: c.item.validade,
+      ...(Array.isArray((c.item as any).itensCombo) && (c.item as any).itensCombo.length > 0
+        ? { itensCombo: (c.item as any).itensCombo }
+        : {}),
     }));
 
     const idGerado = `del_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1806,6 +1827,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               {promocoesBannerVigentes.length > 0 && (() => {
                 const idxAtual = indiceBannerPromo % promocoesBannerVigentes.length;
                 const promoAtual = promocoesBannerVigentes[idxAtual];
+                const estiloCor = obterEstiloBannerPromo(promoAtual.corFundo);
+                const temCombo = Array.isArray(promoAtual.itensCombo) && promoAtual.itensCombo.length > 0;
+                const combosDisponiveis = temCombo
+                  ? calcularCombosDisponiveis(promoAtual.itensCombo, estoque)
+                  : null;
                 const produtoVinculado = promoAtual.codigoProdutoVinculado
                   ? produtosDisponiveis.find(
                       (p) =>
@@ -1819,8 +1845,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   <div
                     className="relative rounded-2xl overflow-hidden shadow-md text-white select-none"
                     style={{
-                      background: 'linear-gradient(135deg, #064e3b 0%, #065f46 55%, #047857 100%)',
-                      padding: '14px 16px 24px 16px',
+                      background: estiloCor.gradient,
+                      padding: '14px 16px 26px 16px',
                     }}
                   >
                     {/* Seta Esquerda */}
@@ -1857,11 +1883,14 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                       {/* Lado Esquerdo: Selo, Título, Subtítulo, Preços e Botão */}
                       <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
+                          <span
+                            className="inline-block px-2.5 py-0.5 rounded-full text-white text-[10px] font-black uppercase tracking-wider shadow-xs"
+                            style={{ backgroundColor: estiloCor.badgeBg }}
+                          >
                             {promoAtual.selo || 'PROMOÇÃO'}
                           </span>
                           {promocoesBannerVigentes.length > 1 && (
-                            <span className="text-[11px] font-bold text-emerald-100/80">
+                            <span className="text-[11px] font-bold text-white/80">
                               {idxAtual + 1}/{promocoesBannerVigentes.length}
                             </span>
                           )}
@@ -1872,18 +1901,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                         </h3>
 
                         {promoAtual.subtitulo && (
-                          <p className="text-[11px] sm:text-xs font-extrabold uppercase text-amber-300 tracking-wide">
+                          <p className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wide ${estiloCor.accentClass}`}>
                             {promoAtual.subtitulo}
                           </p>
                         )}
 
                         <div className="flex items-baseline gap-2 pt-0.5 flex-wrap">
-                          <span className="text-lg sm:text-2xl font-black text-amber-400 leading-none">
+                          <span className={`text-lg sm:text-2xl font-black leading-none ${estiloCor.accentClass}`}>
                             R$ {Number(promoAtual.precoPromocional || 0).toFixed(2).replace('.', ',')}
                           </span>
                           {typeof promoAtual.precoOriginal === 'number' &&
                             promoAtual.precoOriginal > Number(promoAtual.precoPromocional || 0) && (
-                              <span className="text-xs sm:text-sm font-semibold text-emerald-100/65 line-through">
+                              <span className="text-xs sm:text-sm font-semibold text-white/65 line-through">
                                 R$ {promoAtual.precoOriginal.toFixed(2).replace('.', ',')}
                               </span>
                             )}
@@ -1893,7 +1922,25 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                           <button
                             type="button"
                             onClick={() => {
-                              if (produtoVinculado) {
+                              if (temCombo) {
+                                if ((combosDisponiveis ?? 0) <= 0) {
+                                  alert('⚠️ Este combo está esgotado no momento por falta de estoque em um dos itens.');
+                                  return;
+                                }
+                                const itemComboVirtual: ItemEstoque & { itensCombo?: any[] } = {
+                                  codigo: `COMBO_${promoAtual.id}`,
+                                  nome: promoAtual.titulo,
+                                  categoria: 'Combos & Promoções',
+                                  preco_custo: 0,
+                                  preco_venda: Number(promoAtual.precoPromocional) || 0,
+                                  quantidade: combosDisponiveis ?? 1,
+                                  validade: '',
+                                  lote: 'COMBO',
+                                  foto: fotoBanner,
+                                  itensCombo: promoAtual.itensCombo,
+                                };
+                                adicionarAoCarrinho(itemComboVirtual);
+                              } else if (produtoVinculado) {
                                 adicionarAoCarrinho(produtoVinculado);
                               } else {
                                 setBusca(promoAtual.titulo);
@@ -1901,18 +1948,24 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             }}
                             className="px-4 py-1.5 rounded-full bg-black/35 hover:bg-black/50 border border-white/15 text-white text-[11px] font-black uppercase tracking-wider cursor-pointer transition"
                           >
-                            {produtoVinculado ? 'VER MAIS / ADICIONAR' : 'VER MAIS'}
+                            {temCombo
+                              ? (combosDisponiveis ?? 0) > 0
+                                ? 'ADICIONAR COMBO'
+                                : 'ESGOTADO'
+                              : produtoVinculado
+                              ? 'VER MAIS / ADICIONAR'
+                              : 'VER MAIS'}
                           </button>
                         </div>
                       </div>
 
-                      {/* Lado Direito: Foto do Produto/Combo */}
+                      {/* Lado Direito: Foto Maior do Produto/Combo */}
                       {fotoBanner && (
-                        <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-2xl overflow-hidden bg-white/10 border border-white/15 shadow-lg shrink-0">
+                        <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-2xl overflow-hidden bg-white/95 border border-white/25 shadow-lg shrink-0 p-1">
                           <img
                             src={fotoBanner}
                             alt={promoAtual.titulo}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain rounded-xl"
                           />
                         </div>
                       )}
@@ -1928,7 +1981,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             aria-label={`Ir para promoção ${iDot + 1}`}
                             onClick={() => setIndiceBannerPromo(iDot)}
                             className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                              iDot === idxAtual ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/40'
+                              iDot === idxAtual ? `w-5 ${estiloCor.dotClass}` : 'w-1.5 bg-white/40'
                             }`}
                           />
                         ))}

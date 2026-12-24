@@ -643,6 +643,21 @@ export const PERMISSOES_ADMIN_PADRAO: PermissoesOperador = {
 // ESTRUTURA DO DELIVERY (ESTILO ZÉ DELIVERY)
 // ==========================================
 
+export type CorBannerPromoId =
+  | 'verde'
+  | 'vermelho'
+  | 'azul'
+  | 'roxo'
+  | 'laranja'
+  | 'preto'
+  | 'dourado';
+
+export interface ItemComboPromocao {
+  codigo: string;
+  nome: string;
+  quantidade: number;
+}
+
 export interface PromocaoBannerDelivery {
   id: string;
   ativo: boolean;
@@ -652,7 +667,9 @@ export interface PromocaoBannerDelivery {
   precoPromocional: number;
   precoOriginal?: number;
   imagemUrl?: string;
+  corFundo?: CorBannerPromoId;
   codigoProdutoVinculado?: string;
+  itensCombo?: ItemComboPromocao[];
   dataInicio?: string;
   dataFim?: string;
 }
@@ -708,6 +725,7 @@ export interface ItemPedidoDelivery {
   gelado?: boolean; // Tag característica de bebida trincando de gelada
   lote?: string;
   validade?: string;
+  itensCombo?: ItemComboPromocao[];
 }
 
 export type StatusPedidoDelivery =

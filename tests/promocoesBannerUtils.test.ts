@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  calcularCombosDisponiveis,
   filtrarPromocoesBannerVigentes,
+  obterEstiloBannerPromo,
   promocaoBannerEstaVigente,
 } from '../src/utils/promocoesBannerUtils.ts';
 
@@ -61,4 +63,22 @@ test('filtrarPromocoesBannerVigentes retorna lista vazia quando nao ha promocoes
     ),
     []
   );
+});
+
+test('calcularCombosDisponiveis calcula quantos combos podem ser feitos com o estoque atual', () => {
+  const estoqueMock = [
+    { codigo: 'WHISKY1', quantidade: 3 },
+    { codigo: 'ENERG1', quantidade: 5 },
+    { codigo: 'GELO1', quantidade: 10 },
+  ];
+  const combo = [
+    { codigo: 'WHISKY1', nome: 'Whisky', quantidade: 1 },
+    { codigo: 'ENERG1', nome: 'Energético', quantidade: 2 },
+    { codigo: 'GELO1', nome: 'Gelo', quantidade: 3 },
+  ];
+
+  // Whisky dá 3, Energético (5/2) dá 2, Gelo (10/3) dá 3 => mínimo = 2 combos
+  assert.equal(calcularCombosDisponiveis(combo, estoqueMock), 2);
+  assert.equal(obterEstiloBannerPromo('roxo').id, 'roxo');
+  assert.equal(obterEstiloBannerPromo(undefined).id, 'verde');
 });
