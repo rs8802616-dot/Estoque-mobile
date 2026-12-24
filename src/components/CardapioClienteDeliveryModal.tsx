@@ -484,7 +484,17 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   });
 
   // Endereço de entrega do cliente com persistência isolada por loja
-  const [endereco, setEndereco] = useState(() => {
+  const [endereco, setEndereco] = useState<{
+    logradouro: string;
+    numero: string;
+    complemento: string;
+    bairro: string;
+    cidade: string;
+    referencia: string;
+    latitude?: number;
+    longitude?: number;
+    precisao?: number;
+  }>(() => {
     try {
       const salvo = localStorage.getItem(chaveEnderecoCliente) || localStorage.getItem('delivery_cliente_endereco');
       if (salvo) {
@@ -497,6 +507,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             bairro: parsed.bairro || '',
             cidade: parsed.cidade || loja?.cidade || 'São Paulo',
             referencia: parsed.referencia || '',
+            ...(typeof parsed.latitude === 'number' && typeof parsed.longitude === 'number'
+              ? { latitude: parsed.latitude, longitude: parsed.longitude, precisao: parsed.precisao }
+              : {}),
           };
         }
       }
@@ -510,6 +523,37 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       referencia: '',
     };
   });
+  const [capturandoGps, setCapturandoGps] = useState(false);
+  const [erroGps, setErroGps] = useState<string | null>(null);
+
+  const handleCapturarLocalizacaoCliente = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setErroGps('Seu navegador não suporta localização pelo mapa.');
+      return;
+    }
+    setCapturandoGps(true);
+    setErroGps(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setEndereco((prev) => ({
+          ...prev,
+          latitude: Number(pos.coords.latitude.toFixed(6)),
+          longitude: Number(pos.coords.longitude.toFixed(6)),
+          precisao: Math.round(pos.coords.accuracy || 0),
+        }));
+        setCapturandoGps(false);
+      },
+      (err) => {
+        setCapturandoGps(false);
+        if (err.code === 1) {
+          setErroGps('Permissão de localização negada. Libere o GPS no navegador se quiser enviar o mapa.');
+        } else {
+          setErroGps('Não foi possível obter sua localização agora. Você pode finalizar normalmente pelo endereço escrito.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+    );
+  };
 
   // Dados do cliente (isolados por loja — nunca preenche com pedido de outro cliente)
   const [nomeCliente, setNomeCliente] = useState(() => {
@@ -1190,8 +1234,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       `💰 *VALOR TOTAL:* R$ ${pedido.valorTotal.toFixed(2)}\n` +
       `💳 *Forma de Pagamento:* ${pedido.formaPagamento.toUpperCase()}\n` +
       (pedido.trocoPara ? `💵 *Troco para:* R$ ${pedido.trocoPara.toFixed(2)}\n` : '') +
-      `\n🔐 *PIN de Segurança da Entrega:* ${pedido.codigoEntregaPin}\n` +
-      `Aguardando confirmação e preparo!`;
+      (typeof end?.latitude === 'number' && typeof end?.longitude === 'number'
+        ? `📍 *Localização no Mapa:* https://www.google.com/maps?q=${end.latitude},${end.longitude}\n`
+        : '') +
+      `\nAguardando confirmação e preparo!`;
 
     const foneBruto = String(configDelivery?.telefoneContatoLoja || loja?.telefone || '').replace(/\D/g, '');
     const foneLoja =
@@ -2361,6 +2407,83 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                         placeholder="Próximo à padaria, portão branco..."
                         className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 focus:outline-none focus:border-emerald-500"
                       />
+                    </div>
+
+                    {/* Compartilhar Localização GPS / Mapa (Opcional) */}
+                    <div className="p-2.5 rounded-xl border border-stone-200 bg-stone-50 space-y-2">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-stone-700">
+                          <MapPin className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>Localização no Mapa para o Entregador (Opcional)</span>
+                        </div>
+                        {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleCapturarLocalizacaoCliente}
+                              disabled={capturandoGps}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                            >
+                              {capturandoGps ? '⏳ Atualizando...' : '🔄 Atualizar GPS'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEndereco((prev) => ({
+                                  ...prev,
+                                  latitude: undefined,
+                                  longitude: undefined,
+                                  precisao: undefined,
+                                }))
+                              }
+                              className="px-2 py-1 rounded-lg bg-white border border-stone-300 text-stone-600 text-[11px] font-bold cursor-pointer"
+                            >
+                              Remover
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleCapturarLocalizacaoCliente}
+                            disabled={capturandoGps}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                          >
+                            {capturandoGps ? '⏳ Obtendo GPS...' : '📍 Compartilhar Minha Localização'}
+                          </button>
+                        )}
+                      </div>
+
+                      {erroGps && (
+                        <p className="text-[11px] text-amber-700 font-semibold">{erroGps}</p>
+                      )}
+
+                      {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' && (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-emerald-700 font-bold">
+                            <span>
+                              ✅ Localização exata anexada
+                              {endereco.precisao ? ` (±${endereco.precisao}m)` : ''}
+                            </span>
+                            <a
+                              href={`https://www.google.com/maps?q=${endereco.latitude},${endereco.longitude}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="underline text-sky-700"
+                            >
+                              Abrir no Maps
+                            </a>
+                          </div>
+                          <div className="rounded-lg overflow-hidden border border-emerald-200 bg-white">
+                            <iframe
+                              title="Mapa da localização do cliente"
+                              src={`https://maps.google.com/maps?q=${endereco.latitude},${endereco.longitude}&z=16&output=embed`}
+                              className="w-full h-32 border-0"
+                              loading="lazy"
+                              referrerPolicy="no-referrer-when-downgrade"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </>
                 ) : (

@@ -460,6 +460,19 @@ export default async function handler(req, res) {
           bairro: String(pedidoBruto.enderecoEntrega?.bairro || '').trim().slice(0, 120),
           cidade: String(pedidoBruto.enderecoEntrega?.cidade || '').trim().slice(0, 120),
           referencia: String(pedidoBruto.enderecoEntrega?.referencia || '').trim().slice(0, 250),
+          ...(Number.isFinite(Number(pedidoBruto.enderecoEntrega?.latitude)) &&
+          Number.isFinite(Number(pedidoBruto.enderecoEntrega?.longitude)) &&
+          Math.abs(Number(pedidoBruto.enderecoEntrega?.latitude)) <= 90 &&
+          Math.abs(Number(pedidoBruto.enderecoEntrega?.longitude)) <= 180
+            ? {
+                latitude: Number(Number(pedidoBruto.enderecoEntrega.latitude).toFixed(6)),
+                longitude: Number(Number(pedidoBruto.enderecoEntrega.longitude).toFixed(6)),
+                ...(Number.isFinite(Number(pedidoBruto.enderecoEntrega?.precisao)) &&
+                Number(pedidoBruto.enderecoEntrega?.precisao) >= 0
+                  ? { precisao: Math.round(Number(pedidoBruto.enderecoEntrega.precisao)) }
+                  : {}),
+              }
+            : {}),
         },
         itens: itens.map((it) => ({
           codigo: String(it?.codigo || '').trim().slice(0, 80),

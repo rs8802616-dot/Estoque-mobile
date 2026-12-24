@@ -724,6 +724,9 @@ export interface PedidoDelivery {
     cidade: string;
     referencia?: string;
     cep?: string;
+    latitude?: number;
+    longitude?: number;
+    precisao?: number;
   };
   itens: ItemPedidoDelivery[];
   subtotal: number;

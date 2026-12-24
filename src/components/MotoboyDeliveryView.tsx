@@ -107,9 +107,18 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
     setTimeout(() => setCopiouEndereco(false), 2000);
   };
 
+  const temLocalizacaoGps =
+    typeof end?.latitude === 'number' &&
+    typeof end?.longitude === 'number' &&
+    Number.isFinite(end.latitude) &&
+    Number.isFinite(end.longitude);
+
   const handleAbrirGoogleMaps = () => {
     const origemLoja = loja?.endereco ? `&origin=${encodeURIComponent(loja.endereco)}` : '';
-    const url = `https://www.google.com/maps/dir/?api=1${origemLoja}&destination=${encodeURIComponent(enderecoCompleto)}`;
+    const destino = temLocalizacaoGps
+      ? `${end.latitude},${end.longitude}`
+      : encodeURIComponent(enderecoCompleto);
+    const url = `https://www.google.com/maps/dir/?api=1${origemLoja}&destination=${destino}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
@@ -412,6 +421,11 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
                       Ref: {end.referencia}
                     </span>
                   )}
+                  {temLocalizacaoGps && (
+                    <span className="bg-emerald-50 text-emerald-700 text-[10px] font-bold px-1.5 py-0.5 rounded border border-emerald-200">
+                      📍 GPS exato no mapa
+                    </span>
+                  )}
                 </div>
               </div>
             </div>
@@ -428,6 +442,18 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
               </span>
             </button>
           </div>
+
+          {temLocalizacaoGps && (
+            <div className="rounded-lg overflow-hidden border border-emerald-200 bg-slate-50">
+              <iframe
+                title="Localização exata do cliente no mapa"
+                src={`https://maps.google.com/maps?q=${end.latitude},${end.longitude}&z=16&output=embed`}
+                className="w-full h-36 border-0"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+              />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-1.5 pt-1.5 border-t border-slate-100">
             <button
