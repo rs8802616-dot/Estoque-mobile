@@ -22,6 +22,7 @@ import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { filtrarProdutosVisiveisCardapioCliente } from '../lib/estoqueZeroUtils';
 import { ehUrlImagemExternaTerceiro } from '../lib/imageCompressor';
 import { agruparCategoriasUnicas, categoriaCorresponde } from '../utils/buscaUtils';
+import { MapaPinVisual } from './MapaPinVisual';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -2498,11 +2499,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             GPS: {endereco.latitude.toFixed(5)}, {endereco.longitude.toFixed(5)}
                           </div>
                           <div className="rounded-lg overflow-hidden border border-emerald-200 bg-white">
-                            <iframe
-                              title="Mapa da localização do cliente"
-                              src={`https://www.openstreetmap.org/export/embed.html?bbox=${endereco.longitude - 0.0035},${endereco.latitude - 0.0035},${endereco.longitude + 0.0035},${endereco.latitude + 0.0035}&layer=mapnik&marker=${endereco.latitude},${endereco.longitude}`}
-                              className="w-full h-36 border-0"
-                              loading="lazy"
+                            <MapaPinVisual
+                              latitude={endereco.latitude}
+                              longitude={endereco.longitude}
+                              alturaClass="h-36"
                             />
                           </div>
                         </div>

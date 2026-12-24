@@ -23,6 +23,7 @@ import {
 import { PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
 import { formatarNumeroPedido, formatCurrency } from '../utils/formatters';
 import { tocarSomEntregaFinalizadaMotoboy } from '../lib/soundUtils';
+import { MapaPinVisual } from './MapaPinVisual';
 
 interface MotoboyDeliveryViewProps {
   pedido: PedidoDelivery;
@@ -446,11 +447,10 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
           {temLocalizacaoGps && (
             <div className="space-y-1">
               <div className="rounded-lg overflow-hidden border border-emerald-200 bg-slate-50">
-                <iframe
-                  title="Localização exata do cliente no mapa"
-                  src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(end.longitude) - 0.0035},${Number(end.latitude) - 0.0035},${Number(end.longitude) + 0.0035},${Number(end.latitude) + 0.0035}&layer=mapnik&marker=${end.latitude},${end.longitude}`}
-                  className="w-full h-40 border-0"
-                  loading="lazy"
+                <MapaPinVisual
+                  latitude={Number(end.latitude)}
+                  longitude={Number(end.longitude)}
+                  alturaClass="h-40"
                 />
               </div>
               <div className="text-[10px] font-mono text-emerald-700 flex items-center justify-between">
