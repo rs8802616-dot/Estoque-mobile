@@ -1,18 +1,18 @@
 import type { ItemCarrinho, ItemEstoque, ItemOrcamento, Orcamento, Supermercado } from '../types';
-import { ehLojaSegmentoUtilidadesLar } from './segmentoLojaUtils';
+import { ehLojaSegmentoAgropecuaria, ehLojaSegmentoUtilidadesLar } from './segmentoLojaUtils';
 import { ehProdutoEstoqueIlimitado } from './relatoriosFinanceiros';
 import { localizarMelhorLoteEstoque } from '../lib/balancaUtils';
 
 export const DIAS_VALIDADE_ORCAMENTO_PADRAO = 7;
 
 /**
- * Lojas de Utilidades do Lar / Bazar não têm mesa nem consumo no local:
+ * Lojas de Utilidades do Lar / Bazar e Agropecuárias não têm mesa nem consumo no local:
  * a aba "Comandas" é substituída por "Orçamentos".
  */
 export function lojaUsaOrcamentoNoLugarDeComanda(
   loja?: Pick<Supermercado, 'segmentoLoja'> | null
 ): boolean {
-  return ehLojaSegmentoUtilidadesLar(loja);
+  return ehLojaSegmentoUtilidadesLar(loja) || ehLojaSegmentoAgropecuaria(loja);
 }
 
 function arredondar(valor: number): number {

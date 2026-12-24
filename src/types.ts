@@ -74,7 +74,7 @@ export interface PermissoesLoja {
   cadastro_livre_sem_codigo_barras?: boolean;  // 🏠 Permitir cadastro livre com código opcional, geração automática e validade opcional (Utilidades do Lar / Variedades)
 }
 
-export type SegmentoLoja = 'adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar';
+export type SegmentoLoja = 'adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria';
 
 export interface PermissoesOperador {
   // Frente de Caixa & Vendas (PDV)

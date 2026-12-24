@@ -24,6 +24,22 @@
     --branco: #ffffff;
   }
 
+  :root[data-segmento="agropecuaria"] {
+    --primario: #15803d;
+    --sucesso: #16a34a;
+    --aviso: #b45309;
+    --fundo: #f3f7f2;
+    --borda: #cbd9c8;
+  }
+
+  :root[data-segmento="agropecuaria"] .cabecalho {
+    background: linear-gradient(90deg, #14532d 0%, #15803d 55%, #166534 100%);
+  }
+
+  :root[data-segmento="agropecuaria"] .sidebar-header {
+    background: linear-gradient(135deg, #14532d 0%, #166534 100%);
+  }
+
   html {
     background-color: var(--fundo);
     color: var(--texto);

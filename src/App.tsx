@@ -387,8 +387,12 @@ import {
   CATEGORIAS_UTILIDADES_LAR,
   ATALHOS_PREFIXO_UTILIDADES_LAR,
   SUGESTOES_VARIACAO_LAR,
+  CATEGORIAS_AGROPECUARIA,
+  ATALHOS_PREFIXO_AGROPECUARIA,
+  SUGESTOES_VARIACAO_AGROPECUARIA,
   obterSegmentoLoja,
   ehLojaSegmentoUtilidadesLar,
+  ehLojaSegmentoAgropecuaria,
   lojaUsaCadastroLivreSemEan,
   gerarEan13InternoUnicoParaLoja,
   ehCodigoGeradoInternoLoja,
@@ -5402,8 +5406,23 @@ export default function App() {
   const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
   const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
+  const ehLojaAgropecuaria = ehLojaSegmentoAgropecuaria(lojaAtualObj);
+  const ehLojaNaoAdega = ehLojaUtilidadesLar || ehLojaAgropecuaria;
   const modoCadastroLivreAtivo = lojaUsaCadastroLivreSemEan(lojaAtualObj);
   const usaOrcamento = lojaUsaOrcamentoNoLugarDeComanda(lojaAtualObj);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (perfilAtivo && perfilAtivo !== 'dona_app' && lojaAtualObj) {
+      document.documentElement.setAttribute('data-segmento', obterSegmentoLoja(lojaAtualObj));
+    } else {
+      document.documentElement.removeAttribute('data-segmento');
+    }
+    return () => {
+      document.documentElement.removeAttribute('data-segmento');
+    };
+  }, [perfilAtivo, lojaAtualObj?.segmentoLoja, lojaAtualObj]);
+
   const resumoPresencaMaster = useMemo(
     () =>
       perfilAtivo === 'dona_app'
@@ -5416,10 +5435,12 @@ export default function App() {
     : comandasLocais.filter((c) => c.status === 'aberta').length;
   const listaCategoriasSugeridasLoja = useMemo(
     () =>
-      ehLojaUtilidadesLar
+      ehLojaAgropecuaria
+        ? [...CATEGORIAS_AGROPECUARIA, ...LISTA_CATEGORIAS]
+        : ehLojaUtilidadesLar
         ? [...CATEGORIAS_UTILIDADES_LAR, ...LISTA_CATEGORIAS]
         : LISTA_CATEGORIAS,
-    [ehLojaUtilidadesLar]
+    [ehLojaAgropecuaria, ehLojaUtilidadesLar]
   );
 
   const existeBarcodeNoEstoqueAtual = useMemo(() => {
@@ -7220,15 +7241,17 @@ export default function App() {
 
   const resetarCamposCadastro = (tipo: 'padrao' | 'interno' = 'padrao') => {
     setTipoProdutoCadastro(tipo);
-    setCadEstoqueIlimitado(tipo === 'interno' && !ehLojaUtilidadesLar);
+    setCadEstoqueIlimitado(tipo === 'interno' && !ehLojaNaoAdega);
     setCodigoEditando(null);
     setFotoTemp('');
     setCadVariacaoDetalhe('');
     setMostrarValidadeLoteOpcional(false);
     if (tipo === 'interno') {
-      if (ehLojaUtilidadesLar) {
-        setCadCod(gerarCodigoInternoUnicoParaLoja(estoque, 'LAR'));
-        setCadCategoria('🍽️ Louças, Pratos & Travessas');
+      if (ehLojaNaoAdega) {
+        setCadCod(gerarCodigoInternoUnicoParaLoja(estoque, ehLojaAgropecuaria ? 'AGR' : 'LAR'));
+        setCadCategoria(
+          ehLojaAgropecuaria ? '🐕 Rações & Nutrição Animal' : '🍽️ Louças, Pratos & Travessas'
+        );
         setCadMarca('');
         setCadQtd('1');
         setCadVal('');
@@ -7243,7 +7266,13 @@ export default function App() {
       }
     } else {
       setCadCod('');
-      setCadCategoria(ehLojaUtilidadesLar && modoCadastroLivreAtivo ? '🍽️ Louças, Pratos & Travessas' : '');
+      setCadCategoria(
+        ehLojaAgropecuaria && modoCadastroLivreAtivo
+          ? '🐕 Rações & Nutrição Animal'
+          : ehLojaUtilidadesLar && modoCadastroLivreAtivo
+          ? '🍽️ Louças, Pratos & Travessas'
+          : ''
+      );
       setCadMarca('');
       setCadQtd('1');
       setCadLote('');
@@ -8117,10 +8146,12 @@ export default function App() {
               : undefined,
             codigo: codigoFinal,
             nome: nomeFinal,
-            marca: marcaFinal || (isInterno && !ehLojaUtilidadesLar ? 'Produção Própria / Adega' : ''),
+            marca: marcaFinal || (isInterno && !ehLojaNaoAdega ? 'Produção Própria / Adega' : ''),
             categoria:
               categoriaFinal ||
-              (ehLojaUtilidadesLar
+              (ehLojaAgropecuaria
+                ? '🐕 Rações & Nutrição Animal'
+                : ehLojaUtilidadesLar
                 ? '🍽️ Louças, Pratos & Travessas'
                 : isInterno
                 ? '🍢 Balcão / Adega'
@@ -8199,10 +8230,12 @@ export default function App() {
             : undefined,
           codigo: codigoFinal,
           nome: nomeFinal,
-          marca: marcaFinal || (isInterno && !ehLojaUtilidadesLar ? 'Produção Própria / Adega' : ''),
+          marca: marcaFinal || (isInterno && !ehLojaNaoAdega ? 'Produção Própria / Adega' : ''),
           categoria:
             categoriaFinal ||
-            (ehLojaUtilidadesLar
+            (ehLojaAgropecuaria
+              ? '🐕 Rações & Nutrição Animal'
+              : ehLojaUtilidadesLar
               ? '🍽️ Louças, Pratos & Travessas'
               : isInterno
               ? '🍢 Balcão / Adega'
@@ -11472,10 +11505,10 @@ export default function App() {
       );
     if (!matchBusca) return false;
     if (filtroTipoProduto === 'interno') {
-      return ehLojaUtilidadesLar ? isItemSemCodigoBarras(p) : p.tipoCadastro === 'interno';
+      return ehLojaNaoAdega ? isItemSemCodigoBarras(p) : p.tipoCadastro === 'interno';
     }
     if (filtroTipoProduto === 'padrao') {
-      return ehLojaUtilidadesLar ? !isItemSemCodigoBarras(p) : p.tipoCadastro !== 'interno';
+      return ehLojaNaoAdega ? !isItemSemCodigoBarras(p) : p.tipoCadastro !== 'interno';
     }
     return true;
   });
@@ -11489,10 +11522,10 @@ export default function App() {
   }
 
   const countInternos = estoque.filter((p) =>
-    ehLojaUtilidadesLar ? isItemSemCodigoBarras(p) : p.tipoCadastro === 'interno'
+    ehLojaNaoAdega ? isItemSemCodigoBarras(p) : p.tipoCadastro === 'interno'
   ).length;
   const countPadrao = estoque.filter((p) =>
-    ehLojaUtilidadesLar ? !isItemSemCodigoBarras(p) : p.tipoCadastro !== 'interno'
+    ehLojaNaoAdega ? !isItemSemCodigoBarras(p) : p.tipoCadastro !== 'interno'
   ).length;
 
   // Group items by product barcode for clean main dashboard layout
@@ -11908,7 +11941,7 @@ export default function App() {
 
             {temPermissaoOperador('cadastrar_produtos', 'estoque') &&
               mostrarBotaoPdv('balcao') &&
-              !ehLojaUtilidadesLar && (
+              !ehLojaNaoAdega && (
               <button
                 className="btn btn-sem-codigo-header"
                 style={{
@@ -13164,7 +13197,7 @@ export default function App() {
 
                   {temPermissaoOperador('cadastrar_produtos', 'estoque') &&
                     mostrarNaLateralSeOculto('balcao') &&
-                    !ehLojaUtilidadesLar && (
+                    !ehLojaNaoAdega && (
                     <div
                       className="sidebar-item"
                       onClick={() => abrirTelaPeloMenu('cadastro', () => abrirCadastro('estoque', 'interno'))}
@@ -14244,7 +14277,9 @@ export default function App() {
               >
                 <Tag size={14} strokeWidth={2.2} />
                 <span>
-                  {ehLojaUtilidadesLar
+                  {ehLojaAgropecuaria
+                    ? `Granel / Cód. Próprio (${countInternos})`
+                    : ehLojaUtilidadesLar
                     ? `Código Próprio / Avulsos (${countInternos})`
                     : `Balcão & Adega (${countInternos})`}
                 </span>
@@ -14272,7 +14307,7 @@ export default function App() {
               >
                 <ScanBarcode size={14} strokeWidth={2.2} />
                 <span>
-                  {ehLojaUtilidadesLar
+                  {ehLojaNaoAdega
                     ? `Com Cód. Fábrica (${countPadrao})`
                     : `Industrial / EAN (${countPadrao})`}
                 </span>
@@ -14425,7 +14460,7 @@ export default function App() {
               {itensPdvPaginados.length === 0 ? (
                 <div className="vazio">
                   {filtroTipoProduto === 'interno'
-                    ? ehLojaUtilidadesLar
+                    ? ehLojaNaoAdega
                       ? 'Nenhum produto avulso/código próprio cadastrado nesta loja. Toque em "+ Produto" para cadastrar itens sem código de barras.'
                       : 'Nenhum produto interno/balcão cadastrado nesta loja. Toque em "+ Balcão" para cadastrar espetinhos, doses ou itens sem código de barras.'
                     : 'Nenhum produto cadastrado no estoque desta loja.'}
@@ -14504,7 +14539,7 @@ export default function App() {
                               boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
                             }}
                           >
-                            {ehLojaUtilidadesLar ? '🏠 Loja' : '🍢 Adega'}
+                            {ehLojaAgropecuaria ? '🌾 Agro' : ehLojaUtilidadesLar ? '🏠 Loja' : '🍢 Adega'}
                           </div>
                         )}
                         {qtdNaComanda > 0 ? (
@@ -18950,10 +18985,10 @@ export default function App() {
           <div className="cab-modal modal-cadastro-cab" id="titulo-modal-cad">
             <span style={{ flex: 1, minWidth: 0 }}>
               {tipoProdutoCadastro === 'interno'
-                ? ehLojaUtilidadesLar
+                ? ehLojaNaoAdega
                   ? codigoEditando
                     ? `✏️ Editar Produto Avulso (${nomeSupermercadoAtivo})`
-                    : `🍽️ Novo Produto Avulso / Sem Código (${nomeSupermercadoAtivo})`
+                    : `${ehLojaAgropecuaria ? '🌾' : '🍽️'} Novo Produto Avulso / Sem Código (${nomeSupermercadoAtivo})`
                   : codigoEditando
                   ? `✏️ Editar Produto Próprio / Balcão (${nomeSupermercadoAtivo})`
                   : '🍢 Novo Produto Próprio / Balcão (Sem Código de Barras)'
@@ -18964,6 +18999,8 @@ export default function App() {
                 : modoCadastroLivreAtivo
                 ? codigoEditando
                   ? `✏️ Editar Produto (${nomeSupermercadoAtivo})`
+                  : ehLojaAgropecuaria
+                  ? `🌾 Novo Produto — Agropecuária (${nomeSupermercadoAtivo})`
                   : ehLojaUtilidadesLar
                   ? `🍽️ Novo Produto — Casa & Lar (${nomeSupermercadoAtivo})`
                   : `➕ Novo Produto — Código Opcional (${nomeSupermercadoAtivo})`
@@ -19070,7 +19107,9 @@ export default function App() {
                           id="cad-cod"
                           className="input-modal"
                           placeholder={
-                            ehLojaUtilidadesLar
+                            ehLojaAgropecuaria
+                              ? 'Ex: RAC-01, VET-01, SEM-01'
+                              : ehLojaUtilidadesLar
                               ? 'Ex: COP-01, LOU-01, TAL-01'
                               : 'Ex: ESP-01, DOS-01, GEL-01'
                           }
@@ -19100,7 +19139,8 @@ export default function App() {
                             setCadCod(
                               gerarCodigoInternoUnicoParaLoja(
                                 estoque,
-                                cadCod.slice(0, 3) || (ehLojaUtilidadesLar ? 'LAR' : 'ESP')
+                                cadCod.slice(0, 3) ||
+                                  (ehLojaAgropecuaria ? 'AGR' : ehLojaUtilidadesLar ? 'LAR' : 'ESP')
                               )
                             )
                           }
@@ -19112,7 +19152,9 @@ export default function App() {
                       {/* Atalhos Rápidos de Prefixos por Segmento */}
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px', alignItems: 'center' }}>
                         <span style={{ fontSize: '0.74rem', color: '#64748b', marginRight: '4px' }}>Prefixos:</span>
-                        {(ehLojaUtilidadesLar
+                        {(ehLojaAgropecuaria
+                          ? ATALHOS_PREFIXO_AGROPECUARIA
+                          : ehLojaUtilidadesLar
                           ? ATALHOS_PREFIXO_UTILIDADES_LAR
                           : [
                               { pref: 'ESP', label: '🍢 Espetinho', cat: '🍢 Espetinhos & Churrasco' },
@@ -19444,12 +19486,15 @@ export default function App() {
                             </div>
                           )}
 
-                          {ehCadastroLivreNoModal && ehLojaUtilidadesLar && (
+                          {ehCadastroLivreNoModal && ehLojaNaoAdega && (
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '8px', alignItems: 'center' }}>
                               <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginRight: '2px' }}>
                                 Setor rápido:
                               </span>
-                              {ATALHOS_PREFIXO_UTILIDADES_LAR.map((btn) => {
+                              {(ehLojaAgropecuaria
+                                ? ATALHOS_PREFIXO_AGROPECUARIA
+                                : ATALHOS_PREFIXO_UTILIDADES_LAR
+                              ).map((btn) => {
                                 const ativo = cadCategoria === btn.cat || cadCod.startsWith(`${btn.pref}-`);
                                 return (
                                   <button
@@ -19494,7 +19539,9 @@ export default function App() {
                             id="cad-nome"
                             className="input-modal"
                             placeholder={
-                              ehLojaUtilidadesLar
+                              ehLojaAgropecuaria
+                                ? 'Ex: Ração Golden 15kg, Arame Farpado 500m, Adubo NPK...'
+                                : ehLojaUtilidadesLar
                                 ? 'Ex: Jogo 6 Copos Vidro 300ml, Prato Fundo Porcelana, Colher Inox...'
                                 : 'Ex: Achocolatado em Pó Nestlé Nescau 2.0 Lata 370g'
                             }
@@ -19520,7 +19567,9 @@ export default function App() {
                               id="cad-marca"
                               className="input-modal"
                               placeholder={
-                                ehLojaUtilidadesLar
+                                ehLojaAgropecuaria
+                                  ? 'Ex: Premier, Golden, Ourofino, Tramontina, Vonder'
+                                  : ehLojaUtilidadesLar
                                   ? 'Ex: Tramontina, Nadir, Plasútil, Marinex'
                                   : 'Ex: Nestlé, Coca-Cola, Piracanjuba'
                               }
@@ -19546,7 +19595,9 @@ export default function App() {
                                 list="lista-categorias-sugestoes"
                                 className="input-modal"
                                 placeholder={
-                                  ehLojaUtilidadesLar
+                                  ehLojaAgropecuaria
+                                    ? 'Ex: Rações, Veterinária, Sementes, Ferramentas...'
+                                    : ehLojaUtilidadesLar
                                     ? 'Ex: Louças, Copos, Talheres, Plásticos...'
                                     : 'Ex: Bebidas, Laticínios...'
                                 }
@@ -19597,22 +19648,31 @@ export default function App() {
 
                         {/* CAMPO OPCIONAL DE MATERIAL / COR / MEDIDA (IDEAL PARA UTILIDADES DO LAR E BAZAR) */}
                         {(perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') &&
-                          (ehLojaUtilidadesLar || ehCadastroLivreNoModal || Boolean(cadVariacaoDetalhe.trim())) && (
+                          (ehLojaNaoAdega || ehCadastroLivreNoModal || Boolean(cadVariacaoDetalhe.trim())) && (
                             <div className="grupo-input">
                               <label className="rotulo-campo">
-                                Material / Cor / Medida (opcional)
+                                {ehLojaAgropecuaria
+                                  ? 'Peso / Embalagem / Medida (opcional)'
+                                  : 'Material / Cor / Medida (opcional)'}
                               </label>
                               <input
                                 type="text"
                                 id="cad-variacao"
                                 maxLength={160}
                                 className="input-modal"
-                                placeholder="Ex: Inox • 300ml • Transparente • Jogo 6 pçs"
+                                placeholder={
+                                  ehLojaAgropecuaria
+                                    ? 'Ex: Saco 25kg • Granel / Kg • 1 Litro • Rolo 50m'
+                                    : 'Ex: Inox • 300ml • Transparente • Jogo 6 pçs'
+                                }
                                 value={cadVariacaoDetalhe}
                                 onChange={(e) => setCadVariacaoDetalhe(e.target.value)}
                               />
                               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '5px' }}>
-                                {SUGESTOES_VARIACAO_LAR.map((termo) => {
+                                {(ehLojaAgropecuaria
+                                  ? SUGESTOES_VARIACAO_AGROPECUARIA
+                                  : SUGESTOES_VARIACAO_LAR
+                                ).map((termo) => {
                                   const marcado = cadVariacaoDetalhe
                                     .toLowerCase()
                                     .split('•')

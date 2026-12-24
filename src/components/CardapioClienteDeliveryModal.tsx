@@ -2353,7 +2353,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                 boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
                               }}
                             >
-                              🍢 Adega
+                              {loja?.segmentoLoja === 'agropecuaria'
+                                ? '🌾 Agro'
+                                : loja?.segmentoLoja === 'utilidades_lar'
+                                ? '🏠 Loja'
+                                : '🍢 Adega'}
                             </div>
                           )}
 

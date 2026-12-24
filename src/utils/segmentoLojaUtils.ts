@@ -27,6 +27,53 @@ export const OPCOES_SEGMENTO_LOJA: OpcaoSegmentoLoja[] = [
     resumo:
       'Código de barras opcional + gerador de código/etiqueta, estoque controlado, sem exigir validade e categorias de casa & cozinha.',
   },
+  {
+    id: 'agropecuaria',
+    icone: '🌾',
+    rotulo: 'Agropecuária & Casa Rural',
+    resumo:
+      'Tema verde agro no PDV, Orçamentos no lugar de Comandas, cadastro livre ou com código de barras e categorias agro/pet/ferragens.',
+  },
+];
+
+export const CATEGORIAS_AGROPECUARIA: string[] = [
+  '🐕 Rações & Nutrição Animal',
+  '💊 Medicamentos & Veterinária',
+  '🌱 Sementes, Mudas & Adubos',
+  '🧪 Defensivos & Fertilizantes',
+  '🔧 Ferramentas & Ferragens',
+  '🪢 Cercas, Arames & Cordas',
+  '🐴 Selaria & Acessórios Rurais',
+  '🪴 Jardinagem & Irrigação',
+  '🐾 Acessórios Pet & Banho',
+  '📦 Geral Agropecuária',
+];
+
+export const ATALHOS_PREFIXO_AGROPECUARIA: {
+  pref: string;
+  label: string;
+  cat: string;
+}[] = [
+  { pref: 'RAC', label: '🐕 Rações', cat: '🐕 Rações & Nutrição Animal' },
+  { pref: 'VET', label: '💊 Veterinária', cat: '💊 Medicamentos & Veterinária' },
+  { pref: 'SEM', label: '🌱 Sementes/Adubo', cat: '🌱 Sementes, Mudas & Adubos' },
+  { pref: 'FER', label: '🔧 Ferramentas', cat: '🔧 Ferramentas & Ferragens' },
+  { pref: 'JAR', label: '🪴 Jardinagem', cat: '🪴 Jardinagem & Irrigação' },
+  { pref: 'PET', label: '🐾 Pet Shop', cat: '🐾 Acessórios Pet & Banho' },
+  { pref: 'AGR', label: '🌾 Geral Agro', cat: '📦 Geral Agropecuária' },
+];
+
+export const SUGESTOES_VARIACAO_AGROPECUARIA: string[] = [
+  'Saco 25kg',
+  'Saco 15kg',
+  'Saco 10kg',
+  'Granel / Kg',
+  '1 Litro',
+  '500ml',
+  '100ml',
+  'Unidade',
+  'Rolo / Metro',
+  'Dose / Caixa',
 ];
 
 export const CATEGORIAS_UTILIDADES_LAR: string[] = [
@@ -77,7 +124,12 @@ export function obterSegmentoLoja(
   loja?: Pick<Supermercado, 'segmentoLoja'> | null
 ): SegmentoLoja {
   const seg = loja?.segmentoLoja;
-  if (seg === 'utilidades_lar' || seg === 'mercado_mercearia' || seg === 'adega_bebidas') {
+  if (
+    seg === 'utilidades_lar' ||
+    seg === 'mercado_mercearia' ||
+    seg === 'adega_bebidas' ||
+    seg === 'agropecuaria'
+  ) {
     return seg;
   }
   return 'adega_bebidas';
@@ -89,11 +141,17 @@ export function ehLojaSegmentoUtilidadesLar(
   return obterSegmentoLoja(loja) === 'utilidades_lar';
 }
 
+export function ehLojaSegmentoAgropecuaria(
+  loja?: Pick<Supermercado, 'segmentoLoja'> | null
+): boolean {
+  return obterSegmentoLoja(loja) === 'agropecuaria';
+}
+
 /**
  * Define se a loja opera com o Cadastro Livre / Híbrido (código de barras opcional,
  * geração automática de SKU ou EAN-13 interno, estoque controlado e validade opcional).
  * Respeita o override explícito do Dono do App em `permissoesLoja.cadastro_livre_sem_codigo_barras`;
- * quando não definido, ativa automaticamente para lojas do segmento `utilidades_lar`.
+ * quando não definido, ativa automaticamente para lojas dos segmentos `utilidades_lar` e `agropecuaria`.
  */
 export function lojaUsaCadastroLivreSemEan(
   loja?: Pick<Supermercado, 'segmentoLoja' | 'permissoesLoja'> | null
@@ -101,7 +159,8 @@ export function lojaUsaCadastroLivreSemEan(
   const flagExplicita = loja?.permissoesLoja?.cadastro_livre_sem_codigo_barras;
   if (flagExplicita === true) return true;
   if (flagExplicita === false) return false;
-  return obterSegmentoLoja(loja) === 'utilidades_lar';
+  const seg = obterSegmentoLoja(loja);
+  return seg === 'utilidades_lar' || seg === 'agropecuaria';
 }
 
 /**
