@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.92';
+export const APP_VERSION = '2.93';
 
 /**
  * Remove Service Workers antigos, limpa todos os caches do navegador

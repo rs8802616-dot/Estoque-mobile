@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { correspondeBusca } from '../utils/buscaUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { mascaraTelefone, mascaraCpfCnpj } from '../lib/mascaras';
+import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
 import { ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
@@ -19,6 +20,12 @@ import { CobrancaMaquininhaBox } from './CobrancaMaquininhaBox';
 import { ConfigPixOnline, isPixOnlinePronto } from '../lib/pixOnlineClient';
 import { CobrancaPixOnlineBox } from './CobrancaPixOnlineBox';
 import { calcularPrecoComAcrescimoHorario, resolverConfigAcrescimoHorario } from '../utils/acrescimoHorarioUtils';
+import {
+  TipoDescontoVenda,
+  LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL,
+  parseValorDescontoEntrada,
+  validarDescontoVenda,
+} from '../lib/descontoVendaUtils';
 
 type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
 
@@ -36,6 +43,8 @@ export interface ComandasPanelProps {
     opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string }
   ) => void;
   onCancelarComanda: (comandaId: string) => void;
+  onLimparComandasFechadas?: (comandaId?: string) => void;
+  podeDarDesconto?: boolean;
   obterFotoProduto?: (codigo: string) => string | undefined;
   modoLateral?: boolean;
   onExpandir?: () => void;
@@ -78,6 +87,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   onAtualizarComanda,
   onFecharComandaComVenda,
   onCancelarComanda,
+  onLimparComandasFechadas,
+  podeDarDesconto = true,
   obterFotoProduto,
   chavePix,
   permitirVendaSemEstoque,
@@ -131,6 +142,9 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   // Impressão térmica
   const [larguraBobina] = useState<'80mm' | '58mm'>('80mm');
   const [mostrarPagParcial, setMostrarPagParcial] = useState<boolean>(false);
+  const [descontoAberto, setDescontoAberto] = useState<boolean>(false);
+  const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
+  const [descontoInput, setDescontoInput] = useState<string>('');
   const permiteSemEstoque = Boolean(permitirVendaSemEstoque ?? loja?.permitirVendaSemEstoque);
 
   if (voltarInternoRef) {
@@ -154,7 +168,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   const comandasFiltradas = useMemo(() => {
     const termo = buscaComanda.trim().toLowerCase();
     return comandas
-      .filter((c) => c.status === filtroStatus)
+      .filter((c) => c.status === filtroStatus && !(c.status === 'fechada' && c.arquivada))
       .filter((c) => correspondeBusca(termo, c.nomeCliente, c.mesaOuReferencia, c.numeroComanda));
   }, [comandas, filtroStatus, buscaComanda]);
 
@@ -176,6 +190,12 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   }, [estoque, buscaProduto, permiteSemEstoque]);
 
   const totalAbertas = comandas.filter((c) => c.status === 'aberta').length;
+  const totalFechadas = comandas.filter((c) => c.status === 'fechada' && !c.arquivada).length;
+
+  useEffect(() => {
+    setDescontoAberto(false);
+    setDescontoInput('');
+  }, [comandaAtiva?.id]);
 
   const handleCriarNovaComanda = (e: React.FormEvent) => {
     e.preventDefault();
@@ -197,13 +217,16 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     setNovoTelefone('');
   };
 
-  const recalcularComanda = (cmd: ComandaLocal, novosItens: ItemComanda[]): ComandaLocal => {
-    const valorTotal = Number(
+  const recalcularComanda = (cmd: ComandaLocal, novosItens: ItemComanda[], novoDesconto?: number): ComandaLocal => {
+    const subtotalItens = Number(
       novosItens.reduce((acc, it) => acc + it.preco_unitario * it.quantidade, 0).toFixed(2)
     );
+    const descontoAplicado = Math.min(subtotalItens, Math.max(0, Number(novoDesconto ?? cmd.desconto ?? 0) || 0));
+    const valorTotal = Number((subtotalItens - descontoAplicado).toFixed(2));
     return {
       ...cmd,
       itens: novosItens,
+      desconto: descontoAplicado > 0 ? Number(descontoAplicado.toFixed(2)) : undefined,
       valorTotal,
     };
   };
@@ -319,6 +342,47 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       larguraBobina,
       `Comanda_${comandaAtiva.numeroComanda}_${comandaAtiva.nomeCliente.replace(/\s+/g, '_')}`
     );
+  };
+
+  const subtotalComandaBruto = comandaAtiva
+    ? Number(comandaAtiva.itens.reduce((acc, it) => acc + it.preco_unitario * it.quantidade, 0).toFixed(2))
+    : 0;
+  const valorEntradaDesconto =
+    podeDarDesconto && descontoAberto ? parseValorDescontoEntrada(descontoInput) : 0;
+  const validacaoDescontoComanda = useMemo(
+    () => validarDescontoVenda(subtotalComandaBruto, tipoDesconto, valorEntradaDesconto),
+    [subtotalComandaBruto, tipoDesconto, valorEntradaDesconto]
+  );
+
+  const handleAplicarDescontoComanda = () => {
+    if (!comandaAtiva || comandaAtiva.status !== 'aberta') return;
+    if (!validacaoDescontoComanda.valido) {
+      alert(`⚠️ ${validacaoDescontoComanda.erro || 'Desconto inválido.'}`);
+      return;
+    }
+    const descAplicado = validacaoDescontoComanda.calculo.descontoAplicado;
+    const novoTotal = Number(Math.max(0, subtotalComandaBruto - descAplicado).toFixed(2));
+    if ((comandaAtiva.valorPago || 0) > novoTotal) {
+      alert(
+        `Não é possível aplicar este desconto porque já existem R$ ${(comandaAtiva.valorPago || 0).toFixed(2)} pagos na comanda.`
+      );
+      return;
+    }
+    if (validacaoDescontoComanda.exigeConfirmacao && validacaoDescontoComanda.mensagemConfirmacao) {
+      if (!window.confirm(validacaoDescontoComanda.mensagemConfirmacao)) {
+        return;
+      }
+    }
+    onAtualizarComanda(recalcularComanda(comandaAtiva, comandaAtiva.itens, descAplicado));
+    setDescontoAberto(false);
+    setDescontoInput('');
+  };
+
+  const handleRemoverDescontoComanda = () => {
+    if (!comandaAtiva || comandaAtiva.status !== 'aberta') return;
+    onAtualizarComanda(recalcularComanda(comandaAtiva, comandaAtiva.itens, 0));
+    setDescontoInput('');
+    setDescontoAberto(false);
   };
 
   const saldoRestante = comandaAtiva
@@ -685,9 +749,43 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                     cursor: 'pointer',
                   }}
                 >
-                  ✅ Fechadas ({comandas.filter((c) => c.status === 'fechada').length})
+                  ✅ Fechadas ({totalFechadas})
                 </button>
               </div>
+
+              {filtroStatus === 'fechada' && totalFechadas > 0 && onLimparComandasFechadas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (
+                      window.confirm(
+                        `Limpar ${totalFechadas} comanda(s) fechada(s) desta lista?\n\nAs vendas já finalizadas continuam salvas normalmente no Histórico de Vendas.`
+                      )
+                    ) {
+                      onLimparComandasFechadas();
+                      setComandaSelecionadaId(null);
+                      setVisaoLateral('lista');
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '6px 10px',
+                    borderRadius: '8px',
+                    border: '1px solid #fecaca',
+                    background: '#fef2f2',
+                    color: '#b91c1c',
+                    fontWeight: 700,
+                    fontSize: '0.75rem',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  🧹 Limpar Comandas Fechadas ({totalFechadas})
+                </button>
+              )}
 
               <form
                 role="search"
@@ -916,6 +1014,52 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                         🗑️
                       </button>
                     )}
+                    {comandaAtiva.status === 'fechada' && (
+                      <>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            background: '#dcfce7',
+                            color: '#166534',
+                            border: '1px solid #86efac',
+                            padding: '4px 8px',
+                            borderRadius: '999px',
+                          }}
+                        >
+                          ✅ Finalizada
+                        </span>
+                        {onLimparComandasFechadas && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (
+                                window.confirm(
+                                  `Remover a comanda fechada #${comandaAtiva.numeroComanda} (${comandaAtiva.nomeCliente}) da lista?\n\nA venda registrada no Histórico de Vendas não será apagada.`
+                                )
+                              ) {
+                                onLimparComandasFechadas(comandaAtiva.id);
+                                setComandaSelecionadaId(null);
+                                if (modoLateral) setVisaoLateral('lista');
+                              }
+                            }}
+                            title="Remover comanda fechada da lista"
+                            style={{
+                              padding: '6px 8px',
+                              borderRadius: '8px',
+                              border: '1px solid #fecaca',
+                              background: '#fef2f2',
+                              color: '#dc2626',
+                              fontWeight: 700,
+                              fontSize: '0.78rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            🗑️
+                          </button>
+                        )}
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -1117,7 +1261,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
                 {/* RESUMO, DIVISÃO POR PESSOAS & FECHAMENTO UNIFICADO */}
                 <div style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                  {/* TOTAL + DIVISÃO COMPACTA */}
+                  {/* TOTAL + DESCONTO + DIVISÃO COMPACTA */}
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
                     <div>
                       <div style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 700 }}>
@@ -1125,13 +1269,38 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                           ? `Total R$ ${comandaAtiva.valorTotal.toFixed(2).replace('.', ',')} • Pago R$ ${(comandaAtiva.valorPago || 0).toFixed(2).replace('.', ',')}`
                           : 'Total da Comanda'}
                       </div>
+                      {(comandaAtiva.desconto || 0) > 0 && (
+                        <div style={{ fontSize: '0.72rem', color: '#15803d', fontWeight: 700 }}>
+                          Subtotal R$ {subtotalComandaBruto.toFixed(2).replace('.', ',')} • Desconto -R$ {(comandaAtiva.desconto || 0).toFixed(2).replace('.', ',')}
+                        </div>
+                      )}
                       <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a' }}>
                         R$ {saldoRestante.toFixed(2).replace('.', ',')}
                       </div>
                     </div>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '3px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '5px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {comandaAtiva.status === 'aberta' && podeDarDesconto && comandaAtiva.itens.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setDescontoAberto((v) => !v)}
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: '7px',
+                              border: (comandaAtiva.desconto || 0) > 0 || descontoAberto ? '1.5px solid #16a34a' : '1px solid #cbd5e1',
+                              background: (comandaAtiva.desconto || 0) > 0 || descontoAberto ? '#ecfdf5' : '#f8fafc',
+                              color: (comandaAtiva.desconto || 0) > 0 || descontoAberto ? '#15803d' : '#334155',
+                              fontWeight: 700,
+                              fontSize: '0.72rem',
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title="Aplicar desconto na comanda"
+                          >
+                            🏷️ Desconto
+                          </button>
+                        )}
                         <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>👥 Dividir:</span>
                         <button
                           type="button"
@@ -1158,6 +1327,127 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                       )}
                     </div>
                   </div>
+
+                  {comandaAtiva.status === 'aberta' && podeDarDesconto && descontoAberto && (
+                    <div
+                      style={{
+                        background: !validacaoDescontoComanda.valido ? '#fef2f2' : '#f0fdf4',
+                        border: `1px solid ${!validacaoDescontoComanda.valido ? '#fecaca' : '#bbf7d0'}`,
+                        borderRadius: '9px',
+                        padding: '9px 10px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '7px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#0f172a' }}>
+                          🏷️ Desconto na Comanda
+                        </span>
+                        <div style={{ display: 'inline-flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setTipoDesconto('valor')}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: 'none',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              background: tipoDesconto === 'valor' ? '#0f172a' : 'transparent',
+                              color: tipoDesconto === 'valor' ? '#ffffff' : '#475569',
+                            }}
+                          >
+                            R$
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTipoDesconto('percentual')}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: '5px',
+                              border: 'none',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              background: tipoDesconto === 'percentual' ? '#0f172a' : 'transparent',
+                              color: tipoDesconto === 'percentual' ? '#ffffff' : '#475569',
+                            }}
+                          >
+                            %
+                          </button>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          placeholder={tipoDesconto === 'percentual' ? 'Ex: 10%' : 'Ex: 5,00'}
+                          value={descontoInput}
+                          onChange={(e) => setDescontoInput(sanitizarEntradaDecimal(e.target.value, false))}
+                          style={{
+                            flex: 1,
+                            padding: '6px 9px',
+                            borderRadius: '7px',
+                            border: `1px solid ${!validacaoDescontoComanda.valido ? '#ef4444' : '#cbd5e1'}`,
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            background: '#ffffff',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAplicarDescontoComanda}
+                          disabled={!validacaoDescontoComanda.valido}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '7px',
+                            border: 'none',
+                            background: validacaoDescontoComanda.valido ? '#16a34a' : '#94a3b8',
+                            color: '#ffffff',
+                            fontWeight: 800,
+                            fontSize: '0.75rem',
+                            cursor: validacaoDescontoComanda.valido ? 'pointer' : 'not-allowed',
+                          }}
+                        >
+                          Aplicar
+                        </button>
+                        {(comandaAtiva.desconto || 0) > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleRemoverDescontoComanda}
+                            style={{
+                              padding: '6px 9px',
+                              borderRadius: '7px',
+                              border: '1px solid #fecaca',
+                              background: '#fef2f2',
+                              color: '#dc2626',
+                              fontWeight: 700,
+                              fontSize: '0.74rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
+
+                      {!validacaoDescontoComanda.valido && validacaoDescontoComanda.erro ? (
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#dc2626' }}>
+                          🚫 {validacaoDescontoComanda.erro}
+                        </div>
+                      ) : validacaoDescontoComanda.calculo.descontoAplicado > 0 ? (
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#15803d' }}>
+                          Desconto: -R$ {validacaoDescontoComanda.calculo.descontoAplicado.toFixed(2).replace('.', ',')} • Total final: R$ {validacaoDescontoComanda.calculo.valorFinal.toFixed(2).replace('.', ',')}
+                          {validacaoDescontoComanda.exigeConfirmacao
+                            ? ` (acima de ${LIMITE_CONFIRMACAO_DESCONTO_PERCENTUAL}% — pedirá confirmação)`
+                            : ''}
+                        </div>
+                      ) : null}
+                    </div>
+                  )}
 
                   {comandaAtiva.status === 'aberta' && (
                     <>

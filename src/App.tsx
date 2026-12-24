@@ -9782,11 +9782,33 @@ export default function App() {
             },
           ];
 
-    const valorTotal = Number(novosItens.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
+    const subtotalItens = novosItens.reduce((acc, it) => acc + it.subtotal, 0);
+    const descontoAplicado = Math.min(subtotalItens, Math.max(0, Number(alvo.desconto) || 0));
+    const valorTotal = Number((subtotalItens - descontoAplicado).toFixed(2));
     handleAtualizarComandaLocal({
       ...alvo,
       itens: novosItens,
+      desconto: descontoAplicado > 0 ? Number(descontoAplicado.toFixed(2)) : undefined,
       valorTotal,
+    });
+  };
+
+  const handleLimparComandasFechadasLocal = (comandaId?: string) => {
+    const alvos = comandaId
+      ? comandasLocais.filter((c) => c.id === comandaId && c.status === 'fechada' && !c.arquivada)
+      : comandasLocais.filter((c) => c.status === 'fechada' && !c.arquivada);
+    if (alvos.length === 0) return;
+
+    const idsAlvos = new Set(alvos.map((c) => c.id));
+    const novaLista = comandasLocais.map((c) =>
+      idsAlvos.has(c.id) ? { ...c, arquivada: true } : c
+    );
+    setComandasLocais(novaLista);
+    if (supermercadoAtual) {
+      safeLocalStorageSet(`comandas_locais_${supermercadoAtual}`, JSON.stringify(novaLista));
+    }
+    alvos.forEach((c) => {
+      salvarComandaLocalFirestore({ ...c, arquivada: true }).catch(() => {});
     });
   };
 
@@ -9934,6 +9956,9 @@ export default function App() {
           operadorNome: nomeOperador,
           itens: idxForma === 0 ? itensVendaCmd : [],
           valorTotal: valorForma,
+          ...(idxForma === 0 && comandaQuitada.desconto && comandaQuitada.desconto > 0
+            ? { desconto: comandaQuitada.desconto }
+            : {}),
           formaPagamento: forma,
           status: 'concluida',
           origem: 'balcao',
@@ -9954,6 +9979,7 @@ export default function App() {
         operadorNome: nomeOperador,
         itens: itensVendaCmd,
         valorTotal: comandaQuitada.valorTotal,
+        ...(comandaQuitada.desconto && comandaQuitada.desconto > 0 ? { desconto: comandaQuitada.desconto } : {}),
         formaPagamento: formaPrincipalMista,
         status: 'concluida',
         origem: 'balcao',
@@ -14690,6 +14716,8 @@ export default function App() {
                           onAtualizarComanda={handleAtualizarComandaLocal}
                           onFecharComandaComVenda={handleFecharComandaComVenda}
                           onCancelarComanda={handleCancelarComandaLocal}
+                          onLimparComandasFechadas={handleLimparComandasFechadasLocal}
+                          podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
                           obterFotoProduto={obterFotoProduto}
                           chavePix={chavePixEfetiva}
                           modoLateral
@@ -21568,6 +21596,8 @@ export default function App() {
           onAtualizarComanda={handleAtualizarComandaLocal}
           onFecharComandaComVenda={handleFecharComandaComVenda}
           onCancelarComanda={handleCancelarComandaLocal}
+          onLimparComandasFechadas={handleLimparComandasFechadasLocal}
+          podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
           obterFotoProduto={obterFotoProduto}
           chavePix={chavePixEfetiva}
           permitirVendaSemEstoque={permitirVendaSemEstoque}

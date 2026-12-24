@@ -390,6 +390,8 @@ export interface ComandaLocal {
   itens: ItemComanda[];
   pagamentos: PagamentoComanda[];
   qtdPessoasDivisao?: number;
+  desconto?: number;
+  arquivada?: boolean;
   valorTotal: number;
   valorPago: number;
   abertaEm: string;
