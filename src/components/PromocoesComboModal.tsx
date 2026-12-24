@@ -5,6 +5,7 @@ import {
   ItemComboPromocao,
   ItemEstoque,
   PromocaoBannerDelivery,
+  SegmentoLoja,
 } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import {
@@ -19,6 +20,7 @@ interface PromocoesComboModalProps {
   onFechar: () => void;
   configDelivery: ConfiguracaoDelivery;
   estoque: ItemEstoque[];
+  segmentoLoja?: SegmentoLoja;
   onSalvarConfigDelivery: (novaConfig: ConfiguracaoDelivery) => void;
 }
 
@@ -27,8 +29,15 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
   onFechar,
   configDelivery,
   estoque,
+  segmentoLoja,
   onSalvarConfigDelivery,
 }) => {
+  const seloPadraoSegmento =
+    segmentoLoja === 'agropecuaria'
+      ? 'OFERTA AGRO'
+      : segmentoLoja === 'utilidades_lar'
+      ? 'OFERTA DO LAR'
+      : 'COMBO DA ADEGA';
   const [promocoes, setPromocoes] = useState<PromocaoBannerDelivery[]>(
     configDelivery.promocoesBanner || []
   );
@@ -113,7 +122,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
       id: `promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       ativo: true,
       exibicao: 'banner',
-      selo: 'COMBO DA ADEGA',
+      selo: seloPadraoSegmento,
       titulo: '',
       precoPromocional: 0,
       precoOriginal: 0,
@@ -523,7 +532,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                     type="text"
                     value={promoEditando.selo || ''}
                     onChange={(e) => setPromoEditando({ ...promoEditando, selo: e.target.value })}
-                    placeholder="Ex: COMBO DA ADEGA"
+                    placeholder={`Ex: ${seloPadraoSegmento}`}
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
                   />
                 </div>

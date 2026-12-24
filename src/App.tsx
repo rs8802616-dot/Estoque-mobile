@@ -5378,10 +5378,15 @@ export default function App() {
       setDisplayUsbConectado(conectado);
     });
   }, []);
+  const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
+  const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
+  const ehLojaAgropecuaria = ehLojaSegmentoAgropecuaria(lojaAtualObj);
+  const ehLojaNaoAdega = ehLojaUtilidadesLar || ehLojaAgropecuaria;
   const botoesOcultosPdv = resolverBotoesOcultosPdv(lojaAtualObj, configDelivery);
   const configAcrescimoHorario = resolverConfigAcrescimoHorario(lojaAtualObj, configDelivery);
   const acrescimoHorarioAtivoAgora = Boolean(
-    configAcrescimoHorario?.ativo &&
+    !ehLojaNaoAdega &&
+      configAcrescimoHorario?.ativo &&
       estaDentroDoHorarioAcrescimo(
         configAcrescimoHorario.horaInicio,
         configAcrescimoHorario.horaFim,
@@ -5391,23 +5396,19 @@ export default function App() {
   const obterPrecoVendaEfetivo = (item: { codigo?: string; preco_venda?: number }) =>
     calcularPrecoComAcrescimoHorario(
       Number(item?.preco_venda) || 0,
-      configAcrescimoHorario,
+      ehLojaNaoAdega ? undefined : configAcrescimoHorario,
       item?.codigo,
       new Date(agoraAcrescimoMs)
     );
 
   useEffect(() => {
-    if (!configAcrescimoHorario?.ativo) return;
+    if (ehLojaNaoAdega || !configAcrescimoHorario?.ativo) return;
     setAgoraAcrescimoMs(Date.now());
     const id = window.setInterval(() => setAgoraAcrescimoMs(Date.now()), 30000);
     return () => window.clearInterval(id);
-  }, [configAcrescimoHorario?.ativo]);
+  }, [ehLojaNaoAdega, configAcrescimoHorario?.ativo]);
   const mostrarBotaoPdv = (id: BotaoTopoPdvId | 'menu') => botaoPdvVisivel(id, botoesOcultosPdv);
   const mostrarNaLateralSeOculto = (id: BotaoTopoPdvId) => exibirAtalhoNaLateralPdv(id, botoesOcultosPdv);
-  const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
-  const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
-  const ehLojaAgropecuaria = ehLojaSegmentoAgropecuaria(lojaAtualObj);
-  const ehLojaNaoAdega = ehLojaUtilidadesLar || ehLojaAgropecuaria;
   const modoCadastroLivreAtivo = lojaUsaCadastroLivreSemEan(lojaAtualObj);
   const usaOrcamento = lojaUsaOrcamentoNoLugarDeComanda(lojaAtualObj);
 
@@ -20564,6 +20565,7 @@ export default function App() {
         onFechar={() => setModalPromocoesDeliveryVisivel(false)}
         configDelivery={configDelivery}
         estoque={estoque}
+        segmentoLoja={obterSegmentoLoja(lojaAtualObj)}
         onSalvarConfigDelivery={handleSalvarConfigDelivery}
       />
 
@@ -20928,8 +20930,8 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Faixa 1.5: Acréscimo Automático por Horário (Atendimento 24h / Madrugada) */}
-                {(() => {
+                {/* Faixa 1.5: Acréscimo Automático por Horário (Atendimento 24h / Madrugada — exclusivo Adega/Mercado) */}
+                {!ehLojaNaoAdega && (() => {
                   const ativoAgoraPreview =
                     acrescimoHorarioInput.ativo &&
                     estaDentroDoHorarioAcrescimo(
@@ -21149,8 +21151,14 @@ export default function App() {
                       </div>
                     </div>
 
-                    {BOTOES_CONFIGURAVEIS_PDV.map((item) => {
+                    {BOTOES_CONFIGURAVEIS_PDV.filter((item) => !ehLojaNaoAdega || item.id !== 'balcao').map((item) => {
                       const visivel = !botoesOcultosPdvInput.includes(item.id);
+                      const nomeExibido =
+                        ehLojaNaoAdega && item.id === 'com_codigo'
+                          ? '+ Produto'
+                          : ehLojaNaoAdega && item.id === 'filtros_tipo'
+                          ? 'Filtros Rápidos (Todos / Avulsos / Cód.)'
+                          : item.nome;
                       return (
                         <div
                           key={item.id}
@@ -21164,7 +21172,7 @@ export default function App() {
                             <div className="flex items-center gap-1.5 min-w-0">
                               {iconePorBotao[item.id]}
                               <span className="text-xs font-extrabold text-slate-900 leading-tight">
-                                {item.nome}
+                                {nomeExibido}
                               </span>
                             </div>
                             <button
