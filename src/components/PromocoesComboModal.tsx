@@ -36,6 +36,10 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
   const [promoEditando, setPromoEditando] = useState<PromocaoBannerDelivery | null>(null);
   const [seletorPdvAberto, setSeletorPdvAberto] = useState<boolean>(false);
   const [seletorProdutoCarrosselAberto, setSeletorProdutoCarrosselAberto] = useState<boolean>(false);
+  const [rascunhoCarrossel, setRascunhoCarrossel] = useState<
+    Record<string, { selecionado: boolean; precoPromo: string; pctDesconto: string }>
+  >({});
+  const [validadeLoteCarrossel, setValidadeLoteCarrossel] = useState<string>('');
   const [buscaPdv, setBuscaPdv] = useState<string>('');
   const [categoriaPdv, setCategoriaPdv] = useState<string>('todas');
 
@@ -312,6 +316,26 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                 <button
                   type="button"
                   onClick={() => {
+                    const inicial: Record<string, { selecionado: boolean; precoPromo: string; pctDesconto: string }> = {};
+                    promocoes
+                      .filter((p) => p.exibicao === 'carrossel' && p.codigoProdutoVinculado)
+                      .forEach((p) => {
+                        const cod = String(p.codigoProdutoVinculado || '').trim();
+                        const prodEst = produtosUnicosEstoque.find((x) => x.codigo === cod);
+                        const base = Number(p.precoOriginal || prodEst?.preco || 0);
+                        const promoVal = Number(p.precoPromocional || 0);
+                        const pct =
+                          base > 0 && promoVal > 0 && promoVal < base
+                            ? Math.round(((base - promoVal) / base) * 100)
+                            : 0;
+                        inicial[cod] = {
+                          selecionado: true,
+                          precoPromo: promoVal > 0 ? String(promoVal) : '',
+                          pctDesconto: pct > 0 ? String(pct) : '',
+                        };
+                      });
+                    setRascunhoCarrossel(inicial);
+                    setValidadeLoteCarrossel('');
                     setBuscaPdv('');
                     setCategoriaPdv('todas');
                     setSeletorProdutoCarrosselAberto(true);
@@ -864,94 +888,300 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
         </div>
       )}
 
-      {/* TELA ESTILO PDV PARA ESCOLHER UM PRODUTO DO CARDÁPIO PARA O CARROSSEL DE PROMOÇÕES */}
-      {seletorProdutoCarrosselAberto && (
-        <div className="fixed inset-0 z-[100080] bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
-          <div className="bg-slate-50 w-full max-w-5xl h-[92vh] rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden">
-            <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
-              <div>
-                <h4 className="text-sm sm:text-base font-black m-0">
-                  🏷️ Escolher Produto para Promoção (Carrossel)
-                </h4>
-                <p className="text-[11px] text-slate-300 m-0">
-                  Clique no produto desejado para definir o novo preço promocional. Ele aparecerá no carrossel de promoções sem ir para o banner.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSeletorProdutoCarrosselAberto(false)}
-                className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black cursor-pointer"
-              >
-                ✕ Fechar
-              </button>
-            </div>
+      {/* TELA ESTILO PDV PARA DEFINIR VALOR OU % INDIVIDUAL DOS PRODUTOS NO CARROSSEL */}
+      {seletorProdutoCarrosselAberto && (() => {
+        const qtdSelecionados = Object.values(rascunhoCarrossel).filter(
+          (r) => r.selecionado && Number(String(r.precoPromo || '').replace(',', '.')) > 0
+        ).length;
 
-            <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="search"
-                  value={buscaPdv}
-                  onChange={(e) => setBuscaPdv(e.target.value)}
-                  placeholder="Buscar produto por nome, marca ou código de barras..."
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm"
-                />
-              </div>
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-                {categoriasPdv.map((cat) => (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategoriaPdv(cat)}
-                    className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
-                      categoriaPdv === cat
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                    }`}
-                  >
-                    {cat === 'todas' ? 'Todas' : cat}
-                  </button>
-                ))}
-              </div>
-            </div>
+        const handleSalvarLoteCarrossel = () => {
+          const selecionadosEntries = Object.entries(rascunhoCarrossel).filter(
+            ([, r]) => r.selecionado
+          );
 
-            <div className="flex-1 overflow-y-auto p-3 sm:p-4">
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                {produtosPdvFiltrados.map((prod) => (
+          for (const [cod, r] of selecionadosEntries) {
+            const valNum = Number(String(r.precoPromo || '').replace(',', '.'));
+            if (!Number.isFinite(valNum) || valNum <= 0) {
+              const prodNome = produtosUnicosEstoque.find((x) => x.codigo === cod)?.nome || cod;
+              alert(`Informe um valor promocional maior que zero para "${prodNome}" (ou desmarque o item).`);
+              return;
+            }
+          }
+
+          const bannersExistentes = promocoes.filter((p) => p.exibicao !== 'carrossel');
+          const carrosselAtualPorCod = new Map(
+            promocoes
+              .filter((p) => p.exibicao === 'carrossel' && p.codigoProdutoVinculado)
+              .map((p) => [String(p.codigoProdutoVinculado || '').trim(), p])
+          );
+
+          const novosCarrossel: PromocaoBannerDelivery[] = [];
+          selecionadosEntries.forEach(([cod, r]) => {
+            const prod = produtosUnicosEstoque.find((x) => x.codigo === cod);
+            if (!prod) return;
+            const existente = carrosselAtualPorCod.get(cod);
+            const precoPromoNum = Number(Number(String(r.precoPromo || '').replace(',', '.')).toFixed(2));
+            novosCarrossel.push({
+              id: existente?.id || `promo_item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              ativo: existente ? existente.ativo : true,
+              exibicao: 'carrossel',
+              selo: existente?.selo || 'OFERTA',
+              titulo: existente?.titulo || prod.nome,
+              codigoProdutoVinculado: prod.codigo,
+              precoPromocional: precoPromoNum,
+              precoOriginal: prod.preco,
+              imagemUrl: existente?.imagemUrl || prod.foto || '',
+              itensCombo: [],
+              quantidadeDisponivel: existente?.quantidadeDisponivel,
+              quantidadeVendida: existente?.quantidadeVendida || 0,
+              dataInicio: existente?.dataInicio || '',
+              dataFim: validadeLoteCarrossel ? validadeLoteCarrossel : (existente?.dataFim || ''),
+            });
+          });
+
+          persistirListaPromocoes([...novosCarrossel, ...bannersExistentes]);
+          setSeletorProdutoCarrosselAberto(false);
+        };
+
+        return (
+          <div className="fixed inset-0 z-[100080] bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
+            <div className="bg-slate-50 w-full max-w-5xl h-[92vh] rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden">
+              <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 flex-wrap shrink-0">
+                <div className="min-w-0">
+                  <h4 className="text-sm sm:text-base font-black m-0">
+                    🏷️ Definir Promoção Individual por Produto (Carrossel)
+                  </h4>
+                  <p className="text-[11px] text-slate-300 m-0">
+                    Digite a <strong>% de desconto</strong> ou o <strong>novo valor (R$)</strong> direto em cada item e veja quanto de desconto ele terá.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
                   <button
-                    key={prod.codigo}
                     type="button"
-                    onClick={() => handleSelecionarProdutoCarrossel(prod)}
-                    className="rounded-2xl border border-slate-200 hover:border-amber-400 hover:ring-2 hover:ring-amber-200 p-2.5 bg-white flex flex-col justify-between gap-2 text-left transition cursor-pointer"
+                    onClick={() => setSeletorProdutoCarrosselAberto(false)}
+                    className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold cursor-pointer"
                   >
-                    <div className="w-full h-24 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center">
-                      {prod.foto ? (
-                        <img src={prod.foto} alt={prod.nome} className="w-full h-full object-contain p-1" />
-                      ) : (
-                        <Package className="w-7 h-7 text-slate-300" />
-                      )}
-                    </div>
-                    <div className="space-y-0.5 w-full">
-                      <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
-                        {prod.nome}
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono">Cód: {prod.codigo}</div>
-                      <div className="flex items-center justify-between text-[11px] pt-1">
-                        <span className="font-extrabold text-emerald-700">
-                          R$ {prod.preco.toFixed(2).replace('.', ',')}
-                        </span>
-                        <span className="font-bold text-slate-600">
-                          Est: {prod.saldo >= 999999 ? '∞' : `${prod.saldo} un`}
-                        </span>
-                      </div>
-                    </div>
+                    Cancelar
                   </button>
-                ))}
+                  <button
+                    type="button"
+                    onClick={handleSalvarLoteCarrossel}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black cursor-pointer shadow-xs"
+                  >
+                    ✓ Salvar no Carrossel ({qtdSelecionados})
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="search"
+                      value={buscaPdv}
+                      onChange={(e) => setBuscaPdv(e.target.value)}
+                      placeholder="Buscar produto por nome, marca ou código de barras..."
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11px] font-bold text-slate-600 whitespace-nowrap">Validade (opcional):</span>
+                    <input
+                      type="datetime-local"
+                      value={validadeLoteCarrossel}
+                      onChange={(e) => setValidadeLoteCarrossel(e.target.value)}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-700"
+                    />
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                  {categoriasPdv.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategoriaPdv(cat)}
+                      className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                        categoriaPdv === cat
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {cat === 'todas' ? 'Todas' : cat}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {produtosPdvFiltrados.map((prod) => {
+                    const rascunho = rascunhoCarrossel[prod.codigo] || {
+                      selecionado: false,
+                      precoPromo: '',
+                      pctDesconto: '',
+                    };
+                    const novoValNum = Number(String(rascunho.precoPromo || '').replace(',', '.'));
+                    const temDescontoValido =
+                      rascunho.selecionado && Number.isFinite(novoValNum) && novoValNum > 0 && novoValNum < prod.preco;
+                    const economiaReais = temDescontoValido ? prod.preco - novoValNum : 0;
+                    const economiaPct = temDescontoValido
+                      ? Math.round((economiaReais / prod.preco) * 100)
+                      : 0;
+
+                    const atualizarRascunho = (
+                      patch: Partial<{ selecionado: boolean; precoPromo: string; pctDesconto: string }>
+                    ) => {
+                      setRascunhoCarrossel((prev) => ({
+                        ...prev,
+                        [prod.codigo]: {
+                          ...(prev[prod.codigo] || { selecionado: false, precoPromo: '', pctDesconto: '' }),
+                          ...patch,
+                        },
+                      }));
+                    };
+
+                    return (
+                      <div
+                        key={prod.codigo}
+                        className={`rounded-2xl border p-3 bg-white flex flex-col justify-between gap-2.5 transition ${
+                          rascunho.selecionado
+                            ? 'border-amber-400 ring-2 ring-amber-200 bg-amber-50/20'
+                            : 'border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <div className="w-16 h-16 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center shrink-0">
+                            {prod.foto ? (
+                              <img src={prod.foto} alt={prod.nome} className="w-full h-full object-contain p-1" />
+                            ) : (
+                              <Package className="w-6 h-6 text-slate-300" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex items-start justify-between gap-1.5">
+                              <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
+                                {prod.nome}
+                              </div>
+                              <input
+                                type="checkbox"
+                                checked={rascunho.selecionado}
+                                onChange={(e) => {
+                                  const marcou = e.target.checked;
+                                  atualizarRascunho({ selecionado: marcou });
+                                }}
+                                title="Incluir este produto no carrossel de promoções"
+                                className="w-4 h-4 accent-amber-500 cursor-pointer shrink-0 mt-0.5"
+                              />
+                            </div>
+                            <div className="text-[10px] text-slate-500 font-mono">Cód: {prod.codigo}</div>
+                            <div className="flex items-center justify-between text-[11px] pt-0.5">
+                              <span className="font-extrabold text-slate-700">
+                                Atual: R$ {prod.preco.toFixed(2).replace('.', ',')}
+                              </span>
+                              <span className="font-bold text-slate-500">
+                                Est: {prod.saldo >= 999999 ? '∞' : `${prod.saldo} un`}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Inputs Individuais: % Desconto OU Novo Valor */}
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                              % Desconto
+                            </label>
+                            <div className="relative">
+                              <input
+                                type="number"
+                                min="0"
+                                max="99"
+                                step="1"
+                                value={rascunho.pctDesconto}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const pctNum = Math.min(99, Math.max(0, Number(raw) || 0));
+                                  if (!raw) {
+                                    atualizarRascunho({ pctDesconto: '', precoPromo: '', selecionado: false });
+                                    return;
+                                  }
+                                  const calcPreco = Number((prod.preco * (1 - pctNum / 100)).toFixed(2));
+                                  atualizarRascunho({
+                                    pctDesconto: raw,
+                                    precoPromo: calcPreco > 0 ? String(calcPreco) : '',
+                                    selecionado: calcPreco > 0,
+                                  });
+                                }}
+                                placeholder="Ex: 15"
+                                className="w-full pl-2.5 pr-6 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-amber-700"
+                              />
+                              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-black text-slate-400">
+                                %
+                              </span>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                              Novo Valor (R$)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="0.01"
+                              value={rascunho.precoPromo}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                const valNum = Number(String(raw).replace(',', '.'));
+                                if (!raw || !Number.isFinite(valNum) || valNum <= 0) {
+                                  atualizarRascunho({ precoPromo: raw, pctDesconto: '', selecionado: false });
+                                  return;
+                                }
+                                const pctCalc =
+                                  prod.preco > 0 && valNum < prod.preco
+                                    ? Math.round(((prod.preco - valNum) / prod.preco) * 100)
+                                    : 0;
+                                atualizarRascunho({
+                                  precoPromo: raw,
+                                  pctDesconto: pctCalc > 0 ? String(pctCalc) : '',
+                                  selecionado: true,
+                                });
+                              }}
+                              placeholder={prod.preco.toFixed(2)}
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-emerald-700"
+                            />
+                          </div>
+                        </div>
+
+                        {temDescontoValido ? (
+                          <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 flex items-center justify-between text-[11px]">
+                            <span className="text-slate-600 font-semibold">
+                              <span className="line-through text-slate-400 mr-1">
+                                R$ {prod.preco.toFixed(2).replace('.', ',')}
+                              </span>
+                              <strong className="text-emerald-700">
+                                R$ {novoValNum.toFixed(2).replace('.', ',')}
+                              </strong>
+                            </span>
+                            <span className="font-black text-rose-600">
+                              -{economiaPct}% (-R$ {economiaReais.toFixed(2).replace('.', ',')})
+                            </span>
+                          </div>
+                        ) : rascunho.selecionado && novoValNum > 0 ? (
+                          <div className="rounded-lg bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-bold text-amber-800">
+                            Valor promocional: R$ {novoValNum.toFixed(2).replace('.', ',')}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
     </div>
   );
 };
