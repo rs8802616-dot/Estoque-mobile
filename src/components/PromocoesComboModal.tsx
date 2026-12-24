@@ -32,8 +32,10 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
   const [promocoes, setPromocoes] = useState<PromocaoBannerDelivery[]>(
     configDelivery.promocoesBanner || []
   );
+  const [abaAtiva, setAbaAtiva] = useState<'banner' | 'carrossel'>('banner');
   const [promoEditando, setPromoEditando] = useState<PromocaoBannerDelivery | null>(null);
   const [seletorPdvAberto, setSeletorPdvAberto] = useState<boolean>(false);
+  const [seletorProdutoCarrosselAberto, setSeletorProdutoCarrosselAberto] = useState<boolean>(false);
   const [buscaPdv, setBuscaPdv] = useState<string>('');
   const [categoriaPdv, setCategoriaPdv] = useState<string>('todas');
 
@@ -42,6 +44,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
       setPromocoes(configDelivery.promocoesBanner || []);
       setPromoEditando(null);
       setSeletorPdvAberto(false);
+      setSeletorProdutoCarrosselAberto(false);
     }
   }, [visivel, configDelivery.promocoesBanner]);
 
@@ -105,11 +108,37 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
     setPromoEditando({
       id: `promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       ativo: true,
+      exibicao: 'banner',
       selo: 'COMBO DA ADEGA',
       titulo: '',
       precoPromocional: 0,
       precoOriginal: 0,
       imagemUrl: '',
+      itensCombo: [],
+      quantidadeDisponivel: undefined,
+      quantidadeVendida: 0,
+      dataInicio: '',
+      dataFim: '',
+    });
+  };
+
+  const handleSelecionarProdutoCarrossel = (prod: {
+    codigo: string;
+    nome: string;
+    preco: number;
+    foto?: string;
+  }) => {
+    setSeletorProdutoCarrosselAberto(false);
+    setPromoEditando({
+      id: `promo_item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      ativo: true,
+      exibicao: 'carrossel',
+      selo: 'OFERTA',
+      titulo: prod.nome,
+      codigoProdutoVinculado: prod.codigo,
+      precoPromocional: 0,
+      precoOriginal: prod.preco,
+      imagemUrl: prod.foto || '',
       itensCombo: [],
       quantidadeDisponivel: undefined,
       quantidadeVendida: 0,
@@ -199,7 +228,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
     <div
       className="fixed inset-0 z-[100060] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !seletorPdvAberto) onFechar();
+        if (e.target === e.currentTarget && !seletorPdvAberto && !seletorProdutoCarrosselAberto) onFechar();
       }}
     >
       <div className="bg-white w-full max-w-4xl max-h-[92vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
@@ -239,35 +268,96 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
         {/* MODO 1: LISTA COMPACTA EM CARDS */}
         {!promoEditando ? (
           <>
-            <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
-              <span className="text-xs font-bold text-slate-600">
-                {promocoes.length} promoção(ões) •{' '}
-                <strong className="text-emerald-700">
-                  {promocoes.filter((p) => promocaoBannerEstaVigente(p)).length} ativa(s) no cardápio agora
-                </strong>
-              </span>
+            <div className="px-4 sm:px-6 pt-2.5 bg-slate-100 border-b border-slate-200 flex items-center gap-2 shrink-0 overflow-x-auto">
               <button
                 type="button"
-                onClick={handleAbrirNovaPromo}
-                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                onClick={() => setAbaAtiva('banner')}
+                className={`px-3.5 py-2 rounded-t-xl text-xs font-black border-b-2 transition cursor-pointer whitespace-nowrap ${
+                  abaAtiva === 'banner'
+                    ? 'bg-white text-emerald-700 border-emerald-600 shadow-2xs'
+                    : 'text-slate-600 border-transparent hover:text-slate-900'
+                }`}
               >
-                <Plus className="w-4 h-4" />
-                <span>Nova Promoção / Combo</span>
+                🎯 Banners &amp; Combos ({promocoes.filter((p) => p.exibicao !== 'carrossel').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAbaAtiva('carrossel')}
+                className={`px-3.5 py-2 rounded-t-xl text-xs font-black border-b-2 transition cursor-pointer whitespace-nowrap ${
+                  abaAtiva === 'carrossel'
+                    ? 'bg-white text-amber-700 border-amber-500 shadow-2xs'
+                    : 'text-slate-600 border-transparent hover:text-slate-900'
+                }`}
+              >
+                🏷️ Produtos em Promoção ({promocoes.filter((p) => p.exibicao === 'carrossel').length})
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-              {promocoes.length === 0 ? (
-                <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
-                  <div className="text-2xl">🎯</div>
-                  <p className="text-sm font-bold text-slate-700">Nenhuma promoção ou combo cadastrado.</p>
-                  <p className="text-xs text-slate-500">
-                    Clique em <strong>+ Nova Promoção / Combo</strong> para criar seu primeiro card promocional.
-                  </p>
-                </div>
+            <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
+              {(() => {
+                const listaAba = promocoes.filter((p) =>
+                  abaAtiva === 'carrossel' ? p.exibicao === 'carrossel' : p.exibicao !== 'carrossel'
+                );
+                return (
+                  <span className="text-xs font-bold text-slate-600">
+                    {listaAba.length}{' '}
+                    {abaAtiva === 'carrossel' ? 'produto(s) em promoção' : 'banner(s)/combo(s)'} •{' '}
+                    <strong className="text-emerald-700">
+                      {listaAba.filter((p) => promocaoBannerEstaVigente(p)).length} ativa(s) no cardápio agora
+                    </strong>
+                  </span>
+                );
+              })()}
+              {abaAtiva === 'carrossel' ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBuscaPdv('');
+                    setCategoriaPdv('todas');
+                    setSeletorProdutoCarrosselAberto(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Colocar Produto em Promoção</span>
+                </button>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {promocoes.map((promo) => {
+                <button
+                  type="button"
+                  onClick={handleAbrirNovaPromo}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Nova Promoção / Combo</span>
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {(() => {
+                const listaAba = promocoes.filter((p) =>
+                  abaAtiva === 'carrossel' ? p.exibicao === 'carrossel' : p.exibicao !== 'carrossel'
+                );
+                if (listaAba.length === 0) {
+                  return (
+                    <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
+                      <div className="text-2xl">{abaAtiva === 'carrossel' ? '🏷️' : '🎯'}</div>
+                      <p className="text-sm font-bold text-slate-700">
+                        {abaAtiva === 'carrossel'
+                          ? 'Nenhum produto avulso em promoção no carrossel.'
+                          : 'Nenhuma promoção ou combo cadastrado no banner.'}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {abaAtiva === 'carrossel'
+                          ? 'Clique em "+ Colocar Produto em Promoção" para escolher um item do cardápio (como Coca-Cola) sem precisar colocar no banner.'
+                          : 'Clique em "+ Nova Promoção / Combo" para criar seu primeiro card promocional.'}
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {listaAba.map((promo) => {
                     const vigente = promocaoBannerEstaVigente(promo);
                     const restanteQtd = obterRestantePromocao(promo);
                     const temCombo = (promo.itensCombo || []).length > 0;
@@ -393,8 +483,9 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                       </div>
                     );
                   })}
-                </div>
-              )}
+                  </div>
+                );
+              })()}
             </div>
           </>
         ) : (
@@ -485,8 +576,9 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                 </div>
               </div>
 
-              {/* Bloco Combo PDV com Fotos */}
-              <div className="bg-sky-50/70 rounded-xl border border-sky-200 p-3.5 space-y-2.5">
+              {/* Bloco Combo PDV com Fotos (oculto para promoções avulsas do carrossel) */}
+              {promoEditando.exibicao !== 'carrossel' && (
+                <div className="bg-sky-50/70 rounded-xl border border-sky-200 p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div>
                     <span className="text-xs font-extrabold text-sky-950 block">
@@ -553,7 +645,8 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                     })}
                   </div>
                 )}
-              </div>
+                </div>
+              )}
 
               {/* Foto + Datas */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
@@ -765,6 +858,95 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TELA ESTILO PDV PARA ESCOLHER UM PRODUTO DO CARDÁPIO PARA O CARROSSEL DE PROMOÇÕES */}
+      {seletorProdutoCarrosselAberto && (
+        <div className="fixed inset-0 z-[100080] bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-slate-50 w-full max-w-5xl h-[92vh] rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden">
+            <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h4 className="text-sm sm:text-base font-black m-0">
+                  🏷️ Escolher Produto para Promoção (Carrossel)
+                </h4>
+                <p className="text-[11px] text-slate-300 m-0">
+                  Clique no produto desejado para definir o novo preço promocional. Ele aparecerá no carrossel de promoções sem ir para o banner.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSeletorProdutoCarrosselAberto(false)}
+                className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-black cursor-pointer"
+              >
+                ✕ Fechar
+              </button>
+            </div>
+
+            <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={buscaPdv}
+                  onChange={(e) => setBuscaPdv(e.target.value)}
+                  placeholder="Buscar produto por nome, marca ou código de barras..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {categoriasPdv.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoriaPdv(cat)}
+                    className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      categoriaPdv === cat
+                        ? 'bg-amber-500 text-slate-950'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cat === 'todas' ? 'Todas' : cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {produtosPdvFiltrados.map((prod) => (
+                  <button
+                    key={prod.codigo}
+                    type="button"
+                    onClick={() => handleSelecionarProdutoCarrossel(prod)}
+                    className="rounded-2xl border border-slate-200 hover:border-amber-400 hover:ring-2 hover:ring-amber-200 p-2.5 bg-white flex flex-col justify-between gap-2 text-left transition cursor-pointer"
+                  >
+                    <div className="w-full h-24 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center">
+                      {prod.foto ? (
+                        <img src={prod.foto} alt={prod.nome} className="w-full h-full object-contain p-1" />
+                      ) : (
+                        <Package className="w-7 h-7 text-slate-300" />
+                      )}
+                    </div>
+                    <div className="space-y-0.5 w-full">
+                      <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
+                        {prod.nome}
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">Cód: {prod.codigo}</div>
+                      <div className="flex items-center justify-between text-[11px] pt-1">
+                        <span className="font-extrabold text-emerald-700">
+                          R$ {prod.preco.toFixed(2).replace('.', ',')}
+                        </span>
+                        <span className="font-bold text-slate-600">
+                          Est: {prod.saldo >= 999999 ? '∞' : `${prod.saldo} un`}
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                ))}
               </div>
             </div>
           </div>

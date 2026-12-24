@@ -467,10 +467,31 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string>('todos');
   const [indiceBannerPromo, setIndiceBannerPromo] = useState<number>(0);
 
-  const promocoesBannerVigentes = useMemo(
+  const promocoesVigentesTodas = useMemo(
     () => filtrarPromocoesBannerVigentes(configDelivery?.promocoesBanner),
     [configDelivery?.promocoesBanner]
   );
+
+  const promocoesBannerVigentes = useMemo(
+    () => promocoesVigentesTodas.filter((p) => p.exibicao !== 'carrossel'),
+    [promocoesVigentesTodas]
+  );
+
+  const promocoesCarrosselVigentes = useMemo(
+    () => promocoesVigentesTodas.filter((p) => p.exibicao === 'carrossel'),
+    [promocoesVigentesTodas]
+  );
+
+  const mapaPromoCarrosselPorCodigo = useMemo(() => {
+    const mapa = new Map<string, (typeof promocoesCarrosselVigentes)[number]>();
+    promocoesCarrosselVigentes.forEach((p) => {
+      const cod = String(p.codigoProdutoVinculado || '').trim();
+      if (cod && !mapa.has(cod)) {
+        mapa.set(cod, p);
+      }
+    });
+    return mapa;
+  }, [promocoesCarrosselVigentes]);
 
   useEffect(() => {
     if (promocoesBannerVigentes.length <= 1) {
@@ -2077,6 +2098,143 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 </div>
               )}
 
+              {/* CARROSSEL HORIZONTAL DE PRODUTOS EM PROMOÇÃO */}
+              {promocoesCarrosselVigentes.length > 0 && !busca.trim() && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between px-0.5">
+                    <h3 className="text-sm sm:text-base font-black text-stone-900 flex items-center gap-1.5 m-0">
+                      <span>🔥 Em Promoção</span>
+                    </h3>
+                    <span className="text-[11px] font-bold text-amber-700">
+                      {promocoesCarrosselVigentes.length} oferta{promocoesCarrosselVigentes.length > 1 ? 's' : ''} &gt;
+                    </span>
+                  </div>
+                  <div className="flex items-stretch gap-2.5 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-none">
+                    {promocoesCarrosselVigentes.map((promoItem) => {
+                      const codVinculado = String(promoItem.codigoProdutoVinculado || '').trim();
+                      const prodVinculado = codVinculado
+                        ? produtosDisponiveis.find(
+                            (p) =>
+                              String(p.codigo || '').trim() === codVinculado ||
+                              String(p.codigo_barras || '').trim() === codVinculado
+                          )
+                        : undefined;
+                      const fotoCard = promoItem.imagemUrl || prodVinculado?.foto || '';
+                      const precoPromo = Number(promoItem.precoPromocional || 0);
+                      const precoAntigo =
+                        typeof promoItem.precoOriginal === 'number' && promoItem.precoOriginal > precoPromo
+                          ? promoItem.precoOriginal
+                          : prodVinculado && Number(prodVinculado.preco_venda) > precoPromo
+                          ? Number(prodVinculado.preco_venda)
+                          : undefined;
+                      const descontoPct =
+                        precoAntigo && precoAntigo > precoPromo
+                          ? Math.round(((precoAntigo - precoPromo) / precoAntigo) * 100)
+                          : 0;
+                      const restanteLimite = obterRestantePromocao(promoItem);
+                      const isIlimitado = prodVinculado ? ehProdutoEstoqueIlimitado(prodVinculado) : false;
+                      const esgotadoItem =
+                        (restanteLimite !== null && restanteLimite <= 0) ||
+                        (prodVinculado ? !isIlimitado && (prodVinculado.quantidade || 0) <= 0 : false);
+                      const itemParaCarrinho: ItemEstoque = prodVinculado
+                        ? ({
+                            ...prodVinculado,
+                            preco_venda: precoPromo > 0 ? precoPromo : prodVinculado.preco_venda,
+                            ...(restanteLimite !== null && !isIlimitado
+                              ? { quantidade: Math.min(prodVinculado.quantidade, restanteLimite) }
+                              : {}),
+                            promoId: promoItem.id,
+                          } as ItemEstoque)
+                        : ({
+                            codigo: codVinculado || `PROMO_${promoItem.id}`,
+                            nome: promoItem.titulo,
+                            categoria: 'Promoções',
+                            preco_custo: 0,
+                            preco_venda: precoPromo,
+                            quantidade: restanteLimite !== null ? restanteLimite : 99,
+                            validade: '',
+                            lote: 'PROMO',
+                            foto: fotoCard,
+                            promoId: promoItem.id,
+                          } as ItemEstoque);
+                      const qtdNoCarrinhoPromo = carrinho[obterChaveItemCarrinho(itemParaCarrinho)]?.qtd || 0;
+
+                      return (
+                        <div
+                          key={promoItem.id}
+                          onClick={() => {
+                            if (!esgotadoItem) adicionarAoCarrinho(itemParaCarrinho);
+                          }}
+                          className={`w-[138px] sm:w-[156px] shrink-0 snap-start bg-white rounded-2xl border p-2 flex flex-col justify-between gap-1.5 shadow-2xs transition cursor-pointer ${
+                            qtdNoCarrinhoPromo > 0
+                              ? 'border-emerald-400 ring-1 ring-emerald-200'
+                              : 'border-amber-200/90 hover:border-amber-400'
+                          }`}
+                        >
+                          <div>
+                            <div className="w-full aspect-square rounded-xl bg-stone-50 border border-stone-100 overflow-hidden relative flex items-center justify-center mb-1.5">
+                              {fotoCard ? (
+                                <img
+                                  src={fotoCard}
+                                  alt={promoItem.titulo}
+                                  referrerPolicy="no-referrer"
+                                  loading="lazy"
+                                  className="w-full h-full object-contain p-1"
+                                />
+                              ) : (
+                                <span className="text-xl">🏷️</span>
+                              )}
+                              {descontoPct > 0 && (
+                                <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black shadow-xs">
+                                  -{descontoPct}%
+                                </span>
+                              )}
+                              {qtdNoCarrinhoPromo > 0 && (
+                                <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow-xs">
+                                  {qtdNoCarrinhoPromo}x
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="text-xs font-extrabold text-stone-900 leading-tight line-clamp-2 min-h-[2rem]">
+                              {promoItem.titulo}
+                            </div>
+                          </div>
+
+                          <div className="pt-1 flex items-end justify-between gap-1">
+                            <div className="min-w-0">
+                              {precoAntigo && (
+                                <div className="text-[10px] font-semibold text-stone-400 line-through leading-none">
+                                  R$ {precoAntigo.toFixed(2).replace('.', ',')}
+                                </div>
+                              )}
+                              <div className="text-sm font-black text-amber-600 leading-tight">
+                                R$ {precoPromo.toFixed(2).replace('.', ',')}
+                              </div>
+                            </div>
+                            {esgotadoItem ? (
+                              <span className="text-[10px] font-bold text-rose-500">Esgotado</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  adicionarAoCarrinho(itemParaCarrinho);
+                                }}
+                                className="w-7 h-7 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
+                                title="Adicionar promoção"
+                              >
+                                +
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* GRID DE PRODUTOS IDÊNTICO AO FORMATO DO PDV (.grid-produtos / .card-produto) */}
               <div className="grid-produtos">
                 {carregando && produtosDisponiveis.length === 0 ? (
@@ -2116,7 +2274,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   </div>
                 ) : (
                   produtosExibicao.map((prod, pIdx) => {
-                    const qtdNoCarrinho = carrinho[obterChaveItemCarrinho(prod)]?.qtd || 0;
+                    const promoCarrosselProd = mapaPromoCarrosselPorCodigo.get(String(prod.codigo || '').trim());
+                    const prodEfetivo = promoCarrosselProd
+                      ? ({
+                          ...prod,
+                          preco_venda:
+                            Number(promoCarrosselProd.precoPromocional) > 0
+                              ? Number(promoCarrosselProd.precoPromocional)
+                              : prod.preco_venda,
+                          promoId: promoCarrosselProd.id,
+                        } as ItemEstoque)
+                      : prod;
+                    const qtdNoCarrinho = carrinho[obterChaveItemCarrinho(prodEfetivo)]?.qtd || 0;
                     const isInternoCard = prod.tipoCadastro === 'interno';
                     const isIlimitadoCard = ehProdutoEstoqueIlimitado(prod);
                     const esgotado = !isIlimitadoCard && (prod.quantidade || 0) <= 0;
@@ -2147,7 +2316,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                         <div
                           className="foto-produto"
                           onClick={() => {
-                            if (!esgotado) adicionarAoCarrinho(prod);
+                            if (!esgotado) adicionarAoCarrinho(prodEfetivo);
                           }}
                         >
                           {srcFotoExibicao ? (
@@ -2213,7 +2382,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             <div
                               className="nome-prod"
                               onClick={() => {
-                                if (!esgotado) adicionarAoCarrinho(prod);
+                                if (!esgotado) adicionarAoCarrinho(prodEfetivo);
                               }}
                             >
                               {prod.nome}
@@ -2255,7 +2424,14 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             </div>
 
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', gap: '4px', flexWrap: 'wrap' }}>
-                              <div className="detalhe preco-destaque" style={{ whiteSpace: 'nowrap' }}>R$ {Number(prod.preco_venda).toFixed(2)}</div>
+                              <div className="detalhe preco-destaque" style={{ whiteSpace: 'nowrap' }}>
+                                {promoCarrosselProd && Number(prod.preco_venda) > Number(prodEfetivo.preco_venda) && (
+                                  <span style={{ fontSize: '0.72rem', color: '#9ca3af', textDecoration: 'line-through', marginRight: '5px', fontWeight: 600 }}>
+                                    R$ {Number(prod.preco_venda).toFixed(2)}
+                                  </span>
+                                )}
+                                <span>R$ {Number(prodEfetivo.preco_venda).toFixed(2)}</span>
+                              </div>
 
                               {esgotado ? (
                                 <span style={{ fontSize: '0.72rem', color: '#94a3b8', fontWeight: 700 }}>Esgotado</span>
@@ -2263,7 +2439,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-0.5 font-black shadow-2xs shrink-0">
                                   <button
                                     type="button"
-                                    onClick={() => removerDoCarrinho(obterChaveItemCarrinho(prod))}
+                                    onClick={() => removerDoCarrinho(obterChaveItemCarrinho(prodEfetivo))}
                                     className="w-6 h-6 rounded-lg bg-white hover:bg-emerald-100 flex items-center justify-center text-emerald-800 transition cursor-pointer"
                                   >
                                     <Minus className="w-3 h-3" />
@@ -2271,7 +2447,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                   <span className="text-xs px-1 font-mono">{qtdNoCarrinho}</span>
                                   <button
                                     type="button"
-                                    onClick={() => adicionarAoCarrinho(prod)}
+                                    onClick={() => adicionarAoCarrinho(prodEfetivo)}
                                     className="w-6 h-6 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition cursor-pointer"
                                   >
                                     <Plus className="w-3 h-3" />
@@ -2280,7 +2456,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                               ) : (
                                 <button
                                   type="button"
-                                  onClick={() => adicionarAoCarrinho(prod)}
+                                  onClick={() => adicionarAoCarrinho(prodEfetivo)}
                                   style={{
                                     background: '#e0f2fe',
                                     color: '#0369a1',

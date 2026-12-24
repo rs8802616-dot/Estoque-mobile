@@ -668,6 +668,7 @@ export interface PromocaoBannerDelivery {
   precoOriginal?: number;
   imagemUrl?: string;
   corFundo?: CorBannerPromoId;
+  exibicao?: 'banner' | 'carrossel';
   codigoProdutoVinculado?: string;
   itensCombo?: ItemComboPromocao[];
   quantidadeDisponivel?: number;

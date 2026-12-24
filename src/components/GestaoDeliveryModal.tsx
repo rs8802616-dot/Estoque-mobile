@@ -3161,6 +3161,15 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                                   >
                                     {vigente ? '✅ Visível' : !promo.ativo ? '⏸️ Pausada' : '⏰ Fora do prazo / esgotada'}
                                   </span>
+                                  {promo.exibicao === 'carrossel' ? (
+                                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                                      🏷️ Carrossel
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 border border-sky-200">
+                                      🎯 Banner
+                                    </span>
+                                  )}
                                   {promo.selo && (
                                     <span className="text-[10px] font-bold text-slate-500 uppercase truncate">
                                       {promo.selo}
