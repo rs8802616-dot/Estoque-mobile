@@ -26,6 +26,7 @@ import {
   calcularCombosDisponiveis,
   filtrarPromocoesBannerVigentes,
   obterEstiloBannerPromo,
+  obterRestantePromocao,
 } from '../utils/promocoesBannerUtils';
 import { MapaPinVisual } from './MapaPinVisual';
 import {
@@ -1078,7 +1079,20 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
     // Validação estrita de estoque em tempo real no momento exato do envio (impede compra dupla da última unidade)
     for (const c of itensCarrinho) {
+      const promoIdItem = (c.item as any).promoId as string | undefined;
       const itensComboItem = (c.item as any).itensCombo as { codigo: string; nome: string; quantidade: number }[] | undefined;
+      if (promoIdItem) {
+        const promoReg = (configDelivery?.promocoesBanner || []).find((p) => p.id === promoIdItem);
+        const restantePromo = promoReg ? obterRestantePromocao(promoReg) : null;
+        if (restantePromo !== null && c.qtd > restantePromo) {
+          alert(
+            restantePromo <= 0
+              ? `⚠️ A promoção "${c.item.nome}" esgotou!`
+              : `⚠️ Restam apenas ${restantePromo} unidade(s) disponíveis da promoção "${c.item.nome}".`
+          );
+          return;
+        }
+      }
       if (Array.isArray(itensComboItem) && itensComboItem.length > 0) {
         const combosDisp = calcularCombosDisponiveis(itensComboItem, estoque);
         if (c.qtd > combosDisp) {
@@ -1163,6 +1177,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       foto: c.item.foto,
       lote: c.item.lote,
       validade: c.item.validade,
+      ...((c.item as any).promoId ? { promoId: (c.item as any).promoId } : {}),
       ...(Array.isArray((c.item as any).itensCombo) && (c.item as any).itensCombo.length > 0
         ? { itensCombo: (c.item as any).itensCombo }
         : {}),
@@ -1827,11 +1842,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               {promocoesBannerVigentes.length > 0 && (() => {
                 const idxAtual = indiceBannerPromo % promocoesBannerVigentes.length;
                 const promoAtual = promocoesBannerVigentes[idxAtual];
-                const estiloCor = obterEstiloBannerPromo(promoAtual.corFundo);
+                const estiloCor = obterEstiloBannerPromo(undefined, idxAtual);
                 const temCombo = Array.isArray(promoAtual.itensCombo) && promoAtual.itensCombo.length > 0;
-                const combosDisponiveis = temCombo
+                const restanteLimite = obterRestantePromocao(promoAtual);
+                const combosPorEstoque = temCombo
                   ? calcularCombosDisponiveis(promoAtual.itensCombo, estoque)
                   : null;
+                const combosDisponiveis =
+                  combosPorEstoque !== null
+                    ? restanteLimite !== null
+                      ? Math.min(combosPorEstoque, restanteLimite)
+                      : combosPorEstoque
+                    : restanteLimite;
                 const produtoVinculado = promoAtual.codigoProdutoVinculado
                   ? produtosDisponiveis.find(
                       (p) =>
@@ -1927,7 +1949,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                   alert('⚠️ Este combo está esgotado no momento por falta de estoque em um dos itens.');
                                   return;
                                 }
-                                const itemComboVirtual: ItemEstoque & { itensCombo?: any[] } = {
+                                const itemComboVirtual: ItemEstoque & { itensCombo?: any[]; promoId?: string } = {
                                   codigo: `COMBO_${promoAtual.id}`,
                                   nome: promoAtual.titulo,
                                   categoria: 'Combos & Promoções',
@@ -1938,10 +1960,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                   lote: 'COMBO',
                                   foto: fotoBanner,
                                   itensCombo: promoAtual.itensCombo,
+                                  promoId: promoAtual.id,
                                 };
                                 adicionarAoCarrinho(itemComboVirtual);
                               } else if (produtoVinculado) {
-                                adicionarAoCarrinho(produtoVinculado);
+                                adicionarAoCarrinho({
+                                  ...produtoVinculado,
+                                  preco_venda: Number(promoAtual.precoPromocional) || produtoVinculado.preco_venda,
+                                  ...(restanteLimite !== null
+                                    ? { quantidade: Math.min(produtoVinculado.quantidade, restanteLimite) }
+                                    : {}),
+                                  promoId: promoAtual.id,
+                                } as ItemEstoque);
                               } else {
                                 setBusca(promoAtual.titulo);
                               }

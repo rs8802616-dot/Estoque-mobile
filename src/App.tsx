@@ -10713,6 +10713,37 @@ export default function App() {
       setEstoque(novoEstoque);
       safeLocalStorageSet(`estoque_${storeId}`, JSON.stringify(novoEstoque));
 
+      // Incrementa quantidadeVendida das promoções limitadas para encerrar automaticamente quando acabar
+      const promosPedido = new Map<string, number>();
+      (pedidoAlvo.itens || []).forEach((it) => {
+        const pId =
+          it.promoId ||
+          (String(it.codigo || '').startsWith('COMBO_')
+            ? String(it.codigo).slice('COMBO_'.length)
+            : '');
+        if (pId) {
+          promosPedido.set(pId, (promosPedido.get(pId) || 0) + Math.max(1, Number(it.quantidade) || 1));
+        }
+      });
+      if (promosPedido.size > 0 && Array.isArray(configDelivery.promocoesBanner) && configDelivery.promocoesBanner.length > 0) {
+        let alterouPromo = false;
+        const novasPromos = configDelivery.promocoesBanner.map((p) => {
+          const qtdVendidaAgora = promosPedido.get(p.id);
+          if (!qtdVendidaAgora) return p;
+          alterouPromo = true;
+          return {
+            ...p,
+            quantidadeVendida: Math.max(0, Number(p.quantidadeVendida) || 0) + qtdVendidaAgora,
+          };
+        });
+        if (alterouPromo) {
+          handleSalvarConfigDelivery({
+            ...configDelivery,
+            promocoesBanner: novasPromos,
+          });
+        }
+      }
+
       // Registra a venda oficial no histórico e no caixa
       const agora = new Date();
       const opAtivo = listaOperadores.find((op) => op.id === operadorAtivoId);

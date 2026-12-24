@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, Edit3, Package, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   ConfiguracaoDelivery,
   ItemComboPromocao,
@@ -8,10 +8,11 @@ import {
 } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import {
-  CORES_BANNER_PROMO,
   calcularCombosDisponiveis,
+  obterRestantePromocao,
   promocaoBannerEstaVigente,
 } from '../utils/promocoesBannerUtils';
+import { correspondeBusca } from '../utils/buscaUtils';
 
 interface PromocoesComboModalProps {
   visivel: boolean;
@@ -31,17 +32,24 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
   const [promocoes, setPromocoes] = useState<PromocaoBannerDelivery[]>(
     configDelivery.promocoesBanner || []
   );
-  const [comboProdutoPickPorBanner, setComboProdutoPickPorBanner] = useState<Record<string, string>>({});
-  const [comboQtdPickPorBanner, setComboQtdPickPorBanner] = useState<Record<string, number>>({});
+  const [promoEditando, setPromoEditando] = useState<PromocaoBannerDelivery | null>(null);
+  const [seletorPdvAberto, setSeletorPdvAberto] = useState<boolean>(false);
+  const [buscaPdv, setBuscaPdv] = useState<string>('');
+  const [categoriaPdv, setCategoriaPdv] = useState<string>('todas');
 
   useEffect(() => {
     if (visivel) {
       setPromocoes(configDelivery.promocoesBanner || []);
+      setPromoEditando(null);
+      setSeletorPdvAberto(false);
     }
   }, [visivel, configDelivery.promocoesBanner]);
 
   const produtosUnicosEstoque = useMemo(() => {
-    const mapa = new Map<string, { codigo: string; nome: string; preco: number; foto?: string; saldo: number }>();
+    const mapa = new Map<
+      string,
+      { codigo: string; nome: string; categoria: string; marca?: string; preco: number; foto?: string; saldo: number }
+    >();
     (estoque || []).forEach((it) => {
       const cod = String(it.codigo || it.codigo_barras || '').trim();
       const nome = String(it.nome || '').trim();
@@ -50,10 +58,13 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
       const saldoItem = it.estoqueIlimitado ? 999999 : Math.max(0, Number(it.quantidade) || 0);
       if (atual) {
         atual.saldo = Math.min(999999, atual.saldo + saldoItem);
+        if (!atual.foto && it.foto) atual.foto = it.foto;
       } else {
         mapa.set(cod, {
           codigo: cod,
           nome,
+          categoria: String(it.categoria || 'Geral').trim() || 'Geral',
+          marca: it.marca,
           preco: Number(it.preco_venda) || 0,
           foto: it.foto,
           saldo: saldoItem,
@@ -63,99 +74,161 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
     return Array.from(mapa.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   }, [estoque]);
 
+  const categoriasPdv = useMemo(() => {
+    const set = new Set<string>();
+    produtosUnicosEstoque.forEach((p) => {
+      if (p.categoria) set.add(p.categoria);
+    });
+    return ['todas', ...Array.from(set)];
+  }, [produtosUnicosEstoque]);
+
+  const produtosPdvFiltrados = useMemo(() => {
+    const q = buscaPdv.trim().toLowerCase();
+    return produtosUnicosEstoque.filter((p) => {
+      if (categoriaPdv !== 'todas' && p.categoria !== categoriaPdv) return false;
+      if (!q) return true;
+      return correspondeBusca(q, p.nome, p.codigo, p.marca, p.categoria);
+    });
+  }, [produtosUnicosEstoque, buscaPdv, categoriaPdv]);
+
   if (!visivel) return null;
 
-  const atualizarPromo = (id: string, patch: Partial<PromocaoBannerDelivery>) => {
-    setPromocoes((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+  const persistirListaPromocoes = (novaLista: PromocaoBannerDelivery[]) => {
+    setPromocoes(novaLista);
+    onSalvarConfigDelivery({
+      ...configDelivery,
+      promocoesBanner: novaLista,
+    });
   };
 
-  const handleAdicionarNovaPromo = () => {
-    const nova: PromocaoBannerDelivery = {
+  const handleAbrirNovaPromo = () => {
+    setPromoEditando({
       id: `promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       ativo: true,
       selo: 'COMBO DA ADEGA',
       titulo: '',
-      subtitulo: '',
       precoPromocional: 0,
       precoOriginal: 0,
       imagemUrl: '',
-      corFundo: 'verde',
-      codigoProdutoVinculado: '',
       itensCombo: [],
+      quantidadeDisponivel: undefined,
+      quantidadeVendida: 0,
       dataInicio: '',
       dataFim: '',
-    };
-    setPromocoes((prev) => [nova, ...prev]);
+    });
   };
 
-  const handleAdicionarItemAoCombo = (promo: PromocaoBannerDelivery) => {
-    const codSel = comboProdutoPickPorBanner[promo.id] || '';
-    const qtdSel = Math.max(1, Number(comboQtdPickPorBanner[promo.id]) || 1);
-    const prod = produtosUnicosEstoque.find((p) => p.codigo === codSel);
-    if (!prod) return;
-
-    const atuais = [...(promo.itensCombo || [])];
-    const idxExist = atuais.findIndex((i) => i.codigo === prod.codigo);
-    if (idxExist >= 0) {
-      atuais[idxExist] = {
-        ...atuais[idxExist],
-        quantidade: atuais[idxExist].quantidade + qtdSel,
-      };
-    } else {
-      atuais.push({
-        codigo: prod.codigo,
-        nome: prod.nome,
-        quantidade: qtdSel,
-      });
+  const handleAlterarQtdItemComboPdv = (
+    prod: { codigo: string; nome: string; preco: number; foto?: string },
+    delta: number
+  ) => {
+    if (!promoEditando) return;
+    const atuais = [...(promoEditando.itensCombo || [])];
+    const idx = atuais.findIndex((i) => i.codigo === prod.codigo);
+    if (idx >= 0) {
+      const novaQtd = atuais[idx].quantidade + delta;
+      if (novaQtd <= 0) {
+        atuais.splice(idx, 1);
+      } else {
+        atuais[idx] = { ...atuais[idx], quantidade: novaQtd };
+      }
+    } else if (delta > 0) {
+      atuais.push({ codigo: prod.codigo, nome: prod.nome, quantidade: delta });
     }
 
-    const subtituloAuto = atuais.map((i) => `${i.quantidade}x ${i.nome}`).join(' + ');
-    const precoSomaOriginal = atuais.reduce((acc, ic) => {
-      const pInfo = produtosUnicosEstoque.find((x) => x.codigo === ic.codigo);
-      return acc + (pInfo?.preco || 0) * ic.quantidade;
+    const somaOriginal = atuais.reduce((acc, ic) => {
+      const info = produtosUnicosEstoque.find((x) => x.codigo === ic.codigo);
+      return acc + (info?.preco || 0) * ic.quantidade;
     }, 0);
 
-    atualizarPromo(promo.id, {
-      itensCombo: atuais,
-      ...(!promo.subtitulo ? { subtitulo: subtituloAuto.slice(0, 120) } : {}),
-      ...(!promo.precoOriginal && precoSomaOriginal > 0
-        ? { precoOriginal: Number(precoSomaOriginal.toFixed(2)) }
-        : {}),
-    });
-    setComboProdutoPickPorBanner((prev) => ({ ...prev, [promo.id]: '' }));
-    setComboQtdPickPorBanner((prev) => ({ ...prev, [promo.id]: 1 }));
+    setPromoEditando((prev) =>
+      prev
+        ? {
+            ...prev,
+            itensCombo: atuais,
+            ...(somaOriginal > 0 && (!prev.precoOriginal || prev.precoOriginal <= 0)
+              ? { precoOriginal: Number(somaOriginal.toFixed(2)) }
+              : {}),
+            ...(!prev.imagemUrl && prod.foto ? { imagemUrl: prod.foto } : {}),
+          }
+        : null
+    );
   };
 
-  const handleRemoverItemCombo = (promo: PromocaoBannerDelivery, codigoItem: string) => {
-    const novos = (promo.itensCombo || []).filter((i) => i.codigo !== codigoItem);
-    atualizarPromo(promo.id, { itensCombo: novos });
+  const handleSalvarPromoEditando = () => {
+    if (!promoEditando) return;
+    if (!promoEditando.titulo.trim()) {
+      alert('Informe o Título da promoção ou combo!');
+      return;
+    }
+    if ((Number(promoEditando.precoPromocional) || 0) <= 0) {
+      alert('Informe um Preço Promocional maior que zero!');
+      return;
+    }
+
+    const limpa: PromocaoBannerDelivery = {
+      ...promoEditando,
+      titulo: promoEditando.titulo.trim(),
+      selo: promoEditando.selo?.trim() || 'PROMOÇÃO',
+      subtitulo: undefined,
+      corFundo: undefined,
+      precoPromocional: Number(promoEditando.precoPromocional) || 0,
+      precoOriginal:
+        promoEditando.precoOriginal && Number(promoEditando.precoOriginal) > 0
+          ? Number(promoEditando.precoOriginal)
+          : undefined,
+      quantidadeDisponivel:
+        promoEditando.quantidadeDisponivel && Number(promoEditando.quantidadeDisponivel) > 0
+          ? Math.round(Number(promoEditando.quantidadeDisponivel))
+          : undefined,
+      quantidadeVendida: Math.max(0, Number(promoEditando.quantidadeVendida) || 0),
+    };
+
+    const existe = promocoes.some((p) => p.id === limpa.id);
+    const novaLista = existe
+      ? promocoes.map((p) => (p.id === limpa.id ? limpa : p))
+      : [limpa, ...promocoes];
+
+    persistirListaPromocoes(novaLista);
+    setPromoEditando(null);
   };
 
-  const handleSalvar = () => {
-    onSalvarConfigDelivery({
-      ...configDelivery,
-      promocoesBanner: promocoes,
-    });
-    onFechar();
-  };
+  const combosPossiveisEditando =
+    promoEditando && (promoEditando.itensCombo || []).length > 0
+      ? calcularCombosDisponiveis(promoEditando.itensCombo, estoque)
+      : null;
 
   return (
     <div
       className="fixed inset-0 z-[10060] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onFechar();
+        if (e.target === e.currentTarget && !seletorPdvAberto) onFechar();
       }}
     >
       <div className="bg-white w-full max-w-4xl max-h-[92vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
         {/* Cabeçalho */}
         <div className="bg-slate-900 text-white px-4 sm:px-6 py-3.5 flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <h3 className="text-base sm:text-lg font-black m-0 flex items-center gap-2">
-              <span>🎯 Promoções &amp; Combos do Cardápio</span>
-            </h3>
-            <p className="text-xs text-slate-300 m-0 mt-0.5">
-              Crie combos com itens do estoque (baixa automática), escolha a cor do banner, foto e prazo. Sem promoção ativa, o banner fica oculto.
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {promoEditando && (
+              <button
+                type="button"
+                onClick={() => setPromoEditando(null)}
+                className="w-8 h-8 rounded-lg bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer shrink-0"
+                title="Voltar para lista de cards"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h3 className="text-base sm:text-lg font-black m-0 truncate">
+                {promoEditando ? '✏️ Configurar Promoção / Combo' : '🎯 Promoções & Combos do Cardápio'}
+              </h3>
+              <p className="text-xs text-slate-300 m-0 mt-0.5 truncate">
+                {promoEditando
+                  ? 'Monte o combo escolhendo os produtos com foto, defina preço, quantidade máxima e prazo.'
+                  : 'As cores do banner são escolhidas automaticamente pelo sistema. Sem promoção ativa, o banner não aparece.'}
+              </p>
+            </div>
           </div>
           <button
             type="button"
@@ -166,344 +239,492 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
           </button>
         </div>
 
-        {/* Barra de ação rápida */}
-        <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
-          <span className="text-xs font-bold text-slate-600">
-            {promocoes.length} promoção(ões) cadastrada(s) •{' '}
-            <strong className="text-emerald-700">
-              {promocoes.filter((p) => promocaoBannerEstaVigente(p)).length} ativa(s) no cardápio agora
-            </strong>
-          </span>
-          <button
-            type="button"
-            onClick={handleAdicionarNovaPromo}
-            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Nova Promoção / Combo</span>
-          </button>
-        </div>
-
-        {/* Lista */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          {promocoes.length === 0 ? (
-            <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
-              <div className="text-2xl">🎯</div>
-              <p className="text-sm font-bold text-slate-700">Nenhuma promoção ou combo cadastrado ainda.</p>
-              <p className="text-xs text-slate-500">
-                Clique em <strong>+ Nova Promoção / Combo</strong> acima para montar um combo com itens do estoque ou destacar uma oferta com prazo.
-              </p>
+        {/* MODO 1: LISTA COMPACTA EM CARDS */}
+        {!promoEditando ? (
+          <>
+            <div className="px-4 sm:px-6 py-2.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 flex-wrap shrink-0">
+              <span className="text-xs font-bold text-slate-600">
+                {promocoes.length} promoção(ões) •{' '}
+                <strong className="text-emerald-700">
+                  {promocoes.filter((p) => promocaoBannerEstaVigente(p)).length} ativa(s) no cardápio agora
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={handleAbrirNovaPromo}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Nova Promoção / Combo</span>
+              </button>
             </div>
-          ) : (
-            promocoes.map((promo, idxPromo) => {
-              const vigente = promocaoBannerEstaVigente(promo);
-              const temCombo = (promo.itensCombo || []).length > 0;
-              const combosPossiveis = temCombo
-                ? calcularCombosDisponiveis(promo.itensCombo, estoque)
-                : null;
 
-              return (
-                <div
-                  key={promo.id}
-                  className={`rounded-2xl border p-4 space-y-3 ${
-                    vigente ? 'border-emerald-300 bg-emerald-50/30' : 'border-slate-200 bg-slate-50'
-                  }`}
-                >
-                  {/* Topo do card */}
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-black text-slate-900">Banner #{idxPromo + 1}</span>
-                      <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                          vigente
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : !promo.ativo
-                            ? 'bg-slate-200 text-slate-700 border-slate-300'
-                            : 'bg-amber-100 text-amber-800 border-amber-300'
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+              {promocoes.length === 0 ? (
+                <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50 text-center space-y-2">
+                  <div className="text-2xl">🎯</div>
+                  <p className="text-sm font-bold text-slate-700">Nenhuma promoção ou combo cadastrado.</p>
+                  <p className="text-xs text-slate-500">
+                    Clique em <strong>+ Nova Promoção / Combo</strong> para criar seu primeiro card promocional.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {promocoes.map((promo) => {
+                    const vigente = promocaoBannerEstaVigente(promo);
+                    const restanteQtd = obterRestantePromocao(promo);
+                    const temCombo = (promo.itensCombo || []).length > 0;
+                    const combosEst = temCombo ? calcularCombosDisponiveis(promo.itensCombo, estoque) : null;
+
+                    return (
+                      <div
+                        key={promo.id}
+                        className={`rounded-2xl border p-3.5 bg-white shadow-2xs flex flex-col justify-between gap-3 ${
+                          vigente ? 'border-emerald-300' : 'border-slate-200 opacity-85'
                         }`}
                       >
-                        {vigente ? '✅ Visível no cardápio' : !promo.ativo ? '⏸️ Pausada' : '⏰ Fora do prazo'}
-                      </span>
-                      {temCombo && combosPossiveis !== null && (
-                        <span
-                          className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                            combosPossiveis > 0
-                              ? 'bg-sky-100 text-sky-800 border-sky-300'
-                              : 'bg-red-100 text-red-700 border-red-300'
-                          }`}
-                        >
-                          📦 Estoque dá para: {combosPossiveis} combo(s)
-                        </span>
-                      )}
-                    </div>
+                        <div className="flex items-start gap-3">
+                          <div className="w-16 h-16 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                            {promo.imagemUrl ? (
+                              <img
+                                src={promo.imagemUrl}
+                                alt={promo.titulo}
+                                className="w-full h-full object-contain p-0.5"
+                              />
+                            ) : (
+                              <Package className="w-6 h-6 text-slate-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                                {promo.selo || 'PROMOÇÃO'}
+                              </span>
+                              <span
+                                className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                                  vigente
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : !promo.ativo
+                                    ? 'bg-slate-100 text-slate-600 border-slate-200'
+                                    : restanteQtd !== null && restanteQtd <= 0
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-amber-50 text-amber-700 border-amber-200'
+                                }`}
+                              >
+                                {vigente
+                                  ? '✅ Visível'
+                                  : !promo.ativo
+                                  ? '⏸️ Pausada'
+                                  : restanteQtd !== null && restanteQtd <= 0
+                                  ? '🏁 Esgotada'
+                                  : '⏰ Fora do prazo'}
+                              </span>
+                            </div>
 
-                    <div className="flex items-center gap-2.5">
-                      <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={promo.ativo}
-                          onChange={(e) => atualizarPromo(promo.id, { ativo: e.target.checked })}
-                          className="w-4 h-4 accent-emerald-600 cursor-pointer"
-                        />
-                        <span>Ativa</span>
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setPromocoes((prev) => prev.filter((p) => p.id !== promo.id))}
-                        className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Excluir</span>
-                      </button>
-                    </div>
+                            <h4 className="text-sm font-black text-slate-900 leading-tight line-clamp-2 m-0">
+                              {promo.titulo || 'Sem título'}
+                            </h4>
+
+                            <div className="flex items-baseline gap-2">
+                              <span className="text-sm font-black text-emerald-700">
+                                R$ {Number(promo.precoPromocional || 0).toFixed(2).replace('.', ',')}
+                              </span>
+                              {promo.precoOriginal && promo.precoOriginal > promo.precoPromocional && (
+                                <span className="text-xs text-slate-400 line-through">
+                                  R$ {promo.precoOriginal.toFixed(2).replace('.', ',')}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5 text-[10px] font-bold text-slate-500">
+                              {restanteQtd !== null && (
+                                <span className="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded border border-sky-200">
+                                  Restam {restanteQtd} de {promo.quantidadeDisponivel} un
+                                </span>
+                              )}
+                              {temCombo && combosEst !== null && (
+                                <span className="bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">
+                                  Estoque: {combosEst} combo(s)
+                                </span>
+                              )}
+                              {promo.dataFim && (
+                                <span>Até {new Date(promo.dataFim).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                          <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={promo.ativo}
+                              onChange={(e) => {
+                                const atualizada = promocoes.map((p) =>
+                                  p.id === promo.id ? { ...p, ativo: e.target.checked } : p
+                                );
+                                persistirListaPromocoes(atualizada);
+                              }}
+                              className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                            />
+                            <span>{promo.ativo ? 'Ativa' : 'Pausada'}</span>
+                          </label>
+
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setPromoEditando(promo)}
+                              className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Editar</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Excluir a promoção "${promo.titulo}"?`)) {
+                                  persistirListaPromocoes(promocoes.filter((p) => p.id !== promo.id));
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold cursor-pointer"
+                              title="Excluir promoção"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        ) : (
+          /* MODO 2: FORMULÁRIO LIMPO DE UMA PROMOÇÃO / COMBO */
+          <>
+            <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Selo (Etiqueta)</label>
+                  <input
+                    type="text"
+                    value={promoEditando.selo || ''}
+                    onChange={(e) => setPromoEditando({ ...promoEditando, selo: e.target.value })}
+                    placeholder="Ex: COMBO DA ADEGA"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Título da Promoção / Combo *</label>
+                  <input
+                    type="text"
+                    value={promoEditando.titulo}
+                    onChange={(e) => setPromoEditando({ ...promoEditando, titulo: e.target.value })}
+                    placeholder="Ex: COMBO WHISKY + 2 ENERGÉTICOS + 3 GELOS"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Preço Promocional (R$) *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={promoEditando.precoPromocional || ''}
+                    onChange={(e) =>
+                      setPromoEditando({ ...promoEditando, precoPromocional: Number(e.target.value) || 0 })
+                    }
+                    placeholder="Ex: 129.90"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-emerald-700"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Preço Antigo Riscado (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={promoEditando.precoOriginal || ''}
+                    onChange={(e) =>
+                      setPromoEditando({ ...promoEditando, precoOriginal: Number(e.target.value) || 0 })
+                    }
+                    placeholder="Ex: 159.90"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Quantidade de Combos / Ofertas
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={promoEditando.quantidadeDisponivel ?? ''}
+                    onChange={(e) =>
+                      setPromoEditando({
+                        ...promoEditando,
+                        quantidadeDisponivel: e.target.value ? Math.max(0, Number(e.target.value)) : undefined,
+                      })
+                    }
+                    placeholder="Ex: 10 (vazio = sem limite)"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-sky-700"
+                  />
+                </div>
+              </div>
+
+              {/* Bloco Combo PDV com Fotos */}
+              <div className="bg-sky-50/70 rounded-xl border border-sky-200 p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <span className="text-xs font-extrabold text-sky-950 block">
+                      🧺 Itens do Combo (Baixa Automática no Estoque)
+                    </span>
+                    <span className="text-[11px] text-sky-800">
+                      Escolha os produtos vendo a foto e o estoque para não errar o item.
+                    </span>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setSeletorPdvAberto(true)}
+                    className="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                  >
+                    🖥️ Selecionar Produtos (Tela PDV)
+                  </button>
+                </div>
 
-                  {/* Seletor de Cor do Banner */}
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold text-slate-600">Cor do Banner:</span>
-                    {CORES_BANNER_PROMO.map((cor) => {
-                      const selecionada = (promo.corFundo || 'verde') === cor.id;
+                {combosPossiveisEditando !== null && (
+                  <div className="text-xs font-extrabold text-emerald-800 bg-emerald-100/80 border border-emerald-200 rounded-lg px-3 py-1.5 inline-block">
+                    📦 Estoque atual permite montar: {combosPossiveisEditando} combo(s)
+                  </div>
+                )}
+
+                {(promoEditando.itensCombo || []).length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {(promoEditando.itensCombo || []).map((ic: ItemComboPromocao) => {
+                      const prod = produtosUnicosEstoque.find((x) => x.codigo === ic.codigo);
+                      const saldo = prod?.saldo ?? 0;
+                      const poss = saldo >= 999999 ? '∞' : Math.floor(saldo / ic.quantidade);
                       return (
-                        <button
-                          key={cor.id}
-                          type="button"
-                          onClick={() => atualizarPromo(promo.id, { corFundo: cor.id })}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1.5 border cursor-pointer transition ${
-                            selecionada
-                              ? 'border-slate-900 bg-white text-slate-900 shadow-xs ring-2 ring-slate-900/15'
-                              : 'border-slate-200 bg-white/80 text-slate-600 hover:bg-white'
-                          }`}
+                        <span
+                          key={ic.codigo}
+                          className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white border border-sky-200 text-xs font-bold text-slate-800"
                         >
-                          <span
-                            className="w-3 h-3 rounded-full inline-block shrink-0"
-                            style={{ backgroundColor: cor.previewHex }}
-                          />
-                          <span>{cor.label}</span>
-                        </button>
+                          {prod?.foto && (
+                            <img src={prod.foto} alt="" className="w-5 h-5 rounded object-contain" />
+                          )}
+                          <span>
+                            {ic.quantidade}x {ic.nome} <span className="text-sky-700">(dá {poss}x)</span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPromoEditando({
+                                ...promoEditando,
+                                itensCombo: (promoEditando.itensCombo || []).filter(
+                                  (x) => x.codigo !== ic.codigo
+                                ),
+                              })
+                            }
+                            className="text-red-500 hover:text-red-700 font-black cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </span>
                       );
                     })}
                   </div>
+                )}
+              </div>
 
-                  {/* Selo, Título, Subtítulo, Preços */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Selo</label>
+              {/* Foto + Datas */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Foto da Promoção / Combo</label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={promoEditando.imagemUrl || ''}
+                      onChange={(e) => setPromoEditando({ ...promoEditando, imagemUrl: e.target.value })}
+                      placeholder="URL ou envie uma foto"
+                      className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                    />
+                    <label className="px-3 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold cursor-pointer shrink-0">
+                      📷 Foto
                       <input
-                        type="text"
-                        value={promo.selo || ''}
-                        onChange={(e) => atualizarPromo(promo.id, { selo: e.target.value })}
-                        placeholder="Ex: COMBO DA ADEGA"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const arq = e.target.files?.[0];
+                          if (!arq) return;
+                          try {
+                            const comp = await comprimirImagemParaArmazenamento(arq, 480, 0.8);
+                            setPromoEditando((prev) => (prev ? { ...prev, imagemUrl: comp } : null));
+                          } catch {}
+                        }}
                       />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Título *</label>
-                      <input
-                        type="text"
-                        value={promo.titulo}
-                        onChange={(e) => atualizarPromo(promo.id, { titulo: e.target.value })}
-                        placeholder="Ex: COMBO WHISKY + 2 ENERGÉTICOS + 3 GELOS"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Subtítulo / Descrição</label>
-                      <input
-                        type="text"
-                        value={promo.subtitulo || ''}
-                        onChange={(e) => atualizarPromo(promo.id, { subtitulo: e.target.value })}
-                        placeholder="Ex: + GELO DE COCO E 2 RED BULL"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Preço Promocional (R$) *</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={promo.precoPromocional || ''}
-                        onChange={(e) => atualizarPromo(promo.id, { precoPromocional: Number(e.target.value) || 0 })}
-                        placeholder="Ex: 129.90"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-emerald-700"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Preço Antigo Riscado (R$)</label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        value={promo.precoOriginal || ''}
-                        onChange={(e) => atualizarPromo(promo.id, { precoOriginal: Number(e.target.value) || 0 })}
-                        placeholder="Ex: 159.90"
-                        className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Montador de Combo com Baixa no Estoque */}
-                  <div className="bg-white rounded-xl border border-sky-200 p-3 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span className="text-xs font-extrabold text-sky-900">
-                        🧺 Itens do Combo (Baixa Automática no Estoque)
-                      </span>
-                      {temCombo && combosPossiveis !== null && (
-                        <span className="text-[11px] font-extrabold text-sky-700">
-                          Disponível para montar: {combosPossiveis} combo(s)
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        value={comboProdutoPickPorBanner[promo.id] || ''}
-                        onChange={(e) =>
-                          setComboProdutoPickPorBanner((prev) => ({ ...prev, [promo.id]: e.target.value }))
-                        }
-                        className="flex-1 min-w-[200px] px-2.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-800"
-                      >
-                        <option value="">-- Selecione um item do estoque para o combo --</option>
-                        {produtosUnicosEstoque.map((it) => (
-                          <option key={it.codigo} value={it.codigo}>
-                            {it.nome} (Estoque: {it.saldo >= 999999 ? '∞' : `${it.saldo} un`})
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        min={1}
-                        max={99}
-                        value={comboQtdPickPorBanner[promo.id] ?? 1}
-                        onChange={(e) =>
-                          setComboQtdPickPorBanner((prev) => ({
-                            ...prev,
-                            [promo.id]: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                        className="w-16 px-2 py-2 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-center"
-                        title="Quantidade deste item em cada combo"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleAdicionarItemAoCombo(promo)}
-                        disabled={!comboProdutoPickPorBanner[promo.id]}
-                        className="px-3 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
-                      >
-                        + Incluir no Combo
-                      </button>
-                    </div>
-
-                    {temCombo && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {(promo.itensCombo || []).map((ic: ItemComboPromocao) => {
-                          const estItem = produtosUnicosEstoque.find((x) => x.codigo === ic.codigo);
-                          const saldoItem = estItem?.saldo ?? 0;
-                          const combosDesseItem = saldoItem >= 999999 ? 999 : Math.floor(saldoItem / ic.quantidade);
-                          return (
-                            <span
-                              key={ic.codigo}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${
-                                combosDesseItem > 0
-                                  ? 'bg-sky-50 border-sky-200 text-sky-900'
-                                  : 'bg-red-50 border-red-200 text-red-700'
-                              }`}
-                            >
-                              <span>
-                                {ic.quantidade}x {ic.nome} (dá {combosDesseItem >= 999 ? '∞' : combosDesseItem}x)
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoverItemCombo(promo, ic.codigo)}
-                                className="text-red-500 hover:text-red-700 font-black cursor-pointer"
-                                title="Remover do combo"
-                              >
-                                ✕
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Foto + Prazo */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Foto do Combo / Oferta</label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={promo.imagemUrl || ''}
-                          onChange={(e) => atualizarPromo(promo.id, { imagemUrl: e.target.value })}
-                          placeholder="URL ou envie foto"
-                          className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                        />
-                        <label className="px-2.5 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold cursor-pointer shrink-0">
-                          📷 Foto
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const arq = e.target.files?.[0];
-                              if (!arq) return;
-                              try {
-                                const comp = await comprimirImagemParaArmazenamento(arq, 420, 0.78);
-                                atualizarPromo(promo.id, { imagemUrl: comp });
-                              } catch {}
-                            }}
-                          />
-                        </label>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Início (opcional)</label>
-                      <input
-                        type="datetime-local"
-                        value={promo.dataInicio || ''}
-                        onChange={(e) => atualizarPromo(promo.id, { dataInicio: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-600 mb-1">Prazo Final / Validade</label>
-                      <input
-                        type="datetime-local"
-                        value={promo.dataFim || ''}
-                        onChange={(e) => atualizarPromo(promo.id, { dataFim: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                      />
-                    </div>
+                    </label>
                   </div>
                 </div>
-              );
-            })
-          )}
-        </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Início (opcional)</label>
+                  <input
+                    type="datetime-local"
+                    value={promoEditando.dataInicio || ''}
+                    onChange={(e) => setPromoEditando({ ...promoEditando, dataInicio: e.target.value })}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Prazo Final / Validade</label>
+                  <input
+                    type="datetime-local"
+                    value={promoEditando.dataFim || ''}
+                    onChange={(e) => setPromoEditando({ ...promoEditando, dataFim: e.target.value })}
+                    className="w-full px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
+                  />
+                </div>
+              </div>
+            </div>
 
-        {/* Rodapé */}
-        <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={onFechar}
-            className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            onClick={handleSalvar}
-            className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-          >
-            <Check className="w-4 h-4" />
-            <span>Salvar Promoções</span>
-          </button>
-        </div>
+            <div className="px-4 sm:px-6 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPromoEditando(null)}
+                className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                ← Voltar
+              </button>
+              <button
+                type="button"
+                onClick={handleSalvarPromoEditando}
+                className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Check className="w-4 h-4" />
+                <span>Salvar Card da Promoção</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
+
+      {/* TELA ESTILO PDV COM FOTOS PARA SELECIONAR OS ITENS DO COMBO */}
+      {seletorPdvAberto && promoEditando && (
+        <div className="fixed inset-0 z-[10080] bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
+          <div className="bg-slate-50 w-full max-w-5xl h-[92vh] rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden">
+            <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h4 className="text-sm sm:text-base font-black m-0">
+                  🖥️ Selecionar Produtos para o Combo (Tela PDV)
+                </h4>
+                <p className="text-[11px] text-slate-300 m-0">
+                  Use + e - nos produtos abaixo para montar o combo vendo a foto e o estoque real.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSeletorPdvAberto(false)}
+                className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-black cursor-pointer"
+              >
+                ✓ Concluir ({(promoEditando.itensCombo || []).length} itens)
+              </button>
+            </div>
+
+            <div className="p-3 bg-white border-b border-slate-200 space-y-2 shrink-0">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="search"
+                  value={buscaPdv}
+                  onChange={(e) => setBuscaPdv(e.target.value)}
+                  placeholder="Buscar produto por nome, marca ou código de barras..."
+                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs sm:text-sm"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {categoriasPdv.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoriaPdv(cat)}
+                    className={`px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap cursor-pointer ${
+                      categoriaPdv === cat
+                        ? 'bg-sky-600 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {cat === 'todas' ? 'Todas' : cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                {produtosPdvFiltrados.map((prod) => {
+                  const itemNoCombo = (promoEditando.itensCombo || []).find((i) => i.codigo === prod.codigo);
+                  const qtdNoCombo = itemNoCombo?.quantidade || 0;
+                  return (
+                    <div
+                      key={prod.codigo}
+                      className={`rounded-2xl border p-2.5 bg-white flex flex-col justify-between gap-2 transition ${
+                        qtdNoCombo > 0 ? 'border-sky-500 ring-2 ring-sky-200' : 'border-slate-200'
+                      }`}
+                    >
+                      <div className="w-full h-24 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden flex items-center justify-center">
+                        {prod.foto ? (
+                          <img src={prod.foto} alt={prod.nome} className="w-full h-full object-contain p-1" />
+                        ) : (
+                          <Package className="w-7 h-7 text-slate-300" />
+                        )}
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-bold text-slate-900 line-clamp-2 leading-tight">
+                          {prod.nome}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-mono">Cód: {prod.codigo}</div>
+                        <div className="flex items-center justify-between text-[11px] pt-0.5">
+                          <span className="font-extrabold text-emerald-700">
+                            R$ {prod.preco.toFixed(2).replace('.', ',')}
+                          </span>
+                          <span className="font-bold text-slate-600">
+                            Est: {prod.saldo >= 999999 ? '∞' : `${prod.saldo} un`}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100">
+                        <button
+                          type="button"
+                          onClick={() => handleAlterarQtdItemComboPdv(prod, -1)}
+                          disabled={qtdNoCombo <= 0}
+                          className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-40 font-black text-slate-800 cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span className="text-sm font-black text-sky-700">
+                          {qtdNoCombo}x
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleAlterarQtdItemComboPdv(prod, 1)}
+                          className="w-8 h-8 rounded-lg bg-sky-600 hover:bg-sky-700 font-black text-white cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

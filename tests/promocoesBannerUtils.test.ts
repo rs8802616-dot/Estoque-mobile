@@ -80,5 +80,24 @@ test('calcularCombosDisponiveis calcula quantos combos podem ser feitos com o es
   // Whisky dá 3, Energético (5/2) dá 2, Gelo (10/3) dá 3 => mínimo = 2 combos
   assert.equal(calcularCombosDisponiveis(combo, estoqueMock), 2);
   assert.equal(obterEstiloBannerPromo('roxo').id, 'roxo');
-  assert.equal(obterEstiloBannerPromo(undefined).id, 'verde');
+  assert.equal(obterEstiloBannerPromo(undefined, 0).id, 'verde');
+  assert.equal(obterEstiloBannerPromo(undefined, 2).id, 'azul');
+
+  // Esgotada por quantidadeDisponivel mesmo com prazo ainda valido
+  const agora = new Date(2026, 11, 24, 14, 0, 0).getTime();
+  assert.equal(
+    promocaoBannerEstaVigente(
+      {
+        id: '5',
+        ativo: true,
+        titulo: 'Combo Limitado',
+        precoPromocional: 50,
+        quantidadeDisponivel: 5,
+        quantidadeVendida: 5,
+        dataFim: '2026-12-31',
+      },
+      agora
+    ),
+    false
+  );
 });

@@ -670,6 +670,8 @@ export interface PromocaoBannerDelivery {
   corFundo?: CorBannerPromoId;
   codigoProdutoVinculado?: string;
   itensCombo?: ItemComboPromocao[];
+  quantidadeDisponivel?: number;
+  quantidadeVendida?: number;
   dataInicio?: string;
   dataFim?: string;
 }
@@ -726,6 +728,7 @@ export interface ItemPedidoDelivery {
   lote?: string;
   validade?: string;
   itensCombo?: ItemComboPromocao[];
+  promoId?: string;
 }
 
 export type StatusPedidoDelivery =

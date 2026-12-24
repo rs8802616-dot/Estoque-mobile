@@ -76,8 +76,23 @@ export const CORES_BANNER_PROMO: EstiloBannerPromo[] = [
   },
 ];
 
-export function obterEstiloBannerPromo(cor?: CorBannerPromoId): EstiloBannerPromo {
-  return CORES_BANNER_PROMO.find((c) => c.id === cor) || CORES_BANNER_PROMO[0];
+export function obterEstiloBannerPromo(
+  cor?: CorBannerPromoId,
+  indiceAutomatico: number = 0
+): EstiloBannerPromo {
+  if (cor) {
+    const encontrada = CORES_BANNER_PROMO.find((c) => c.id === cor);
+    if (encontrada) return encontrada;
+  }
+  const idx = Math.abs(Math.floor(indiceAutomatico)) % CORES_BANNER_PROMO.length;
+  return CORES_BANNER_PROMO[idx] || CORES_BANNER_PROMO[0];
+}
+
+export function obterRestantePromocao(promo: PromocaoBannerDelivery): number | null {
+  const limite = Number(promo.quantidadeDisponivel || 0);
+  if (!Number.isFinite(limite) || limite <= 0) return null;
+  const vendidas = Math.max(0, Number(promo.quantidadeVendida) || 0);
+  return Math.max(0, limite - vendidas);
 }
 
 export function calcularCombosDisponiveis(
@@ -140,6 +155,9 @@ export function promocaoBannerEstaVigente(
 ): boolean {
   if (!promo || !promo.ativo) return false;
   if (!String(promo.titulo || '').trim()) return false;
+
+  const restante = obterRestantePromocao(promo);
+  if (restante !== null && restante <= 0) return false;
 
   const inicioMs = parseDataPromocao(promo.dataInicio, false);
   if (inicioMs !== null && agoraMs < inicioMs) return false;
