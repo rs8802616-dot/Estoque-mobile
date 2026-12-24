@@ -643,6 +643,20 @@ export const PERMISSOES_ADMIN_PADRAO: PermissoesOperador = {
 // ESTRUTURA DO DELIVERY (ESTILO ZÉ DELIVERY)
 // ==========================================
 
+export interface PromocaoBannerDelivery {
+  id: string;
+  ativo: boolean;
+  selo?: string;
+  titulo: string;
+  subtitulo?: string;
+  precoPromocional: number;
+  precoOriginal?: number;
+  imagemUrl?: string;
+  codigoProdutoVinculado?: string;
+  dataInicio?: string;
+  dataFim?: string;
+}
+
 export interface ConfiguracaoDelivery {
   ativo: boolean;
   extensaoContratada?: boolean; // Controlado pela Dona do App (Extensão Paga do PDV) // Loja aberta para delivery
@@ -663,6 +677,7 @@ export interface ConfiguracaoDelivery {
   mensagemBoasVindas?: string;
   chavePix?: string; // Chave PIX da loja para pagamento
   telefoneContatoLoja?: string;
+  promocoesBanner?: PromocaoBannerDelivery[];
   repeticoesAlerta?: number; // Quantidade de repetições do toque do sino (1 a 10, ou 99 para contínuo)
   aceitarAutomatico?: boolean; // Aceita o pedido automaticamente movendo para 'em_separacao' e abatendo estoque
   imprimirAutomatico?: boolean; // Imprime cupom/comanda automaticamente na impressora térmica ao chegar novo pedido

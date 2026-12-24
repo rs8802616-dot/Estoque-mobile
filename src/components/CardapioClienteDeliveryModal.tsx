@@ -22,6 +22,7 @@ import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { filtrarProdutosVisiveisCardapioCliente } from '../lib/estoqueZeroUtils';
 import { ehUrlImagemExternaTerceiro } from '../lib/imageCompressor';
 import { agruparCategoriasUnicas, categoriaCorresponde } from '../utils/buscaUtils';
+import { filtrarPromocoesBannerVigentes } from '../utils/promocoesBannerUtils';
 import { MapaPinVisual } from './MapaPinVisual';
 import {
   calcularProximoNumeroPedidoCiclico,
@@ -459,6 +460,23 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   // Busca e categoria
   const [busca, setBusca] = useState('');
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string>('todos');
+  const [indiceBannerPromo, setIndiceBannerPromo] = useState<number>(0);
+
+  const promocoesBannerVigentes = useMemo(
+    () => filtrarPromocoesBannerVigentes(configDelivery?.promocoesBanner),
+    [configDelivery?.promocoesBanner]
+  );
+
+  useEffect(() => {
+    if (promocoesBannerVigentes.length <= 1) {
+      setIndiceBannerPromo(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setIndiceBannerPromo((prev) => (prev + 1) % promocoesBannerVigentes.length);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [promocoesBannerVigentes.length]);
 
   // Lista de bairros/rotas disponíveis para cálculo de taxa (prioriza rotas configuradas na loja)
   const rotasConfiguradas = useMemo(() => {
@@ -1783,6 +1801,142 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                   </span>
                 </button>
               )}
+
+              {/* BANNER CARROSSEL DE PROMOÇÕES & COMBOS (SÓ APARECE SE HOUVER PROMOÇÃO ATIVA NO PRAZO) */}
+              {promocoesBannerVigentes.length > 0 && (() => {
+                const idxAtual = indiceBannerPromo % promocoesBannerVigentes.length;
+                const promoAtual = promocoesBannerVigentes[idxAtual];
+                const produtoVinculado = promoAtual.codigoProdutoVinculado
+                  ? produtosDisponiveis.find(
+                      (p) =>
+                        String(p.codigo || '').trim() === String(promoAtual.codigoProdutoVinculado || '').trim()
+                    )
+                  : undefined;
+                const fotoBanner =
+                  promoAtual.imagemUrl?.trim() || produtoVinculado?.foto || '';
+
+                return (
+                  <div
+                    className="relative rounded-2xl overflow-hidden shadow-md text-white select-none"
+                    style={{
+                      background: 'linear-gradient(135deg, #064e3b 0%, #065f46 55%, #047857 100%)',
+                      padding: '14px 16px 24px 16px',
+                    }}
+                  >
+                    {/* Seta Esquerda */}
+                    {promocoesBannerVigentes.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Promoção anterior"
+                        onClick={() =>
+                          setIndiceBannerPromo(
+                            (idxAtual - 1 + promocoesBannerVigentes.length) % promocoesBannerVigentes.length
+                          )
+                        }
+                        className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-black/30 hover:bg-black/45 text-white flex items-center justify-center text-sm font-bold cursor-pointer"
+                      >
+                        ‹
+                      </button>
+                    )}
+
+                    {/* Seta Direita */}
+                    {promocoesBannerVigentes.length > 1 && (
+                      <button
+                        type="button"
+                        aria-label="Próxima promoção"
+                        onClick={() =>
+                          setIndiceBannerPromo((idxAtual + 1) % promocoesBannerVigentes.length)
+                        }
+                        className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-black/30 hover:bg-black/45 text-white flex items-center justify-center text-sm font-bold cursor-pointer"
+                      >
+                        ›
+                      </button>
+                    )}
+
+                    <div className="flex items-center justify-between gap-3 px-4 sm:px-6">
+                      {/* Lado Esquerdo: Selo, Título, Subtítulo, Preços e Botão */}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-black uppercase tracking-wider shadow-xs">
+                            {promoAtual.selo || 'PROMOÇÃO'}
+                          </span>
+                          {promocoesBannerVigentes.length > 1 && (
+                            <span className="text-[11px] font-bold text-emerald-100/80">
+                              {idxAtual + 1}/{promocoesBannerVigentes.length}
+                            </span>
+                          )}
+                        </div>
+
+                        <h3 className="text-base sm:text-xl font-black uppercase tracking-tight leading-tight text-white">
+                          {promoAtual.titulo}
+                        </h3>
+
+                        {promoAtual.subtitulo && (
+                          <p className="text-[11px] sm:text-xs font-extrabold uppercase text-amber-300 tracking-wide">
+                            {promoAtual.subtitulo}
+                          </p>
+                        )}
+
+                        <div className="flex items-baseline gap-2 pt-0.5 flex-wrap">
+                          <span className="text-lg sm:text-2xl font-black text-amber-400 leading-none">
+                            R$ {Number(promoAtual.precoPromocional || 0).toFixed(2).replace('.', ',')}
+                          </span>
+                          {typeof promoAtual.precoOriginal === 'number' &&
+                            promoAtual.precoOriginal > Number(promoAtual.precoPromocional || 0) && (
+                              <span className="text-xs sm:text-sm font-semibold text-emerald-100/65 line-through">
+                                R$ {promoAtual.precoOriginal.toFixed(2).replace('.', ',')}
+                              </span>
+                            )}
+                        </div>
+
+                        <div className="pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (produtoVinculado) {
+                                adicionarAoCarrinho(produtoVinculado);
+                              } else {
+                                setBusca(promoAtual.titulo);
+                              }
+                            }}
+                            className="px-4 py-1.5 rounded-full bg-black/35 hover:bg-black/50 border border-white/15 text-white text-[11px] font-black uppercase tracking-wider cursor-pointer transition"
+                          >
+                            {produtoVinculado ? 'VER MAIS / ADICIONAR' : 'VER MAIS'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Lado Direito: Foto do Produto/Combo */}
+                      {fotoBanner && (
+                        <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-2xl overflow-hidden bg-white/10 border border-white/15 shadow-lg shrink-0">
+                          <img
+                            src={fotoBanner}
+                            alt={promoAtual.titulo}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Bolinhas de paginação */}
+                    {promocoesBannerVigentes.length > 1 && (
+                      <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+                        {promocoesBannerVigentes.map((pDot, iDot) => (
+                          <button
+                            key={pDot.id}
+                            type="button"
+                            aria-label={`Ir para promoção ${iDot + 1}`}
+                            onClick={() => setIndiceBannerPromo(iDot)}
+                            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                              iDot === idxAtual ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/40'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* BARRA DE PESQUISA RÁPIDA (SEM AUTOFILL INDESEJADO) */}
               <div className="relative w-full">
