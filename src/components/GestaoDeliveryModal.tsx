@@ -1771,6 +1771,19 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                                     {enderecoTexto}
                                   </div>
                                 )}
+                                {typeof order.enderecoEntrega?.latitude === 'number' &&
+                                  typeof order.enderecoEntrega?.longitude === 'number' && (
+                                    <a
+                                      href={`https://www.google.com/maps?q=${order.enderecoEntrega.latitude},${order.enderecoEntrega.longitude}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      onClick={(e) => e.stopPropagation()}
+                                      className="inline-flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 mt-0.5"
+                                    >
+                                      <MapPin className="w-2.5 h-2.5" />
+                                      <span>GPS no Mapa (Ver localização)</span>
+                                    </a>
+                                  )}
                               </div>
 
                               {/* Coluna 3: Itens & Pagamento */}

@@ -2459,27 +2459,50 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
                       {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' && (
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-[11px] text-emerald-700 font-bold">
+                          <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-700 font-bold">
                             <span>
                               ✅ Localização exata anexada
                               {endereco.precisao ? ` (±${endereco.precisao}m)` : ''}
                             </span>
-                            <a
-                              href={`https://www.google.com/maps?q=${endereco.latitude},${endereco.longitude}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="underline text-sky-700"
-                            >
-                              Abrir no Maps
-                            </a>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const linkMapa = `https://www.google.com/maps?q=${endereco.latitude},${endereco.longitude}`;
+                                  if (navigator.share) {
+                                    navigator.share({
+                                      title: 'Minha localização para entrega',
+                                      text: 'Localização exata para entrega do pedido:',
+                                      url: linkMapa,
+                                    }).catch(() => {});
+                                  } else {
+                                    navigator.clipboard?.writeText(linkMapa).catch(() => {});
+                                    alert(`Link do mapa copiado:\n${linkMapa}`);
+                                  }
+                                }}
+                                className="px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-700 font-bold cursor-pointer"
+                              >
+                                📤 Compartilhar Localização
+                              </button>
+                              <a
+                                href={`https://www.google.com/maps?q=${endereco.latitude},${endereco.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="underline text-sky-700"
+                              >
+                                Abrir no Maps
+                              </a>
+                            </div>
+                          </div>
+                          <div className="text-[10px] text-stone-500 font-mono">
+                            GPS: {endereco.latitude.toFixed(5)}, {endereco.longitude.toFixed(5)}
                           </div>
                           <div className="rounded-lg overflow-hidden border border-emerald-200 bg-white">
                             <iframe
                               title="Mapa da localização do cliente"
-                              src={`https://maps.google.com/maps?q=${endereco.latitude},${endereco.longitude}&z=16&output=embed`}
-                              className="w-full h-32 border-0"
+                              src={`https://www.openstreetmap.org/export/embed.html?bbox=${endereco.longitude - 0.0035},${endereco.latitude - 0.0035},${endereco.longitude + 0.0035},${endereco.latitude + 0.0035}&layer=mapnik&marker=${endereco.latitude},${endereco.longitude}`}
+                              className="w-full h-36 border-0"
                               loading="lazy"
-                              referrerPolicy="no-referrer-when-downgrade"
                             />
                           </div>
                         </div>

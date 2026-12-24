@@ -444,14 +444,26 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
           </div>
 
           {temLocalizacaoGps && (
-            <div className="rounded-lg overflow-hidden border border-emerald-200 bg-slate-50">
-              <iframe
-                title="Localização exata do cliente no mapa"
-                src={`https://maps.google.com/maps?q=${end.latitude},${end.longitude}&z=16&output=embed`}
-                className="w-full h-36 border-0"
-                loading="lazy"
-                referrerPolicy="no-referrer-when-downgrade"
-              />
+            <div className="space-y-1">
+              <div className="rounded-lg overflow-hidden border border-emerald-200 bg-slate-50">
+                <iframe
+                  title="Localização exata do cliente no mapa"
+                  src={`https://www.openstreetmap.org/export/embed.html?bbox=${Number(end.longitude) - 0.0035},${Number(end.latitude) - 0.0035},${Number(end.longitude) + 0.0035},${Number(end.latitude) + 0.0035}&layer=mapnik&marker=${end.latitude},${end.longitude}`}
+                  className="w-full h-40 border-0"
+                  loading="lazy"
+                />
+              </div>
+              <div className="text-[10px] font-mono text-emerald-700 flex items-center justify-between">
+                <span>GPS: {Number(end.latitude).toFixed(5)}, {Number(end.longitude).toFixed(5)}</span>
+                <a
+                  href={`https://www.google.com/maps?q=${end.latitude},${end.longitude}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline font-bold text-blue-600"
+                >
+                  Abrir pino no Maps
+                </a>
+              </div>
             </div>
           )}
 
