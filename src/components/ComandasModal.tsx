@@ -3,7 +3,7 @@ import { correspondeBusca } from '../utils/buscaUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { mascaraTelefone, mascaraCpfCnpj } from '../lib/mascaras';
 import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
-import { ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
+import { ClienteDevedor, ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -27,7 +27,7 @@ import {
   validarDescontoVenda,
 } from '../lib/descontoVendaUtils';
 
-type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito';
+type FormaPagamentoComanda = 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'fiado';
 
 export interface ComandasPanelProps {
   comandas: ComandaLocal[];
@@ -40,11 +40,13 @@ export interface ComandasPanelProps {
   onFecharComandaComVenda: (
     comanda: ComandaLocal,
     formaPagamento: FormaPagamentoComanda,
-    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string }
+    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string; clienteFiadoId?: string }
   ) => void;
   onCancelarComanda: (comandaId: string) => void;
   onLimparComandasFechadas?: (comandaId?: string) => void;
   podeDarDesconto?: boolean;
+  clientesDevedores?: ClienteDevedor[];
+  onAbrirCadastroDevedor?: () => void;
   obterFotoProduto?: (codigo: string) => string | undefined;
   modoLateral?: boolean;
   onExpandir?: () => void;
@@ -75,6 +77,7 @@ const FORMAS_PAGAMENTO: { id: FormaPagamentoComanda; label: string; icon: string
   { id: 'dinheiro', label: 'Dinheiro', icon: '💵' },
   { id: 'cartao_credito', label: 'Crédito', icon: '💳' },
   { id: 'cartao_debito', label: 'Débito', icon: '🏧' },
+  { id: 'fiado', label: 'Fiado', icon: '📒' },
 ];
 
 export const ComandasPanel: React.FC<ComandasPanelProps> = ({
@@ -89,6 +92,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   onCancelarComanda,
   onLimparComandasFechadas,
   podeDarDesconto = true,
+  clientesDevedores = [],
+  onAbrirCadastroDevedor,
   obterFotoProduto,
   chavePix,
   permitirVendaSemEstoque,
@@ -145,6 +150,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   const [descontoAberto, setDescontoAberto] = useState<boolean>(false);
   const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
   const [descontoInput, setDescontoInput] = useState<string>('');
+  const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
   const permiteSemEstoque = Boolean(permitirVendaSemEstoque ?? loja?.permitirVendaSemEstoque);
 
   if (voltarInternoRef) {
@@ -195,6 +201,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   useEffect(() => {
     setDescontoAberto(false);
     setDescontoInput('');
+    setClienteFiadoId('');
   }, [comandaAtiva?.id]);
 
   const handleCriarNovaComanda = (e: React.FormEvent) => {
@@ -487,6 +494,28 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       return;
     }
 
+    if (formaPagamento === 'fiado') {
+      if (!clienteFiadoId) {
+        alert('📒 Selecione o cliente da Caderneta (Fiado) para lançar esta comanda.');
+        return;
+      }
+      const clienteSel = clientesDevedores.find((c) => c.id === clienteFiadoId);
+      if (!clienteSel) {
+        alert('Cliente selecionado na Caderneta não encontrado.');
+        return;
+      }
+      if (
+        clienteSel.limiteFiado &&
+        clienteSel.limiteFiado > 0 &&
+        Number(clienteSel.saldoDevedorTotal || 0) + valorAReceber > clienteSel.limiteFiado
+      ) {
+        const confirmarExcesso = window.confirm(
+          `⚠️ ATENÇÃO: O valor desta comanda (R$ ${valorAReceber.toFixed(2)}) ultrapassa o limite de fiado de ${clienteSel.nome} (R$ ${Number(clienteSel.limiteFiado || 0).toFixed(2)}).\n\nSaldo devedor atual: R$ ${Number(clienteSel.saldoDevedorTotal || 0).toFixed(2)}\n\nDeseja lançar na caderneta mesmo assim?`
+        );
+        if (!confirmarExcesso) return;
+      }
+    }
+
     const agora = new Date();
     const novoPag: PagamentoComanda = {
       id: `pagcmd_${Date.now()}`,
@@ -522,9 +551,16 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       onFecharComandaComVenda(
         comandaAtualizada,
         formaPagamento,
-        loja?.configFiscal?.habilitado ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : undefined
+        {
+          ...(loja?.configFiscal?.habilitado ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
+          ...(formaPagamento === 'fiado' && clienteFiadoId ? { clienteFiadoId } : {}),
+        }
       );
       setCpfNaNota('');
+      if (formaPagamento === 'fiado') {
+        setFormaPagamento('pix');
+        setClienteFiadoId('');
+      }
       if (modoLateral) {
         setVisaoLateral('lista');
       }
@@ -1451,27 +1487,89 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
                   {comandaAtiva.status === 'aberta' && (
                     <>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: '4px' }}>
                         {FORMAS_PAGAMENTO.map((fp) => (
                           <button
                             key={fp.id}
                             type="button"
                             onClick={() => setFormaPagamento(fp.id)}
                             style={{
-                              padding: '7px 4px',
+                              padding: '7px 3px',
                               borderRadius: '8px',
                               border: formaPagamento === fp.id ? '2px solid #16a34a' : '1px solid #cbd5e1',
                               background: formaPagamento === fp.id ? '#dcfce7' : '#f8fafc',
                               color: formaPagamento === fp.id ? '#166534' : '#334155',
                               fontWeight: 700,
-                              fontSize: '0.74rem',
+                              fontSize: '0.7rem',
                               cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
                             }}
                           >
                             {fp.icon} {fp.label}
                           </button>
                         ))}
                       </div>
+
+                      {formaPagamento === 'fiado' && (
+                        <div
+                          style={{
+                            background: '#fffbeb',
+                            border: '1px solid #fde68a',
+                            borderRadius: '9px',
+                            padding: '9px 10px',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <span style={{ fontSize: '0.74rem', fontWeight: 800, color: '#92400e' }}>
+                              📒 Lançar na Caderneta (Fiado)
+                            </span>
+                            {onAbrirCadastroDevedor && (
+                              <button
+                                type="button"
+                                onClick={onAbrirCadastroDevedor}
+                                style={{
+                                  background: 'none',
+                                  border: 'none',
+                                  color: '#0284c7',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  padding: 0,
+                                  textDecoration: 'underline',
+                                }}
+                              >
+                                + Gerenciar Caderneta
+                              </button>
+                            )}
+                          </div>
+                          <select
+                            value={clienteFiadoId}
+                            onChange={(e) => setClienteFiadoId(e.target.value)}
+                            style={{
+                              width: '100%',
+                              padding: '7px 9px',
+                              borderRadius: '8px',
+                              border: '1px solid #fcd34d',
+                              background: '#ffffff',
+                              fontSize: '0.78rem',
+                              fontWeight: 700,
+                              color: '#0f172a',
+                            }}
+                          >
+                            <option value="">-- Selecione o cliente na Caderneta --</option>
+                            {clientesDevedores.map((cli) => (
+                              <option key={cli.id} value={cli.id}>
+                                {cli.nome} (Saldo atual: R$ {Number(cli.saldoDevedorTotal || 0).toFixed(2).replace('.', ',')})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
 
                       {mostrarPagParcial && (
                         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>

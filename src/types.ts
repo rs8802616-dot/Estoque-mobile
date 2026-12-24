@@ -374,7 +374,7 @@ export interface PagamentoComanda {
   id: string;
   pagador?: string;
   valor: number;
-  formaPagamento: 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix';
+  formaPagamento: 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
   data: string;
   hora: string;
 }

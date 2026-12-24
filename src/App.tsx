@@ -9831,8 +9831,8 @@ export default function App() {
 
   const handleFecharComandaComVenda = (
     comandaQuitada: ComandaLocal,
-    formaPagamentoFinal: 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito',
-    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string }
+    formaPagamentoFinal: 'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'fiado',
+    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string; clienteFiadoId?: string }
   ) => {
     if (!sessaoCaixaAtiva || sessaoCaixaAtiva.status !== 'aberto') {
       alert('⚠️ Caixa fechado! Abra o turno de caixa antes de fechar a comanda.');
@@ -9933,9 +9933,14 @@ export default function App() {
         ? [...pagamentosComanda].sort((a, b) => (b.valor || 0) - (a.valor || 0))[0].formaPagamento
         : formaPagamentoFinal;
 
+    const clienteFiadoCmd =
+      opcoesFiscais?.clienteFiadoId
+        ? clientesDevedores.find((c) => c.id === opcoesFiscais.clienteFiadoId)
+        : undefined;
+
     const vendasGeradas: Venda[] = [];
     if (pagamentosComanda && formasDistintas && formasDistintas.size > 1) {
-      const totaisPorForma = new Map<'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito', number>();
+      const totaisPorForma = new Map<'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'fiado', number>();
       for (const pg of pagamentosComanda) {
         totaisPorForma.set(
           pg.formaPagamento,
@@ -9960,6 +9965,9 @@ export default function App() {
             ? { desconto: comandaQuitada.desconto }
             : {}),
           formaPagamento: forma,
+          ...(forma === 'fiado' && clienteFiadoCmd
+            ? { clienteFiadoId: clienteFiadoCmd.id, clienteFiadoNome: clienteFiadoCmd.nome }
+            : {}),
           status: 'concluida',
           origem: 'balcao',
           cpfNaNota: idxForma === 0 ? opcoesFiscais?.cpfNaNota : undefined,
@@ -9981,6 +9989,9 @@ export default function App() {
         valorTotal: comandaQuitada.valorTotal,
         ...(comandaQuitada.desconto && comandaQuitada.desconto > 0 ? { desconto: comandaQuitada.desconto } : {}),
         formaPagamento: formaPrincipalMista,
+        ...(formaPrincipalMista === 'fiado' && clienteFiadoCmd
+          ? { clienteFiadoId: clienteFiadoCmd.id, clienteFiadoNome: clienteFiadoCmd.nome }
+          : {}),
         status: 'concluida',
         origem: 'balcao',
         cpfNaNota: opcoesFiscais?.cpfNaNota,
@@ -9991,6 +10002,35 @@ export default function App() {
     const novasVendas = [...vendasGeradas, ...vendas];
     setVendas(novasVendas);
     safeLocalStorageSet(`vendas_${supermercadoAtual}`, JSON.stringify(novasVendas));
+
+    // Se houver venda em FIADO na comanda, lança automaticamente na Caderneta (Devedores) do cliente
+    const vendaFiadoGerada = vendasGeradas.find((vg) => vg.formaPagamento === 'fiado');
+    if (vendaFiadoGerada && clienteFiadoCmd) {
+      const novaCompraFiado: CompraFiado = {
+        id: `comp_${Date.now()}`,
+        vendaId: vendaFiadoGerada.id,
+        data: vendaFiadoGerada.data,
+        hora: vendaFiadoGerada.hora,
+        timestamp: vendaFiadoGerada.timestamp,
+        valorTotal: vendaFiadoGerada.valorTotal,
+        valorPago: 0,
+        saldoRestante: vendaFiadoGerada.valorTotal,
+        itens: itensVendaCmd,
+        operadorNome: nomeOperador,
+        status: 'pendente',
+      };
+      const clienteAtualizado: ClienteDevedor = {
+        ...clienteFiadoCmd,
+        saldoDevedorTotal: Number(
+          (Number(clienteFiadoCmd.saldoDevedorTotal || 0) + Number(vendaFiadoGerada.valorTotal || 0)).toFixed(2)
+        ),
+        compras: [novaCompraFiado, ...(clienteFiadoCmd.compras || [])],
+      };
+      const novosClientes = clientesDevedores.map((c) => (c.id === clienteAtualizado.id ? clienteAtualizado : c));
+      setClientesDevedores(novosClientes);
+      safeLocalStorageSet(`clientes_devedores_${supermercadoAtual}`, JSON.stringify(novosClientes));
+      salvarClienteDevedorFirestore(clienteAtualizado);
+    }
     for (const vGerada of vendasGeradas) {
       if (!navigator.onLine) {
         adicionarVendaFilaOffline(vGerada);
@@ -14718,6 +14758,8 @@ export default function App() {
                           onCancelarComanda={handleCancelarComandaLocal}
                           onLimparComandasFechadas={handleLimparComandasFechadasLocal}
                           podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
+                          clientesDevedores={clientesDevedores}
+                          onAbrirCadastroDevedor={() => setModalDevedoresVisivel(true)}
                           obterFotoProduto={obterFotoProduto}
                           chavePix={chavePixEfetiva}
                           modoLateral
@@ -21598,6 +21640,11 @@ export default function App() {
           onCancelarComanda={handleCancelarComandaLocal}
           onLimparComandasFechadas={handleLimparComandasFechadasLocal}
           podeDarDesconto={temPermissaoOperador('dar_desconto', 'caixa')}
+          clientesDevedores={clientesDevedores}
+          onAbrirCadastroDevedor={() => {
+            setModalComandasVisivel(false);
+            setModalDevedoresVisivel(true);
+          }}
           obterFotoProduto={obterFotoProduto}
           chavePix={chavePixEfetiva}
           permitirVendaSemEstoque={permitirVendaSemEstoque}
