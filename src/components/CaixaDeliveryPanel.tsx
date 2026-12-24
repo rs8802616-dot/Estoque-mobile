@@ -611,13 +611,14 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
             Delivery
           </span>
           <span
+            title={`${countAtivosDelivery} pedido(s) ativo(s)`}
             className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 whitespace-nowrap ${
               countAtivosDelivery > 0
                 ? 'bg-[#2ecc71] text-white border border-white/40 shadow-2xs'
                 : 'bg-white/20 text-white border border-white/25'
             }`}
           >
-            {countAtivosDelivery} {countAtivosDelivery === 1 ? 'ativo' : 'ativos'}
+            {countAtivosDelivery}
           </span>
         </div>
 

@@ -1,4 +1,4 @@
-export const APP_VERSION = '3.01';
+export const APP_VERSION = '1.0';
 
 /**
  * Remove Service Workers antigos, limpa todos os caches do navegador

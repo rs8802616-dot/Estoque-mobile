@@ -3087,51 +3087,37 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     })()}
                 </div>
 
-                {/* SEÇÃO DE BANNERS DE PROMOÇÕES & COMBOS COM PRAZO */}
+                {/* SEÇÃO DE CARDS DE PROMOÇÕES & COMBOS COM PRAZO */}
                 <div className="md:col-span-2 bg-white rounded-2xl border border-emerald-200 p-4 sm:p-5 space-y-3 shadow-2xs">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div>
                       <h4 className="text-sm sm:text-base font-black text-slate-900 flex items-center gap-2">
-                        <span>🎯 Banners de Promoções &amp; Combos (Área do Cliente)</span>
+                        <span>🎯 Promoções &amp; Combos (Área do Cliente)</span>
                       </h4>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Cadastre promoções e combos com prazo de validade. Quando não houver nenhuma promoção ativa dentro do prazo, o banner não aparece para o cliente.
+                        {(formConfig.promocoesBanner || []).length} promoção(ões) cadastrada(s) •{' '}
+                        {(formConfig.promocoesBanner || []).filter((p) => promocaoBannerEstaVigente(p)).length}{' '}
+                        visível(is) no cardápio agora.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const novaPromo: PromocaoBannerDelivery = {
-                          id: `promo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                          ativo: true,
-                          selo: 'COMBO DA ADEGA',
-                          titulo: '',
-                          subtitulo: '',
-                          precoPromocional: 0,
-                          precoOriginal: 0,
-                          imagemUrl: '',
-                          codigoProdutoVinculado: '',
-                          dataInicio: '',
-                          dataFim: '',
-                        };
-                        setFormConfig((prev) => ({
-                          ...prev,
-                          promocoesBanner: [...(prev.promocoesBanner || []), novaPromo],
-                        }));
-                      }}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer transition shrink-0"
-                    >
-                      ➕ Nova Promoção / Combo
-                    </button>
+                    {onAbrirPromocoes ? (
+                      <button
+                        type="button"
+                        onClick={onAbrirPromocoes}
+                        className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer transition shrink-0 shadow-2xs"
+                      >
+                        🎯 Gerenciar / Editar Promoções &amp; Combos
+                      </button>
+                    ) : null}
                   </div>
 
                   {(formConfig.promocoesBanner || []).length === 0 ? (
                     <div className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-center text-xs text-slate-500">
-                      Nenhuma promoção cadastrada. O banner ficará oculto no cardápio do cliente até você adicionar uma promoção ativa.
+                      Nenhuma promoção cadastrada. Clique em &quot;Gerenciar / Editar Promoções &amp; Combos&quot; para criar um combo ou promoção com prazo de validade.
                     </div>
                   ) : (
-                    <div className="space-y-3">
-                      {(formConfig.promocoesBanner || []).map((promo, idxPromo) => {
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {(formConfig.promocoesBanner || []).map((promo) => {
                         const vigente = promocaoBannerEstaVigente(promo);
                         const atualizarPromo = (patch: Partial<PromocaoBannerDelivery>) => {
                           setFormConfig((prev) => ({
@@ -3144,39 +3130,85 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                         return (
                           <div
                             key={promo.id}
-                            className={`rounded-xl border p-3 sm:p-4 space-y-3 ${
+                            className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 transition ${
                               vigente
                                 ? 'border-emerald-300 bg-emerald-50/40'
-                                : 'border-slate-200 bg-slate-50'
+                                : 'border-slate-200 bg-slate-50/80'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2 flex-wrap">
-                              <div className="flex items-center gap-2">
-                                <span className="text-xs font-black text-slate-800">
-                                  Banner #{idxPromo + 1}
-                                </span>
-                                <span
-                                  className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
-                                    vigente
-                                      ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                      : !promo.ativo
-                                      ? 'bg-slate-200 text-slate-700 border-slate-300'
-                                      : 'bg-amber-100 text-amber-800 border-amber-300'
-                                  }`}
-                                >
-                                  {vigente ? '✅ Ativa e visível' : !promo.ativo ? '⏸️ Pausada' : '⏰ Fora do prazo'}
-                                </span>
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              {promo.imagemUrl ? (
+                                <img
+                                  src={promo.imagemUrl}
+                                  alt={promo.titulo}
+                                  className="w-12 h-12 rounded-lg object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-12 h-12 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-base shrink-0">
+                                  🎯
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                                  <span
+                                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${
+                                      vigente
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                        : !promo.ativo
+                                        ? 'bg-slate-200 text-slate-700 border-slate-300'
+                                        : 'bg-amber-100 text-amber-800 border-amber-300'
+                                    }`}
+                                  >
+                                    {vigente ? '✅ Visível' : !promo.ativo ? '⏸️ Pausada' : '⏰ Fora do prazo / esgotada'}
+                                  </span>
+                                  {promo.selo && (
+                                    <span className="text-[10px] font-bold text-slate-500 uppercase truncate">
+                                      {promo.selo}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs font-black text-slate-900 truncate m-0">
+                                  {promo.titulo || 'Promoção sem título'}
+                                </p>
+                                <div className="flex items-baseline gap-1.5 mt-0.5">
+                                  <span className="text-xs font-black text-emerald-700">
+                                    R$ {(Number(promo.precoPromocional) || 0).toFixed(2).replace('.', ',')}
+                                  </span>
+                                  {Number(promo.precoOriginal || 0) > Number(promo.precoPromocional || 0) && (
+                                    <span className="text-[10px] line-through text-slate-400">
+                                      R$ {Number(promo.precoOriginal).toFixed(2).replace('.', ',')}
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
-                                  <input
-                                    type="checkbox"
-                                    checked={promo.ativo}
-                                    onChange={(e) => atualizarPromo({ ativo: e.target.checked })}
-                                    className="w-4 h-4 accent-emerald-600 cursor-pointer"
-                                  />
-                                  <span>Ativa</span>
-                                </label>
+                            </div>
+
+                            {(promo.itensCombo || []).length > 0 && (
+                              <div className="text-[11px] text-slate-600 bg-white/80 border border-slate-200/80 rounded-lg px-2 py-1 truncate">
+                                🧺 {(promo.itensCombo || []).map((ic) => `${ic.quantidade}x ${ic.nome}`).join(' + ')}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+                              <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={promo.ativo}
+                                  onChange={(e) => atualizarPromo({ ativo: e.target.checked })}
+                                  className="w-3.5 h-3.5 accent-emerald-600 cursor-pointer"
+                                />
+                                <span>Ativa</span>
+                              </label>
+                              <div className="flex items-center gap-1.5">
+                                {onAbrirPromocoes && (
+                                  <button
+                                    type="button"
+                                    onClick={onAbrirPromocoes}
+                                    className="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    ✏️ Editar
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -3185,164 +3217,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                                       promocoesBanner: (prev.promocoesBanner || []).filter((p) => p.id !== promo.id),
                                     }))
                                   }
-                                  className="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold cursor-pointer"
+                                  className="px-2 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-[11px] font-bold cursor-pointer"
                                 >
-                                  🗑️ Excluir
+                                  🗑️
                                 </button>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Selo (Etiqueta verde)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={promo.selo || ''}
-                                  onChange={(e) => atualizarPromo({ selo: e.target.value })}
-                                  placeholder="Ex: COMBO DA ADEGA"
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                                />
-                              </div>
-                              <div className="sm:col-span-2">
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Título da Promoção *
-                                </label>
-                                <input
-                                  type="text"
-                                  value={promo.titulo}
-                                  onChange={(e) => atualizarPromo({ titulo: e.target.value })}
-                                  placeholder="Ex: COMBO WHISKY + GELO"
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-900"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                              <div className="sm:col-span-1">
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Subtítulo (Destaque amarelo)
-                                </label>
-                                <input
-                                  type="text"
-                                  value={promo.subtitulo || ''}
-                                  onChange={(e) => atualizarPromo({ subtitulo: e.target.value })}
-                                  placeholder="Ex: + 2 ENERGÉTICOS 473ML"
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-900"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Preço Promocional (R$) *
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={promo.precoPromocional || ''}
-                                  onChange={(e) => atualizarPromo({ precoPromocional: Number(e.target.value) || 0 })}
-                                  placeholder="Ex: 24.90"
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-emerald-700"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Preço Antigo Riscado (R$)
-                                </label>
-                                <input
-                                  type="number"
-                                  step="0.01"
-                                  min="0"
-                                  value={promo.precoOriginal || ''}
-                                  onChange={(e) => atualizarPromo({ precoOriginal: Number(e.target.value) || 0 })}
-                                  placeholder="Ex: 28.90"
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
-                                />
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Vincular Produto do Estoque (opcional)
-                                </label>
-                                <select
-                                  value={promo.codigoProdutoVinculado || ''}
-                                  onChange={(e) => {
-                                    const cod = e.target.value;
-                                    const prod = itensCatalogoCardapioUnicos.find((it) => it.codigo === cod);
-                                    atualizarPromo({
-                                      codigoProdutoVinculado: cod,
-                                      ...(prod && !promo.titulo ? { titulo: prod.nome } : {}),
-                                      ...(prod && !promo.precoOriginal ? { precoOriginal: prod.preco } : {}),
-                                      ...(prod && !promo.imagemUrl && prod.foto ? { imagemUrl: prod.foto } : {}),
-                                    });
-                                  }}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-                                >
-                                  <option value="">-- Sem vínculo (apenas informativo) --</option>
-                                  {itensCatalogoCardapioUnicos.map((it) => (
-                                    <option key={it.codigo} value={it.codigo}>
-                                      {it.nome} (R$ {it.preco.toFixed(2).replace('.', ',')})
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Foto do Banner (URL ou Enviar Imagem)
-                                </label>
-                                <div className="flex items-center gap-2">
-                                  <input
-                                    type="text"
-                                    value={promo.imagemUrl || ''}
-                                    onChange={(e) => atualizarPromo({ imagemUrl: e.target.value })}
-                                    placeholder="https://... ou envie uma foto"
-                                    className="flex-1 min-w-0 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
-                                  />
-                                  <label className="px-3 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold cursor-pointer shrink-0">
-                                    📷 Foto
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      className="hidden"
-                                      onChange={async (e) => {
-                                        const arq = e.target.files?.[0];
-                                        if (!arq) return;
-                                        try {
-                                          const comprimida = await comprimirImagemParaArmazenamento(arq, 360, 0.72);
-                                          atualizarPromo({ imagemUrl: comprimida });
-                                        } catch {}
-                                      }}
-                                    />
-                                  </label>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Início da Promoção (opcional)
-                                </label>
-                                <input
-                                  type="datetime-local"
-                                  value={promo.dataInicio || ''}
-                                  onChange={(e) => atualizarPromo({ dataInicio: e.target.value })}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-                                />
-                              </div>
-                              <div>
-                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                  Prazo Final / Validade (opcional)
-                                </label>
-                                <input
-                                  type="datetime-local"
-                                  value={promo.dataFim || ''}
-                                  onChange={(e) => atualizarPromo({ dataFim: e.target.value })}
-                                  className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-                                />
                               </div>
                             </div>
                           </div>

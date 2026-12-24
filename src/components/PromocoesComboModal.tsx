@@ -147,7 +147,6 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
             ...prev,
             itensCombo: atuais,
             precoOriginal: somaOriginal > 0 ? Number(somaOriginal.toFixed(2)) : undefined,
-            ...(!prev.imagemUrl && prod.foto ? { imagemUrl: prod.foto } : {}),
           }
         : null
     );
@@ -198,7 +197,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[10060] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-[100060] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !seletorPdvAberto) onFechar();
       }}
@@ -557,33 +556,63 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
               </div>
 
               {/* Foto + Datas */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">Foto da Promoção / Combo</label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={promoEditando.imagemUrl || ''}
-                      onChange={(e) => setPromoEditando({ ...promoEditando, imagemUrl: e.target.value })}
-                      placeholder="URL ou envie uma foto"
-                      className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-                    />
-                    <label className="px-3 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold cursor-pointer shrink-0">
-                      📷 Foto
+                  <div className="flex items-center gap-2.5">
+                    {promoEditando.imagemUrl ? (
+                      <div className="w-16 h-16 rounded-xl border border-slate-200 bg-white overflow-hidden shrink-0 flex items-center justify-center shadow-2xs">
+                        <img
+                          src={promoEditando.imagemUrl}
+                          alt="Pré-visualização da promoção"
+                          className="w-full h-full object-contain p-1"
+                        />
+                      </div>
+                    ) : (
+                      <div className="w-16 h-16 rounded-xl border border-dashed border-slate-300 bg-slate-50 shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-400 text-center px-1">
+                        Sem foto
+                      </div>
+                    )}
+                    <div className="flex flex-col gap-1.5 min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <label className="px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-700 text-xs font-bold cursor-pointer shrink-0">
+                          {promoEditando.imagemUrl ? '📷 Trocar Foto' : '📷 Escolher Foto'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const arq = e.target.files?.[0];
+                              if (!arq) return;
+                              try {
+                                const comp = await comprimirImagemParaArmazenamento(arq, 480, 0.8);
+                                setPromoEditando((prev) => (prev ? { ...prev, imagemUrl: comp } : null));
+                              } catch {}
+                            }}
+                          />
+                        </label>
+                        {promoEditando.imagemUrl && (
+                          <button
+                            type="button"
+                            onClick={() => setPromoEditando((prev) => (prev ? { ...prev, imagemUrl: '' } : null))}
+                            className="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
                       <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={async (e) => {
-                          const arq = e.target.files?.[0];
-                          if (!arq) return;
-                          try {
-                            const comp = await comprimirImagemParaArmazenamento(arq, 480, 0.8);
-                            setPromoEditando((prev) => (prev ? { ...prev, imagemUrl: comp } : null));
-                          } catch {}
-                        }}
+                        type="text"
+                        value={promoEditando.imagemUrl?.startsWith('data:') ? '' : promoEditando.imagemUrl || ''}
+                        onChange={(e) => setPromoEditando({ ...promoEditando, imagemUrl: e.target.value })}
+                        placeholder={
+                          promoEditando.imagemUrl?.startsWith('data:')
+                            ? 'Foto anexada (ou cole URL https://...)'
+                            : 'Ou cole URL https://...'
+                        }
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-700"
                       />
-                    </label>
+                    </div>
                   </div>
                 </div>
                 <div>
@@ -630,7 +659,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
 
       {/* TELA ESTILO PDV COM FOTOS PARA SELECIONAR OS ITENS DO COMBO */}
       {seletorPdvAberto && promoEditando && (
-        <div className="fixed inset-0 z-[10080] bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
+        <div className="fixed inset-0 z-[100080] bg-slate-900/80 flex items-center justify-center p-2 sm:p-4">
           <div className="bg-slate-50 w-full max-w-5xl h-[92vh] rounded-2xl border border-slate-300 shadow-2xl flex flex-col overflow-hidden">
             <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
               <div>
