@@ -602,12 +602,12 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   return (
     <div className="bg-[#e6f4ff] border border-[#b8dcff] rounded-[14px] shadow-[0_4px_16px_rgba(0,154,255,0.09)] flex-1 flex flex-col text-slate-900 w-full min-w-0 lg:h-full lg:max-h-full overflow-hidden overscroll-contain">
       {/* 1. Cabeçalho estilo Anota AI (#009aff) */}
-      <div className="px-2.5 py-2 bg-gradient-to-r from-[#009aff] to-[#0082e6] border-b border-[#0077d4] flex items-center justify-between gap-1.5 shrink-0">
+      <div className="px-2.5 py-2 bg-gradient-to-r from-[#009aff] to-[#0082e6] border-b border-[#0077d4] flex flex-wrap items-center justify-between gap-1.5 shrink-0">
         <div className="flex items-center gap-1.5 min-w-0">
           <div className="w-6 h-6 rounded-lg bg-white/20 text-white border border-white/30 flex items-center justify-center shrink-0">
             <Bike className="w-3.5 h-3.5" />
           </div>
-          <span className="text-[0.88rem] font-extrabold text-white tracking-tight shrink-0 whitespace-nowrap">
+          <span className="text-[0.86rem] font-extrabold text-white tracking-tight shrink-0 whitespace-nowrap">
             Delivery
           </span>
           <span
@@ -621,13 +621,13 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1 shrink-0 ml-auto">
           {onAbrirPromocoes && (
             <button
               type="button"
               onClick={onAbrirPromocoes}
-              className="px-2 py-1.5 rounded-lg border border-amber-300 bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap shadow-xs"
-              title="Criar ou editar promoções e combos com foto, cor, prazo e baixa automática"
+              className="px-2 py-1 rounded-lg border border-amber-300 bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10.5px] font-black transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap shadow-xs"
+              title="Criar ou editar promoções e combos com foto, prazo e baixa automática"
             >
               <span>🎯</span>
               <span>Promoções</span>
@@ -638,20 +638,18 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           <button
             type="button"
             onClick={() => tocarAlertaNovoPedidoDelivery()}
-            className="px-2 py-1.5 rounded-lg border border-white/35 bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap"
+            className="px-2 py-1 rounded-lg border border-white/35 bg-white/15 hover:bg-white/25 text-white text-[10.5px] font-bold transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap"
             title="Testar o toque sonoro e falado de Novo Pedido (Delivery!)"
           >
             <Bell className="w-3.5 h-3.5 text-[#ffe066] shrink-0" />
-            <span className="hidden sm:inline">
-              <span className="hidden 2xl:inline">Testar </span>Toque
-            </span>
+            <span className="hidden 2xl:inline">Testar Toque</span>
           </button>
 
           {/* Botão Copiar Link Cardápio */}
           <button
             type="button"
             onClick={handleCopyDeliveryLink}
-            className={`px-2 py-1.5 rounded-lg border text-[11px] font-extrabold shadow-xs transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap ${
+            className={`px-2 py-1 rounded-lg border text-[10.5px] font-extrabold shadow-xs transition flex items-center gap-1 cursor-pointer active:scale-95 whitespace-nowrap ${
               copiedDeliveryLink
                 ? 'border-[#2ecc71] bg-[#2ecc71] text-white'
                 : 'border-white bg-white hover:bg-[#f0f8ff] text-[#0082e6]'

@@ -146,9 +146,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
         ? {
             ...prev,
             itensCombo: atuais,
-            ...(somaOriginal > 0 && (!prev.precoOriginal || prev.precoOriginal <= 0)
-              ? { precoOriginal: Number(somaOriginal.toFixed(2)) }
-              : {}),
+            precoOriginal: somaOriginal > 0 ? Number(somaOriginal.toFixed(2)) : undefined,
             ...(!prev.imagemUrl && prod.foto ? { imagemUrl: prod.foto } : {}),
           }
         : null
@@ -455,6 +453,18 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                     placeholder="Ex: 159.90"
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
                   />
+                  {(promoEditando.itensCombo || []).length > 0 && (
+                    <span className="block text-[10px] font-bold text-sky-700 mt-1">
+                      Soma dos itens fora do combo: R${' '}
+                      {(promoEditando.itensCombo || [])
+                        .reduce((acc, ic) => {
+                          const info = produtosUnicosEstoque.find((x) => x.codigo === ic.codigo);
+                          return acc + (info?.preco || 0) * ic.quantidade;
+                        }, 0)
+                        .toFixed(2)
+                        .replace('.', ',')}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
@@ -521,14 +531,20 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                           </span>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={() => {
+                              const novosItens = (promoEditando.itensCombo || []).filter(
+                                (x) => x.codigo !== ic.codigo
+                              );
+                              const novaSoma = novosItens.reduce((acc, itemCombo) => {
+                                const info = produtosUnicosEstoque.find((x) => x.codigo === itemCombo.codigo);
+                                return acc + (info?.preco || 0) * itemCombo.quantidade;
+                              }, 0);
                               setPromoEditando({
                                 ...promoEditando,
-                                itensCombo: (promoEditando.itensCombo || []).filter(
-                                  (x) => x.codigo !== ic.codigo
-                                ),
-                              })
-                            }
+                                itensCombo: novosItens,
+                                precoOriginal: novaSoma > 0 ? Number(novaSoma.toFixed(2)) : undefined,
+                              });
+                            }}
                             className="text-red-500 hover:text-red-700 font-black cursor-pointer"
                           >
                             ✕

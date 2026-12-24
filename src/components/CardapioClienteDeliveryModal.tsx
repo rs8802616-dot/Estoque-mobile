@@ -1989,13 +1989,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                         </div>
                       </div>
 
-                      {/* Lado Direito: Foto Maior do Produto/Combo */}
+                      {/* Lado Direito: Foto Maior Adaptada ao Container */}
                       {fotoBanner && (
-                        <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-2xl overflow-hidden bg-white/95 border border-white/25 shadow-lg shrink-0 p-1">
+                        <div className="w-32 h-32 sm:w-44 sm:h-36 rounded-2xl overflow-hidden border border-white/25 shadow-lg shrink-0 bg-black/15">
                           <img
                             src={fotoBanner}
                             alt={promoAtual.titulo}
-                            className="w-full h-full object-contain rounded-xl"
+                            className="w-full h-full object-cover"
                           />
                         </div>
                       )}
