@@ -5435,7 +5435,7 @@ export default function App() {
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
-    if (perfilAtivo && perfilAtivo !== 'dona_app' && lojaAtualObj) {
+    if (perfilAtivo && lojaAtualObj) {
       document.documentElement.setAttribute('data-segmento', obterSegmentoLoja(lojaAtualObj));
     } else {
       document.documentElement.removeAttribute('data-segmento');
@@ -14493,7 +14493,9 @@ export default function App() {
               >
                 <Tag size={14} strokeWidth={2.2} />
                 <span>
-                  {ehLojaAgropecuaria
+                  {ehLojaFoodService
+                    ? `🍔 Cozinha / Montagem (${countInternos})`
+                    : ehLojaAgropecuaria
                     ? `Granel / Cód. Próprio (${countInternos})`
                     : ehLojaUtilidadesLar
                     ? `Código Próprio / Avulsos (${countInternos})`
