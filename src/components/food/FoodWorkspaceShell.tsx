@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Banknote,
   BarChart3,
@@ -654,6 +654,26 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       ),
     [pedidosDelivery]
   );
+
+  // Garante em segundo plano que pedidos ativos de entrega já aceitos tenham motoboyToken registrado no servidor/Firestore
+  const tokensAutoProvisionadosRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const agora = Date.now();
+    const pendentesToken = pedidosDeliveryAtivos.filter(
+      (p) =>
+        (p.status === 'em_separacao' ||
+          p.status === 'pronto' ||
+          p.status === 'saiu_para_entrega') &&
+        (!p.motoboyToken || (p.motoboyTokenExpiraEm && p.motoboyTokenExpiraEm <= agora)) &&
+        !tokensAutoProvisionadosRef.current.has(p.id)
+    );
+    if (pendentesToken.length === 0) return;
+    pendentesToken.forEach((ped) => {
+      tokensAutoProvisionadosRef.current.add(ped.id);
+      void obterOuGerarTokenMotoboy(ped);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedidosDeliveryAtivos]);
   const pedidosRetiradaAtivos = useMemo(
     () =>
       pedidosDelivery.filter(

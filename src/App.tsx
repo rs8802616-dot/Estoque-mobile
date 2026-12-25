@@ -11216,14 +11216,18 @@ export default function App() {
       return null;
     })();
 
+    const precisaTokenMotoboy =
+      novoStatus === 'em_separacao' ||
+      novoStatus === 'pronto' ||
+      novoStatus === 'saiu_para_entrega';
     const motoboyTokenGerado =
       pedidoAlvo.motoboyToken ||
       tokenEmCache?.motoboyToken ||
-      (novoStatus === 'saiu_para_entrega' ? gerarTokenMotoboySeguro() : undefined);
+      (precisaTokenMotoboy ? gerarTokenMotoboySeguro() : undefined);
     const motoboyTokenExpiraEm =
       pedidoAlvo.motoboyTokenExpiraEm ||
       tokenEmCache?.motoboyTokenExpiraEm ||
-      (novoStatus === 'saiu_para_entrega' ? Date.now() + 12 * 60 * 60 * 1000 : undefined);
+      (precisaTokenMotoboy ? Date.now() + 12 * 60 * 60 * 1000 : undefined);
 
     const pedidoAtualizadoParaSync: PedidoDelivery = {
       ...pedidoAlvo,
