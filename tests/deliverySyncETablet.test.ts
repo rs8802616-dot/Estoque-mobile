@@ -214,6 +214,18 @@ before(() => {
       const method = (init?.method || 'GET').toUpperCase();
 
       if (method === 'GET') {
+        if (!pathDecoded.includes('/')) {
+          const docs: any[] = [];
+          for (const [k, d] of firestoreFake.entries()) {
+            if (k.startsWith(`${pathDecoded}/`) && k.slice(pathDecoded.length + 1).indexOf('/') === -1) {
+              docs.push(paraDocRest(k, d));
+            }
+          }
+          return new Response(JSON.stringify({ documents: docs }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
         const doc = firestoreFake.get(pathDecoded);
         if (!doc) return new Response('Not found', { status: 404 });
         return new Response(JSON.stringify(paraDocRest(pathDecoded, doc)), {
@@ -463,4 +475,50 @@ test('regressao visual e sincronizacao em CaixaDeliveryPanel e CardapioClienteDe
   assert.match(cardapio, /obterMetaStatusRastreioCliente/);
   assert.match(cardapio, /Pedido em Preparação!/);
   assert.match(cardapio, /Pedido Despachado — A Caminho!/);
+});
+
+test('regressao FoodWorkspaceShell registra token motoboy com link limpo sem ?t= e api/motoboy resolve loja sem slug via listarTodas', async () => {
+  const raiz = process.cwd();
+  const foodShell = fs.readFileSync(
+    path.join(raiz, 'src/components/food/FoodWorkspaceShell.tsx'),
+    'utf8'
+  );
+  assert.match(foodShell, /registrarTokenMotoboyServidor/);
+  assert.match(foodShell, /\/p\/\$\{lojaSlugLink\}\/\$\{numFmt\}/);
+  assert.doesNotMatch(foodShell, /ped\.motoboyToken \? `\$\{base\}\?t=/);
+
+  firestoreFake.set('supermercados/loja_agropec_sem_slug', {
+    id: 'loja_agropec_sem_slug',
+    nome: 'Agropec',
+    status: 'ativo',
+    segmentoLoja: 'food_service',
+    permissoesLoja: { delivery: true },
+  });
+  firestoreFake.set('pedidos_delivery/ped_agropec_0001', {
+    id: 'ped_agropec_0001',
+    numeroPedido: 1,
+    lojaId: 'loja_agropec_sem_slug',
+    data: '2026-12-25',
+    hora: '13:50',
+    timestamp: Date.now(),
+    status: 'saiu_para_entrega',
+    codigoEntregaPin: '432100',
+    motoboyToken: 'mto_agropec_token_valido_01',
+    motoboyTokenExpiraEm: Date.now() + 3600_000,
+    valorTotal: 52,
+    formaPagamento: 'pix',
+    cliente: { nome: 'Cliente Lanches', telefone: '(61) 99888-7766', maior18AnosConfirmado: true },
+    enderecoEntrega: { logradouro: 'Rua das Laranjeiras', numero: '42', bairro: 'Centro', cidade: 'Brasilia' },
+    itens: [{ codigo: 'LAN-01', nome: 'X-Bacon', quantidade: 2, preco_unitario: 26, subtotal: 52 }],
+  });
+
+  const busca = await invocarApi(motoboyHandler, {
+    acao: 'buscar_pedido',
+    lojaRef: 'agropec',
+    numeroPedido: '0001',
+  });
+  assert.equal(busca.statusCode, 200);
+  assert.equal(busca.jsonBody.sucesso, true);
+  assert.equal(busca.jsonBody.pedido.id, 'ped_agropec_0001');
+  assert.equal(busca.jsonBody.pedido.lojaId, 'loja_agropec_sem_slug');
 });

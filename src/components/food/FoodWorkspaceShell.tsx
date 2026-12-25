@@ -9,9 +9,11 @@ import {
   ChefHat,
   ChevronLeft,
   Clock,
+  Copy,
   CreditCard,
   Crown,
   Edit2,
+  ExternalLink,
   FileCheck2,
   FileText,
   Flame,
@@ -20,6 +22,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Minus,
   MinusCircle,
   Percent,
@@ -69,6 +72,12 @@ import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from '../FoodCust
 import { correspondeBusca } from '../../utils/buscaUtils';
 import { formatarNumeroPedido } from '../../utils/formatters';
 import { ehProdutoEstoqueIlimitado } from '../../utils/relatoriosFinanceiros';
+import { salvarPedidoDeliveryFirestore } from '../../lib/firestoreSync';
+import {
+  atualizarPagamentoPedidoServidor,
+  registrarTokenMotoboyServidor,
+} from '../../lib/authClient';
+import { PixIcon } from '../PixIcon';
 
 function formatarBRL(valor: number): string {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
@@ -106,7 +115,12 @@ export interface FoodWorkspaceShellProps {
     formaPagamento: 'pix' | 'dinheiro' | 'cartao_debito' | 'cartao_credito' | 'pagar_retirada';
     observacao: string;
   }) => { comanda?: ComandaLocal; pedidoDelivery?: PedidoDelivery } | void;
-  onAtualizarStatusDelivery: (id: string, novoStatus: StatusPedidoDelivery) => void;
+  onAtualizarStatusDelivery: (
+    id: string,
+    novoStatus: StatusPedidoDelivery,
+    motivo?: string,
+    pedidoOverride?: PedidoDelivery
+  ) => void;
   onAtualizarPedidoDelivery?: (pedido: PedidoDelivery) => void;
   onConcluirPedidoDeliveryCaixa?: (pedido: PedidoDelivery) => void;
   clientesDevedores?: ClienteDevedor[];
@@ -203,6 +217,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   >('pix');
   const [linkCardapioCopiado, setLinkCardapioCopiado] = useState(false);
   const [linkMotoboyCopiadoId, setLinkMotoboyCopiadoId] = useState<string | null>(null);
+  const [pedidoLinkMotoboy, setPedidoLinkMotoboy] = useState<PedidoDelivery | null>(null);
+  const [gerandoLinkMotoboy, setGerandoLinkMotoboy] = useState(false);
+  const [erroLinkMotoboy, setErroLinkMotoboy] = useState<string | null>(null);
+  const [copiouLinkModalMotoboy, setCopiouLinkModalMotoboy] = useState(false);
+  const [entregadorSelMotoboyId, setEntregadorSelMotoboyId] = useState('');
 
   // Impressão térmica isolada (comanda cozinha / conferência conta)
   const [ticketPrintState, setTicketPrintState] = useState<{
@@ -311,14 +330,316 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     setTicketPrintState({ modo, comanda: null, pedidoDelivery: ped });
   };
 
-  const copiarLinkMotoboy = (ped: PedidoDelivery) => {
-    const slug = loja?.slug || loja?.id || '';
+  const gerarTokenSeguroMotoboy = (): string => {
+    try {
+      if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+        const bytes = new Uint8Array(12);
+        window.crypto.getRandomValues(bytes);
+        return 'mto_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch {}
+    return 'mto_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 10);
+  };
+
+  const construirLinkMotoboyLimpo = (ped: PedidoDelivery): string => {
+    const lojaSlugLink = encodeURIComponent(
+      String(loja?.slug || loja?.id || ped.lojaId || '').trim()
+    );
     const numFmt = formatarNumeroPedido(ped.numeroPedido);
-    const base = `${window.location.origin}/p/${encodeURIComponent(slug)}/${numFmt}`;
-    const url = ped.motoboyToken ? `${base}?t=${encodeURIComponent(ped.motoboyToken)}` : base;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setLinkMotoboyCopiadoId(ped.id);
-    setTimeout(() => setLinkMotoboyCopiadoId((cur) => (cur === ped.id ? null : cur)), 2200);
+    return lojaSlugLink
+      ? `${window.location.origin}/p/${lojaSlugLink}/${numFmt}`
+      : `${window.location.origin}/p/${numFmt}`;
+  };
+
+  const copiarTextoSeguro = async (texto: string): Promise<boolean> => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(texto);
+        return true;
+      }
+    } catch {}
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      ta.setAttribute('readonly', 'true');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const obterOuGerarTokenMotoboy = async (
+    ped: PedidoDelivery
+  ): Promise<{ pedidoComToken: PedidoDelivery; token: string; okServidor: boolean; erro?: string }> => {
+    const tokenExistente =
+      ped.motoboyToken &&
+      (!ped.motoboyTokenExpiraEm || ped.motoboyTokenExpiraEm > Date.now())
+        ? ped.motoboyToken
+        : null;
+    const token = tokenExistente || gerarTokenSeguroMotoboy();
+    const expiraEm =
+      (tokenExistente ? ped.motoboyTokenExpiraEm : null) ||
+      Date.now() + 12 * 60 * 60 * 1000;
+
+    const pedidoComToken: PedidoDelivery = {
+      ...ped,
+      lojaId: ped.lojaId || loja?.id || 'loja_matriz_01',
+      motoboyToken: token,
+      motoboyTokenExpiraEm: expiraEm,
+    };
+
+    let okServidor = false;
+    let ultimoErro: string | undefined;
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      try {
+        const res = await registrarTokenMotoboyServidor(pedidoComToken, token, expiraEm);
+        if (res?.ok) {
+          okServidor = true;
+          ultimoErro = undefined;
+          break;
+        }
+        ultimoErro = res?.erro || 'Não foi possível registrar o link no servidor.';
+      } catch (err: any) {
+        ultimoErro = err?.message || 'Falha de rede ao registrar o link do motoboy.';
+      }
+      if (tentativa < 3) {
+        await new Promise((r) => setTimeout(r, 600 * tentativa));
+      }
+    }
+
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === ped.id ? pedidoComToken : prev));
+    onAtualizarPedidoDelivery?.(pedidoComToken);
+
+    try {
+      await salvarPedidoDeliveryFirestore(pedidoComToken);
+    } catch {}
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(
+          `motoboy_pedido_${pedidoComToken.numeroPedido}`,
+          JSON.stringify(pedidoComToken)
+        );
+      } catch {}
+    }
+
+    return { pedidoComToken, token, okServidor, erro: ultimoErro };
+  };
+
+  const pedidoLinkMotoboyAtual = useMemo<PedidoDelivery | null>(() => {
+    if (!pedidoLinkMotoboy) return null;
+    const fromList = pedidosDelivery.find((p) => p.id === pedidoLinkMotoboy.id);
+    if (!fromList) return pedidoLinkMotoboy;
+    return {
+      ...pedidoLinkMotoboy,
+      ...fromList,
+      motoboyToken: fromList.motoboyToken || pedidoLinkMotoboy.motoboyToken,
+      motoboyTokenExpiraEm: fromList.motoboyTokenExpiraEm || pedidoLinkMotoboy.motoboyTokenExpiraEm,
+    };
+  }, [pedidoLinkMotoboy, pedidosDelivery]);
+
+  useEffect(() => {
+    if (!pedidoLinkMotoboy) {
+      setErroLinkMotoboy(null);
+      setCopiouLinkModalMotoboy(false);
+      setGerandoLinkMotoboy(false);
+      setEntregadorSelMotoboyId('');
+      return;
+    }
+    const alvo = pedidoLinkMotoboy;
+    if (alvo.entregadorNome) {
+      const entEncontrado = (configDelivery?.entregadores || []).find(
+        (e) => e.nome.trim().toLowerCase() === alvo.entregadorNome?.trim().toLowerCase()
+      );
+      setEntregadorSelMotoboyId(entEncontrado ? entEncontrado.id : '');
+    } else {
+      setEntregadorSelMotoboyId('');
+    }
+    let ativo = true;
+    setGerandoLinkMotoboy(true);
+    setErroLinkMotoboy(null);
+    void obterOuGerarTokenMotoboy(alvo).then((res) => {
+      if (!ativo) return;
+      setGerandoLinkMotoboy(false);
+      if (!res.okServidor) {
+        setErroLinkMotoboy(
+          res.erro ||
+            'Não foi possível confirmar o link no servidor. Verifique a conexão e tente novamente.'
+        );
+      }
+    });
+    return () => {
+      ativo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pedidoLinkMotoboy?.id]);
+
+  const obterEnderecoOrigemLoja = (): string => {
+    const endCfg = configDelivery?.enderecoLoja;
+    if (endCfg && (endCfg.rua || endCfg.bairro || endCfg.cidade)) {
+      return [
+        [endCfg.rua, endCfg.numero].filter(Boolean).join(', '),
+        endCfg.bairro,
+        endCfg.cidade,
+      ]
+        .filter(Boolean)
+        .join(' - ');
+    }
+    return loja?.endereco || '';
+  };
+
+  const handleCopiarLinkMotoboyModal = async (ped: PedidoDelivery) => {
+    setGerandoLinkMotoboy(true);
+    setErroLinkMotoboy(null);
+    try {
+      const res = await obterOuGerarTokenMotoboy(ped);
+      if (!res.okServidor) {
+        setErroLinkMotoboy(
+          res.erro || 'Aviso: não foi possível confirmar o registro no servidor.'
+        );
+      }
+      const url = construirLinkMotoboyLimpo(res.pedidoComToken);
+      await copiarTextoSeguro(url);
+      setCopiouLinkModalMotoboy(true);
+      setLinkMotoboyCopiadoId(ped.id);
+      setTimeout(() => setCopiouLinkModalMotoboy(false), 2500);
+      setTimeout(() => setLinkMotoboyCopiadoId((cur) => (cur === ped.id ? null : cur)), 2200);
+    } finally {
+      setGerandoLinkMotoboy(false);
+    }
+  };
+
+  const handleAbrirTelaMotoboyModal = async (ped: PedidoDelivery) => {
+    setGerandoLinkMotoboy(true);
+    setErroLinkMotoboy(null);
+    try {
+      const res = await obterOuGerarTokenMotoboy(ped);
+      if (!res.okServidor) {
+        setErroLinkMotoboy(
+          res.erro || 'Aviso: não foi possível confirmar o registro no servidor.'
+        );
+      }
+      const url = construirLinkMotoboyLimpo(res.pedidoComToken);
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } finally {
+      setGerandoLinkMotoboy(false);
+    }
+  };
+
+  const handleDefinirPagamentoPixMotoboy = async (ped: PedidoDelivery, pago: boolean) => {
+    const atualizado: PedidoDelivery = {
+      ...ped,
+      pagamentoConfirmado: pago,
+    };
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === ped.id ? atualizado : prev));
+    onAtualizarPedidoDelivery?.(atualizado);
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(
+          `motoboy_pedido_${atualizado.numeroPedido}`,
+          JSON.stringify(atualizado)
+        );
+      } catch {}
+    }
+    try {
+      await salvarPedidoDeliveryFirestore(atualizado);
+    } catch {}
+    void atualizarPagamentoPedidoServidor(atualizado, pago);
+  };
+
+  const handleSelecionarEntregadorMotoboy = async (ped: PedidoDelivery, entregadorId: string) => {
+    setEntregadorSelMotoboyId(entregadorId);
+    const ent = (configDelivery?.entregadores || []).find((e) => e.id === entregadorId);
+    const atualizado: PedidoDelivery = {
+      ...ped,
+      entregadorNome: ent ? ent.nome : undefined,
+    };
+    setPedidoLinkMotoboy(atualizado);
+    onAtualizarPedidoDelivery?.(atualizado);
+    try {
+      await salvarPedidoDeliveryFirestore(atualizado);
+    } catch {}
+    if (atualizado.motoboyToken) {
+      void registrarTokenMotoboyServidor(
+        atualizado,
+        atualizado.motoboyToken,
+        atualizado.motoboyTokenExpiraEm || Date.now() + 12 * 60 * 60 * 1000
+      );
+    }
+  };
+
+  const handleEnviarWhatsAppMotoboyModal = async (ped: PedidoDelivery) => {
+    const entObj = (configDelivery?.entregadores || []).find(
+      (e) =>
+        (entregadorSelMotoboyId && e.id === entregadorSelMotoboyId) ||
+        (ped.entregadorNome &&
+          e.nome.trim().toLowerCase() === ped.entregadorNome.trim().toLowerCase())
+    );
+    const pedidoComEnt = entObj ? { ...ped, entregadorNome: entObj.nome } : ped;
+    setGerandoLinkMotoboy(true);
+    setErroLinkMotoboy(null);
+    let res;
+    try {
+      res = await obterOuGerarTokenMotoboy(pedidoComEnt);
+    } finally {
+      setGerandoLinkMotoboy(false);
+    }
+    if (!res.okServidor) {
+      setErroLinkMotoboy(
+        res.erro || 'Aviso: não foi possível confirmar o registro no servidor.'
+      );
+    }
+    const link = construirLinkMotoboyLimpo(res.pedidoComToken);
+    const end = ped.enderecoEntrega;
+    const enderecoCompleto = `${end?.logradouro || ''}, ${end?.numero || 'S/N'}${
+      end?.complemento ? ' ' + end.complemento : ''
+    }${end?.bairro ? `, ${end.bairro}` : ''}`;
+    const origemLojaStr = obterEnderecoOrigemLoja();
+    const linkMaps = end?.logradouro
+      ? `https://www.google.com/maps/dir/?api=1${
+          origemLojaStr ? `&origin=${encodeURIComponent(origemLojaStr)}` : ''
+        }&destination=${encodeURIComponent(enderecoCompleto)}`
+      : '';
+    const linhaCobranca =
+      ped.formaPagamento === 'pix' && ped.pagamentoConfirmado
+        ? `✅ *PAGAMENTO:* JÁ PAGO NO PIX — *NÃO COBRAR O CLIENTE* (${formatarBRL(ped.valorTotal)})\n`
+        : `💰 *Total a Cobrar na Entrega:* ${formatarBRL(ped.valorTotal)}\n` +
+          `💳 *Forma de Pgto:* ${(ped.formaPagamento || '').toUpperCase()}${
+            ped.formaPagamento === 'pix' ? ' (PENDENTE — COBRAR)' : ''
+          }\n` +
+          (ped.trocoPara ? `💵 *Troco para:* ${formatarBRL(ped.trocoPara)}\n` : '');
+    const texto =
+      `🛵 *ENTREGA DE PEDIDO #${formatarNumeroPedido(ped.numeroPedido)}*\n` +
+      (entObj ? `🪪 *Entregador:* ${entObj.nome}\n` : '') +
+      `\n` +
+      `👤 *Cliente:* ${ped.cliente?.nome || 'Cliente'}\n` +
+      `📱 *WhatsApp:* ${ped.cliente?.telefone || '-'}\n` +
+      `📍 *Endereço:* ${enderecoCompleto}\n` +
+      (end?.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
+      (linkMaps ? `🗺️ *Rota GPS:* ${linkMaps}\n` : '') +
+      linhaCobranca +
+      `\n📲 *ABRA O LINK DE ENTREGA COM GPS E DADOS COMPLETOS:*\n${link}`;
+
+    const foneLimpo = (entObj?.whatsapp || '').replace(/\D/g, '');
+    const phoneParam =
+      foneLimpo.length >= 10
+        ? `phone=${encodeURIComponent(foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`)}&`
+        : '';
+    const url = `https://api.whatsapp.com/send?${phoneParam}text=${encodeURIComponent(texto)}`;
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleDespacharPedidoFood = async (ped: PedidoDelivery) => {
+    const res = await obterOuGerarTokenMotoboy(ped);
+    onAtualizarStatusDelivery(ped.id, 'saiu_para_entrega', undefined, {
+      ...res.pedidoComToken,
+      status: ped.status,
+    });
   };
 
   const pedidosDeliveryAtivos = useMemo(
@@ -1201,14 +1522,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      copiarLinkMotoboy(ped);
+                                      setPedidoLinkMotoboy(ped);
                                     }}
                                     className={`px-2 py-1 rounded-lg text-[10px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
                                       linkMotoboyCopiadoId === ped.id
                                         ? 'bg-emerald-600 text-white border-emerald-600'
                                         : 'bg-white text-stone-700 border-emerald-200 hover:bg-emerald-50'
                                     }`}
-                                    title="Copiar link do motoboy"
+                                    title="Abrir link exclusivo do motoboy"
                                   >
                                     <Link2 className="w-3 h-3" />
                                     <span>{linkMotoboyCopiadoId === ped.id ? 'Copiado!' : 'Link Motoboy'}</span>
@@ -1218,7 +1539,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                       type="button"
                                       onClick={(e) => {
                                         e.stopPropagation();
-                                        onAtualizarStatusDelivery(ped.id, 'saiu_para_entrega');
+                                        void handleDespacharPedidoFood(ped);
                                       }}
                                       className="flex-1 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold cursor-pointer"
                                     >
@@ -2227,6 +2548,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             ✓ Marcar Pagamento como Recebido
                           </button>
                         )}
+                        {!ehPedidoRetirada(deliverySelecionadoObj) &&
+                          deliverySelecionadoObj.status !== 'cancelado' &&
+                          deliverySelecionadoObj.status !== 'entregue' && (
+                            <button
+                              type="button"
+                              onClick={() => setPedidoLinkMotoboy(deliverySelecionadoObj)}
+                              className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-2xs"
+                            >
+                              <Bike className="w-4 h-4" />
+                              <span>Link do Motoboy (GPS / WhatsApp)</span>
+                            </button>
+                          )}
                       </div>
 
                       <button
@@ -2903,6 +3236,30 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   className="px-2.5 py-1 rounded-lg bg-amber-500 text-stone-950 text-[11px] font-bold cursor-pointer"
                                 >
                                   Pronto
+                                </button>
+                              )}
+                              {ped.status !== 'cancelado' && ped.status !== 'entregue' && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPedidoLinkMotoboy(ped)}
+                                  className={`px-2 py-1 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                                    linkMotoboyCopiadoId === ped.id
+                                      ? 'bg-emerald-600 text-white border-emerald-600'
+                                      : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100'
+                                  }`}
+                                  title="Abrir link exclusivo do motoboy"
+                                >
+                                  <Link2 className="w-3 h-3" />
+                                  <span>{linkMotoboyCopiadoId === ped.id ? 'Copiado!' : 'Link Motoboy'}</span>
+                                </button>
+                              )}
+                              {(ped.status === 'em_separacao' || ped.status === 'pronto') && (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDespacharPedidoFood(ped)}
+                                  className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  🛵 Despachar
                                 </button>
                               )}
                               {ped.status !== 'entregue' && (
@@ -4053,6 +4410,192 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {/* Modal de Link Exclusivo do Motoboy */}
+      {pedidoLinkMotoboyAtual && (
+        <div
+          className="fixed inset-0 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4"
+          style={{ zIndex: 10000000 }}
+        >
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-2xl bg-sky-100 text-sky-700 flex items-center justify-center border border-sky-200 shrink-0">
+                  <Bike className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-slate-900 tracking-tight m-0">
+                    Link do Motoboy • Pedido #{formatarNumeroPedido(pedidoLinkMotoboyAtual.numeroPedido)}
+                  </h3>
+                  <p className="text-xs text-slate-500 font-medium m-0">
+                    Acesso direto sem necessidade de login ou senha
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPedidoLinkMotoboy(null)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-[#f0f9ff] border border-[#bae6fd] rounded-2xl p-4 text-xs text-[#0c4a6e] space-y-2">
+              <p className="font-extrabold flex items-center gap-1.5 text-[#0369a1] m-0">
+                <span>📱</span>
+                <span>Esta página leve abre no celular do motoboy com:</span>
+              </p>
+              <ul className="space-y-1.5 pl-1 text-[11px] text-slate-700 m-0 list-none">
+                <li className="flex items-start gap-1.5">
+                  <span className="text-sky-600 font-bold">•</span>
+                  <span>Endereço do cliente com GPS (Google Maps e Waze)</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-sky-600 font-bold">•</span>
+                  <span>Telefone do cliente com botão para ligar ou abrir WhatsApp</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-sky-600 font-bold">•</span>
+                  <span>Valor total a cobrar e troco exato a devolver</span>
+                </li>
+                <li className="flex items-start gap-1.5">
+                  <span className="text-sky-600 font-bold">•</span>
+                  <span>Botão &quot;Finalizar Entrega&quot; com PIN para atualizar no sistema</span>
+                </li>
+                <li className="flex items-start gap-1.5 text-emerald-700 font-semibold pt-0.5">
+                  <span>🛡️</span>
+                  <span>Expira 5 minutos após confirmada a entrega (proteção LGPD)</span>
+                </li>
+              </ul>
+            </div>
+
+            {pedidoLinkMotoboyAtual.formaPagamento === 'pix' && (
+              <div className="p-3 rounded-2xl border border-slate-200 bg-slate-50 space-y-2">
+                <span className="text-[11px] font-extrabold text-slate-800 flex items-center gap-1.5">
+                  <PixIcon className="w-4 h-4 shrink-0" />
+                  <span>O cliente já realizou o pagamento via PIX?</span>
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleDefinirPagamentoPixMotoboy(pedidoLinkMotoboyAtual, true)}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+                      pedidoLinkMotoboyAtual.pagamentoConfirmado
+                        ? 'bg-emerald-600 border-emerald-700 text-white shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <Check className="w-3.5 h-3.5 stroke-[3] shrink-0" />
+                    <span>Já Pago (Não cobrar)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDefinirPagamentoPixMotoboy(pedidoLinkMotoboyAtual, false)}
+                    className={`py-2 px-2.5 rounded-xl text-[11px] font-black border transition cursor-pointer flex items-center justify-center gap-1 ${
+                      !pedidoLinkMotoboyAtual.pagamentoConfirmado
+                        ? 'bg-amber-500 border-amber-600 text-white shadow-xs'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-amber-50'
+                    }`}
+                  >
+                    <span>💰 Cobrar na Entrega</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {(configDelivery?.entregadores || []).length > 0 && (
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-slate-700 block">
+                  Entregador / Motoboy da Rota:
+                </label>
+                <select
+                  value={entregadorSelMotoboyId}
+                  onChange={(e) =>
+                    void handleSelecionarEntregadorMotoboy(pedidoLinkMotoboyAtual, e.target.value)
+                  }
+                  className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold text-slate-800 focus:outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  <option value="">Escolher contato manualmente no WhatsApp</option>
+                  {(configDelivery?.entregadores || []).map((ent) => (
+                    <option key={ent.id} value={ent.id}>
+                      {ent.nome}
+                      {ent.whatsapp ? ` (${ent.whatsapp})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700 block">
+                Link de Entrega Exclusivo:
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={
+                    gerandoLinkMotoboy && !pedidoLinkMotoboyAtual.motoboyToken
+                      ? 'Gerando link seguro...'
+                      : pedidoLinkMotoboyAtual.motoboyToken
+                      ? construirLinkMotoboyLimpo(pedidoLinkMotoboyAtual)
+                      : 'Gerando link seguro...'
+                  }
+                  className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono text-slate-700 select-all focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={gerandoLinkMotoboy}
+                  onClick={() => void handleCopiarLinkMotoboyModal(pedidoLinkMotoboyAtual)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold border transition cursor-pointer inline-flex items-center gap-1 shrink-0 disabled:opacity-60 ${
+                    copiouLinkModalMotoboy
+                      ? 'bg-emerald-600 text-white border-emerald-700'
+                      : 'bg-slate-900 hover:bg-slate-800 text-white border-slate-900'
+                  }`}
+                >
+                  {copiouLinkModalMotoboy ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>Copiado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copiar</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              {erroLinkMotoboy && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-[11px] font-semibold">
+                  ⚠️ {erroLinkMotoboy}
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                disabled={gerandoLinkMotoboy}
+                onClick={() => void handleEnviarWhatsAppMotoboyModal(pedidoLinkMotoboyAtual)}
+                className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-60"
+              >
+                <MessageCircle className="w-4 h-4" />
+                <span>Enviar no WhatsApp</span>
+              </button>
+              <button
+                type="button"
+                disabled={gerandoLinkMotoboy}
+                onClick={() => void handleAbrirTelaMotoboyModal(pedidoLinkMotoboyAtual)}
+                className="py-2.5 px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-sm disabled:opacity-60"
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>Abrir Tela do Motoboy</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
