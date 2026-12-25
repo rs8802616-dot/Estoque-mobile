@@ -77,6 +77,10 @@ import {
   atualizarPagamentoPedidoServidor,
   registrarTokenMotoboyServidor,
 } from '../../lib/authClient';
+import {
+  PRODUTOS_EXEMPLO_ALPHALANCHES,
+  ROTAS_EXEMPLO_ALPHALANCHES,
+} from '../../data/cardapioExemploAlphaLanches';
 import { PixIcon } from '../PixIcon';
 
 function formatarBRL(valor: number): string {
@@ -222,6 +226,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [erroLinkMotoboy, setErroLinkMotoboy] = useState<string | null>(null);
   const [copiouLinkModalMotoboy, setCopiouLinkModalMotoboy] = useState(false);
   const [entregadorSelMotoboyId, setEntregadorSelMotoboyId] = useState('');
+  const [importandoCardapioModelo, setImportandoCardapioModelo] = useState(false);
 
   // Impressão térmica isolada (comanda cozinha / conferência conta)
   const [ticketPrintState, setTicketPrintState] = useState<{
@@ -3743,6 +3748,43 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   adicionaisLoja={adicionaisGlobais}
                   onSalvarProdutoFood={onSalvarProdutoFood}
                   onExcluirProdutoFood={onExcluirProdutoFood}
+                  importandoCardapio={importandoCardapioModelo}
+                  onImportarCardapioCompleto={async () => {
+                    if (importandoCardapioModelo) return;
+                    setImportandoCardapioModelo(true);
+                    try {
+                      const codigosExistentes = new Set(
+                        estoque.map((p) => String(p.codigo || '').trim().toUpperCase()).filter(Boolean)
+                      );
+                      const faltantes = PRODUTOS_EXEMPLO_ALPHALANCHES.filter(
+                        (item) => !codigosExistentes.has(String(item.codigo || '').trim().toUpperCase())
+                      );
+                      for (const item of faltantes) {
+                        await onSalvarProdutoFood(item);
+                      }
+
+                      const rotasAtuais = Array.isArray(configDelivery.taxasBairro)
+                        ? configDelivery.taxasBairro
+                        : [];
+                      const nomesRotasAtuais = new Set(
+                        rotasAtuais.map((r) => String(r.nome || '').trim().toLowerCase()).filter(Boolean)
+                      );
+                      const rotasNovas = ROTAS_EXEMPLO_ALPHALANCHES.filter(
+                        (r) => !nomesRotasAtuais.has(r.nome.trim().toLowerCase())
+                      );
+                      if (rotasNovas.length > 0) {
+                        onSalvarConfigDelivery({
+                          ...configDelivery,
+                          taxasBairro: [...rotasAtuais, ...rotasNovas],
+                        });
+                      }
+                      alert(
+                        `✅ Cardápio carregado!\n• ${faltantes.length} produto(s) adicionados (Pizzas, Hambúrgueres, Açaí, Porções e Bebidas)\n• ${rotasNovas.length} rota(s) de entrega configuradas.`
+                      );
+                    } finally {
+                      setImportandoCardapioModelo(false);
+                    }
+                  }}
                 />
               )}
 

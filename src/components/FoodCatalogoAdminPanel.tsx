@@ -116,6 +116,8 @@ export interface FoodCatalogoAdminPanelProps {
   onAbrirModalExterno?: () => void;
   onSalvarProdutoFood: (item: ItemEstoque, editandoCodigo?: string) => Promise<void> | void;
   onExcluirProdutoFood: (item: ItemEstoque) => Promise<void> | void;
+  onImportarCardapioCompleto?: () => Promise<void> | void;
+  importandoCardapio?: boolean;
 }
 
 export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
@@ -130,6 +132,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   onAbrirModalExterno,
   onSalvarProdutoFood,
   onExcluirProdutoFood,
+  onImportarCardapioCompleto,
+  importandoCardapio = false,
 }) => {
   const [modalInternoAberto, setModalInternoAberto] = useState(false);
   const modalAberto = modalAbertoExterno !== undefined ? modalAbertoExterno : modalInternoAberto;
@@ -541,14 +545,26 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
             Gerencie produtos, fotos, preços, receitas e direcionamento de impressão.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={iniciarNovoProduto}
-          className="px-4 py-2.5 bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ Novo Produto</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {onImportarCardapioCompleto && (
+            <button
+              type="button"
+              disabled={importandoCardapio}
+              onClick={() => void onImportarCardapioCompleto()}
+              className="px-3.5 py-2.5 bg-amber-500 hover:bg-amber-600 text-stone-950 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-60"
+            >
+              <span>{importandoCardapio ? '⏳ Carregando Cardápio...' : '🍕🍔🍧 Carregar Cardápio + Rotas'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={iniciarNovoProduto}
+            className="px-4 py-2.5 bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Novo Produto</span>
+          </button>
+        </div>
       </div>
 
       {/* BANNERS DE ALERTA DE ESTOQUE ZERADO / BAIXO */}
@@ -621,9 +637,27 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
             <tbody className="divide-y divide-stone-100">
               {estoque.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-stone-500">
-                    Nenhum produto cadastrado no cardápio desta loja. Clique em{' '}
-                    <strong className="text-red-700">+ Novo Produto</strong> para começar.
+                  <td colSpan={10} className="p-8 text-center text-stone-500 space-y-3">
+                    <div>
+                      Nenhum produto cadastrado no cardápio desta loja. Clique em{' '}
+                      <strong className="text-red-700">+ Novo Produto</strong> para começar ou carregue o cardápio pronto com Pizzas, Hambúrgueres, Açaí, Bebidas e Rotas.
+                    </div>
+                    {onImportarCardapioCompleto && (
+                      <div>
+                        <button
+                          type="button"
+                          disabled={importandoCardapio}
+                          onClick={() => void onImportarCardapioCompleto()}
+                          className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-stone-950 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-60"
+                        >
+                          <span>
+                            {importandoCardapio
+                              ? '⏳ Carregando Cardápio Completo...'
+                              : '🍕🍔🍧 Carregar Cardápio Completo (Pizzas, Lanches, Açaí & Rotas)'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                   </td>
                 </tr>
               ) : (
