@@ -128,6 +128,7 @@ import { ComandasModal, ComandasPanel } from './components/ComandasModal';
 import { OrcamentosModal, type DadosNovoOrcamento } from './components/OrcamentosModal';
 import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from './components/FoodCustomizerModal';
 import { FoodCatalogoAdminPanel } from './components/FoodCatalogoAdminPanel';
+import { FoodWorkspaceShell } from './components/food/FoodWorkspaceShell';
 import {
   lojaUsaOrcamentoNoLugarDeComanda,
   montarOrcamentoDoCarrinho,
@@ -12127,6 +12128,92 @@ export default function App() {
 
   return (
     <>
+      {ehLojaFoodService ? (
+        <FoodWorkspaceShell
+          loja={lojaAtualObj || null}
+          perfilAtivo={perfilAtivo}
+          nomeOperador={
+            perfilAtivo === 'dona_app'
+              ? 'Dono (Admin Master)'
+              : listaOperadores.find((o) => o.id === operadorAtivoId)?.nome || 'Administrador'
+          }
+          listaLojasMaster={listaSupermercados}
+          onTrocarLojaMaster={(novaLojaId) => setSupermercadoAtual(novaLojaId)}
+          estoque={estoque}
+          comandas={comandasLocais}
+          pedidosDelivery={pedidosDelivery}
+          vendas={vendas}
+          sessaoCaixa={sessaoCaixaAtiva}
+          configDelivery={configDelivery}
+          onSalvarConfigDelivery={handleSalvarConfigDelivery}
+          onSalvarProdutoFood={handleSalvarProdutoFood}
+          onExcluirProdutoFood={handleExcluirProdutoFood}
+          onAbrirMesa={(numMesa, nomeCli) =>
+            handleCriarComandaLocal({
+              nomeCliente: nomeCli,
+              mesaOuReferencia: `Mesa ${String(numMesa).padStart(2, '0')}`,
+            })
+          }
+          onAtualizarComanda={handleAtualizarComandaLocal}
+          onFecharComanda={(comandaId, formaPgto) => {
+            const cmd = comandasLocais.find((c) => c.id === comandaId);
+            if (cmd) handleFecharComandaComVenda(cmd, formaPgto);
+          }}
+          onRegistrarPedidoBalcao={({ itens, modalidade, nomeCliente, telefone, formaPagamento, observacao }) => {
+            const criada = handleCriarComandaLocal({
+              nomeCliente,
+              mesaOuReferencia: modalidade === 'mesa' ? nomeCliente : 'Balcão / Retirada',
+              telefone: telefone || undefined,
+            });
+            const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            const itensCmd = itens.map((it) => ({
+              id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              codigo: it.codigo,
+              nome: it.nome,
+              quantidade: it.quantidade,
+              preco_unitario: it.preco_unitario,
+              preco_custo: 0,
+              subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
+              lote: 'PROD_INTERNA',
+              validade: '2099-12-31',
+              tipoCadastro: 'interno' as const,
+              estoqueIlimitado: true,
+              detalheCustomizacao: it.detalhe,
+              adicionadoEm: agoraHora,
+            }));
+            const total = Number(itensCmd.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2));
+            handleAtualizarComandaLocal({
+              ...criada,
+              itens: itensCmd,
+              valorTotal: total,
+              statusCozinha: 'novo',
+              observacaoCozinha: observacao || undefined,
+            });
+            if (formaPagamento !== 'pagar_retirada' && sessaoCaixaAtiva?.status === 'aberto') {
+              // Mantém na fila da cozinha até concluir; operador pode fechar no Caixa quando entregue
+            }
+          }}
+          onAtualizarStatusDelivery={handleAtualizarStatusPedidoDelivery}
+          onAbrirModalCaixa={() => setModalCaixaVisivel(true)}
+          onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
+          onAbrirRelatorios={() => setModalRelatorioVendasVisivel(true)}
+          onAbrirGraficos={() => setModalGraficosVendasVisivel(true)}
+          onAbrirEquipe={() => setModalOperadoresVisivel(true)}
+          onAbrirConfigDeliveryModal={() => abrirGestaoDelivery()}
+          onAbrirFiscal={() => setModalConfigFiscalVisivel(true)}
+          onAbrirPainelMaster={() => setModalSupermercadoVisivel(true)}
+          onImprimirComandaMesa={(cmd) => {
+            window.print();
+            void cmd;
+          }}
+          onImprimirPedidoDelivery={(ped) => {
+            window.print();
+            void ped;
+          }}
+          onSair={handleLogout}
+        />
+      ) : (
+        <>
       <div className="topo-fixo-sistema">
       {/* HEADER */}
       <header className="cabecalho">
@@ -15274,6 +15361,8 @@ export default function App() {
           </>
         )}
       </main>
+        </>
+      )}
 
       {/* FULL REPORT SCREEN */}
       {relatorioCheioVisivel && (

@@ -424,6 +424,9 @@ export interface ComandaLocal {
   fechadaEm?: string;
   operadorAbertura?: string;
   vendaIdGerada?: string;
+  statusCozinha?: 'novo' | 'em_preparo' | 'pronto';
+  pedindoConta?: boolean;
+  observacaoCozinha?: string;
 }
 
 export interface ItemOrcamento {
@@ -729,6 +732,10 @@ export interface ConfiguracaoDelivery {
   aceitarAutomatico?: boolean; // Aceita o pedido automaticamente movendo para 'em_separacao' e abatendo estoque
   imprimirAutomatico?: boolean; // Imprime cupom/comanda automaticamente na impressora térmica ao chegar novo pedido
   larguraImpressao?: '80mm' | '58mm';
+  qtdMesasFood?: number;
+  tamanhosFoodPadrao?: FoodSizeOption[];
+  bordasFoodPadrao?: FoodExtraOption[];
+  adicionaisFoodPadrao?: FoodExtraOption[];
   enderecoLoja?: {
     rua: string;
     numero: string;
