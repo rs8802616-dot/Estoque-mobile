@@ -12128,908 +12128,6 @@ export default function App() {
 
   return (
     <>
-      {ehLojaFoodService ? (
-        <FoodWorkspaceShell
-          loja={lojaAtualObj || null}
-          perfilAtivo={perfilAtivo}
-          nomeOperador={
-            perfilAtivo === 'dona_app'
-              ? 'Dono (Admin Master)'
-              : listaOperadores.find((o) => o.id === operadorAtivoId)?.nome || 'Administrador'
-          }
-          listaLojasMaster={listaSupermercados}
-          onTrocarLojaMaster={(novaLojaId) => setSupermercadoAtual(novaLojaId)}
-          estoque={estoque}
-          comandas={comandasLocais}
-          pedidosDelivery={pedidosDelivery}
-          vendas={vendas}
-          sessaoCaixa={sessaoCaixaAtiva}
-          configDelivery={configDelivery}
-          onSalvarConfigDelivery={handleSalvarConfigDelivery}
-          onSalvarProdutoFood={handleSalvarProdutoFood}
-          onExcluirProdutoFood={handleExcluirProdutoFood}
-          onAbrirMesa={(numMesa, nomeCli) =>
-            handleCriarComandaLocal({
-              nomeCliente: nomeCli,
-              mesaOuReferencia: `Mesa ${String(numMesa).padStart(2, '0')}`,
-            })
-          }
-          onAtualizarComanda={handleAtualizarComandaLocal}
-          onFecharComanda={(comandaId, formaPgto) => {
-            const cmd = comandasLocais.find((c) => c.id === comandaId);
-            if (cmd) handleFecharComandaComVenda(cmd, formaPgto);
-          }}
-          onRegistrarPedidoBalcao={({ itens, modalidade, nomeCliente, telefone, formaPagamento, observacao }) => {
-            const criada = handleCriarComandaLocal({
-              nomeCliente,
-              mesaOuReferencia: modalidade === 'mesa' ? nomeCliente : 'Balcão / Retirada',
-              telefone: telefone || undefined,
-            });
-            const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-            const itensCmd = itens.map((it) => ({
-              id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              codigo: it.codigo,
-              nome: it.nome,
-              quantidade: it.quantidade,
-              preco_unitario: it.preco_unitario,
-              preco_custo: 0,
-              subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
-              lote: 'PROD_INTERNA',
-              validade: '2099-12-31',
-              tipoCadastro: 'interno' as const,
-              estoqueIlimitado: true,
-              detalheCustomizacao: it.detalhe,
-              adicionadoEm: agoraHora,
-            }));
-            const total = Number(itensCmd.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2));
-            handleAtualizarComandaLocal({
-              ...criada,
-              itens: itensCmd,
-              valorTotal: total,
-              statusCozinha: 'novo',
-              observacaoCozinha: observacao || undefined,
-            });
-            if (formaPagamento !== 'pagar_retirada' && sessaoCaixaAtiva?.status === 'aberto') {
-              // Mantém na fila da cozinha até concluir; operador pode fechar no Caixa quando entregue
-            }
-          }}
-          onAtualizarStatusDelivery={handleAtualizarStatusPedidoDelivery}
-          onAbrirModalCaixa={() => setModalCaixaVisivel(true)}
-          onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
-          onAbrirRelatorios={() => setModalRelatorioVendasVisivel(true)}
-          onAbrirGraficos={() => setModalGraficosVendasVisivel(true)}
-          onAbrirEquipe={() => setModalOperadoresVisivel(true)}
-          onAbrirConfigDeliveryModal={() => abrirGestaoDelivery()}
-          onAbrirFiscal={() => setModalConfigFiscalVisivel(true)}
-          onAbrirPainelMaster={() => setModalSupermercadoVisivel(true)}
-          onImprimirComandaMesa={(cmd) => {
-            window.print();
-            void cmd;
-          }}
-          onImprimirPedidoDelivery={(ped) => {
-            window.print();
-            void ped;
-          }}
-          onSair={handleLogout}
-        />
-      ) : (
-        <>
-      <div className="topo-fixo-sistema">
-      {/* HEADER */}
-      <header className="cabecalho">
-        <div className="container-cabecalho">
-          <button className="btn-menu" onClick={abrirMenu} title="Abrir Menu">
-            <span></span>
-            <span></span>
-            <span></span>
-          </button>
-
-          <div className="barra-acoes">
-            <form
-              role="search"
-              autoComplete="off"
-              onSubmit={submeterBuscaPdvPorEnter}
-              className="form-busca-desktop"
-            >
-              <input
-                type="search"
-                id="busca"
-                name="q"
-                role="searchbox"
-                aria-autocomplete="none"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                inputMode="search"
-                enterKeyHint="search"
-                data-form-type="other"
-                data-lpignore="true"
-                data-1p-ignore="true"
-                className="input-busca input-busca-desktop"
-                placeholder="Buscar no estoque..."
-                value={busca.toLowerCase().includes('rodrigo.souza') ? '' : busca}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setBusca(v.toLowerCase().includes('rodrigo.souza') ? '' : v);
-                }}
-              />
-            </form>
-
-            {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarBotaoPdv('com_codigo') && (
-              <button
-                className="btn btn-com-codigo-header"
-                style={{
-                  background: '#15803d',
-                  color: '#ffffff',
-                  fontWeight: 700,
-                  fontSize: '0.82rem',
-                  height: '36px',
-                  padding: '0 12px',
-                  whiteSpace: 'nowrap',
-                  gap: '6px',
-                  borderRadius: '8px',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  flexShrink: 0,
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  cursor: 'pointer',
-                }}
-                onClick={() => {
-                  abrirCadastro('estoque', 'padrao');
-                }}
-                title={
-                  modoCadastroLivreAtivo
-                    ? 'Cadastrar Produto (Com ou Sem Código de Barras)'
-                    : 'Cadastrar Produto com Código de Barras'
-                }
-              >
-                <ScanBarcode size={16} strokeWidth={2.2} />
-                <span className="texto-btn-header">
-                  {modoCadastroLivreAtivo ? '+ Produto' : 'Com Código'}
-                </span>
-              </button>
-            )}
-
-            {temPermissaoOperador('cadastrar_produtos', 'estoque') &&
-              mostrarBotaoPdv('balcao') &&
-              !ehLojaNaoAdega && (
-              <button
-                className="btn btn-sem-codigo-header"
-                style={{
-                  background: '#ffffff',
-                  color: '#0f172a',
-                  fontWeight: 700,
-                  fontSize: '0.82rem',
-                  height: '36px',
-                  padding: '0 12px',
-                  whiteSpace: 'nowrap',
-                  gap: '6px',
-                  borderRadius: '8px',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  flexShrink: 0,
-                  border: '1px solid rgba(15, 23, 42, 0.08)',
-                  cursor: 'pointer',
-                }}
-                onClick={() => {
-                  abrirCadastro('estoque', 'interno');
-                }}
-                title="Cadastrar Produto sem Código de Barras (Balcão)"
-              >
-                <Plus size={16} strokeWidth={2.4} color="#0284c7" />
-                <span className="texto-btn-header">Balcão</span>
-              </button>
-            )}
-
-            {temPermissaoOperador('alertas_validade', 'alertas') && mostrarBotaoPdv('notificacoes') && (
-              <button
-                className="btn btn-notif"
-                onClick={() =>
-                  abrirNotificacoes(
-                    produtosEstoqueBaixoCount > 0
-                      ? 'estoque_baixo'
-                      : alertasDespesasResumo.totalAlertas > 0 && vencidosOuHoje.length === 0
-                        ? 'boletos'
-                        : 'validade'
-                  )
-                }
-                title={`Notificações & Alertas (${totalNotificacoes})`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  padding: 0,
-                  borderRadius: '8px',
-                  background: '#ffffff',
-                  border: '1px solid rgba(15, 23, 42, 0.08)',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-                  color: '#d97706',
-                  flexShrink: 0,
-                }}
-              >
-                <Bell size={17} strokeWidth={2.2} />
-                <span
-                  className="badge-notif"
-                  id="badgeNotif"
-                  style={{
-                    display: totalNotificacoes > 0 ? 'block' : 'none',
-                    background: produtosEstoqueBaixoCount > 0 || alertasDespesasResumo.temUrgente ? '#ef4444' : '#f59e0b',
-                  }}
-                ></span>
-              </button>
-            )}
-
-            {/* BOTÃO DO CARRINHO DE COMPRAS COM CONTADOR */}
-            {temPermissaoOperador('vender', 'caixa') && mostrarBotaoPdv('carrinho') && (
-              <button
-                className="btn btn-carrinho-header"
-                onClick={() => setModalCarrinhoVisivel(true)}
-                title={`Ver Carrinho de Compras (${carrinho.reduce((a, b) => a + b.quantidade, 0)} itens)`}
-                style={{
-                  background: carrinho.length > 0 ? '#0f766e' : '#0f172a',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '0.82rem',
-                  height: '36px',
-                  padding: '0 12px',
-                  borderRadius: '8px',
-                  border: carrinho.length > 0 ? '1px solid #2dd4bf' : '1px solid rgba(255, 255, 255, 0.18)',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  position: 'relative',
-                  transition: 'all 0.2s ease',
-                  flexShrink: 0,
-                }}
-              >
-                <ShoppingCart size={16} strokeWidth={2.2} />
-                <span className="texto-carrinho-header">
-                  Carrinho
-                </span>
-                {carrinho.length > 0 && (
-                  <span
-                    style={{
-                      background: '#ef4444',
-                      color: '#ffffff',
-                      fontSize: '0.72rem',
-                      fontWeight: 900,
-                      padding: '2px 6px',
-                      borderRadius: '10px',
-                      marginLeft: '2px',
-                      border: '1px solid #ffffff',
-                    }}
-                  >
-                    {carrinho.reduce((a, b) => a + b.quantidade, 0)}
-                  </span>
-                )}
-              </button>
-            )}
-
-            {/* BOTÕES DA EXTENSÃO DE DELIVERY (EXIBIDOS SE A LOJA TIVER A EXTENSÃO ATIVA) */}
-            {temPermissaoOperador('gerenciar_delivery', 'delivery') && mostrarBotaoPdv('delivery') && (() => {
-              const pedidosDeliveryPendentesCount = pedidosDelivery.filter((p) => p.status === 'pendente').length;
-              const temPendentes = pedidosDeliveryPendentesCount > 0;
-              return (
-                <button
-                  className="btn btn-delivery-header"
-                  onClick={abrirGestaoDelivery}
-                  aria-label="Painel de Delivery"
-                  title={`Painel de Delivery (${pedidosDeliveryPendentesCount} pedidos pendentes)`}
-                  style={{
-                    background: temPendentes ? '#d97706' : '#ea580c',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    fontSize: '0.82rem',
-                    width: temPendentes ? 'auto' : '36px',
-                    minWidth: '36px',
-                    height: '36px',
-                    padding: temPendentes ? '0 8px' : '0',
-                    borderRadius: '8px',
-                    border: '1px solid rgba(255, 255, 255, 0.2)',
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: temPendentes ? '4px' : '0',
-                    position: 'relative',
-                    flexShrink: 0,
-                    boxShadow: temPendentes ? '0 0 10px rgba(245, 158, 11, 0.5)' : '0 1px 3px rgba(0,0,0,0.16)',
-                  }}
-                >
-                  <Bike size={17} strokeWidth={2.2} />
-                  {temPendentes && (
-                    <span
-                      style={{
-                        background: '#ef4444',
-                        color: '#ffffff',
-                        fontSize: '0.72rem',
-                        fontWeight: 900,
-                        padding: '2px 6px',
-                        borderRadius: '10px',
-                        border: '1px solid #ffffff',
-                      }}
-                    >
-                      {pedidosDeliveryPendentesCount}
-                    </span>
-                  )}
-                </button>
-              );
-            })()}
-
-            {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && mostrarBotaoPdv('painel_lateral') && (
-              <button
-                className="btn btn-coluna-delivery"
-                onClick={() => {
-                  setColunaDeliveryFixaVisivel((prev) => {
-                    const next = !prev;
-                    localStorage.setItem('coluna_delivery_fixa_visivel', String(next));
-                    return next;
-                  });
-                }}
-                title="Fixar/Ocultar painel lateral (Caixa, Comandas e Delivery)"
-                style={{
-                  background: colunaDeliveryFixaVisivel ? '#4338ca' : '#334155',
-                  color: '#ffffff',
-                  fontWeight: 600,
-                  fontSize: '0.82rem',
-                  height: '36px',
-                  padding: '0 12px',
-                  borderRadius: '8px',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  flexShrink: 0,
-                }}
-              >
-                {colunaDeliveryFixaVisivel ? (
-                  <PanelRightOpen size={16} strokeWidth={2.2} />
-                ) : (
-                  <PanelRightClose size={16} strokeWidth={2.2} />
-                )}
-                <span>{colunaDeliveryFixaVisivel ? 'Painel Aberto' : 'Painel Lateral'}</span>
-              </button>
-            )}
-
-            {(perfilAtivo === 'dona_app' || temPermissaoLoja('ocr_ia') || temPermissaoLoja('caixa') || temPermissaoLoja('estoque')) && mostrarBotaoPdv('camera') && (
-              <button
-                className="btn btn-cam"
-                onClick={abrirLeitorGeral}
-                title="Escanear Código"
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  padding: 0,
-                  borderRadius: '8px',
-                  background: '#ffffff',
-                  border: '1px solid rgba(15, 23, 42, 0.08)',
-                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
-                  color: '#15803d',
-                  flexShrink: 0,
-                }}
-              >
-                <Camera size={17} strokeWidth={2.1} />
-              </button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {/* SELETOR DE PERFIL E SESSÃO SEGURA (DESKTOP) / BARRA DE PESQUISA (CELULAR) */}
-      <div className="seletor-perfil-bar">
-        {/* CONTEÚDO NO DESKTOP: Perfil Dona do App / Loja / Logout (RETIRADO NO CELULAR) */}
-        <div className="perfil-conteudo-desktop">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            {perfilAtivo === 'dona_app' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                <span style={{ background: '#f8fafc', color: '#0f172a', padding: '4px 10px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 700, border: '1px solid #cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                  <Crown size={14} strokeWidth={2.2} color="#0284c7" />
-                  Dona do App (Master)
-                </span>
-                <select
-                  className="select-perfil-header"
-                  value={supermercadoAtual}
-                  onChange={(e) => {
-                    const lojaSel = listaSupermercados.find((l) => l.id === e.target.value);
-                    if (lojaSel) alternarLojaAtiva(lojaSel);
-                  }}
-                  style={{ fontSize: '0.82rem', padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}
-                  title="Alternar visualização de loja como Dono do App"
-                >
-                  {listaSupermercados.map((l) => {
-                    const pres = resumoPresencaMaster?.porLoja.get(l.id);
-                    const sufixoStatus =
-                      l.status === 'bloqueado'
-                        ? ' 🚫 [BLOQUEADA]'
-                        : pres?.nivel === 'online'
-                        ? ` 🟢 (${pres.qtdOnlineAgora} online)`
-                        : pres?.nivel === 'sessao_ativa'
-                        ? ' 🟡 (logada)'
-                        : '';
-                    return (
-                      <option key={l.id} value={l.id}>
-                        🏪 {l.nome}
-                        {sufixoStatus}
-                      </option>
-                    );
-                  })}
-                </select>
-
-                {/* INDICADOR EM TEMPO REAL DE LOJAS ONLINE (EXCLUSIVO DONO DO APP) */}
-                <div ref={popoverPresencaRef} style={{ position: 'relative' }}>
-                  {(() => {
-                    const qtdOn = resumoPresencaMaster?.lojasOnline.length || 0;
-                    const qtdAcessosOn = resumoPresencaMaster?.totalAcessosOnline || 0;
-                    const qtdLogadas = resumoPresencaMaster?.lojasSomenteLogadas.length || 0;
-                    const corFundo = qtdOn > 0 ? '#ecfdf5' : qtdLogadas > 0 ? '#fefce8' : '#f8fafc';
-                    const corTexto = qtdOn > 0 ? '#166534' : qtdLogadas > 0 ? '#854d0e' : '#64748b';
-                    const corBorda = qtdOn > 0 ? '#86efac' : qtdLogadas > 0 ? '#fde047' : '#cbd5e1';
-                    const textoBotao =
-                      qtdOn > 0
-                        ? `🟢 ${qtdOn} ${qtdOn === 1 ? 'loja online' : 'lojas online'} (${qtdAcessosOn})`
-                        : qtdLogadas > 0
-                        ? `🟡 ${qtdLogadas} ${qtdLogadas === 1 ? 'logada' : 'logadas'}`
-                        : '⚪ 0 lojas online';
-
-                    return (
-                      <button
-                        type="button"
-                        onClick={() => setPopoverPresencaLojasVisivel((v) => !v)}
-                        title="Ver em tempo real quais lojas e usuários estão logados agora (visível apenas para o Dono do App)"
-                        style={{
-                          background: corFundo,
-                          color: corTexto,
-                          border: `1px solid ${corBorda}`,
-                          borderRadius: '8px',
-                          padding: '4px 10px',
-                          fontSize: '0.78rem',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        <span>{textoBotao}</span>
-                        <span style={{ fontSize: '0.68rem', opacity: 0.8 }}>{popoverPresencaLojasVisivel ? '▲' : '▼'}</span>
-                      </button>
-                    );
-                  })()}
-
-                  {popoverPresencaLojasVisivel && resumoPresencaMaster && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: 'calc(100% + 6px)',
-                        left: 0,
-                        width: 'min(410px, 92vw)',
-                        maxHeight: '420px',
-                        overflowY: 'auto',
-                        background: '#ffffff',
-                        border: '1px solid #cbd5e1',
-                        borderRadius: '12px',
-                        boxShadow: '0 18px 36px rgba(15, 23, 42, 0.22)',
-                        zIndex: 9500,
-                        padding: '12px',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' }}>
-                        <div>
-                          <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
-                            📡 Lojas Conectadas em Tempo Real
-                          </div>
-                          <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                            Exclusivo Dono do App • {resumoPresencaMaster.lojasOnline.length} online agora • {resumoPresencaMaster.lojasSomenteLogadas.length} logada(s)
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPopoverPresencaLojasVisivel(false);
-                            setModalAuditoriaLoginVisivel(true);
-                          }}
-                          style={{
-                            background: '#eff6ff',
-                            color: '#1d4ed8',
-                            border: '1px solid #bfdbfe',
-                            borderRadius: '6px',
-                            padding: '4px 8px',
-                            fontSize: '0.71rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          🛡️ Auditoria
-                        </button>
-                      </div>
-
-                      {resumoPresencaMaster.lojasOnline.length === 0 && resumoPresencaMaster.lojasSomenteLogadas.length === 0 ? (
-                        <div style={{ textAlign: 'center', padding: '16px 8px', fontSize: '0.8rem', color: '#64748b' }}>
-                          Nenhuma loja com sessão aberta no momento.
-                        </div>
-                      ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                          {resumoPresencaMaster.lojasOnline.map((item) => {
-                            const lojaObj = listaSupermercados.find((l) => l.id === item.lojaId);
-                            return (
-                              <div
-                                key={item.lojaId}
-                                style={{
-                                  background: '#f0fdf4',
-                                  border: '1px solid #bbf7d0',
-                                  borderRadius: '10px',
-                                  padding: '8px 10px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#14532d' }}>
-                                    🟢 {item.lojaNome}
-                                  </div>
-                                  {lojaObj && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        alternarLojaAtiva(lojaObj);
-                                        setPopoverPresencaLojasVisivel(false);
-                                      }}
-                                      style={{
-                                        background: '#16a34a',
-                                        color: '#ffffff',
-                                        border: 'none',
-                                        borderRadius: '6px',
-                                        padding: '3px 8px',
-                                        fontSize: '0.7rem',
-                                        fontWeight: 700,
-                                        cursor: 'pointer',
-                                      }}
-                                    >
-                                      Acessar
-                                    </button>
-                                  )}
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '5px' }}>
-                                  {item.sessoesOnline.map((s) => (
-                                    <div key={s.userKey} style={{ fontSize: '0.72rem', color: '#166534', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-                                      <span>
-                                        • <b>{s.cargo || (s.tipo === 'admin_loja' ? 'Admin' : 'Operador')}</b> ({s.usuarioNome}) — {s.dispositivoInfo || 'Navegador'}
-                                      </span>
-                                      <span style={{ whiteSpace: 'nowrap', fontWeight: 700 }}>
-                                        {formatarTempoDesdeSinal(Date.parse(s.ultimaAtividade || s.dataLogin || ''), agoraPresencaMs)}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
-
-                          {resumoPresencaMaster.lojasSomenteLogadas.map((item) => {
-                            const lojaObj = listaSupermercados.find((l) => l.id === item.lojaId);
-                            return (
-                              <div
-                                key={item.lojaId}
-                                style={{
-                                  background: '#fefce8',
-                                  border: '1px solid #fde047',
-                                  borderRadius: '10px',
-                                  padding: '8px 10px',
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#713f12' }}>
-                                    🟡 {item.lojaNome} <span style={{ fontWeight: 600, fontSize: '0.7rem' }}>(sessão logada)</span>
-                                  </div>
-                                  {lojaObj && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        alternarLojaAtiva(lojaObj);
-                                        setPopoverPresencaLojasVisivel(false);
-                                      }}
-                                      style={{
-                                        background: '#ca8a04',
-                                        color: '#ffffff',
-                                        border: 'none',
-                                        borderRadius: '6px',
-                                        padding: '3px 8px',
-                                        fontSize: '0.7rem',
-                                        fontWeight: 700,
-                                        cursor: 'pointer',
-                                      }}
-                                    >
-                                      Acessar
-                                    </button>
-                                  )}
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '5px' }}>
-                                  {item.sessoesLogadas.map((s) => (
-                                    <div key={s.userKey} style={{ fontSize: '0.72rem', color: '#854d0e', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-                                      <span>
-                                        • <b>{s.cargo || (s.tipo === 'admin_loja' ? 'Admin' : 'Operador')}</b> ({s.usuarioNome}) — {s.dispositivoInfo || 'Navegador'}
-                                      </span>
-                                      <span style={{ whiteSpace: 'nowrap' }}>
-                                        {formatarTempoDesdeSinal(Date.parse(s.ultimaAtividade || s.dataLogin || ''), agoraPresencaMs)}
-                                      </span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-
-                      {resumoPresencaMaster.lojasOffline.length > 0 && (
-                        <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px dashed #e2e8f0', fontSize: '0.71rem', color: '#64748b' }}>
-                          <b>⚪ Offline ({resumoPresencaMaster.lojasOffline.length}):</b>{' '}
-                          {resumoPresencaMaster.lojasOffline.map((l) => l.nome).join(', ')}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {perfilAtivo === 'admin_loja' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #86efac' }}>
-                  🏢 Gerência / Dono: {nomeSupermercadoAtivo}
-                </span>
-              </div>
-            )}
-
-            {perfilAtivo === 'caixa' && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '4px 10px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #7dd3fc' }}>
-                  🛒 {opAtualLogado ? `${opAtualLogado.nome} (${opAtualLogado.cargo})` : 'Operador de Caixa'} • {nomeSupermercadoAtivo}
-                </span>
-              </div>
-            )}
-
-            {mostrarBotaoPdv('trocar_sair') && (
-              <button
-                type="button"
-                onClick={handleLogout}
-                style={{
-                  background: '#f1f5f9',
-                  color: '#334155',
-                  border: '1px solid #cbd5e1',
-                  borderRadius: '6px',
-                  padding: '4px 8px',
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '3px',
-                }}
-                title="Sair da sessão ou alternar usuário com login seguro"
-              >
-                <span>🚪</span>
-                <span>Trocar / Sair</span>
-              </button>
-            )}
-          </div>
-
-          {!isModoCliente && !telaLoginVisivel && colunaDeliveryFixaVisivel && (temPermissaoOperador('vender', 'caixa') || temPermissaoOperador('gerenciar_delivery', 'delivery')) && (() => {
-            const podeCaixaLateral = temPermissaoOperador('vender', 'caixa');
-            const podeDeliveryLateral = temPermissaoOperador('gerenciar_delivery', 'delivery');
-            const abaAtiva = !podeCaixaLateral && podeDeliveryLateral
-              ? 'delivery'
-              : !podeDeliveryLateral && podeCaixaLateral && abaPainelLateral === 'delivery'
-                ? 'caixa'
-                : usaOrcamento && abaPainelLateral === 'comandas' ? 'caixa' : abaPainelLateral;
-            const qtdPendentesDelivery = pedidosDelivery.filter((p) => p.status === 'pendente').length;
-            const qtdItensCarrinho = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
-            const qtdComandasAbertas = comandasLocais.filter((c) => c.status === 'aberta').length;
-            const qtdAbasVisiveis = (podeCaixaLateral ? (usaOrcamento ? 1 : 2) : 0) + (podeDeliveryLateral ? 1 : 0);
-
-            return (
-              <div
-                className="hidden lg:grid"
-                style={{
-                  gridTemplateColumns: `repeat(${Math.max(1, qtdAbasVisiveis)}, minmax(0, 1fr))`,
-                  width: 'clamp(355px, 30vw, 455px)',
-                  alignItems: 'center',
-                  gap: '4px',
-                  padding: '3px',
-                  background: '#e2e8f0',
-                  borderRadius: '10px',
-                  flexShrink: 0,
-                }}
-              >
-                {podeCaixaLateral && (
-                  <button
-                    type="button"
-                    onClick={() => setAbaPainelLateral('caixa')}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: abaAtiva === 'caixa' ? '#ffffff' : 'transparent',
-                      color: abaAtiva === 'caixa' ? '#0f172a' : '#475569',
-                      fontWeight: abaAtiva === 'caixa' ? 800 : 600,
-                      fontSize: '12px',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      whiteSpace: 'nowrap',
-                      boxShadow: abaAtiva === 'caixa' ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                      <ShoppingCart size={14} strokeWidth={2.2} color={abaAtiva === 'caixa' ? '#0284c7' : '#64748b'} />
-                      <span>Caixa / Venda</span>
-                    </span>
-                    {qtdItensCarrinho > 0 && (
-                      <span
-                        style={{
-                          background: '#2563eb',
-                          color: '#ffffff',
-                          borderRadius: '999px',
-                          padding: '1px 6px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                        }}
-                      >
-                        {Number.isInteger(qtdItensCarrinho) ? qtdItensCarrinho : qtdItensCarrinho.toFixed(1)}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {podeCaixaLateral && !usaOrcamento && (
-                  <button
-                    type="button"
-                    onClick={() => setAbaPainelLateral('comandas')}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: abaAtiva === 'comandas' ? '#ffffff' : 'transparent',
-                      color: abaAtiva === 'comandas' ? '#0f172a' : '#475569',
-                      fontWeight: abaAtiva === 'comandas' ? 800 : 600,
-                      fontSize: '12px',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      whiteSpace: 'nowrap',
-                      boxShadow: abaAtiva === 'comandas' ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                      <UtensilsCrossed size={14} strokeWidth={2.2} color={abaAtiva === 'comandas' ? '#0284c7' : '#64748b'} />
-                      <span>Comandas</span>
-                    </span>
-                    {qtdComandasAbertas > 0 && (
-                      <span
-                        style={{
-                          background: '#f59e0b',
-                          color: '#ffffff',
-                          borderRadius: '999px',
-                          padding: '1px 6px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                        }}
-                      >
-                        {qtdComandasAbertas}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {podeDeliveryLateral && (
-                  <button
-                    type="button"
-                    onClick={() => setAbaPainelLateral('delivery')}
-                    style={{
-                      padding: '5px 10px',
-                      borderRadius: '8px',
-                      border: 'none',
-                      background: abaAtiva === 'delivery' ? '#ffffff' : 'transparent',
-                      color: abaAtiva === 'delivery' ? '#0f172a' : '#475569',
-                      fontWeight: abaAtiva === 'delivery' ? 800 : 600,
-                      fontSize: '12px',
-                      cursor: 'pointer',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      whiteSpace: 'nowrap',
-                      boxShadow: abaAtiva === 'delivery' ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none',
-                    }}
-                  >
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                      <Bike size={14} strokeWidth={2.2} color={abaAtiva === 'delivery' ? '#0284c7' : '#64748b'} />
-                      <span>Delivery</span>
-                    </span>
-                    {qtdPendentesDelivery > 0 && (
-                      <span
-                        style={{
-                          background: '#ef4444',
-                          color: '#ffffff',
-                          borderRadius: '999px',
-                          padding: '1px 6px',
-                          fontSize: '11px',
-                          fontWeight: 800,
-                        }}
-                      >
-                        {qtdPendentesDelivery}
-                      </span>
-                    )}
-                  </button>
-                )}
-              </div>
-            );
-          })()}
-        </div>
-
-        {/* CONTEÚDO NO CELULAR: BARRA DE PESQUISA DEDICADA EM DESTAQUE NO LUGAR DO SELETOR DE PERFIL */}
-        <div className="busca-container-mobile">
-          <form
-            role="search"
-            autoComplete="off"
-            onSubmit={submeterBuscaPdvPorEnter}
-            className="campo-busca-mobile-wrapper"
-          >
-            <span className="icone-lupa-busca-mobile">🔍</span>
-            <input
-              type="search"
-              id="busca-mobile"
-              name="search_query_mobile"
-              role="searchbox"
-              aria-autocomplete="none"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              inputMode="search"
-              enterKeyHint="search"
-              data-form-type="other"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              className="input-busca-mobile-destaque"
-              placeholder="Buscar produto no estoque..."
-              value={busca.toLowerCase().includes('rodrigo.souza') ? '' : busca}
-              onChange={(e) => {
-                const v = e.target.value;
-                setBusca(v.toLowerCase().includes('rodrigo.souza') ? '' : v);
-              }}
-            />
-            {busca && (
-              <button
-                type="button"
-                className="btn-limpar-busca-mobile"
-                onClick={() => setBusca('')}
-                title="Limpar busca"
-              >
-                ✕
-              </button>
-            )}
-          </form>
-        </div>
-      </div>
-      </div>
-
       {/* SIDEBAR (MENU DE TRÊS TRAÇOS COM ISOLAMENTO DE ACESSO) */}
       <div
         className="sidebar-overlay"
@@ -14336,6 +13434,923 @@ export default function App() {
           </button>
         </div>
       </div>
+      {ehLojaFoodService ? (
+        <FoodWorkspaceShell
+          loja={lojaAtualObj || null}
+          perfilAtivo={perfilAtivo}
+          nomeOperador={
+            perfilAtivo === 'dona_app'
+              ? 'Dono (Admin Master)'
+              : listaOperadores.find((o) => o.id === operadorAtivoId)?.nome || 'Administrador'
+          }
+          listaLojasMaster={listaSupermercados}
+          onTrocarLojaMaster={(novaLojaId) => setSupermercadoAtual(novaLojaId)}
+          estoque={estoque}
+          comandas={comandasLocais}
+          pedidosDelivery={pedidosDelivery}
+          vendas={vendas}
+          sessaoCaixa={sessaoCaixaAtiva}
+          configDelivery={configDelivery}
+          onSalvarConfigDelivery={handleSalvarConfigDelivery}
+          onSalvarProdutoFood={handleSalvarProdutoFood}
+          onExcluirProdutoFood={handleExcluirProdutoFood}
+          onAbrirMesa={(numMesa, nomeCli) =>
+            handleCriarComandaLocal({
+              nomeCliente: nomeCli,
+              mesaOuReferencia: `Mesa ${String(numMesa).padStart(2, '0')}`,
+            })
+          }
+          onAtualizarComanda={handleAtualizarComandaLocal}
+          onFecharComanda={(comandaId, formaPgto) => {
+            const cmd = comandasLocais.find((c) => c.id === comandaId);
+            if (cmd) handleFecharComandaComVenda(cmd, formaPgto);
+          }}
+          onRegistrarPedidoBalcao={({ itens, modalidade, nomeCliente, telefone, formaPagamento, observacao }) => {
+            const criada = handleCriarComandaLocal({
+              nomeCliente,
+              mesaOuReferencia: modalidade === 'mesa' ? nomeCliente : 'Balcão / Retirada',
+              telefone: telefone || undefined,
+            });
+            const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            const itensCmd = itens.map((it) => ({
+              id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              codigo: it.codigo,
+              nome: it.nome,
+              quantidade: it.quantidade,
+              preco_unitario: it.preco_unitario,
+              preco_custo: 0,
+              subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
+              lote: 'PROD_INTERNA',
+              validade: '2099-12-31',
+              tipoCadastro: 'interno' as const,
+              estoqueIlimitado: true,
+              detalheCustomizacao: it.detalhe,
+              adicionadoEm: agoraHora,
+            }));
+            const total = Number(itensCmd.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2));
+            handleAtualizarComandaLocal({
+              ...criada,
+              itens: itensCmd,
+              valorTotal: total,
+              statusCozinha: 'novo',
+              observacaoCozinha: observacao || undefined,
+            });
+            if (formaPagamento !== 'pagar_retirada' && sessaoCaixaAtiva?.status === 'aberto') {
+              // Mantém na fila da cozinha até concluir; operador pode fechar no Caixa quando entregue
+            }
+          }}
+          onAtualizarStatusDelivery={handleAtualizarStatusPedidoDelivery}
+          onAbrirModalCaixa={() => setModalCaixaVisivel(true)}
+          onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
+          onAbrirRelatorios={() => setModalRelatorioVendasVisivel(true)}
+          onAbrirGraficos={() => setModalGraficosVendasVisivel(true)}
+          onAbrirEquipe={() => setModalOperadoresVisivel(true)}
+          onAbrirConfigDeliveryModal={() => abrirGestaoDelivery()}
+          onAbrirFiscal={() => setModalConfigFiscalVisivel(true)}
+          onAbrirPainelMaster={() => setModalSupermercadoVisivel(true)}
+          onImprimirComandaMesa={(cmd) => {
+            window.print();
+            void cmd;
+          }}
+          onImprimirPedidoDelivery={(ped) => {
+            window.print();
+            void ped;
+          }}
+          onAbrirMenuLateral={abrirMenu}
+          totalNotificacoes={totalNotificacoes}
+          onAbrirNotificacoes={() =>
+            abrirNotificacoes(produtosEstoqueBaixoCount > 0 ? 'estoque_baixo' : 'validade')
+          }
+          onAbrirDespesas={() => {
+            setFiltroInicialDespesas('todos');
+            setModalDespesasVisivel(true);
+          }}
+          onAbrirDevedores={() => setModalDevedoresVisivel(true)}
+          onAbrirEntradaNota={() => setModalEntradaNotaVisivel(true)}
+          onAbrirPosicaoEstoque={() => abrirRelatorio()}
+          onAbrirCentralPagamentos={() => setModalCentralPagamentosVisivel(true)}
+          onAbrirDefinicoes={() => abrirModalConfigEstoque()}
+          onAbrirPromocoes={() => setModalPromocoesDeliveryVisivel(true)}
+          onSair={handleLogout}
+        />
+      ) : (
+        <>
+      <div className="topo-fixo-sistema">
+      {/* HEADER */}
+      <header className="cabecalho">
+        <div className="container-cabecalho">
+          <button className="btn-menu" onClick={abrirMenu} title="Abrir Menu">
+            <span></span>
+            <span></span>
+            <span></span>
+          </button>
+
+          <div className="barra-acoes">
+            <form
+              role="search"
+              autoComplete="off"
+              onSubmit={submeterBuscaPdvPorEnter}
+              className="form-busca-desktop"
+            >
+              <input
+                type="search"
+                id="busca"
+                name="q"
+                role="searchbox"
+                aria-autocomplete="none"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                inputMode="search"
+                enterKeyHint="search"
+                data-form-type="other"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                className="input-busca input-busca-desktop"
+                placeholder="Buscar no estoque..."
+                value={busca.toLowerCase().includes('rodrigo.souza') ? '' : busca}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setBusca(v.toLowerCase().includes('rodrigo.souza') ? '' : v);
+                }}
+              />
+            </form>
+
+            {temPermissaoOperador('cadastrar_produtos', 'estoque') && mostrarBotaoPdv('com_codigo') && (
+              <button
+                className="btn btn-com-codigo-header"
+                style={{
+                  background: '#15803d',
+                  color: '#ffffff',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  whiteSpace: 'nowrap',
+                  gap: '6px',
+                  borderRadius: '8px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  cursor: 'pointer',
+                }}
+                onClick={() => {
+                  abrirCadastro('estoque', 'padrao');
+                }}
+                title={
+                  modoCadastroLivreAtivo
+                    ? 'Cadastrar Produto (Com ou Sem Código de Barras)'
+                    : 'Cadastrar Produto com Código de Barras'
+                }
+              >
+                <ScanBarcode size={16} strokeWidth={2.2} />
+                <span className="texto-btn-header">
+                  {modoCadastroLivreAtivo ? '+ Produto' : 'Com Código'}
+                </span>
+              </button>
+            )}
+
+            {temPermissaoOperador('cadastrar_produtos', 'estoque') &&
+              mostrarBotaoPdv('balcao') &&
+              !ehLojaNaoAdega && (
+              <button
+                className="btn btn-sem-codigo-header"
+                style={{
+                  background: '#ffffff',
+                  color: '#0f172a',
+                  fontWeight: 700,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  whiteSpace: 'nowrap',
+                  gap: '6px',
+                  borderRadius: '8px',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  flexShrink: 0,
+                  border: '1px solid rgba(15, 23, 42, 0.08)',
+                  cursor: 'pointer',
+                }}
+                onClick={() => {
+                  abrirCadastro('estoque', 'interno');
+                }}
+                title="Cadastrar Produto sem Código de Barras (Balcão)"
+              >
+                <Plus size={16} strokeWidth={2.4} color="#0284c7" />
+                <span className="texto-btn-header">Balcão</span>
+              </button>
+            )}
+
+            {temPermissaoOperador('alertas_validade', 'alertas') && mostrarBotaoPdv('notificacoes') && (
+              <button
+                className="btn btn-notif"
+                onClick={() =>
+                  abrirNotificacoes(
+                    produtosEstoqueBaixoCount > 0
+                      ? 'estoque_baixo'
+                      : alertasDespesasResumo.totalAlertas > 0 && vencidosOuHoje.length === 0
+                        ? 'boletos'
+                        : 'validade'
+                  )
+                }
+                title={`Notificações & Alertas (${totalNotificacoes})`}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '36px',
+                  height: '36px',
+                  padding: 0,
+                  borderRadius: '8px',
+                  background: '#ffffff',
+                  border: '1px solid rgba(15, 23, 42, 0.08)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
+                  color: '#d97706',
+                  flexShrink: 0,
+                }}
+              >
+                <Bell size={17} strokeWidth={2.2} />
+                <span
+                  className="badge-notif"
+                  id="badgeNotif"
+                  style={{
+                    display: totalNotificacoes > 0 ? 'block' : 'none',
+                    background: produtosEstoqueBaixoCount > 0 || alertasDespesasResumo.temUrgente ? '#ef4444' : '#f59e0b',
+                  }}
+                ></span>
+              </button>
+            )}
+
+            {/* BOTÃO DO CARRINHO DE COMPRAS COM CONTADOR */}
+            {temPermissaoOperador('vender', 'caixa') && mostrarBotaoPdv('carrinho') && (
+              <button
+                className="btn btn-carrinho-header"
+                onClick={() => setModalCarrinhoVisivel(true)}
+                title={`Ver Carrinho de Compras (${carrinho.reduce((a, b) => a + b.quantidade, 0)} itens)`}
+                style={{
+                  background: carrinho.length > 0 ? '#0f766e' : '#0f172a',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  borderRadius: '8px',
+                  border: carrinho.length > 0 ? '1px solid #2dd4bf' : '1px solid rgba(255, 255, 255, 0.18)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  position: 'relative',
+                  transition: 'all 0.2s ease',
+                  flexShrink: 0,
+                }}
+              >
+                <ShoppingCart size={16} strokeWidth={2.2} />
+                <span className="texto-carrinho-header">
+                  Carrinho
+                </span>
+                {carrinho.length > 0 && (
+                  <span
+                    style={{
+                      background: '#ef4444',
+                      color: '#ffffff',
+                      fontSize: '0.72rem',
+                      fontWeight: 900,
+                      padding: '2px 6px',
+                      borderRadius: '10px',
+                      marginLeft: '2px',
+                      border: '1px solid #ffffff',
+                    }}
+                  >
+                    {carrinho.reduce((a, b) => a + b.quantidade, 0)}
+                  </span>
+                )}
+              </button>
+            )}
+
+            {/* BOTÕES DA EXTENSÃO DE DELIVERY (EXIBIDOS SE A LOJA TIVER A EXTENSÃO ATIVA) */}
+            {temPermissaoOperador('gerenciar_delivery', 'delivery') && mostrarBotaoPdv('delivery') && (() => {
+              const pedidosDeliveryPendentesCount = pedidosDelivery.filter((p) => p.status === 'pendente').length;
+              const temPendentes = pedidosDeliveryPendentesCount > 0;
+              return (
+                <button
+                  className="btn btn-delivery-header"
+                  onClick={abrirGestaoDelivery}
+                  aria-label="Painel de Delivery"
+                  title={`Painel de Delivery (${pedidosDeliveryPendentesCount} pedidos pendentes)`}
+                  style={{
+                    background: temPendentes ? '#d97706' : '#ea580c',
+                    color: '#ffffff',
+                    fontWeight: 700,
+                    fontSize: '0.82rem',
+                    width: temPendentes ? 'auto' : '36px',
+                    minWidth: '36px',
+                    height: '36px',
+                    padding: temPendentes ? '0 8px' : '0',
+                    borderRadius: '8px',
+                    border: '1px solid rgba(255, 255, 255, 0.2)',
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: temPendentes ? '4px' : '0',
+                    position: 'relative',
+                    flexShrink: 0,
+                    boxShadow: temPendentes ? '0 0 10px rgba(245, 158, 11, 0.5)' : '0 1px 3px rgba(0,0,0,0.16)',
+                  }}
+                >
+                  <Bike size={17} strokeWidth={2.2} />
+                  {temPendentes && (
+                    <span
+                      style={{
+                        background: '#ef4444',
+                        color: '#ffffff',
+                        fontSize: '0.72rem',
+                        fontWeight: 900,
+                        padding: '2px 6px',
+                        borderRadius: '10px',
+                        border: '1px solid #ffffff',
+                      }}
+                    >
+                      {pedidosDeliveryPendentesCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })()}
+
+            {(perfilAtivo === 'dona_app' || temPermissaoLoja('delivery') || temPermissaoLoja('caixa')) && mostrarBotaoPdv('painel_lateral') && (
+              <button
+                className="btn btn-coluna-delivery"
+                onClick={() => {
+                  setColunaDeliveryFixaVisivel((prev) => {
+                    const next = !prev;
+                    localStorage.setItem('coluna_delivery_fixa_visivel', String(next));
+                    return next;
+                  });
+                }}
+                title="Fixar/Ocultar painel lateral (Caixa, Comandas e Delivery)"
+                style={{
+                  background: colunaDeliveryFixaVisivel ? '#4338ca' : '#334155',
+                  color: '#ffffff',
+                  fontWeight: 600,
+                  fontSize: '0.82rem',
+                  height: '36px',
+                  padding: '0 12px',
+                  borderRadius: '8px',
+                  border: '1px solid rgba(255, 255, 255, 0.2)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.16)',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  flexShrink: 0,
+                }}
+              >
+                {colunaDeliveryFixaVisivel ? (
+                  <PanelRightOpen size={16} strokeWidth={2.2} />
+                ) : (
+                  <PanelRightClose size={16} strokeWidth={2.2} />
+                )}
+                <span>{colunaDeliveryFixaVisivel ? 'Painel Aberto' : 'Painel Lateral'}</span>
+              </button>
+            )}
+
+            {(perfilAtivo === 'dona_app' || temPermissaoLoja('ocr_ia') || temPermissaoLoja('caixa') || temPermissaoLoja('estoque')) && mostrarBotaoPdv('camera') && (
+              <button
+                className="btn btn-cam"
+                onClick={abrirLeitorGeral}
+                title="Escanear Código"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  width: '36px',
+                  height: '36px',
+                  padding: 0,
+                  borderRadius: '8px',
+                  background: '#ffffff',
+                  border: '1px solid rgba(15, 23, 42, 0.08)',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.12)',
+                  color: '#15803d',
+                  flexShrink: 0,
+                }}
+              >
+                <Camera size={17} strokeWidth={2.1} />
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* SELETOR DE PERFIL E SESSÃO SEGURA (DESKTOP) / BARRA DE PESQUISA (CELULAR) */}
+      <div className="seletor-perfil-bar">
+        {/* CONTEÚDO NO DESKTOP: Perfil Dona do App / Loja / Logout (RETIRADO NO CELULAR) */}
+        <div className="perfil-conteudo-desktop">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {perfilAtivo === 'dona_app' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ background: '#f8fafc', color: '#0f172a', padding: '4px 10px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 700, border: '1px solid #cbd5e1', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Crown size={14} strokeWidth={2.2} color="#0284c7" />
+                  Dona do App (Master)
+                </span>
+                <select
+                  className="select-perfil-header"
+                  value={supermercadoAtual}
+                  onChange={(e) => {
+                    const lojaSel = listaSupermercados.find((l) => l.id === e.target.value);
+                    if (lojaSel) alternarLojaAtiva(lojaSel);
+                  }}
+                  style={{ fontSize: '0.82rem', padding: '4px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff' }}
+                  title="Alternar visualização de loja como Dono do App"
+                >
+                  {listaSupermercados.map((l) => {
+                    const pres = resumoPresencaMaster?.porLoja.get(l.id);
+                    const sufixoStatus =
+                      l.status === 'bloqueado'
+                        ? ' 🚫 [BLOQUEADA]'
+                        : pres?.nivel === 'online'
+                        ? ` 🟢 (${pres.qtdOnlineAgora} online)`
+                        : pres?.nivel === 'sessao_ativa'
+                        ? ' 🟡 (logada)'
+                        : '';
+                    return (
+                      <option key={l.id} value={l.id}>
+                        🏪 {l.nome}
+                        {sufixoStatus}
+                      </option>
+                    );
+                  })}
+                </select>
+
+                {/* INDICADOR EM TEMPO REAL DE LOJAS ONLINE (EXCLUSIVO DONO DO APP) */}
+                <div ref={popoverPresencaRef} style={{ position: 'relative' }}>
+                  {(() => {
+                    const qtdOn = resumoPresencaMaster?.lojasOnline.length || 0;
+                    const qtdAcessosOn = resumoPresencaMaster?.totalAcessosOnline || 0;
+                    const qtdLogadas = resumoPresencaMaster?.lojasSomenteLogadas.length || 0;
+                    const corFundo = qtdOn > 0 ? '#ecfdf5' : qtdLogadas > 0 ? '#fefce8' : '#f8fafc';
+                    const corTexto = qtdOn > 0 ? '#166534' : qtdLogadas > 0 ? '#854d0e' : '#64748b';
+                    const corBorda = qtdOn > 0 ? '#86efac' : qtdLogadas > 0 ? '#fde047' : '#cbd5e1';
+                    const textoBotao =
+                      qtdOn > 0
+                        ? `🟢 ${qtdOn} ${qtdOn === 1 ? 'loja online' : 'lojas online'} (${qtdAcessosOn})`
+                        : qtdLogadas > 0
+                        ? `🟡 ${qtdLogadas} ${qtdLogadas === 1 ? 'logada' : 'logadas'}`
+                        : '⚪ 0 lojas online';
+
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setPopoverPresencaLojasVisivel((v) => !v)}
+                        title="Ver em tempo real quais lojas e usuários estão logados agora (visível apenas para o Dono do App)"
+                        style={{
+                          background: corFundo,
+                          color: corTexto,
+                          border: `1px solid ${corBorda}`,
+                          borderRadius: '8px',
+                          padding: '4px 10px',
+                          fontSize: '0.78rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '5px',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        <span>{textoBotao}</span>
+                        <span style={{ fontSize: '0.68rem', opacity: 0.8 }}>{popoverPresencaLojasVisivel ? '▲' : '▼'}</span>
+                      </button>
+                    );
+                  })()}
+
+                  {popoverPresencaLojasVisivel && resumoPresencaMaster && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 6px)',
+                        left: 0,
+                        width: 'min(410px, 92vw)',
+                        maxHeight: '420px',
+                        overflowY: 'auto',
+                        background: '#ffffff',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '12px',
+                        boxShadow: '0 18px 36px rgba(15, 23, 42, 0.22)',
+                        zIndex: 9500,
+                        padding: '12px',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '10px', paddingBottom: '8px', borderBottom: '1px solid #e2e8f0' }}>
+                        <div>
+                          <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#0f172a' }}>
+                            📡 Lojas Conectadas em Tempo Real
+                          </div>
+                          <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
+                            Exclusivo Dono do App • {resumoPresencaMaster.lojasOnline.length} online agora • {resumoPresencaMaster.lojasSomenteLogadas.length} logada(s)
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPopoverPresencaLojasVisivel(false);
+                            setModalAuditoriaLoginVisivel(true);
+                          }}
+                          style={{
+                            background: '#eff6ff',
+                            color: '#1d4ed8',
+                            border: '1px solid #bfdbfe',
+                            borderRadius: '6px',
+                            padding: '4px 8px',
+                            fontSize: '0.71rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          🛡️ Auditoria
+                        </button>
+                      </div>
+
+                      {resumoPresencaMaster.lojasOnline.length === 0 && resumoPresencaMaster.lojasSomenteLogadas.length === 0 ? (
+                        <div style={{ textAlign: 'center', padding: '16px 8px', fontSize: '0.8rem', color: '#64748b' }}>
+                          Nenhuma loja com sessão aberta no momento.
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                          {resumoPresencaMaster.lojasOnline.map((item) => {
+                            const lojaObj = listaSupermercados.find((l) => l.id === item.lojaId);
+                            return (
+                              <div
+                                key={item.lojaId}
+                                style={{
+                                  background: '#f0fdf4',
+                                  border: '1px solid #bbf7d0',
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#14532d' }}>
+                                    🟢 {item.lojaNome}
+                                  </div>
+                                  {lojaObj && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        alternarLojaAtiva(lojaObj);
+                                        setPopoverPresencaLojasVisivel(false);
+                                      }}
+                                      style={{
+                                        background: '#16a34a',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Acessar
+                                    </button>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '5px' }}>
+                                  {item.sessoesOnline.map((s) => (
+                                    <div key={s.userKey} style={{ fontSize: '0.72rem', color: '#166534', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                                      <span>
+                                        • <b>{s.cargo || (s.tipo === 'admin_loja' ? 'Admin' : 'Operador')}</b> ({s.usuarioNome}) — {s.dispositivoInfo || 'Navegador'}
+                                      </span>
+                                      <span style={{ whiteSpace: 'nowrap', fontWeight: 700 }}>
+                                        {formatarTempoDesdeSinal(Date.parse(s.ultimaAtividade || s.dataLogin || ''), agoraPresencaMs)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+
+                          {resumoPresencaMaster.lojasSomenteLogadas.map((item) => {
+                            const lojaObj = listaSupermercados.find((l) => l.id === item.lojaId);
+                            return (
+                              <div
+                                key={item.lojaId}
+                                style={{
+                                  background: '#fefce8',
+                                  border: '1px solid #fde047',
+                                  borderRadius: '10px',
+                                  padding: '8px 10px',
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                                  <div style={{ fontSize: '0.82rem', fontWeight: 800, color: '#713f12' }}>
+                                    🟡 {item.lojaNome} <span style={{ fontWeight: 600, fontSize: '0.7rem' }}>(sessão logada)</span>
+                                  </div>
+                                  {lojaObj && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        alternarLojaAtiva(lojaObj);
+                                        setPopoverPresencaLojasVisivel(false);
+                                      }}
+                                      style={{
+                                        background: '#ca8a04',
+                                        color: '#ffffff',
+                                        border: 'none',
+                                        borderRadius: '6px',
+                                        padding: '3px 8px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Acessar
+                                    </button>
+                                  )}
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', marginTop: '5px' }}>
+                                  {item.sessoesLogadas.map((s) => (
+                                    <div key={s.userKey} style={{ fontSize: '0.72rem', color: '#854d0e', display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                                      <span>
+                                        • <b>{s.cargo || (s.tipo === 'admin_loja' ? 'Admin' : 'Operador')}</b> ({s.usuarioNome}) — {s.dispositivoInfo || 'Navegador'}
+                                      </span>
+                                      <span style={{ whiteSpace: 'nowrap' }}>
+                                        {formatarTempoDesdeSinal(Date.parse(s.ultimaAtividade || s.dataLogin || ''), agoraPresencaMs)}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {resumoPresencaMaster.lojasOffline.length > 0 && (
+                        <div style={{ marginTop: '10px', paddingTop: '8px', borderTop: '1px dashed #e2e8f0', fontSize: '0.71rem', color: '#64748b' }}>
+                          <b>⚪ Offline ({resumoPresencaMaster.lojasOffline.length}):</b>{' '}
+                          {resumoPresencaMaster.lojasOffline.map((l) => l.nome).join(', ')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {perfilAtivo === 'admin_loja' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #86efac' }}>
+                  🏢 Gerência / Dono: {nomeSupermercadoAtivo}
+                </span>
+              </div>
+            )}
+
+            {perfilAtivo === 'caixa' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ background: '#e0f2fe', color: '#0369a1', padding: '4px 10px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #7dd3fc' }}>
+                  🛒 {opAtualLogado ? `${opAtualLogado.nome} (${opAtualLogado.cargo})` : 'Operador de Caixa'} • {nomeSupermercadoAtivo}
+                </span>
+              </div>
+            )}
+
+            {mostrarBotaoPdv('trocar_sair') && (
+              <button
+                type="button"
+                onClick={handleLogout}
+                style={{
+                  background: '#f1f5f9',
+                  color: '#334155',
+                  border: '1px solid #cbd5e1',
+                  borderRadius: '6px',
+                  padding: '4px 8px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '3px',
+                }}
+                title="Sair da sessão ou alternar usuário com login seguro"
+              >
+                <span>🚪</span>
+                <span>Trocar / Sair</span>
+              </button>
+            )}
+          </div>
+
+          {!isModoCliente && !telaLoginVisivel && colunaDeliveryFixaVisivel && (temPermissaoOperador('vender', 'caixa') || temPermissaoOperador('gerenciar_delivery', 'delivery')) && (() => {
+            const podeCaixaLateral = temPermissaoOperador('vender', 'caixa');
+            const podeDeliveryLateral = temPermissaoOperador('gerenciar_delivery', 'delivery');
+            const abaAtiva = !podeCaixaLateral && podeDeliveryLateral
+              ? 'delivery'
+              : !podeDeliveryLateral && podeCaixaLateral && abaPainelLateral === 'delivery'
+                ? 'caixa'
+                : usaOrcamento && abaPainelLateral === 'comandas' ? 'caixa' : abaPainelLateral;
+            const qtdPendentesDelivery = pedidosDelivery.filter((p) => p.status === 'pendente').length;
+            const qtdItensCarrinho = carrinho.reduce((acc, item) => acc + item.quantidade, 0);
+            const qtdComandasAbertas = comandasLocais.filter((c) => c.status === 'aberta').length;
+            const qtdAbasVisiveis = (podeCaixaLateral ? (usaOrcamento ? 1 : 2) : 0) + (podeDeliveryLateral ? 1 : 0);
+
+            return (
+              <div
+                className="hidden lg:grid"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.max(1, qtdAbasVisiveis)}, minmax(0, 1fr))`,
+                  width: 'clamp(355px, 30vw, 455px)',
+                  alignItems: 'center',
+                  gap: '4px',
+                  padding: '3px',
+                  background: '#e2e8f0',
+                  borderRadius: '10px',
+                  flexShrink: 0,
+                }}
+              >
+                {podeCaixaLateral && (
+                  <button
+                    type="button"
+                    onClick={() => setAbaPainelLateral('caixa')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: abaAtiva === 'caixa' ? '#ffffff' : 'transparent',
+                      color: abaAtiva === 'caixa' ? '#0f172a' : '#475569',
+                      fontWeight: abaAtiva === 'caixa' ? 800 : 600,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      whiteSpace: 'nowrap',
+                      boxShadow: abaAtiva === 'caixa' ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <ShoppingCart size={14} strokeWidth={2.2} color={abaAtiva === 'caixa' ? '#0284c7' : '#64748b'} />
+                      <span>Caixa / Venda</span>
+                    </span>
+                    {qtdItensCarrinho > 0 && (
+                      <span
+                        style={{
+                          background: '#2563eb',
+                          color: '#ffffff',
+                          borderRadius: '999px',
+                          padding: '1px 6px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {Number.isInteger(qtdItensCarrinho) ? qtdItensCarrinho : qtdItensCarrinho.toFixed(1)}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {podeCaixaLateral && !usaOrcamento && (
+                  <button
+                    type="button"
+                    onClick={() => setAbaPainelLateral('comandas')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: abaAtiva === 'comandas' ? '#ffffff' : 'transparent',
+                      color: abaAtiva === 'comandas' ? '#0f172a' : '#475569',
+                      fontWeight: abaAtiva === 'comandas' ? 800 : 600,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      whiteSpace: 'nowrap',
+                      boxShadow: abaAtiva === 'comandas' ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <UtensilsCrossed size={14} strokeWidth={2.2} color={abaAtiva === 'comandas' ? '#0284c7' : '#64748b'} />
+                      <span>Comandas</span>
+                    </span>
+                    {qtdComandasAbertas > 0 && (
+                      <span
+                        style={{
+                          background: '#f59e0b',
+                          color: '#ffffff',
+                          borderRadius: '999px',
+                          padding: '1px 6px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {qtdComandasAbertas}
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {podeDeliveryLateral && (
+                  <button
+                    type="button"
+                    onClick={() => setAbaPainelLateral('delivery')}
+                    style={{
+                      padding: '5px 10px',
+                      borderRadius: '8px',
+                      border: 'none',
+                      background: abaAtiva === 'delivery' ? '#ffffff' : 'transparent',
+                      color: abaAtiva === 'delivery' ? '#0f172a' : '#475569',
+                      fontWeight: abaAtiva === 'delivery' ? 800 : 600,
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '5px',
+                      whiteSpace: 'nowrap',
+                      boxShadow: abaAtiva === 'delivery' ? '0 1px 4px rgba(15, 23, 42, 0.1)' : 'none',
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                      <Bike size={14} strokeWidth={2.2} color={abaAtiva === 'delivery' ? '#0284c7' : '#64748b'} />
+                      <span>Delivery</span>
+                    </span>
+                    {qtdPendentesDelivery > 0 && (
+                      <span
+                        style={{
+                          background: '#ef4444',
+                          color: '#ffffff',
+                          borderRadius: '999px',
+                          padding: '1px 6px',
+                          fontSize: '11px',
+                          fontWeight: 800,
+                        }}
+                      >
+                        {qtdPendentesDelivery}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+
+        {/* CONTEÚDO NO CELULAR: BARRA DE PESQUISA DEDICADA EM DESTAQUE NO LUGAR DO SELETOR DE PERFIL */}
+        <div className="busca-container-mobile">
+          <form
+            role="search"
+            autoComplete="off"
+            onSubmit={submeterBuscaPdvPorEnter}
+            className="campo-busca-mobile-wrapper"
+          >
+            <span className="icone-lupa-busca-mobile">🔍</span>
+            <input
+              type="search"
+              id="busca-mobile"
+              name="search_query_mobile"
+              role="searchbox"
+              aria-autocomplete="none"
+              autoComplete="off"
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              inputMode="search"
+              enterKeyHint="search"
+              data-form-type="other"
+              data-lpignore="true"
+              data-1p-ignore="true"
+              className="input-busca-mobile-destaque"
+              placeholder="Buscar produto no estoque..."
+              value={busca.toLowerCase().includes('rodrigo.souza') ? '' : busca}
+              onChange={(e) => {
+                const v = e.target.value;
+                setBusca(v.toLowerCase().includes('rodrigo.souza') ? '' : v);
+              }}
+            />
+            {busca && (
+              <button
+                type="button"
+                className="btn-limpar-busca-mobile"
+                onClick={() => setBusca('')}
+                title="Limpar busca"
+              >
+                ✕
+              </button>
+            )}
+          </form>
+        </div>
+      </div>
+      </div>
+
 
       {/* MAIN CONTENT */}
       <main className="espaco-topo">
@@ -15362,6 +15377,17 @@ export default function App() {
         )}
       </main>
         </>
+      )}
+
+      {ehLojaFoodService && modalFoodNovoProdutoAberto && (
+        <FoodCatalogoAdminPanel
+          estoque={estoque}
+          somenteModal
+          modalAbertoExterno={modalFoodNovoProdutoAberto}
+          onFecharModalExterno={() => setModalFoodNovoProdutoAberto(false)}
+          onSalvarProdutoFood={handleSalvarProdutoFood}
+          onExcluirProdutoFood={handleExcluirProdutoFood}
+        />
       )}
 
       {/* FULL REPORT SCREEN */}

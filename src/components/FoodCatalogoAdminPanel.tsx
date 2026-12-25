@@ -1,8 +1,44 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Edit3, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Calendar, Camera, Clock, Edit3, Flame, Plus, Tag, Trash2, Upload, X } from 'lucide-react';
 import type { FoodExtraOption, FoodSizeOption, ItemEstoque, TipoFoodProduto } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
+
+export function isPromocaoFoodAtiva(item: ItemEstoque): boolean {
+  if (!item.emPromocaoFood) return false;
+  const precoPromo = Number(item.precoPromocionalFood || 0);
+  if (!Number.isFinite(precoPromo) || precoPromo <= 0) return false;
+  if (!item.promocaoFoodAte) return true;
+  const exp = new Date(item.promocaoFoodAte).getTime();
+  return Number.isFinite(exp) ? exp > Date.now() : true;
+}
+
+export function obterPrecoEfetivoFood(item: ItemEstoque): number {
+  if (isPromocaoFoodAtiva(item)) {
+    return Number(item.precoPromocionalFood || item.preco_venda || 0);
+  }
+  return Number(item.preco_venda || 0);
+}
+
+function formatarTempoRestantePromo(ateIso?: string): string {
+  if (!ateIso) return 'Ativa';
+  const diffMs = new Date(ateIso).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return 'Expirada';
+  const totalMin = Math.floor(diffMs / 60000);
+  if (totalMin < 60) return `${Math.max(1, totalMin)}m restantes`;
+  const horas = Math.floor(totalMin / 60);
+  const mins = totalMin % 60;
+  if (horas >= 24) {
+    const dias = Math.floor(horas / 24);
+    const remH = horas % 24;
+    return remH > 0 ? `${dias}d ${remH}h restantes` : `${dias}d restantes`;
+  }
+  return mins > 0 ? `${horas}h ${mins}m restantes` : `${horas}h restantes`;
+}
+
+function formatarBRL(valor: number): string {
+  return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
+}
 
 const TAMANHOS_PADRAO_PIZZA: FoodSizeOption[] = [
   { id: 'P', nome: 'Broto (4f)', detalhe: '4 fatias', maxSabores: 1, multiplicador: 0.7 },
@@ -113,6 +149,69 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [ncm, setNcm] = useState('');
   const [cest, setCest] = useState('');
   const [salvando, setSalvando] = useState(false);
+
+  // Estado do Modal de Promoção Rápida
+  const [quickPromoProduto, setQuickPromoProduto] = useState<ItemEstoque | null>(null);
+  const [quickPromoPreco, setQuickPromoPreco] = useState('');
+  const [quickPromoTipo, setQuickPromoTipo] = useState<'horas' | 'dias' | 'indeterminada'>('horas');
+  const [quickPromoValor, setQuickPromoValor] = useState('4');
+  const [salvandoPromo, setSalvandoPromo] = useState(false);
+
+  const abrirPromoRapida = (item: ItemEstoque) => {
+    setQuickPromoProduto(item);
+    const ativo = isPromocaoFoodAtiva(item);
+    const sugerido = ativo
+      ? Number(item.precoPromocionalFood || 0)
+      : Math.max(0.01, Number(((Number(item.preco_venda || 0)) * 0.85).toFixed(2)));
+    setQuickPromoPreco(sugerido > 0 ? sugerido.toFixed(2).replace('.', ',') : '');
+    setQuickPromoTipo(item.promocaoFoodAte ? 'horas' : ativo ? 'indeterminada' : 'horas');
+    setQuickPromoValor('4');
+  };
+
+  const encerrarPromoRapida = async (item: ItemEstoque) => {
+    await onSalvarProdutoFood(
+      {
+        ...item,
+        emPromocaoFood: false,
+        precoPromocionalFood: 0,
+        promocaoFoodAte: '',
+      },
+      item.codigo
+    );
+  };
+
+  const salvarPromoRapida = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickPromoProduto) return;
+    const precoNum = Number(String(quickPromoPreco || '').replace(',', '.'));
+    if (!Number.isFinite(precoNum) || precoNum <= 0) {
+      alert('Informe um preço promocional válido.');
+      return;
+    }
+    let promocaoFoodAte = '';
+    if (quickPromoTipo === 'horas') {
+      const h = Math.max(1, Number(quickPromoValor) || 1);
+      promocaoFoodAte = new Date(Date.now() + h * 3600000).toISOString();
+    } else if (quickPromoTipo === 'dias') {
+      const d = Math.max(1, Number(quickPromoValor) || 1);
+      promocaoFoodAte = new Date(Date.now() + d * 86400000).toISOString();
+    }
+    setSalvandoPromo(true);
+    try {
+      await onSalvarProdutoFood(
+        {
+          ...quickPromoProduto,
+          emPromocaoFood: true,
+          precoPromocionalFood: Number(precoNum.toFixed(2)),
+          promocaoFoodAte,
+        },
+        quickPromoProduto.codigo
+      );
+      setQuickPromoProduto(null);
+    } finally {
+      setSalvandoPromo(false);
+    }
+  };
 
   const ehCategoriaAcai = prodCategoria.toLowerCase().includes('aça') || prodCategoria.toLowerCase().includes('acai');
   const ehCategoriaBurger = prodCategoria.toLowerCase().includes('hamb') || prodCategoria.toLowerCase().includes('lanche');
@@ -354,6 +453,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                 <th className="p-3.5">Produto</th>
                 <th className="p-3.5">Categoria</th>
                 <th className="p-3.5">Preço</th>
+                <th className="p-3.5">Promoção</th>
                 <th className="p-3.5">Estoque</th>
                 <th className="p-3.5">Impressão</th>
                 <th className="p-3.5">Status</th>
@@ -363,7 +463,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
             <tbody className="divide-y divide-stone-100">
               {estoque.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-stone-500">
+                  <td colSpan={10} className="p-8 text-center text-stone-500">
                     Nenhum produto cadastrado no cardápio desta loja. Clique em{' '}
                     <strong className="text-red-700">+ Novo Produto</strong> para começar.
                   </td>
@@ -372,6 +472,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                 estoque.map((p, idx) => {
                   const ilimitado = ehProdutoEstoqueIlimitado(p);
                   const vaiCozinha = p.tipoCadastro === 'interno' || p.isCustomizavel;
+                  const promoAtiva = isPromocaoFoodAtiva(p);
                   return (
                     <tr key={`${p.codigo}_${idx}`} className="hover:bg-stone-50/80 transition">
                       <td className="p-3.5 font-mono text-stone-600 font-bold whitespace-nowrap">
@@ -398,7 +499,56 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                         {p.categoria || 'Geral'}
                       </td>
                       <td className="p-3.5 font-bold text-stone-900 font-mono whitespace-nowrap">
-                        R$ {Number(p.preco_venda || 0).toFixed(2).replace('.', ',')}
+                        {promoAtiva ? (
+                          <div>
+                            <span className="text-emerald-700 block">
+                              {formatarBRL(Number(p.precoPromocionalFood || 0))}
+                            </span>
+                            <span className="text-[10px] text-stone-400 line-through font-normal">
+                              {formatarBRL(Number(p.preco_venda || 0))}
+                            </span>
+                          </div>
+                        ) : (
+                          formatarBRL(Number(p.preco_venda || 0))
+                        )}
+                      </td>
+                      <td className="p-3.5 whitespace-nowrap">
+                        {promoAtiva ? (
+                          <div className="space-y-1">
+                            <button
+                              type="button"
+                              onClick={() => abrirPromoRapida(p)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-500 hover:bg-amber-600 active:scale-95 text-white shadow-xs flex items-center gap-1 cursor-pointer transition"
+                              title="Editar ou desativar promoção rápida"
+                            >
+                              <Flame className="w-3 h-3 animate-pulse text-amber-200" />
+                              <span>{formatarBRL(Number(p.precoPromocionalFood || 0))}</span>
+                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] text-stone-500 font-mono">
+                                {formatarTempoRestantePromo(p.promocaoFoodAte)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => encerrarPromoRapida(p)}
+                                className="text-[9px] text-red-500 hover:underline font-bold cursor-pointer"
+                                title="Encerrar promoção agora"
+                              >
+                                (encerrar)
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => abrirPromoRapida(p)}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-stone-100 hover:bg-amber-500 hover:text-white text-stone-600 transition flex items-center gap-1 cursor-pointer border border-stone-200 hover:border-amber-500 group"
+                            title="Criar promoção rápida com desconto e tempo"
+                          >
+                            <Tag className="w-3 h-3 text-stone-400 group-hover:text-white" />
+                            <span>+ Promoção</span>
+                          </button>
+                        )}
                       </td>
                       <td className="p-3.5 font-semibold text-stone-600 whitespace-nowrap">
                         {ilimitado ? 'Ilimitado' : `${p.quantidade} un`}
@@ -810,6 +960,227 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   className="px-5 py-2 rounded-xl bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-xs font-black cursor-pointer shadow-xs"
                 >
                   {salvando ? 'Salvando...' : editandoItem ? 'Salvar Alterações' : 'Cadastrar Produto'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DE PROMOÇÃO RÁPIDA (EXATAMENTE COMO ATENDEJÁ) */}
+      {quickPromoProduto && (
+        <div
+          className="fixed inset-0 z-[100080] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setQuickPromoProduto(null);
+          }}
+        >
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-5 border border-stone-200">
+            <div className="flex items-start justify-between pb-3 border-b border-stone-100">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0 border border-amber-500/30">
+                  <Flame className="w-6 h-6 animate-pulse" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-amber-600 bg-amber-100 px-2 py-0.5 rounded-full">
+                    Promoção Rápida
+                  </span>
+                  <h3 className="text-base font-black text-stone-900 leading-tight mt-0.5 m-0">
+                    {quickPromoProduto.nome}
+                  </h3>
+                  <span className="text-xs text-stone-400">
+                    Preço normal:{' '}
+                    <strong className="text-stone-700 font-mono">
+                      {formatarBRL(Number(quickPromoProduto.preco_venda || 0))}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickPromoProduto(null)}
+                className="p-1.5 rounded-xl hover:bg-stone-100 text-stone-400 hover:text-stone-600 transition cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={salvarPromoRapida} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-stone-800 mb-1">
+                  💰 Preço com Desconto Promocional (R$):
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-stone-400 text-xs">
+                    R$
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={quickPromoPreco}
+                    onChange={(e) => setQuickPromoPreco(e.target.value)}
+                    placeholder="Ex: 39,90"
+                    className="w-full pl-9 pr-4 py-3 bg-stone-50 border-2 border-stone-200 rounded-2xl text-base font-black font-mono text-stone-900 focus:outline-hidden focus:border-amber-500 focus:bg-white transition"
+                  />
+                </div>
+                {(() => {
+                  const precoNormal = Number(quickPromoProduto.preco_venda || 0);
+                  const precoNovo = parseFloat(quickPromoPreco.replace(',', '.'));
+                  if (!quickPromoPreco || Number.isNaN(precoNovo) || precoNormal <= 0) return null;
+                  const economia = Math.max(0, precoNormal - precoNovo);
+                  const pctOff = precoNovo < precoNormal ? Math.round((1 - precoNovo / precoNormal) * 100) : 0;
+                  return (
+                    <div className="mt-1.5 flex items-center justify-between text-xs px-1">
+                      <span className="text-stone-500">
+                        Economia do cliente:{' '}
+                        <strong className="text-emerald-700 font-mono">{formatarBRL(economia)}</strong>
+                      </span>
+                      {pctOff > 0 && (
+                        <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded-md text-[10px]">
+                          {pctOff}% OFF
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="space-y-2 pt-1 border-t border-stone-100">
+                <label className="block text-xs font-bold text-stone-800">
+                  ⏱️ Tempo de Duração da Promoção:
+                </label>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickPromoTipo('horas');
+                      if (quickPromoTipo !== 'horas') setQuickPromoValor('4');
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      quickPromoTipo === 'horas'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Por Horas</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuickPromoTipo('dias');
+                      if (quickPromoTipo !== 'dias') setQuickPromoValor('1');
+                    }}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                      quickPromoTipo === 'dias'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5" />
+                    <span>Por Dias</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQuickPromoTipo('indeterminada')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                      quickPromoTipo === 'indeterminada'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    <span>Até pausar</span>
+                  </button>
+                </div>
+
+                {quickPromoTipo === 'horas' && (
+                  <div className="p-3 bg-amber-50/60 rounded-2xl border border-amber-200/70 space-y-2">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-amber-900">Quantas horas dura?</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={720}
+                        value={quickPromoValor}
+                        onChange={(e) => setQuickPromoValor(e.target.value)}
+                        className="w-16 px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-center font-mono font-bold text-amber-900 text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 4, 6, 8, 12].map((h) => (
+                        <button
+                          key={h}
+                          type="button"
+                          onClick={() => setQuickPromoValor(h.toString())}
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold font-mono transition cursor-pointer ${
+                            quickPromoValor === h.toString()
+                              ? 'bg-amber-500 text-white shadow-xs'
+                              : 'bg-white text-stone-700 hover:bg-amber-100 border border-stone-200'
+                          }`}
+                        >
+                          {h}h
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {quickPromoTipo === 'dias' && (
+                  <div className="p-3 bg-amber-50/60 rounded-2xl border border-amber-200/70 space-y-2">
+                    <div className="flex items-center justify-between text-xs gap-2">
+                      <span className="font-semibold text-amber-900">Quantos dias dura?</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={365}
+                        value={quickPromoValor}
+                        onChange={(e) => setQuickPromoValor(e.target.value)}
+                        className="w-16 px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-center font-mono font-bold text-amber-900 text-xs"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {[1, 2, 3, 7, 15].map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setQuickPromoValor(d.toString())}
+                          className={`flex-1 py-1.5 rounded-lg text-xs font-bold font-mono transition cursor-pointer ${
+                            quickPromoValor === d.toString()
+                              ? 'bg-amber-500 text-white shadow-xs'
+                              : 'bg-white text-stone-700 hover:bg-amber-100 border border-stone-200'
+                          }`}
+                        >
+                          {d}d
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {quickPromoTipo === 'indeterminada' && (
+                  <p className="text-[11px] text-stone-500 p-2.5 bg-stone-50 rounded-xl border border-stone-200 m-0">
+                    A promoção ficará ativa por tempo indeterminado até você clicar no botão de encerrar na tabela.
+                  </p>
+                )}
+              </div>
+
+              <div className="pt-2 flex items-center gap-2 border-t border-stone-100">
+                <button
+                  type="button"
+                  onClick={() => setQuickPromoProduto(null)}
+                  className="flex-1 py-3 px-4 rounded-xl text-xs font-bold bg-stone-100 hover:bg-stone-200 text-stone-700 transition cursor-pointer text-center"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvandoPromo}
+                  className="flex-1 py-3 px-4 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-600 disabled:opacity-60 active:scale-95 text-stone-950 transition cursor-pointer shadow-md flex items-center justify-center gap-1.5"
+                >
+                  <Flame className="w-4 h-4 fill-stone-950 text-stone-950" />
+                  <span>{salvandoPromo ? 'Ativando...' : 'Ativar Promoção'}</span>
                 </button>
               </div>
             </form>

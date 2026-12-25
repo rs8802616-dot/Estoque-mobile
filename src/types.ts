@@ -64,6 +64,9 @@ export interface ItemEstoque {
   saboresFood?: string[];
   adicionaisFood?: FoodExtraOption[];
   maxAdicionaisGratis?: number;
+  emPromocaoFood?: boolean;
+  precoPromocionalFood?: number;
+  promocaoFoodAte?: string;
   ncm?: string;
   cfop?: string;
   csosn?: string;
