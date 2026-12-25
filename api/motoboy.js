@@ -235,6 +235,47 @@ async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, ca
   return docs;
 }
 
+async function consultarPedidosPorLojaENumeroAdmin(projectId, accessToken, lojaId, numeroPedido, limite = 25) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:runQuery`;
+  const valorNumero =
+    typeof numeroPedido === 'number' && Number.isInteger(numeroPedido)
+      ? { integerValue: String(numeroPedido) }
+      : { stringValue: String(numeroPedido) };
+  const resp = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: 'pedidos_delivery' }],
+        where: {
+          compositeFilter: {
+            op: 'AND',
+            filters: [
+              { fieldFilter: { field: { fieldPath: 'lojaId' }, op: 'EQUAL', value: { stringValue: String(lojaId) } } },
+              { fieldFilter: { field: { fieldPath: 'numeroPedido' }, op: 'EQUAL', value: valorNumero } },
+            ],
+          },
+        },
+        limit: limite,
+      },
+    }),
+  });
+  if (!resp.ok) throw new Error(`Firestore runQuery ${resp.status}`);
+  const rows = await resp.json();
+  if (!Array.isArray(rows)) return [];
+  const docs = [];
+  for (const row of rows) {
+    if (row?.document) {
+      const parsed = extrairDocFirestore(row.document);
+      if (parsed) docs.push(parsed);
+    }
+  }
+  return docs;
+}
+
 async function listarColecaoFirestoreAdmin(projectId, accessToken, colecao, pageSize = 200) {
   const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${encodeURIComponent(colecao)}?pageSize=${pageSize}`;
   const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
@@ -704,6 +745,35 @@ export default async function handler(req, res) {
           motoboyToken,
           5
         );
+      }
+      // Busca escopada pela loja: evita que pedidos de mesmo número (0001, 0002...) de outras lojas
+      // ocupem o limite da consulta e escondam o pedido correto da loja do link
+      const lojaIdsEscopo = Array.from(
+        new Set([lojaIdResolvida, lojaRef].map((v) => String(v || '').trim()).filter(Boolean))
+      );
+      if (!encontrados.length && lojaIdsEscopo.length) {
+        const valoresNumero = [];
+        if (/^\d+$/.test(numeroPedido)) {
+          valoresNumero.push(Number(numeroPedido));
+          valoresNumero.push(String(Number(numeroPedido)).padStart(4, '0'));
+        }
+        valoresNumero.push(numeroPedido);
+        for (const lojaIdEscopo of lojaIdsEscopo) {
+          for (const valorNum of valoresNumero) {
+            const achados = await consultarPedidosPorLojaENumeroAdmin(
+              projectId,
+              accessToken,
+              lojaIdEscopo,
+              valorNum,
+              25
+            ).catch(() => []);
+            if (achados.length) {
+              encontrados = achados;
+              break;
+            }
+          }
+          if (encontrados.length) break;
+        }
       }
       if (!encontrados.length && /^\d+$/.test(numeroPedido)) {
         encontrados = await consultarColecaoPorCampoAdmin(

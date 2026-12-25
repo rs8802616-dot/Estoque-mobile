@@ -190,15 +190,25 @@ before(() => {
     if (url.includes(':runQuery')) {
       const parsed = JSON.parse(String(init?.body || '{}'));
       const col = parsed?.structuredQuery?.from?.[0]?.collectionId;
-      const campo = parsed?.structuredQuery?.where?.fieldFilter?.field?.fieldPath;
-      const valObj = parsed?.structuredQuery?.where?.fieldFilter?.value || {};
-      const alvo =
-        'integerValue' in valObj ? Number(valObj.integerValue) : String(valObj.stringValue ?? '');
+      const limite = Number(parsed?.structuredQuery?.limit) || 1000;
+      const whereObj = parsed?.structuredQuery?.where || {};
+      const filtros: any[] = whereObj.compositeFilter
+        ? (whereObj.compositeFilter.filters || []).map((f: any) => f.fieldFilter)
+        : whereObj.fieldFilter
+        ? [whereObj.fieldFilter]
+        : [];
       const encontrados: any[] = [];
       for (const [k, d] of firestoreFake.entries()) {
         if (!k.startsWith(`${col}/`)) continue;
-        if (campo && d[campo] !== alvo) continue;
+        const ok = filtros.every((ff) => {
+          const valObj = ff?.value || {};
+          const alvo =
+            'integerValue' in valObj ? Number(valObj.integerValue) : String(valObj.stringValue ?? '');
+          return d[ff?.field?.fieldPath] === alvo;
+        });
+        if (!ok) continue;
         encontrados.push({ document: paraDocRest(k, d) });
+        if (encontrados.length >= limite) break;
       }
       return new Response(JSON.stringify(encontrados), {
         status: 200,
@@ -521,4 +531,52 @@ test('regressao FoodWorkspaceShell registra token motoboy com link limpo sem ?t=
   assert.equal(busca.jsonBody.sucesso, true);
   assert.equal(busca.jsonBody.pedido.id, 'ped_agropec_0001');
   assert.equal(busca.jsonBody.pedido.lojaId, 'loja_agropec_sem_slug');
+});
+
+test('buscar_pedido encontra pedido da loja mesmo com 30+ pedidos de mesmo numero em outras lojas', async () => {
+  for (let i = 0; i < 30; i++) {
+    firestoreFake.set(`pedidos_delivery/ped_outra_${i}_0002`, {
+      id: `ped_outra_${i}_0002`,
+      numeroPedido: 2,
+      lojaId: `loja_outra_${i}`,
+      timestamp: Date.now() - 100000,
+      status: 'entregue',
+      motoboyToken: `mto_outra_token_${i}_abcdef`,
+      motoboyTokenExpiraEm: Date.now() - 1000,
+      valorTotal: 10,
+      itens: [],
+    });
+  }
+  firestoreFake.set('supermercados/loja_0', {
+    id: 'loja_0',
+    nome: 'AlphaLanches',
+    slug: 'agropec',
+    status: 'ativo',
+    segmentoLoja: 'food_service',
+    permissoesLoja: { delivery: true },
+  });
+  firestoreFake.set('pedidos_delivery/ped_alpha_0002', {
+    id: 'ped_alpha_0002',
+    numeroPedido: 2,
+    lojaId: 'loja_0',
+    timestamp: Date.now(),
+    status: 'saiu_para_entrega',
+    codigoEntregaPin: '778899',
+    motoboyToken: 'mto_alpha_token_valido_02',
+    motoboyTokenExpiraEm: Date.now() + 3600_000,
+    valorTotal: 40,
+    formaPagamento: 'dinheiro',
+    cliente: { nome: 'Cliente Alpha', telefone: '(61) 90000-0000', maior18AnosConfirmado: true },
+    enderecoEntrega: { logradouro: 'Rua A', numero: '1', bairro: 'Centro', cidade: 'DF' },
+    itens: [{ codigo: 'LAN-01', nome: 'X-Tudo', quantidade: 1, preco_unitario: 40, subtotal: 40 }],
+  });
+
+  const busca = await invocarApi(motoboyHandler, {
+    acao: 'buscar_pedido',
+    lojaRef: 'agropec',
+    numeroPedido: '0002',
+  });
+  assert.equal(busca.statusCode, 200);
+  assert.equal(busca.jsonBody.sucesso, true);
+  assert.equal(busca.jsonBody.pedido.id, 'ped_alpha_0002');
 });
