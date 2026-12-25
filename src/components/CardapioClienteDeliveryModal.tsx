@@ -5,6 +5,7 @@ import {
   ConfiguracaoDelivery,
   PedidoDelivery,
   ItemPedidoDelivery,
+  PromocaoBannerDelivery,
   TaxaBairro,
 } from '../types';
 import {
@@ -30,6 +31,7 @@ import {
 } from '../utils/promocoesBannerUtils';
 import { MapaPinVisual } from './MapaPinVisual';
 import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from './FoodCustomizerModal';
+import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from './FoodCatalogoAdminPanel';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -489,10 +491,32 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     [promocoesVigentesTodas]
   );
 
-  const promocoesCarrosselVigentes = useMemo(
-    () => promocoesVigentesTodas.filter((p) => p.exibicao === 'carrossel'),
-    [promocoesVigentesTodas]
-  );
+  const promocoesCarrosselVigentes = useMemo<PromocaoBannerDelivery[]>(() => {
+    const base = promocoesVigentesTodas.filter((p) => p.exibicao === 'carrossel');
+    const codigosExistentes = new Set(
+      base.map((p) => String(p.codigoProdutoVinculado || '').trim()).filter(Boolean)
+    );
+    const extrasFood: PromocaoBannerDelivery[] = [];
+    const vistos = new Set<string>();
+    (estoque || []).forEach((p) => {
+      if (!p || p.ativoFood === false || !isPromocaoFoodAtiva(p)) return;
+      const cod = String(p.codigo || '').trim();
+      if (!cod || codigosExistentes.has(cod) || vistos.has(cod)) return;
+      vistos.add(cod);
+      extrasFood.push({
+        id: `foodpromo_${cod}`,
+        ativo: true,
+        titulo: p.nome,
+        precoOriginal: Number(p.preco_venda || 0),
+        precoPromocional: Number(p.precoPromocionalFood || 0),
+        codigoProdutoVinculado: cod,
+        imagemUrl: p.foto,
+        exibicao: 'carrossel',
+        dataFim: p.promocaoFoodAte || undefined,
+      });
+    });
+    return [...base, ...extrasFood];
+  }, [promocoesVigentesTodas, estoque]);
 
   const mapaPromoCarrosselPorCodigo = useMemo(() => {
     const mapa = new Map<string, (typeof promocoesCarrosselVigentes)[number]>();
@@ -930,9 +954,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       };
     });
 
-    return filtrarProdutosVisiveisCardapioCliente(itensComSaldoLiquido).sort((a, b) =>
-      (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
-    );
+    return filtrarProdutosVisiveisCardapioCliente(itensComSaldoLiquido)
+      .filter((p) => p.ativoFood !== false)
+      .sort((a, b) =>
+        (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
+      );
   }, [estoque, pedidosExistentes, loja, configDelivery, obterFotoProduto, obterNomeProduto]);
 
   // Categorias únicas baseadas no estoque real (unificando maiúsculas/minúsculas e acentos)
@@ -2235,12 +2261,19 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             promoId: promoItem.id,
                           } as ItemEstoque);
                       const qtdNoCarrinhoPromo = carrinho[obterChaveItemCarrinho(itemParaCarrinho)]?.qtd || 0;
+                      const ehMontavelPromo = Boolean(prodVinculado && produtoTemMontagemFood(prodVinculado));
 
                       return (
                         <div
                           key={promoItem.id}
                           onClick={() => {
-                            if (!esgotadoItem) adicionarAoCarrinho(itemParaCarrinho);
+                            if (!esgotadoItem) {
+                              if (ehMontavelPromo) {
+                                setProdutoFoodCustomizandoCardapio(itemParaCarrinho);
+                              } else {
+                                adicionarAoCarrinho(itemParaCarrinho);
+                              }
+                            }
                           }}
                           className={`w-[138px] sm:w-[156px] shrink-0 snap-start bg-white rounded-2xl border p-2 flex flex-col justify-between gap-1.5 shadow-2xs transition cursor-pointer ${
                             qtdNoCarrinhoPromo > 0
@@ -2296,10 +2329,14 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  adicionarAoCarrinho(itemParaCarrinho);
+                                  if (ehMontavelPromo) {
+                                    setProdutoFoodCustomizandoCardapio(itemParaCarrinho);
+                                  } else {
+                                    adicionarAoCarrinho(itemParaCarrinho);
+                                  }
                                 }}
                                 className="w-7 h-7 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-2xs cursor-pointer"
-                                title="Adicionar promoção"
+                                title={ehMontavelPromo ? 'Montar produto em promoção' : 'Adicionar promoção'}
                               >
                                 +
                               </button>
@@ -2352,6 +2389,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 ) : (
                   produtosExibicao.map((prod, pIdx) => {
                     const promoCarrosselProd = mapaPromoCarrosselPorCodigo.get(String(prod.codigo || '').trim());
+                    const promoFoodProd = !promoCarrosselProd && isPromocaoFoodAtiva(prod);
                     const prodEfetivo = promoCarrosselProd
                       ? ({
                           ...prod,
@@ -2360,6 +2398,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                               ? Number(promoCarrosselProd.precoPromocional)
                               : prod.preco_venda,
                           promoId: promoCarrosselProd.id,
+                        } as ItemEstoque)
+                      : promoFoodProd
+                      ? ({
+                          ...prod,
+                          preco_venda: obterPrecoEfetivoFood(prod),
                         } as ItemEstoque)
                       : prod;
                     const qtdNoCarrinho = carrinho[obterChaveItemCarrinho(prodEfetivo)]?.qtd || 0;
@@ -2477,6 +2520,21 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                               }}
                             >
                               {prod.nome}
+                              {prod.destaqueFood && (
+                                <span
+                                  style={{
+                                    marginLeft: '5px',
+                                    fontSize: '0.68rem',
+                                    fontWeight: 800,
+                                    color: '#b45309',
+                                    background: '#fef3c7',
+                                    padding: '1px 5px',
+                                    borderRadius: '6px',
+                                  }}
+                                >
+                                  🔥 Destaque
+                                </span>
+                              )}
                             </div>
                             <div className="detalhe" style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
                               <span>{prod.categoria || prod.marca || `Cód: ${prod.codigo}`}</span>
@@ -2501,7 +2559,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             <div className="detalhe">
                               {isIlimitadoCard ? (
                                 <span style={{ color: '#059669', fontWeight: 700 }}>
-                                  ♾️ Disponível (Balcão)
+                                  {ehFoodService ? '🍕 Feito na hora' : '♾️ Disponível (Balcão)'}
                                 </span>
                               ) : esgotado ? (
                                 <span style={{ color: '#dc2626', fontWeight: 700 }}>
@@ -2516,7 +2574,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: '4px', gap: '4px', flexWrap: 'wrap' }}>
                               <div className="detalhe preco-destaque" style={{ whiteSpace: 'nowrap' }}>
-                                {promoCarrosselProd && Number(prod.preco_venda) > Number(prodEfetivo.preco_venda) && (
+                                {(promoCarrosselProd || promoFoodProd) && Number(prod.preco_venda) > Number(prodEfetivo.preco_venda) && (
                                   <span style={{ fontSize: '0.72rem', color: '#9ca3af', textDecoration: 'line-through', marginRight: '5px', fontWeight: 600 }}>
                                     R$ {Number(prod.preco_venda).toFixed(2)}
                                   </span>
@@ -3935,6 +3993,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               String(it.categoria || '').toLowerCase().includes('pizza')
           )
           .map((it) => it.nome)}
+        produtosSaboresCatalogo={produtosDisponiveis}
+        massasPadrao={configDelivery?.massasFoodPadrao}
         onFechar={() => setProdutoFoodCustomizandoCardapio(null)}
         onConfirmar={handleConfirmarCustomizacaoCardapio}
       />

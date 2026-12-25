@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Check, Minus, Plus, Sparkles, X } from 'lucide-react';
 import type { FoodExtraOption, FoodSizeOption, ItemEstoque } from '../types';
+import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from './FoodCatalogoAdminPanel';
+
+const MASSAS_PADRAO_PIZZA = ['Tradicional', 'Fina Crocante', 'Pan (Grossa)', 'Integral'];
 
 export interface ResultadoCustomizacaoFood {
   produto: ItemEstoque;
@@ -14,6 +17,8 @@ interface FoodCustomizerModalProps {
   visivel: boolean;
   produto: ItemEstoque | null;
   saboresCatalogo?: string[];
+  produtosSaboresCatalogo?: ItemEstoque[];
+  massasPadrao?: string[];
   onFechar: () => void;
   onConfirmar: (resultado: ResultadoCustomizacaoFood) => void;
 }
@@ -22,6 +27,8 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   visivel,
   produto,
   saboresCatalogo = [],
+  produtosSaboresCatalogo = [],
+  massasPadrao,
   onFechar,
   onConfirmar,
 }) => {
@@ -49,11 +56,22 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
 
   const maxGratis = Math.max(0, Number(produto?.maxAdicionaisGratis) || 0);
   const ehPizza = produto?.tipoFood === 'pizza';
+  const massasDisponiveis = useMemo<string[]>(() => {
+    const proprias = Array.isArray(produto?.massasFood) ? produto!.massasFood : [];
+    if (proprias.length > 0) return proprias;
+    if (ehPizza) {
+      return Array.isArray(massasPadrao) && massasPadrao.length > 0
+        ? massasPadrao
+        : MASSAS_PADRAO_PIZZA;
+    }
+    return [];
+  }, [produto, ehPizza, massasPadrao]);
 
   const [tamanhoSel, setTamanhoSel] = useState<FoodSizeOption | null>(null);
   const [meioAMeio, setMeioAMeio] = useState<boolean>(false);
   const [segundoSabor, setSegundoSabor] = useState<string>('');
   const [bordaSel, setBordaSel] = useState<FoodExtraOption | null>(null);
+  const [massaSel, setMassaSel] = useState<string>('');
   const [adicionaisSel, setAdicionaisSel] = useState<FoodExtraOption[]>([]);
   const [observacao, setObservacao] = useState<string>('');
   const [quantidade, setQuantidade] = useState<number>(1);
@@ -64,14 +82,31 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     setMeioAMeio(false);
     setSegundoSabor(saboresDisponiveis.find((s) => s !== produto.nome) || saboresDisponiveis[0] || '');
     setBordaSel(bordas[0] || null);
+    setMassaSel(massasDisponiveis[0] || '');
     setAdicionaisSel([]);
     setObservacao('');
     setQuantidade(1);
-  }, [visivel, produto, tamanhos, bordas, saboresDisponiveis]);
+  }, [visivel, produto, tamanhos, bordas, saboresDisponiveis, massasDisponiveis]);
 
   if (!visivel || !produto) return null;
 
-  const basePreco = Number(produto.preco_venda) || 0;
+  const normalizarNomeSabor = (s: string) =>
+    String(s || '').replace(/^pizza\s+/i, '').trim().toLowerCase();
+
+  const prodSegundoSabor =
+    meioAMeio && segundoSabor
+      ? produtosSaboresCatalogo.find(
+          (p) =>
+            p.nome.toLowerCase() === segundoSabor.toLowerCase() ||
+            normalizarNomeSabor(p.nome) === normalizarNomeSabor(segundoSabor)
+        )
+      : undefined;
+
+  const precoBasePrimeiro = obterPrecoEfetivoFood(produto);
+  const basePreco = prodSegundoSabor
+    ? Math.max(precoBasePrimeiro, obterPrecoEfetivoFood(prodSegundoSabor))
+    : precoBasePrimeiro;
+  const promoAtiva = isPromocaoFoodAtiva(produto);
   const mult = tamanhoSel ? Number(tamanhoSel.multiplicador) || 1 : 1;
   const custoTamanho = basePreco * mult;
   const custoBorda = bordaSel ? Number(bordaSel.preco) || 0 : 0;
@@ -115,6 +150,9 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
           : `Borda ${bordaSel.nome}`
       );
     }
+    if (massaSel) {
+      partes.push(`Massa: ${massaSel}`);
+    }
     if (adicionaisSel.length > 0) {
       partes.push(`Adic: ${adicionaisSel.map((a) => a.nome).join(', ')}`);
     }
@@ -153,7 +191,14 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Personalizar Produto</span>
               </div>
-              <h3 className="text-lg font-black leading-tight m-0 mt-0.5 truncate">{produto.nome}</h3>
+              <h3 className="text-lg font-black leading-tight m-0 mt-0.5 truncate flex items-center gap-2">
+                <span className="truncate">{produto.nome}</span>
+                {promoAtiva && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black uppercase shrink-0">
+                    Promoção
+                  </span>
+                )}
+              </h3>
               {produto.descricaoFood && (
                 <p className="text-xs text-white/85 m-0 mt-0.5 line-clamp-2">{produto.descricaoFood}</p>
               )}
@@ -285,6 +330,35 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                       <span className="text-[11px] font-mono font-extrabold shrink-0">
                         {b.preco > 0 ? `+R$ ${b.preco.toFixed(2).replace('.', ',')}` : 'Grátis'}
                       </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 3.5. Tipo de Massa */}
+          {massasDisponiveis.length > 0 && (
+            <div className="pt-3 space-y-2">
+              <span className="text-xs font-black uppercase tracking-wider text-stone-800 block">
+                Tipo de Massa
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {massasDisponiveis.map((m) => {
+                  const ativo = massaSel === m;
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setMassaSel(m)}
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer flex items-center justify-between gap-2 ${
+                        ativo
+                          ? 'border-amber-600 bg-amber-50 text-amber-950 font-bold'
+                          : 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+                      }`}
+                    >
+                      <span className="text-xs font-bold truncate">{m}</span>
+                      {ativo && <Check className="w-3.5 h-3.5 text-amber-600 shrink-0" />}
                     </button>
                   );
                 })}

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Check,
   CheckCircle,
   ChefHat,
@@ -13,9 +14,18 @@ import {
   Printer,
   Search,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import type { ComandaLocal, ItemEstoque, PedidoDelivery, StatusPedidoDelivery } from '../../types';
+import type {
+  ComandaLocal,
+  FoodMesaConfig,
+  ItemComanda,
+  ItemEstoque,
+  PedidoDelivery,
+  StatusPedidoDelivery,
+} from '../../types';
 import { correspondeBusca } from '../../utils/buscaUtils';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from '../FoodCatalogoAdminPanel';
 
@@ -33,6 +43,7 @@ function calcularMinutosDecorridos(tsOuData?: number | string): number {
 export interface FoodKdsMesasSectionProps {
   modo: 'mesas' | 'cozinha';
   qtdMesas: number;
+  mesasConfig?: FoodMesaConfig[];
   estoque: ItemEstoque[];
   comandas: ComandaLocal[];
   pedidosDelivery: PedidoDelivery[];
@@ -41,10 +52,12 @@ export interface FoodKdsMesasSectionProps {
   mesasOcupadasCount?: number;
   onAbrirMesa: (numeroMesa: number, nomeCliente: string) => ComandaLocal;
   onAtualizarComanda: (comanda: ComandaLocal) => void;
+  onTransferirMesa?: (comandaId: string, numeroMesaDestino: number) => void;
   onAbrirMontadorParaMesa: (prod: ItemEstoque, comanda: ComandaLocal) => void;
   onAdicionarDiretoNaMesa: (prod: ItemEstoque, comanda: ComandaLocal) => void;
   onAtualizarStatusDelivery: (id: string, novoStatus: StatusPedidoDelivery) => void;
   onImprimirComandaMesa?: (comanda: ComandaLocal) => void;
+  onImprimirContaMesa?: (comanda: ComandaLocal) => void;
   onImprimirPedidoDelivery?: (pedido: PedidoDelivery) => void;
   onIrParaCaixa?: (comandaId?: string) => void;
 }
@@ -52,6 +65,7 @@ export interface FoodKdsMesasSectionProps {
 export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   modo,
   qtdMesas,
+  mesasConfig,
   estoque,
   comandas,
   pedidosDelivery,
@@ -60,10 +74,12 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   mesasOcupadasCount,
   onAbrirMesa,
   onAtualizarComanda,
+  onTransferirMesa,
   onAbrirMontadorParaMesa,
   onAdicionarDiretoNaMesa,
   onAtualizarStatusDelivery,
   onImprimirComandaMesa,
+  onImprimirContaMesa,
   onImprimirPedidoDelivery,
   onIrParaCaixa,
 }) => {
@@ -75,10 +91,30 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   const [catCardapioMesa, setCatCardapioMesa] = useState('Todas');
   const [visaoCardapioMesa, setVisaoCardapioMesa] = useState<'cards' | 'lista'>('cards');
   const [filtroKds, setFiltroKds] = useState<'ativos' | 'novos' | 'preparo' | 'prontos'>('ativos');
+  const [somKdsAtivo, setSomKdsAtivo] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('food_kds_som') !== '0';
+    } catch {
+      return true;
+    }
+  });
 
-  // Modal de abertura de comanda (substitui window.prompt)
+  // Modais internos (substituem window.prompt)
   const [mesaParaAbrir, setMesaParaAbrir] = useState<{ num: number; rotulo: string } | null>(null);
   const [nomeClienteAbrir, setNomeClienteAbrir] = useState('');
+  const [mesaTransferirModal, setMesaTransferirModal] = useState(false);
+  const [itemCancelarModal, setItemCancelarModal] = useState<{ comanda: ComandaLocal; item: ItemComanda } | null>(null);
+  const [motivoCancelamentoItem, setMotivoCancelamentoItem] = useState('');
+
+  const alternarSomKds = () => {
+    setSomKdsAtivo((prev) => {
+      const novo = !prev;
+      try {
+        localStorage.setItem('food_kds_som', novo ? '1' : '0');
+      } catch {}
+      return novo;
+    });
+  };
 
   const comandasAbertas = useMemo(
     () => comandas.filter((c) => c.status === 'aberta'),
@@ -86,9 +122,17 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   );
 
   const mesasLista = useMemo(() => {
-    const total = Math.max(4, Math.min(40, qtdMesas || 12));
-    return Array.from({ length: total }, (_, idx) => {
-      const num = idx + 1;
+    const baseConfigs: FoodMesaConfig[] =
+      Array.isArray(mesasConfig) && mesasConfig.length > 0
+        ? [...mesasConfig].sort((a, b) => a.numero - b.numero)
+        : Array.from({ length: Math.max(4, Math.min(40, qtdMesas || 12)) }, (_, idx) => ({
+            numero: idx + 1,
+            capacidade: 4,
+            localizacao: 'Salão Principal',
+          }));
+
+    return baseConfigs.map((cfg) => {
+      const num = cfg.numero;
       const rotulo = `Mesa ${String(num).padStart(2, '0')}`;
       const comandaAtiva = comandasAbertas.find(
         (c) =>
@@ -100,9 +144,16 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         : comandaAtiva.pedindoConta
         ? 'fechar'
         : 'ocupada';
-      return { num, rotulo, comandaAtiva, statusMesa };
+      return {
+        num,
+        rotulo,
+        capacidade: cfg.capacidade || 4,
+        localizacao: cfg.localizacao || 'Salão Principal',
+        comandaAtiva,
+        statusMesa,
+      };
     });
-  }, [qtdMesas, comandasAbertas]);
+  }, [mesasConfig, qtdMesas, comandasAbertas]);
 
   const totalMesas = mesasLista.length;
   const ocupadasDerivado = mesasLista.filter((m) => m.statusMesa !== 'livre').length;
@@ -124,6 +175,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   const produtosUnicos = useMemo(() => {
     const mapa = new Map<string, ItemEstoque>();
     estoque.forEach((p) => {
+      if (p.ativoFood === false) return;
       const cod = String(p.codigo || '').trim();
       if (cod && !mapa.has(cod)) mapa.set(cod, p);
     });
@@ -164,7 +216,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
     const pedidosDeliveryKdsAll = pedidosDelivery.filter(
       (p) => p.status === 'pendente' || p.status === 'em_separacao' || p.status === 'pronto'
     );
-    const comandasKdsAll = comandasAbertas.filter((c) => c.itens.length > 0);
+    const comandasKdsAll = comandasAbertas.filter(
+      (c) => c.itens.length > 0 && c.statusCozinha !== 'entregue'
+    );
 
     const countNovos =
       pedidosDeliveryKdsAll.filter((p) => p.status === 'pendente').length +
@@ -241,8 +295,22 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               </div>
             </div>
 
-            {/* Right: Sistema Online + Filter Tabs */}
+            {/* Right: Som + Sistema Online + Filter Tabs */}
             <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <button
+                type="button"
+                onClick={alternarSomKds}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition shrink-0 ${
+                  somKdsAtivo
+                    ? 'bg-emerald-950/90 border-emerald-500/50 text-emerald-300 hover:bg-emerald-900/70'
+                    : 'bg-stone-800 border-stone-700 text-stone-400 hover:text-white'
+                }`}
+                title={somKdsAtivo ? 'Silenciar alertas sonoros da cozinha' : 'Ativar alertas sonoros da cozinha'}
+              >
+                {somKdsAtivo ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                <span>{somKdsAtivo ? 'Som' : 'Mudo'}</span>
+              </button>
+
               <span className="hidden sm:flex px-2.5 py-1 bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold rounded-full items-center gap-1.5 shadow-2xs shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 <span>Sistema Online</span>
@@ -323,6 +391,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 const ehNovo = ped.status === 'pendente';
                 const ehPreparo = ped.status === 'em_separacao';
                 const ehRetirada =
+                  ped.tipo_pedido === 'retirada' ||
                   String(ped.enderecoEntrega?.logradouro || '').toLowerCase().includes('retirada') ||
                   (ped as any).tipoEntrega === 'retirada';
                 const minutos = calcularMinutosDecorridos(ped.timestamp);
@@ -433,9 +502,15 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                           <span>MARCAR COMO PRONTO</span>
                         </button>
                       ) : (
-                        <div className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold text-center">
-                          ✓ PRONTO P/ ENTREGA
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onAtualizarStatusDelivery(ped.id, ehRetirada ? 'entregue' : 'saiu_para_entrega')
+                          }
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold text-center cursor-pointer transition shadow-xs"
+                        >
+                          {ehRetirada ? '✓ Entregue ao Cliente' : '✓ Saiu p/ Entrega'}
+                        </button>
                       )}
                     </div>
                   </div>
@@ -511,6 +586,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                               {it.nome}
                             </span>
                           </div>
+                          {it.detalheCustomizacao && (
+                            <p className="text-[10.5px] text-stone-600 m-0 mt-1 pl-9">
+                              {it.detalheCustomizacao}
+                            </p>
+                          )}
                         </div>
                       ))}
 
@@ -551,9 +631,13 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                           <span>MARCAR COMO PRONTO</span>
                         </button>
                       ) : (
-                        <div className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold text-center">
-                          ✓ PRONTO P/ SERVIR
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'entregue' })}
+                          className="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold text-center cursor-pointer transition shadow-xs"
+                        >
+                          ✓ Entregue ao Garçom
+                        </button>
                       )}
                     </div>
                   </div>
@@ -809,11 +893,14 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 #{String(cmd.numeroComanda).padStart(4, '0')}
               </span>
             </div>
-            {onImprimirComandaMesa ? (
+            {(onImprimirContaMesa || onImprimirComandaMesa) ? (
               <button
                 type="button"
-                onClick={() => onImprimirComandaMesa(cmd)}
+                onClick={() =>
+                  onImprimirContaMesa ? onImprimirContaMesa(cmd) : onImprimirComandaMesa?.(cmd)
+                }
                 className="p-2 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-300 hover:bg-amber-500/30 cursor-pointer"
+                title="Imprimir pré-conta da mesa"
               >
                 <Printer className="w-4 h-4" />
               </button>
@@ -824,19 +911,46 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         </header>
 
         <div className="max-w-[1920px] mx-auto w-full p-4 sm:p-6 space-y-4 flex-1">
+          {cmd.statusCozinha === 'pronto' && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+              <div className="text-xs sm:text-sm font-black flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+                <span>🔔 Aviso da Cozinha! Pedido PRONTO para servir na mesa!</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'entregue' })}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+              >
+                ✓ Marcar como Servido
+              </button>
+            </div>
+          )}
+
+          {cmd.pedindoConta && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-400 text-amber-950 text-xs sm:text-sm font-black flex items-center gap-2 shadow-xs">
+              <span>🕒 Conta já solicitada ao Caixa!</span>
+            </div>
+          )}
+
           <div className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
             <div>
-              <span className="inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black uppercase mr-2">
-                MESA OCUPADA
-              </span>
-              <span className="text-xs text-stone-500">
-                Aberta às{' '}
-                {new Date(cmd.abertaEm).toLocaleTimeString('pt-BR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </span>
-              <div className="text-sm text-stone-700 mt-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-block px-2 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-black uppercase">
+                  MESA OCUPADA
+                </span>
+                <span className="px-2 py-0.5 rounded bg-stone-100 text-stone-700 text-[10px] font-bold">
+                  {mesaAtivaObj.localizacao} • {mesaAtivaObj.capacidade} lug.
+                </span>
+                <span className="text-xs text-stone-500">
+                  Aberta às{' '}
+                  {new Date(cmd.abertaEm).toLocaleTimeString('pt-BR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
+                </span>
+              </div>
+              <div className="text-sm text-stone-700 mt-1.5">
                 Cliente / Responsável: <strong>{cmd.nomeCliente}</strong>
               </div>
             </div>
@@ -848,7 +962,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <button
               type="button"
               onClick={() => setLancandoPedidoMesa(true)}
@@ -859,10 +973,19 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setMesaTransferirModal(true)}
+              disabled={!onTransferirMesa}
+              className="py-3.5 px-4 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-900 text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              <span>Transferir Mesa</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onIrParaCaixa?.(cmd.id)}
               className="py-3.5 px-4 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-stone-800 text-xs sm:text-sm font-bold cursor-pointer"
             >
-              💲 Ver Conta / Receber no Caixa
+              💲 Ver Conta / Caixa
             </button>
             <button
               type="button"
@@ -889,21 +1012,180 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <div className="divide-y divide-stone-100">
                 {cmd.itens.map((it) => (
                   <div key={it.id} className="py-2.5 flex items-center justify-between gap-2 text-sm">
-                    <div>
+                    <div className="min-w-0">
                       <span className="font-bold text-stone-900">
                         {it.quantidade}x {it.nome}
                       </span>
                       <span className="text-[11px] text-stone-400 ml-2">{it.adicionadoEm}</span>
+                      {it.detalheCustomizacao && (
+                        <p className="text-xs text-stone-500 m-0 mt-0.5">{it.detalheCustomizacao}</p>
+                      )}
                     </div>
-                    <span className="font-mono font-black text-stone-800">
-                      {formatarBRL(it.subtotal)}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="font-mono font-black text-stone-800">
+                        {formatarBRL(it.subtotal)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMotivoCancelamentoItem('');
+                          setItemCancelarModal({ comanda: cmd, item: it });
+                        }}
+                        className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
+                        title="Cancelar este item"
+                      >
+                        ✕ Cancelar
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </div>
         </div>
+
+        {/* Modal Transferir Mesa */}
+        {mesaTransferirModal && onTransferirMesa && (
+          <div
+            className="fixed inset-0 z-[100070] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMesaTransferirModal(false);
+            }}
+          >
+            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 text-stone-900">
+              <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800">
+                <div className="flex items-center gap-2">
+                  <ArrowRightLeft className="w-4 h-4 text-sky-400" />
+                  <h3 className="font-bold text-sm m-0">
+                    Transferir {mesaAtivaObj.rotulo} p/ Mesa Livre
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMesaTransferirModal(false)}
+                  className="p-1 rounded-md text-stone-400 hover:text-white hover:bg-stone-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-5 space-y-3 max-h-[65vh] overflow-y-auto">
+                {mesasLista.filter((x) => x.statusMesa === 'livre' && x.num !== mesaAtivaObj.num).length === 0 ? (
+                  <p className="text-xs text-stone-500 text-center py-6 m-0">
+                    Nenhuma mesa livre disponível para transferência no momento.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                    {mesasLista
+                      .filter((x) => x.statusMesa === 'livre' && x.num !== mesaAtivaObj.num)
+                      .map((dest) => (
+                        <button
+                          key={dest.num}
+                          type="button"
+                          onClick={() => {
+                            onTransferirMesa(cmd.id, dest.num);
+                            setMesaTransferirModal(false);
+                            setMesaSelecionadaNum(dest.num);
+                          }}
+                          className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-left cursor-pointer transition"
+                        >
+                          <div className="text-sm font-black font-mono text-emerald-950">
+                            {dest.rotulo}
+                          </div>
+                          <div className="text-[10px] text-emerald-800 truncate">
+                            {dest.localizacao} • {dest.capacidade} lug.
+                          </div>
+                        </button>
+                      ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Cancelar Item */}
+        {itemCancelarModal && (
+          <div
+            className="fixed inset-0 z-[100070] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setItemCancelarModal(null);
+            }}
+          >
+            <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-stone-200 text-stone-900">
+              <div className="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
+                <h3 className="font-bold text-sm m-0">Cancelar Item da Comanda</h3>
+                <button
+                  type="button"
+                  onClick={() => setItemCancelarModal(null)}
+                  className="p-1 rounded-md text-rose-100 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const { comanda: alvoCmd, item: alvoItem } = itemCancelarModal;
+                  const novosItens = alvoCmd.itens.filter((x) => x.id !== alvoItem.id);
+                  const subtotal = novosItens.reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
+                  const desconto = Math.min(subtotal, Math.max(0, Number(alvoCmd.desconto || 0)));
+                  const motivoLimpo = motivoCancelamentoItem.trim();
+                  const notaCancel = `[Cancelado: ${alvoItem.quantidade}x ${alvoItem.nome}${motivoLimpo ? ` — ${motivoLimpo}` : ''}]`;
+                  const novaObs = alvoCmd.observacaoCozinha
+                    ? `${alvoCmd.observacaoCozinha} | ${notaCancel}`
+                    : notaCancel;
+                  onAtualizarComanda({
+                    ...alvoCmd,
+                    itens: novosItens,
+                    desconto: desconto > 0 ? Number(desconto.toFixed(2)) : undefined,
+                    valorTotal: Number((subtotal - desconto).toFixed(2)),
+                    observacaoCozinha: novaObs,
+                  });
+                  setItemCancelarModal(null);
+                  setMotivoCancelamentoItem('');
+                }}
+                className="p-5 space-y-4"
+              >
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs">
+                  <div className="font-bold text-rose-950">
+                    {itemCancelarModal.item.quantidade}x {itemCancelarModal.item.nome}
+                  </div>
+                  <div className="font-mono text-rose-700 mt-0.5">
+                    {formatarBRL(itemCancelarModal.item.subtotal)}
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-stone-700 mb-1.5">
+                    Motivo do cancelamento (opcional):
+                  </label>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={motivoCancelamentoItem}
+                    onChange={(e) => setMotivoCancelamentoItem(e.target.value)}
+                    placeholder="Ex: Cliente desistiu, erro de lançamento..."
+                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-sm text-stone-900 focus:outline-hidden focus:border-rose-500"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setItemCancelarModal(null)}
+                    className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    Confirmar Cancelamento
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -1075,7 +1357,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     }`}
                   >
                     <Users className="w-3 h-3" />
-                    <span>4</span>
+                    <span>{m.capacidade}</span>
                   </div>
                 </div>
 
@@ -1086,16 +1368,23 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" /> LIVRE
                       </span>
                       <p className="text-[11px] text-stone-500 font-medium mt-1.5 mb-0 truncate">
-                        Salão Principal
+                        {m.localizacao}
                       </p>
                     </div>
                   )}
 
                   {ocupada && (
                     <div className="space-y-1">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-600 border border-red-500 text-white text-[10px] font-bold rounded-md">
-                        <span className="w-1.5 h-1.5 rounded-full bg-white" /> OCUPADA
-                      </span>
+                      <div className="flex items-center gap-1 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-600 border border-red-500 text-white text-[10px] font-bold rounded-md">
+                          <span className="w-1.5 h-1.5 rounded-full bg-white" /> OCUPADA
+                        </span>
+                        {m.comandaAtiva?.statusCozinha === 'pronto' && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 bg-emerald-500 text-white text-[9px] font-black rounded-md animate-pulse">
+                            PRONTO!
+                          </span>
+                        )}
+                      </div>
                       {m.comandaAtiva && (
                         <>
                           <p className="text-[11px] text-stone-300 font-medium truncate mt-1 mb-0">

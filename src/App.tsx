@@ -193,7 +193,7 @@ import {
 } from './utils/security';
 import { correspondeBusca, pontuarRelevanciaBusca, agruparCategoriasUnicas, normalizarChaveCategoria } from './utils/buscaUtils';
 import { resolverRotaPersistidaPwa } from './utils/pwaRotaPersistida';
-import { mesmoNumeroPedido } from './utils/formatters';
+import { calcularProximoNumeroPedidoCiclico, mesmoNumeroPedido } from './utils/formatters';
 import {
   criarDetectorBipHardware,
   isCodigoBarrasNumerico,
@@ -10115,7 +10115,10 @@ export default function App() {
   };
 
   const handleAtualizarComandaLocal = (comandaAtualizada: ComandaLocal) => {
-    const novaLista = comandasLocais.map((c) => (c.id === comandaAtualizada.id ? comandaAtualizada : c));
+    const jaExiste = comandasLocais.some((c) => c.id === comandaAtualizada.id);
+    const novaLista = jaExiste
+      ? comandasLocais.map((c) => (c.id === comandaAtualizada.id ? comandaAtualizada : c))
+      : [comandaAtualizada, ...comandasLocais];
     persistirComandas(novaLista, comandaAtualizada);
   };
 
@@ -10223,9 +10226,30 @@ export default function App() {
       estoqueIlimitado: it.estoqueIlimitado,
     }));
 
-    const pagamentosComanda = Array.isArray(comandaQuitada.pagamentos) && comandaQuitada.pagamentos.length > 0
+    const pagamentosBase = Array.isArray(comandaQuitada.pagamentos) && comandaQuitada.pagamentos.length > 0
       ? comandaQuitada.pagamentos
-      : null;
+      : [];
+    const totalJaPagoCmd = Number(
+      pagamentosBase.reduce((acc, pg) => acc + Number(pg.valor || 0), 0).toFixed(2)
+    );
+    const saldoFaltanteFechamento = Number(
+      (Number(comandaQuitada.valorTotal || 0) - totalJaPagoCmd).toFixed(2)
+    );
+    const pagamentosComanda =
+      pagamentosBase.length > 0
+        ? saldoFaltanteFechamento > 0.009
+          ? [
+              ...pagamentosBase,
+              {
+                id: `pgsaldo_${agora.getTime()}`,
+                valor: saldoFaltanteFechamento,
+                formaPagamento: formaPagamentoFinal,
+                data: dataLocalAgora,
+                hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+              },
+            ]
+          : pagamentosBase
+        : null;
     const formasDistintas = pagamentosComanda
       ? new Set(pagamentosComanda.map((pg) => pg.formaPagamento))
       : null;
@@ -11207,12 +11231,26 @@ export default function App() {
       localStorage.setItem(`motoboy_pedido_${pedidoAlvo.numeroPedido}`, JSON.stringify(pedidoAtualizadoParaSync));
     } catch {}
 
-    const jaExisteNaLista = pedidosDelivery.some((p) => p.id === pedidoId);
+    const baseLista = (() => {
+      try {
+        const raw = localStorage.getItem(`pedidos_delivery_${storeId}`);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return parsed as PedidoDelivery[];
+        }
+      } catch {}
+      return pedidosDelivery;
+    })();
+    const jaExisteNaLista = baseLista.some((p) => p.id === pedidoId);
     const novosPedidos = jaExisteNaLista
-      ? pedidosDelivery.map((p) => (p.id === pedidoId ? pedidoAtualizadoParaSync : p))
-      : [pedidoAtualizadoParaSync, ...pedidosDelivery];
+      ? baseLista.map((p) => (p.id === pedidoId ? pedidoAtualizadoParaSync : p))
+      : [pedidoAtualizadoParaSync, ...baseLista];
 
-    setPedidosDelivery(novosPedidos);
+    setPedidosDelivery((prev) =>
+      prev.some((p) => p.id === pedidoId)
+        ? prev.map((p) => (p.id === pedidoId ? pedidoAtualizadoParaSync : p))
+        : [pedidoAtualizadoParaSync, ...prev]
+    );
     safeLocalStorageSet(`pedidos_delivery_${storeId}`, JSON.stringify(novosPedidos));
     if (pedidoMotoboyRemoto?.id === pedidoId) {
       setPedidoMotoboyRemoto(pedidoAtualizadoParaSync);
@@ -13454,6 +13492,34 @@ export default function App() {
           onSalvarConfigDelivery={handleSalvarConfigDelivery}
           onSalvarProdutoFood={handleSalvarProdutoFood}
           onExcluirProdutoFood={handleExcluirProdutoFood}
+          clientesDevedores={clientesDevedores}
+          chavePix={chavePixEfetiva}
+          onAbrirCadastroDevedor={() => setModalDevedoresVisivel(true)}
+          onAtualizarPedidoDelivery={handleAtualizarPedidoLocal}
+          onConcluirPedidoDeliveryCaixa={(ped) => {
+            if (ped.status === 'pendente') {
+              const emPrep: PedidoDelivery = { ...ped, pagamentoConfirmado: true };
+              handleAtualizarStatusPedidoDelivery(ped.id, 'em_separacao', undefined, emPrep);
+              handleAtualizarStatusPedidoDelivery(ped.id, 'entregue', undefined, {
+                ...emPrep,
+                status: 'em_separacao',
+              });
+            } else {
+              handleAtualizarStatusPedidoDelivery(ped.id, 'entregue', undefined, {
+                ...ped,
+                pagamentoConfirmado: true,
+              });
+            }
+          }}
+          onTransferirMesa={(comandaId, numDest) => {
+            const cmd = comandasLocais.find((c) => c.id === comandaId);
+            if (cmd) {
+              handleAtualizarComandaLocal({
+                ...cmd,
+                mesaOuReferencia: `Mesa ${String(numDest).padStart(2, '0')}`,
+              });
+            }
+          }}
           onAbrirMesa={(numMesa, nomeCli) =>
             handleCriarComandaLocal({
               nomeCliente: nomeCli,
@@ -13461,18 +13527,109 @@ export default function App() {
             })
           }
           onAtualizarComanda={handleAtualizarComandaLocal}
-          onFecharComanda={(comandaId, formaPgto) => {
+          onFecharComanda={(comandaId, formaPgto, opcoesFiscais) => {
             const cmd = comandasLocais.find((c) => c.id === comandaId);
-            if (cmd) handleFecharComandaComVenda(cmd, formaPgto);
+            if (cmd) handleFecharComandaComVenda(cmd, formaPgto, opcoesFiscais);
           }}
-          onRegistrarPedidoBalcao={({ itens, modalidade, nomeCliente, telefone, formaPagamento, observacao }) => {
-            const criada = handleCriarComandaLocal({
-              nomeCliente,
-              mesaOuReferencia: modalidade === 'mesa' ? nomeCliente : 'Balcão / Retirada',
-              telefone: telefone || undefined,
-            });
-            const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-            const itensCmd = itens.map((it) => ({
+          onRegistrarPedidoBalcao={({
+            itens,
+            modalidade,
+            mesaNumero,
+            nomeCliente,
+            telefone,
+            formaPagamento,
+            observacao,
+          }) => {
+            const agora = new Date();
+            const agoraHora = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            const subtotal = Number(
+              itens.reduce((acc, i) => acc + Number(i.preco_unitario || 0) * Number(i.quantidade || 0), 0).toFixed(2)
+            );
+
+            if (modalidade === 'retirada') {
+              const ultimoNumero = pedidosDelivery.reduce(
+                (max, p) => Math.max(max, Number(p.numeroPedido) || 0),
+                0
+              );
+              const numeroPedido = calcularProximoNumeroPedidoCiclico(ultimoNumero);
+              const formaMapeada: PedidoDelivery['formaPagamento'] =
+                formaPagamento === 'cartao_credito'
+                  ? 'cartao_credito'
+                  : formaPagamento === 'cartao_debito'
+                  ? 'cartao_debito'
+                  : formaPagamento === 'dinheiro' || formaPagamento === 'pagar_retirada'
+                  ? 'dinheiro'
+                  : 'pix';
+
+              const novoPedidoRetirada: PedidoDelivery = {
+                id: `del_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                numeroPedido,
+                lojaId: supermercadoAtual || 'loja_matriz_01',
+                data: obterDataLocalISO(agora),
+                hora: agoraHora,
+                timestamp: agora.getTime(),
+                cliente: {
+                  nome: nomeCliente || 'Cliente Balcão',
+                  telefone: telefone || '',
+                  maior18AnosConfirmado: true,
+                },
+                enderecoEntrega: {
+                  logradouro: 'Retirada no Balcão',
+                  numero: 'S/N',
+                  bairro: 'Balcão',
+                  cidade: configDelivery.enderecoLoja?.cidade || '',
+                },
+                itens: itens.map((it) => ({
+                  codigo: it.codigo,
+                  nome: it.detalhe ? `${it.nome} (${it.detalhe})` : it.nome,
+                  quantidade: it.quantidade,
+                  preco_unitario: it.preco_unitario,
+                  preco_custo: 0,
+                  subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
+                  lote: 'PROD_INTERNA',
+                  validade: '2099-12-31',
+                })),
+                subtotal,
+                taxaEntrega: 0,
+                valorTotal: subtotal,
+                formaPagamento: formaMapeada,
+                pagamentoConfirmado: formaPagamento !== 'pagar_retirada',
+                status: 'pendente',
+                tipo_pedido: 'retirada',
+                observacao: observacao || undefined,
+                codigoEntregaPin: String(Math.floor(100000 + Math.random() * 900000)),
+              };
+
+              handleCriarPedidoCliente(novoPedidoRetirada);
+              if (formaPagamento !== 'pagar_retirada' && !configDelivery.aceitarAutomatico) {
+                handleAtualizarStatusPedidoDelivery(
+                  novoPedidoRetirada.id,
+                  'em_separacao',
+                  undefined,
+                  novoPedidoRetirada
+                );
+              }
+              return { pedidoDelivery: novoPedidoRetirada };
+            }
+
+            // Modalidade: Mesa (reaproveita comanda aberta da mesa se existir)
+            const numMesa = mesaNumero || 1;
+            const rotuloMesa = `Mesa ${String(numMesa).padStart(2, '0')}`;
+            const existente = comandasLocais.find(
+              (c) =>
+                c.status === 'aberta' &&
+                ((c.mesaOuReferencia || '').toLowerCase().includes(rotuloMesa.toLowerCase()) ||
+                  String(c.mesaOuReferencia || '').trim() === String(numMesa))
+            );
+            const alvoCmd =
+              existente ||
+              handleCriarComandaLocal({
+                nomeCliente: nomeCliente || rotuloMesa,
+                mesaOuReferencia: rotuloMesa,
+                telefone: telefone || undefined,
+              });
+
+            const novosItensCmd = itens.map((it) => ({
               id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
               codigo: it.codigo,
               nome: it.nome,
@@ -13487,17 +13644,25 @@ export default function App() {
               detalheCustomizacao: it.detalhe,
               adicionadoEm: agoraHora,
             }));
-            const total = Number(itensCmd.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2));
-            handleAtualizarComandaLocal({
-              ...criada,
-              itens: itensCmd,
-              valorTotal: total,
+            const itensCombinados = [...alvoCmd.itens, ...novosItensCmd];
+            const subtotalCmd = itensCombinados.reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
+            const descontoCmd = Math.min(subtotalCmd, Math.max(0, Number(alvoCmd.desconto || 0)));
+            const novaObs = observacao
+              ? alvoCmd.observacaoCozinha
+                ? `${alvoCmd.observacaoCozinha} | ${observacao}`
+                : observacao
+              : alvoCmd.observacaoCozinha;
+
+            const comandaFinal: ComandaLocal = {
+              ...alvoCmd,
+              itens: itensCombinados,
+              desconto: descontoCmd > 0 ? Number(descontoCmd.toFixed(2)) : undefined,
+              valorTotal: Number((subtotalCmd - descontoCmd).toFixed(2)),
               statusCozinha: 'novo',
-              observacaoCozinha: observacao || undefined,
-            });
-            if (formaPagamento !== 'pagar_retirada' && sessaoCaixaAtiva?.status === 'aberto') {
-              // Mantém na fila da cozinha até concluir; operador pode fechar no Caixa quando entregue
-            }
+              observacaoCozinha: novaObs,
+            };
+            handleAtualizarComandaLocal(comandaFinal);
+            return { comanda: comandaFinal };
           }}
           onAtualizarStatusDelivery={handleAtualizarStatusPedidoDelivery}
           onAbrirModalCaixa={() => setModalCaixaVisivel(true)}
@@ -13508,14 +13673,6 @@ export default function App() {
           onAbrirConfigDeliveryModal={() => abrirGestaoDelivery()}
           onAbrirFiscal={() => setModalConfigFiscalVisivel(true)}
           onAbrirPainelMaster={() => setModalSupermercadoVisivel(true)}
-          onImprimirComandaMesa={(cmd) => {
-            window.print();
-            void cmd;
-          }}
-          onImprimirPedidoDelivery={(ped) => {
-            window.print();
-            void ped;
-          }}
           onAbrirMenuLateral={abrirMenu}
           totalNotificacoes={totalNotificacoes}
           onAbrirNotificacoes={() =>

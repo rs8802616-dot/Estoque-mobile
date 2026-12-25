@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Calendar, Camera, Clock, Edit3, Flame, Plus, Tag, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Camera, Clock, Edit3, Flame, Package, Plus, Tag, Trash2, Upload, X } from 'lucide-react';
 import type { FoodExtraOption, FoodSizeOption, ItemEstoque, TipoFoodProduto } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
@@ -88,6 +88,13 @@ const ADICIONAIS_PADRAO_ACAI: FoodExtraOption[] = [
   { nome: 'Creme de Ninho', preco: 4 },
 ];
 
+const MASSAS_PADRAO: string[] = [
+  'Tradicional',
+  'Fina Crocante',
+  'Pan (Grossa)',
+  'Integral',
+];
+
 const CATEGORIAS_FOOD = [
   'Pizzas',
   'Hambúrgueres & Lanches',
@@ -101,6 +108,10 @@ export interface FoodCatalogoAdminPanelProps {
   estoque: ItemEstoque[];
   somenteModal?: boolean;
   modalAbertoExterno?: boolean;
+  tamanhosLoja?: FoodSizeOption[];
+  bordasLoja?: FoodExtraOption[];
+  massasLoja?: string[];
+  adicionaisLoja?: FoodExtraOption[];
   onFecharModalExterno?: () => void;
   onAbrirModalExterno?: () => void;
   onSalvarProdutoFood: (item: ItemEstoque, editandoCodigo?: string) => Promise<void> | void;
@@ -111,6 +122,10 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   estoque,
   somenteModal = false,
   modalAbertoExterno,
+  tamanhosLoja,
+  bordasLoja,
+  massasLoja,
+  adicionaisLoja,
   onFecharModalExterno,
   onAbrirModalExterno,
   onSalvarProdutoFood,
@@ -140,14 +155,24 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [tamanhosSel, setTamanhosSel] = useState<string[]>(['P', 'M', 'G', 'GG']);
   const [permitirBordas, setPermitirBordas] = useState(true);
   const [bordasSel, setBordasSel] = useState<string[]>(BORDAS_PADRAO.map((b) => b.nome));
+  const [permitirMassas, setPermitirMassas] = useState(true);
+  const [massasSel, setMassasSel] = useState<string[]>(MASSAS_PADRAO);
   const [permitirAdicionais, setPermitirAdicionais] = useState(false);
   const [adicionaisSel, setAdicionaisSel] = useState<string[]>([]);
   const [permitirMeioAMeio, setPermitirMeioAMeio] = useState(true);
   const [imprimeCozinha, setImprimeCozinha] = useState(true);
+  const [destaqueFood, setDestaqueFood] = useState(false);
+  const [emPromocaoForm, setEmPromocaoForm] = useState(false);
+  const [precoPromocionalForm, setPrecoPromocionalForm] = useState('');
   const [controlarEstoque, setControlarEstoque] = useState(false);
   const [qtdEstoque, setQtdEstoque] = useState('20');
+  const [estoqueMinAlerta, setEstoqueMinAlerta] = useState('5');
   const [ncm, setNcm] = useState('');
   const [cest, setCest] = useState('');
+  const [codigoBarras, setCodigoBarras] = useState('');
+  const [cfop, setCfop] = useState('5102');
+  const [csosn, setCsosn] = useState('102');
+  const [origemFiscal, setOrigemFiscal] = useState('0');
   const [salvando, setSalvando] = useState(false);
 
   // Estado do Modal de Promoção Rápida
@@ -221,9 +246,18 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     ? TAMANHOS_PADRAO_ACAI
     : ehCategoriaBurger
     ? TAMANHOS_PADRAO_BURGER
+    : tamanhosLoja && tamanhosLoja.length > 0
+    ? tamanhosLoja
     : TAMANHOS_PADRAO_PIZZA;
 
-  const listaAdicionaisBase = ehCategoriaAcai ? ADICIONAIS_PADRAO_ACAI : ADICIONAIS_PADRAO_SALGADO;
+  const listaBordasBase = bordasLoja && bordasLoja.length > 0 ? bordasLoja : BORDAS_PADRAO;
+  const listaMassasBase = massasLoja && massasLoja.length > 0 ? massasLoja : MASSAS_PADRAO;
+
+  const listaAdicionaisBase = ehCategoriaAcai
+    ? ADICIONAIS_PADRAO_ACAI
+    : adicionaisLoja && adicionaisLoja.length > 0
+    ? adicionaisLoja
+    : ADICIONAIS_PADRAO_SALGADO;
 
   const iniciarNovoProduto = () => {
     setEditandoItem(null);
@@ -233,17 +267,27 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setProdDesc('');
     setProdImagem('');
     setPermitirTamanhos(true);
-    setTamanhosSel(['P', 'M', 'G', 'GG']);
+    setTamanhosSel((tamanhosLoja && tamanhosLoja.length > 0 ? tamanhosLoja : TAMANHOS_PADRAO_PIZZA).map((t) => t.id));
     setPermitirBordas(true);
-    setBordasSel(BORDAS_PADRAO.map((b) => b.nome));
+    setBordasSel(listaBordasBase.map((b) => b.nome));
+    setPermitirMassas(true);
+    setMassasSel(listaMassasBase);
     setPermitirAdicionais(false);
     setAdicionaisSel([]);
     setPermitirMeioAMeio(true);
     setImprimeCozinha(true);
+    setDestaqueFood(false);
+    setEmPromocaoForm(false);
+    setPrecoPromocionalForm('');
     setControlarEstoque(false);
     setQtdEstoque('20');
-    setNcm('');
+    setEstoqueMinAlerta('5');
+    setNcm('1905.90.90');
     setCest('');
+    setCodigoBarras('');
+    setCfop('5102');
+    setCsosn('102');
+    setOrigemFiscal('0');
     abrirModal();
   };
 
@@ -269,18 +313,32 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setPermitirBordas(bords.length > 0);
     setBordasSel(bords.map((b) => b.nome));
 
+    const masses = Array.isArray(item.massasFood) ? item.massasFood : [];
+    setPermitirMassas(masses.length > 0);
+    setMassasSel(masses);
+
     const adics = Array.isArray(item.adicionaisFood) ? item.adicionaisFood : [];
     setPermitirAdicionais(adics.length > 0);
     setAdicionaisSel(adics.map((a) => a.nome));
 
     setPermitirMeioAMeio(item.tipoFood === 'pizza' && tams.some((t) => (t.maxSabores || 1) > 1));
     setImprimeCozinha(item.tipoCadastro === 'interno' || item.isCustomizavel === true);
+    setDestaqueFood(Boolean(item.destaqueFood));
+    setEmPromocaoForm(Boolean(item.emPromocaoFood && Number(item.precoPromocionalFood) > 0));
+    setPrecoPromocionalForm(
+      item.precoPromocionalFood ? String(item.precoPromocionalFood).replace('.', ',') : ''
+    );
 
     const ilimitado = ehProdutoEstoqueIlimitado(item);
     setControlarEstoque(!ilimitado);
     setQtdEstoque(ilimitado ? '20' : String(item.quantidade || 0));
+    setEstoqueMinAlerta(String(item.estoqueMinimoAlerta ?? 5));
     setNcm(item.ncm || '');
     setCest(item.cest || '');
+    setCodigoBarras(item.codigo_barras || '');
+    setCfop(item.cfop || '5102');
+    setCsosn(item.csosn || '102');
+    setOrigemFiscal(item.origem_fiscal || '0');
     abrirModal();
   };
 
@@ -290,43 +348,59 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     const catLower = novaCat.toLowerCase();
     if (catLower.includes('pizza')) {
       setPermitirTamanhos(true);
-      setTamanhosSel(['P', 'M', 'G', 'GG']);
+      setTamanhosSel((tamanhosLoja && tamanhosLoja.length > 0 ? tamanhosLoja : TAMANHOS_PADRAO_PIZZA).map((t) => t.id));
       setPermitirBordas(true);
-      setBordasSel(BORDAS_PADRAO.map((b) => b.nome));
+      setBordasSel(listaBordasBase.map((b) => b.nome));
+      setPermitirMassas(true);
+      setMassasSel(listaMassasBase);
       setPermitirMeioAMeio(true);
       setPermitirAdicionais(false);
       setImprimeCozinha(true);
       setControlarEstoque(false);
+      setNcm('1905.90.90');
     } else if (catLower.includes('aça') || catLower.includes('acai')) {
       setPermitirTamanhos(true);
       setTamanhosSel(['300', '500', '700', '1L']);
       setPermitirBordas(false);
       setBordasSel([]);
+      setPermitirMassas(false);
+      setMassasSel([]);
       setPermitirMeioAMeio(false);
       setPermitirAdicionais(true);
       setAdicionaisSel(ADICIONAIS_PADRAO_ACAI.map((a) => a.nome));
       setImprimeCozinha(true);
       setControlarEstoque(false);
+      setNcm('2106.90.90');
     } else if (catLower.includes('hamb') || catLower.includes('lanche')) {
       setPermitirTamanhos(true);
       setTamanhosSel(['S', 'D', 'C']);
       setPermitirBordas(false);
       setBordasSel([]);
+      setPermitirMassas(false);
+      setMassasSel([]);
       setPermitirMeioAMeio(false);
       setPermitirAdicionais(true);
-      setAdicionaisSel(ADICIONAIS_PADRAO_SALGADO.slice(0, 4).map((a) => a.nome));
+      const baseSalg = adicionaisLoja && adicionaisLoja.length > 0 ? adicionaisLoja : ADICIONAIS_PADRAO_SALGADO;
+      setAdicionaisSel(baseSalg.slice(0, 4).map((a) => a.nome));
       setImprimeCozinha(true);
       setControlarEstoque(false);
+      setNcm('2106.90.90');
     } else if (catLower.includes('bebid') || catLower.includes('caf')) {
       setPermitirTamanhos(false);
       setTamanhosSel([]);
       setPermitirBordas(false);
       setBordasSel([]);
+      setPermitirMassas(false);
+      setMassasSel([]);
       setPermitirMeioAMeio(false);
       setPermitirAdicionais(false);
       setAdicionaisSel([]);
       setImprimeCozinha(false);
       setControlarEstoque(true);
+      setNcm('2202.10.00');
+      setCest('03.010.00');
+      setCfop('5405');
+      setCsosn('500');
     }
   };
 
@@ -372,12 +446,19 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       : [];
 
     const bordasSelecionadas = permitirBordas
-      ? BORDAS_PADRAO.filter((b) => bordasSel.includes(b.nome))
+      ? listaBordasBase.filter((b) => bordasSel.includes(b.nome))
+      : [];
+
+    const massasSelecionadas = permitirMassas
+      ? listaMassasBase.filter((m) => massasSel.includes(m))
       : [];
 
     const adicionaisSelecionados = permitirAdicionais
       ? listaAdicionaisBase.filter((a) => adicionaisSel.includes(a.nome))
       : [];
+
+    const precoPromoNum = Number(String(precoPromocionalForm || '').replace(',', '.'));
+    const ativarPromoForm = emPromocaoForm && Number.isFinite(precoPromoNum) && precoPromoNum > 0;
 
     const itemFinal: ItemEstoque = {
       ...(editandoItem || {}),
@@ -392,21 +473,33 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       tipoCadastro: imprimeCozinha ? 'interno' : 'padrao',
       estoqueIlimitado: !controlarEstoque,
       quantidade: controlarEstoque ? Math.max(0, Number(qtdEstoque) || 0) : 99999,
+      estoqueMinimoAlerta: controlarEstoque ? Math.max(1, Number(estoqueMinAlerta) || 5) : 5,
       lote: editandoItem?.lote || (controlarEstoque ? 'UNICO' : 'PROD_INTERNA'),
       validade: editandoItem?.validade || '2099-12-31',
       exclusivoLoja: true,
+      destaqueFood,
+      ativoFood: editandoItem ? editandoItem.ativoFood !== false : true,
+      emPromocaoFood: ativarPromoForm,
+      precoPromocionalFood: ativarPromoForm ? Number(precoPromoNum.toFixed(2)) : 0,
+      promocaoFoodAte: ativarPromoForm ? editandoItem?.promocaoFoodAte || '' : '',
       isCustomizavel:
         tamanhosSelecionados.length > 0 ||
         bordasSelecionadas.length > 0 ||
+        massasSelecionadas.length > 0 ||
         adicionaisSelecionados.length > 0 ||
         permitirMeioAMeio,
       tipoFood,
       tamanhosFood: tamanhosSelecionados,
       bordasFood: bordasSelecionadas,
+      massasFood: massasSelecionadas,
       adicionaisFood: adicionaisSelecionados,
       maxAdicionaisGratis: ehCategoriaAcai ? 3 : 0,
       ncm: ncm.trim() || undefined,
       cest: cest.trim() || undefined,
+      codigo_barras: codigoBarras.trim() || undefined,
+      cfop: cfop.trim() || undefined,
+      csosn: csosn.trim() || undefined,
+      origem_fiscal: origemFiscal.trim() || undefined,
     };
 
     setSalvando(true);
@@ -441,6 +534,55 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           <span>+ Novo Produto</span>
         </button>
       </div>
+
+      {/* BANNERS DE ALERTA DE ESTOQUE ZERADO / BAIXO */}
+      {(() => {
+        const zerados = estoque.filter(
+          (p) => !ehProdutoEstoqueIlimitado(p) && Number(p.quantidade || 0) <= 0
+        );
+        const baixos = estoque.filter(
+          (p) =>
+            !ehProdutoEstoqueIlimitado(p) &&
+            Number(p.quantidade || 0) > 0 &&
+            Number(p.quantidade || 0) <= Number(p.estoqueMinimoAlerta ?? 5)
+        );
+        return (
+          <>
+            {zerados.length > 0 && (
+              <div className="p-3.5 bg-red-50 border border-red-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-red-900 text-xs shadow-2xs">
+                <div className="flex items-center gap-2.5 font-bold">
+                  <div className="w-7 h-7 rounded-lg bg-red-100 flex items-center justify-center text-red-600 shrink-0">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <span>
+                    {zerados.length === 1
+                      ? `Atenção: 1 item com estoque zerado (${zerados[0].nome})!`
+                      : `Atenção: ${zerados.length} itens com estoque zerado no momento!`}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-red-700 bg-red-100/80 px-2.5 py-1 rounded-lg">
+                  Consta como ESGOTADO para os clientes
+                </span>
+              </div>
+            )}
+            {baixos.length > 0 && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-2xl flex flex-wrap items-center justify-between gap-3 text-amber-900 text-xs shadow-2xs">
+                <div className="flex items-center gap-2.5 font-bold">
+                  <div className="w-7 h-7 rounded-lg bg-amber-100 flex items-center justify-center text-amber-700 shrink-0">
+                    <Package className="w-4 h-4" />
+                  </div>
+                  <span>
+                    {baixos.length === 1
+                      ? `Estoque Baixo: ${baixos[0].nome} (${baixos[0].quantidade} un restantes)!`
+                      : `Estoque Baixo: ${baixos.length} produtos/bebidas atingiram o limite de alerta!`}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-amber-800">Programe a reposição</span>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* TABELA ESTILO ATENDEJÁ (FOTO 1) */}
       <div className="bg-white rounded-2xl border border-stone-200 shadow-2xs overflow-hidden">
@@ -488,9 +630,19 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                         </div>
                       </td>
                       <td className="p-3.5 min-w-[180px]">
-                        <span className="font-semibold text-stone-900 block">{p.nome}</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-semibold text-stone-900">{p.nome}</span>
+                          {p.destaqueFood && (
+                            <span
+                              className="px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-amber-100 text-amber-800 border border-amber-200"
+                              title="Destaque nos Mais Pedidos"
+                            >
+                              🔥 Destaque
+                            </span>
+                          )}
+                        </div>
                         {(p.descricaoFood || p.descricao) && (
-                          <span className="text-[11px] text-stone-500 line-clamp-1">
+                          <span className="text-[11px] text-stone-500 line-clamp-1 block">
                             {p.descricaoFood || p.descricao}
                           </span>
                         )}
@@ -551,7 +703,58 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                         )}
                       </td>
                       <td className="p-3.5 font-semibold text-stone-600 whitespace-nowrap">
-                        {ilimitado ? 'Ilimitado' : `${p.quantidade} un`}
+                        {ilimitado ? (
+                          <span className="text-[11px] text-stone-400 font-medium">Ilimitado</span>
+                        ) : (
+                          <div className="space-y-1">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase inline-flex items-center gap-1 ${
+                                Number(p.quantidade || 0) <= 0
+                                  ? 'bg-red-100 text-red-800 border border-red-300'
+                                  : Number(p.quantidade || 0) <= Number(p.estoqueMinimoAlerta ?? 5)
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                  : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                              }`}
+                            >
+                              <Package className="w-3 h-3" />
+                              <span>
+                                {Number(p.quantidade || 0) <= 0
+                                  ? 'Esgotado (0 un)'
+                                  : Number(p.quantidade || 0) <= Number(p.estoqueMinimoAlerta ?? 5)
+                                  ? `Baixo (${p.quantidade} un)`
+                                  : `${p.quantidade} un`}
+                              </span>
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarProdutoFood(
+                                    { ...p, quantidade: Math.max(0, Number(p.quantidade || 0) - 1) },
+                                    p.codigo
+                                  )
+                                }
+                                title="Diminuir 1 un do estoque"
+                                className="w-5 h-5 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center font-bold text-xs cursor-pointer border border-stone-200"
+                              >
+                                -
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarProdutoFood(
+                                    { ...p, quantidade: Number(p.quantidade || 0) + 1 },
+                                    p.codigo
+                                  )
+                                }
+                                title="Adicionar 1 un ao estoque"
+                                className="w-5 h-5 rounded bg-stone-100 hover:bg-stone-200 text-stone-700 flex items-center justify-center font-bold text-xs cursor-pointer border border-stone-200"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
                         <span
@@ -565,9 +768,32 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                         </span>
                       </td>
                       <td className="p-3.5 whitespace-nowrap">
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
-                          ● ATIVO
-                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSalvarProdutoFood(
+                              { ...p, ativoFood: p.ativoFood === false },
+                              p.codigo
+                            )
+                          }
+                          title={
+                            p.ativoFood !== false
+                              ? 'Clique para pausar este produto no cardápio'
+                              : 'Clique para reativar este produto no cardápio'
+                          }
+                          className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase transition inline-flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+                            p.ativoFood !== false
+                              ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300'
+                              : 'bg-stone-200 hover:bg-stone-300 text-stone-700 border border-stone-400'
+                          }`}
+                        >
+                          <span
+                            className={`w-2 h-2 rounded-full ${
+                              p.ativoFood !== false ? 'bg-emerald-600 animate-pulse' : 'bg-stone-500'
+                            }`}
+                          />
+                          <span>{p.ativoFood !== false ? 'ATIVO' : 'PAUSADO'}</span>
+                        </button>
                       </td>
                       <td className="p-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
@@ -608,7 +834,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
             if (e.target === e.currentTarget) fecharModal();
           }}
         >
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full max-h-[92vh] border border-stone-200 flex flex-col overflow-hidden">
+          <div className="bg-white rounded-2xl shadow-xl max-w-xl w-full max-h-[92vh] border border-stone-200 flex flex-col overflow-hidden">
             <div className="px-5 py-3.5 border-b border-stone-100 flex items-center justify-between shrink-0">
               <h3 className="text-base font-bold text-stone-900 m-0">
                 {editandoItem ? 'Editar Produto' : 'Cadastrar Novo Produto'}
@@ -809,7 +1035,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   </label>
                   {permitirBordas && (
                     <div className="pl-5 pt-1 grid grid-cols-2 gap-1 border-t border-stone-200/60 mt-1">
-                      {BORDAS_PADRAO.map((b) => {
+                      {listaBordasBase.map((b) => {
                         const checked = bordasSel.includes(b.nome);
                         return (
                           <label key={b.nome} className="flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
@@ -824,6 +1050,46 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                               className="accent-red-600 w-3.5 h-3.5"
                             />
                             <span>{b.nome}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2.5. Tipos de Massa */}
+                <div className="bg-stone-50 p-2.5 rounded-xl border border-stone-200 space-y-1.5">
+                  <label className="flex items-center justify-between text-xs font-bold text-stone-800 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={permitirMassas}
+                        onChange={(e) => setPermitirMassas(e.target.checked)}
+                        className="accent-red-700"
+                      />
+                      <span>Permitir Tipos de Massa</span>
+                    </span>
+                    <span className="text-[10px] text-stone-400 font-normal">
+                      ({massasSel.length} selecionadas)
+                    </span>
+                  </label>
+                  {permitirMassas && (
+                    <div className="pl-5 pt-1 grid grid-cols-2 gap-1 border-t border-stone-200/60 mt-1">
+                      {listaMassasBase.map((m) => {
+                        const checked = massasSel.includes(m);
+                        return (
+                          <label key={m} className="flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setMassasSel((prev) =>
+                                  prev.includes(m) ? prev.filter((n) => n !== m) : [...prev, m]
+                                )
+                              }
+                              className="accent-red-600 w-3.5 h-3.5"
+                            />
+                            <span>{m}</span>
                           </label>
                         );
                       })}
@@ -892,8 +1158,42 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   <span>Enviar para tela e impressora da cozinha (KDS)</span>
                 </label>
 
+                <label className="flex items-center gap-2 text-xs font-bold text-stone-800 cursor-pointer px-1">
+                  <input
+                    type="checkbox"
+                    checked={destaqueFood}
+                    onChange={(e) => setDestaqueFood(e.target.checked)}
+                    className="accent-amber-500"
+                  />
+                  <span>🔥 Produto em Destaque (topo do cardápio)</span>
+                </label>
+
+                <div className="p-2.5 rounded-xl bg-rose-50/60 border border-rose-200 space-y-2">
+                  <label className="flex items-center gap-2 text-xs font-bold text-rose-900 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={emPromocaoForm}
+                      onChange={(e) => setEmPromocaoForm(e.target.checked)}
+                      className="accent-red-600"
+                    />
+                    <span>🏷️ Ativar Promoção neste Produto</span>
+                  </label>
+                  {emPromocaoForm && (
+                    <div className="flex items-center gap-2 pl-5">
+                      <span className="text-[11px] font-bold text-rose-900">Preço Promocional (R$):</span>
+                      <input
+                        type="text"
+                        value={precoPromocionalForm}
+                        onChange={(e) => setPrecoPromocionalForm(e.target.value)}
+                        placeholder="Ex: 39,90"
+                        className="w-28 px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-xs font-mono font-bold text-stone-900"
+                      />
+                    </div>
+                  )}
+                </div>
+
                 {/* Controlar Estoque */}
-                <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2.5">
                   <label className="flex items-center gap-2 text-xs font-black text-amber-950 uppercase cursor-pointer">
                     <input
                       type="checkbox"
@@ -904,44 +1204,152 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                     <span>🧺 Controlar estoque deste produto (Ex: Bebidas)</span>
                   </label>
                   {controlarEstoque && (
-                    <div className="flex items-center gap-2 pl-5">
-                      <span className="text-[11px] font-bold text-amber-900">Quantidade em estoque:</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={qtdEstoque}
-                        onChange={(e) => setQtdEstoque(e.target.value)}
-                        className="w-24 px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-xs font-bold text-stone-900"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-amber-200/60">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                          Quantidade Atual em Estoque: *
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={qtdEstoque}
+                          onChange={(e) => setQtdEstoque(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-mono font-bold text-stone-900"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                          Estoque Mínimo para Alerta:
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={estoqueMinAlerta}
+                          onChange={(e) => setEstoqueMinAlerta(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-mono font-bold text-stone-900"
+                        />
+                      </div>
                     </div>
                   )}
                 </div>
 
-                {/* Dados Fiscais */}
-                <div className="p-2.5 rounded-xl bg-sky-50/60 border border-sky-200 space-y-2">
+                {/* Dados Fiscais Completos (1:1 AtendeJá) */}
+                <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-black text-sky-900 uppercase">
                       📄 Dados Fiscais (NFC-e / Tributação)
                     </span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-700">
-                      Opcional
+                      Opcional / SEFAZ
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={ncm}
-                      onChange={(e) => setNcm(e.target.value)}
-                      placeholder="NCM (8 dígitos)"
-                      className="px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs"
-                    />
-                    <input
-                      type="text"
-                      value={cest}
-                      onChange={(e) => setCest(e.target.value)}
-                      placeholder="CEST (opcional)"
-                      className="px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                        NCM (8 dígitos):
+                      </label>
+                      <input
+                        type="text"
+                        value={ncm}
+                        onChange={(e) => setNcm(e.target.value)}
+                        placeholder="Ex: 1905.90.90"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-mono font-bold"
+                      />
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setNcm('1905.90.90')}
+                          className="text-[9px] px-1.5 py-0.5 bg-white border border-sky-200 rounded text-sky-700 hover:bg-sky-50 cursor-pointer"
+                        >
+                          🍕 Pizza (1905.90.90)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNcm('2106.90.90')}
+                          className="text-[9px] px-1.5 py-0.5 bg-white border border-sky-200 rounded text-sky-700 hover:bg-sky-50 cursor-pointer"
+                        >
+                          🍔 Lanches (2106.90.90)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setNcm('2202.10.00');
+                            setCest('03.010.00');
+                            setCfop('5405');
+                            setCsosn('500');
+                          }}
+                          className="text-[9px] px-1.5 py-0.5 bg-white border border-sky-200 rounded text-sky-700 hover:bg-sky-50 cursor-pointer"
+                        >
+                          🥤 Refri (2202.10.00)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                        CEST (Substituição Tributária):
+                      </label>
+                      <input
+                        type="text"
+                        value={cest}
+                        onChange={(e) => setCest(e.target.value)}
+                        placeholder="Ex: 03.010.00"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">
+                        Código de Barras / GTIN:
+                      </label>
+                      <input
+                        type="text"
+                        value={codigoBarras}
+                        onChange={(e) => setCodigoBarras(e.target.value)}
+                        placeholder="EAN ou 'SEM GTIN'"
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-mono"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">CFOP:</label>
+                      <select
+                        value={cfop}
+                        onChange={(e) => setCfop(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-mono font-semibold"
+                      >
+                        <option value="5102">5102 - Venda mercadoria adquirida</option>
+                        <option value="5101">5101 - Venda produção própria</option>
+                        <option value="5405">5405 - Mercadoria com ICMS-ST</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">CSOSN:</label>
+                      <select
+                        value={csosn}
+                        onChange={(e) => setCsosn(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-mono font-semibold"
+                      >
+                        <option value="102">102 - Simples s/ permissão crédito</option>
+                        <option value="500">500 - ICMS cobrado por ST</option>
+                        <option value="101">101 - Simples c/ permissão crédito</option>
+                        <option value="900">900 - Outros</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-stone-700 mb-1">Origem:</label>
+                      <select
+                        value={origemFiscal}
+                        onChange={(e) => setOrigemFiscal(e.target.value)}
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-sky-200 bg-white text-xs font-semibold"
+                      >
+                        <option value="0">0 - Nacional</option>
+                        <option value="1">1 - Estrangeira (Importação direta)</option>
+                        <option value="2">2 - Estrangeira (Mercado interno)</option>
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>

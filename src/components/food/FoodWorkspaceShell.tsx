@@ -11,15 +11,19 @@ import {
   Clock,
   CreditCard,
   Crown,
+  Edit2,
   FileCheck2,
   FileText,
   Flame,
   Layers,
+  Link2,
   Lock,
   LogOut,
   Menu,
   Minus,
   MinusCircle,
+  Percent,
+  Phone,
   Plus,
   PlusCircle,
   Printer,
@@ -31,6 +35,7 @@ import {
   ShoppingBag,
   Sparkles,
   Tag,
+  Trash2,
   TrendingUp,
   Unlock,
   Users,
@@ -39,11 +44,14 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  ClienteDevedor,
   ComandaLocal,
   ConfiguracaoDelivery,
   FoodExtraOption,
+  FoodMesaConfig,
   FoodSizeOption,
   ItemEstoque,
+  PagamentoComanda,
   PedidoDelivery,
   SessaoCaixaTurno,
   StatusPedidoDelivery,
@@ -51,6 +59,7 @@ import type {
   Venda,
 } from '../../types';
 import { FoodKdsMesasSection } from './FoodKdsMesasSection';
+import { FoodTicketPrintModal } from './FoodTicketPrintModal';
 import {
   FoodCatalogoAdminPanel,
   isPromocaoFoodAtiva,
@@ -58,6 +67,7 @@ import {
 } from '../FoodCatalogoAdminPanel';
 import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from '../FoodCustomizerModal';
 import { correspondeBusca } from '../../utils/buscaUtils';
+import { formatarNumeroPedido } from '../../utils/formatters';
 
 function formatarBRL(valor: number): string {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
@@ -80,20 +90,27 @@ export interface FoodWorkspaceShellProps {
   onExcluirProdutoFood: (item: ItemEstoque) => Promise<void> | void;
   onAbrirMesa: (numeroMesa: number, nomeCliente: string) => ComandaLocal;
   onAtualizarComanda: (comanda: ComandaLocal) => void;
+  onTransferirMesa?: (comandaId: string, numeroMesaDestino: number) => void;
   onFecharComanda: (
     comandaId: string,
     formaPagamento: 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado',
-    valorRecebido?: number
+    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string; clienteFiadoId?: string }
   ) => void;
   onRegistrarPedidoBalcao: (dados: {
     itens: { codigo: string; nome: string; quantidade: number; preco_unitario: number; detalhe?: string }[];
     modalidade: 'retirada' | 'mesa';
+    mesaNumero?: number;
     nomeCliente: string;
     telefone: string;
     formaPagamento: 'pix' | 'dinheiro' | 'cartao_debito' | 'cartao_credito' | 'pagar_retirada';
     observacao: string;
-  }) => void;
+  }) => { comanda?: ComandaLocal; pedidoDelivery?: PedidoDelivery } | void;
   onAtualizarStatusDelivery: (id: string, novoStatus: StatusPedidoDelivery) => void;
+  onAtualizarPedidoDelivery?: (pedido: PedidoDelivery) => void;
+  onConcluirPedidoDeliveryCaixa?: (pedido: PedidoDelivery) => void;
+  clientesDevedores?: ClienteDevedor[];
+  chavePix?: string;
+  onAbrirCadastroDevedor?: () => void;
   onAbrirModalCaixa: () => void;
   onAbrirCardapioCliente: () => void;
   onAbrirRelatorios: () => void;
@@ -134,9 +151,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   onExcluirProdutoFood,
   onAbrirMesa,
   onAtualizarComanda,
+  onTransferirMesa,
   onFecharComanda,
   onRegistrarPedidoBalcao,
   onAtualizarStatusDelivery,
+  onAtualizarPedidoDelivery,
+  onConcluirPedidoDeliveryCaixa,
+  clientesDevedores = [],
+  chavePix,
+  onAbrirCadastroDevedor,
   onAbrirModalCaixa,
   onAbrirCardapioCliente,
   onAbrirRelatorios,
@@ -178,6 +201,49 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     'pix' | 'dinheiro' | 'cartao_debito' | 'cartao_credito' | 'fiado'
   >('pix');
   const [linkCardapioCopiado, setLinkCardapioCopiado] = useState(false);
+  const [linkMotoboyCopiadoId, setLinkMotoboyCopiadoId] = useState<string | null>(null);
+
+  // Impressão térmica isolada (comanda cozinha / conferência conta)
+  const [ticketPrintState, setTicketPrintState] = useState<{
+    modo: 'cozinha' | 'conta';
+    comanda?: ComandaLocal | null;
+    pedidoDelivery?: PedidoDelivery | null;
+  } | null>(null);
+
+  // Conferência & Pagamento avançado (Coluna 4)
+  const [descontoModalAberto, setDescontoModalAberto] = useState(false);
+  const [descontoTipo, setDescontoTipo] = useState<'valor' | 'percentual'>('valor');
+  const [descontoValorInput, setDescontoValorInput] = useState('');
+  const [modoDivisao, setModoDivisao] = useState<'integral' | 'pessoas'>('integral');
+  const [numPessoasDivisao, setNumPessoasDivisao] = useState(2);
+  const [valorParcialInput, setValorParcialInput] = useState('');
+  const [valorRecebidoDinheiroInput, setValorRecebidoDinheiroInput] = useState('');
+  const [clienteFiadoSelecionadoId, setClienteFiadoSelecionadoId] = useState('');
+  const [avisoFechamento, setAvisoFechamento] = useState<string | null>(null);
+
+  // Banner de confirmação do Pedido no Balcão
+  const [pedidoBalcaoConfirmado, setPedidoBalcaoConfirmado] = useState<{
+    label: string;
+    comanda?: ComandaLocal;
+    pedidoDelivery?: PedidoDelivery;
+  } | null>(null);
+
+  // Modais de Admin -> Opções & Bordas / Mesas (substituem window.prompt)
+  const [opcaoModal, setOpcaoModal] = useState<{
+    categoria: 'tamanho' | 'borda' | 'massa' | 'adicional';
+    editIndex: number | null;
+    nome: string;
+    preco: string;
+    multiplicador: string;
+    maxSabores: string;
+    detalhe: string;
+  } | null>(null);
+  const [mesaModal, setMesaModal] = useState<{
+    editNumero: number | null;
+    numero: string;
+    capacidade: string;
+    localizacao: string;
+  } | null>(null);
 
   // Estados de Produção (Aba 3 do Caixa)
   const [canalProducao, setCanalProducao] = useState<'todos' | 'delivery' | 'retirada' | 'mesas'>('todos');
@@ -208,11 +274,40 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   } | null>(null);
 
   const caixaAberto = sessaoCaixa?.status === 'aberto';
-  const qtdMesasTotal = Math.max(4, Math.min(40, configDelivery.qtdMesasFood || 12));
+  const mesasConfigEfetivo = useMemo<FoodMesaConfig[]>(() => {
+    if (Array.isArray(configDelivery.mesasFoodConfig) && configDelivery.mesasFoodConfig.length > 0) {
+      return [...configDelivery.mesasFoodConfig].sort((a, b) => a.numero - b.numero);
+    }
+    const total = Math.max(4, Math.min(40, configDelivery.qtdMesasFood || 12));
+    return Array.from({ length: total }, (_, idx) => ({
+      numero: idx + 1,
+      capacidade: 4,
+      localizacao: 'Salão Principal',
+    }));
+  }, [configDelivery.mesasFoodConfig, configDelivery.qtdMesasFood]);
+  const qtdMesasTotal = mesasConfigEfetivo.length;
   const comandasAbertas = useMemo(() => comandas.filter((c) => c.status === 'aberta'), [comandas]);
   const ehPedidoRetirada = (p: PedidoDelivery) =>
+    p.tipo_pedido === 'retirada' ||
     String(p.enderecoEntrega?.logradouro || '').toLowerCase().includes('retirada') ||
     (p as any).tipoEntrega === 'retirada';
+
+  const abrirPrintComanda = (cmd: ComandaLocal, modo: 'cozinha' | 'conta') => {
+    setTicketPrintState({ modo, comanda: cmd, pedidoDelivery: null });
+  };
+  const abrirPrintDelivery = (ped: PedidoDelivery, modo: 'cozinha' | 'conta') => {
+    setTicketPrintState({ modo, comanda: null, pedidoDelivery: ped });
+  };
+
+  const copiarLinkMotoboy = (ped: PedidoDelivery) => {
+    const slug = loja?.slug || loja?.id || '';
+    const numFmt = formatarNumeroPedido(ped.numeroPedido);
+    const base = `${window.location.origin}/p/${encodeURIComponent(slug)}/${numFmt}`;
+    const url = ped.motoboyToken ? `${base}?t=${encodeURIComponent(ped.motoboyToken)}` : base;
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setLinkMotoboyCopiadoId(ped.id);
+    setTimeout(() => setLinkMotoboyCopiadoId((cur) => (cur === ped.id ? null : cur)), 2200);
+  };
 
   const pedidosDeliveryAtivos = useMemo(
     () =>
@@ -245,7 +340,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
   const filaCozinhaCount =
     pedidosDelivery.filter((p) => p.status === 'pendente' || p.status === 'em_separacao').length +
-    comandasAbertas.filter((c) => c.itens.length > 0 && c.statusCozinha !== 'pronto').length;
+    comandasAbertas.filter(
+      (c) => c.itens.length > 0 && c.statusCozinha !== 'pronto' && c.statusCozinha !== 'entregue'
+    ).length;
 
   const produtosUnicos = useMemo(() => {
     const mapa = new Map<string, ItemEstoque>();
@@ -256,22 +353,27 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     return Array.from(mapa.values());
   }, [estoque]);
 
+  const produtosAtivosBalcao = useMemo(
+    () => produtosUnicos.filter((p) => p.ativoFood !== false),
+    [produtosUnicos]
+  );
+
   const categoriasBalcao = useMemo(() => {
     const cats = Array.from(
-      new Set(produtosUnicos.map((p) => String(p.categoria || 'Geral').trim()).filter(Boolean))
+      new Set(produtosAtivosBalcao.map((p) => String(p.categoria || 'Geral').trim()).filter(Boolean))
     );
     return ['Todas', ...cats];
-  }, [produtosUnicos]);
+  }, [produtosAtivosBalcao]);
 
   const produtosBalcaoFiltrados = useMemo(() => {
-    return produtosUnicos.filter((p) => {
+    return produtosAtivosBalcao.filter((p) => {
       if (catBalcao !== 'Todas' && String(p.categoria || 'Geral').trim() !== catBalcao) return false;
       if (buscaBalcao.trim()) {
         return correspondeBusca(buscaBalcao, p.nome, p.codigo, p.categoria);
       }
       return true;
     });
-  }, [produtosUnicos, catBalcao, buscaBalcao]);
+  }, [produtosAtivosBalcao, catBalcao, buscaBalcao]);
 
   const saboresPizza = useMemo(
     () =>
@@ -314,17 +416,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
   const mesasOcupadasCount = useMemo(() => {
     let count = 0;
-    for (let num = 1; num <= qtdMesasTotal; num++) {
-      const rotulo = `mesa ${String(num).padStart(2, '0')}`;
+    for (const cfg of mesasConfigEfetivo) {
+      const rotulo = `mesa ${String(cfg.numero).padStart(2, '0')}`;
       const ativa = comandasAbertas.some(
         (c) =>
           String(c.mesaOuReferencia || '').toLowerCase().includes(rotulo) ||
-          String(c.mesaOuReferencia || '').trim() === String(num)
+          String(c.mesaOuReferencia || '').trim() === String(cfg.numero)
       );
       if (ativa) count++;
     }
     return count;
-  }, [qtdMesasTotal, comandasAbertas]);
+  }, [mesasConfigEfetivo, comandasAbertas]);
 
   const copiarLinkCardapio = () => {
     const slug = loja?.slug || loja?.id || '';
@@ -439,6 +541,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     { nome: 'Borda Chocolate', preco: 10 },
     { nome: 'Borda Vulcão Catupiry', preco: 14 },
   ];
+  const massasGlobais: string[] =
+    Array.isArray(configDelivery.massasFoodPadrao) && configDelivery.massasFoodPadrao.length > 0
+      ? configDelivery.massasFoodPadrao
+      : ['Tradicional', 'Fina Crocante', 'Pan (Grossa)', 'Integral'];
   const adicionaisGlobais: FoodExtraOption[] = configDelivery.adicionaisFoodPadrao || [
     { nome: 'Bacon crocante', preco: 6 },
     { nome: 'Milho verde', preco: 3.5 },
@@ -696,6 +802,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         <FoodKdsMesasSection
           modo={moduloAtivo}
           qtdMesas={qtdMesasTotal}
+          mesasConfig={mesasConfigEfetivo}
           estoque={estoque}
           comandas={comandas}
           pedidosDelivery={pedidosDelivery}
@@ -704,13 +811,19 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
           mesasOcupadasCount={mesasOcupadasCount}
           onAbrirMesa={onAbrirMesa}
           onAtualizarComanda={onAtualizarComanda}
+          onTransferirMesa={onTransferirMesa}
           onAbrirMontadorParaMesa={(prod, cmd) =>
             setCustomizerAlvo({ produto: prod, destino: { tipo: 'mesa', comanda: cmd } })
           }
           onAdicionarDiretoNaMesa={adicionarDiretoNaMesa}
           onAtualizarStatusDelivery={onAtualizarStatusDelivery}
-          onImprimirComandaMesa={onImprimirComandaMesa}
-          onImprimirPedidoDelivery={onImprimirPedidoDelivery}
+          onImprimirComandaMesa={(cmd) =>
+            onImprimirComandaMesa ? onImprimirComandaMesa(cmd) : abrirPrintComanda(cmd, 'cozinha')
+          }
+          onImprimirContaMesa={(cmd) => abrirPrintComanda(cmd, 'conta')}
+          onImprimirPedidoDelivery={(ped) =>
+            onImprimirPedidoDelivery ? onImprimirPedidoDelivery(ped) : abrirPrintDelivery(ped, 'cozinha')
+          }
           onIrParaCaixa={(cmdId) => {
             if (cmdId) setSelecionadoCaixa({ tipo: 'comanda', id: cmdId });
             setModuloAtivo('caixa');
@@ -989,9 +1102,28 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             <div className="font-black text-stone-950 truncate">
                               👤 {ped.cliente?.nome || 'Cliente'}
                             </div>
+                            {ped.cliente?.telefone && (
+                              <div className="text-[10.5px] text-stone-600 flex items-center gap-1">
+                                <Phone className="w-3 h-3 shrink-0 text-emerald-700" />
+                                <span>{ped.cliente.telefone}</span>
+                              </div>
+                            )}
                             {ped.enderecoEntrega?.logradouro && (
                               <div className="text-[11px] text-stone-600 truncate">
                                 📍 {ped.enderecoEntrega.logradouro}, {ped.enderecoEntrega.numero} - {ped.enderecoEntrega.bairro}
+                              </div>
+                            )}
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-stone-600">
+                              <span>
+                                Pgto: <strong className="uppercase">{String(ped.formaPagamento || 'pix').replace('_', ' ')}</strong>
+                                {ped.pagamentoConfirmado ? ' ✓' : ''}
+                              </span>
+                              {ped.trocoPara ? <span>• Troco p/ {formatarBRL(ped.trocoPara)}</span> : null}
+                              {ped.hora && <span>• {ped.hora}</span>}
+                            </div>
+                            {ped.observacao && (
+                              <div className="text-[10px] px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 line-clamp-2">
+                                Obs: {ped.observacao}
                               </div>
                             )}
                             <div className="pt-1.5 border-t border-emerald-200/70 space-y-1">
@@ -1005,41 +1137,96 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   </span>
                                 </div>
                               ))}
+                              {ped.itens.length > 4 && (
+                                <div className="text-[10px] text-stone-500 italic">
+                                  + {ped.itens.length - 4} item(ns)...
+                                </div>
+                              )}
                             </div>
-                            <div className="pt-2 border-t border-emerald-200/70 flex items-center justify-between gap-1.5">
-                              <div className="bg-emerald-100/90 border border-emerald-300 px-2.5 py-1 rounded-xl">
-                                <span className="text-[9px] uppercase font-extrabold text-emerald-800 block">Total</span>
-                                <span className="font-mono font-black text-sm text-emerald-950 leading-tight">
-                                  {formatarBRL(Number(ped.valorTotal || 0))}
-                                </span>
-                              </div>
-                              <div className="flex items-center gap-1">
-                                {onImprimirPedidoDelivery && (
+                            <div className="pt-2 border-t border-emerald-200/70 space-y-1.5">
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div className="bg-emerald-100/90 border border-emerald-300 px-2.5 py-1 rounded-xl">
+                                  <span className="text-[9px] uppercase font-extrabold text-emerald-800 block">
+                                    Total {ped.taxaEntrega > 0 ? `(+${formatarBRL(ped.taxaEntrega)} taxa)` : ''}
+                                  </span>
+                                  <span className="font-mono font-black text-sm text-emerald-950 leading-tight">
+                                    {formatarBRL(Number(ped.valorTotal || 0))}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 flex-wrap justify-end">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onImprimirPedidoDelivery(ped);
+                                      if (onImprimirPedidoDelivery) {
+                                        onImprimirPedidoDelivery(ped);
+                                      } else {
+                                        abrirPrintDelivery(ped, 'cozinha');
+                                      }
                                     }}
                                     className="p-1.5 bg-white hover:bg-stone-100 border border-emerald-200 rounded-lg cursor-pointer"
-                                    title="Reimprimir comanda"
+                                    title="Imprimir comanda"
                                   >
                                     <Printer className="w-3.5 h-3.5 text-emerald-700" />
                                   </button>
-                                )}
-                                {isNovo && (
+                                  {isNovo && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onAtualizarStatusDelivery(ped.id, 'em_separacao');
+                                      }}
+                                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                    >
+                                      ✓ Confirmar
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {!isNovo && (
+                                <div className="flex items-center gap-1 flex-wrap">
                                   <button
                                     type="button"
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      onAtualizarStatusDelivery(ped.id, 'em_separacao');
+                                      copiarLinkMotoboy(ped);
                                     }}
-                                    className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                    className={`px-2 py-1 rounded-lg text-[10px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+                                      linkMotoboyCopiadoId === ped.id
+                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                        : 'bg-white text-stone-700 border-emerald-200 hover:bg-emerald-50'
+                                    }`}
+                                    title="Copiar link do motoboy"
                                   >
-                                    ✓ Confirmar
+                                    <Link2 className="w-3 h-3" />
+                                    <span>{linkMotoboyCopiadoId === ped.id ? 'Copiado!' : 'Link Motoboy'}</span>
                                   </button>
-                                )}
-                              </div>
+                                  {(ped.status === 'em_separacao' || ped.status === 'pronto') && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onAtualizarStatusDelivery(ped.id, 'saiu_para_entrega');
+                                      }}
+                                      className="flex-1 px-2 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold cursor-pointer"
+                                    >
+                                      🛵 Despachar
+                                    </button>
+                                  )}
+                                  {ped.status === 'saiu_para_entrega' && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onAtualizarStatusDelivery(ped.id, 'entregue');
+                                      }}
+                                      className="flex-1 px-2 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold cursor-pointer"
+                                    >
+                                      ✓ Confirmar Entrega
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </div>
                         );
@@ -1169,22 +1356,99 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             <div className="font-black text-stone-950 truncate">
                               👤 {ped.cliente?.nome || 'Cliente'}
                             </div>
-                            <div className="pt-1.5 border-t border-amber-200/70 flex items-center justify-between gap-1.5">
-                              <span className="text-[10px] font-bold uppercase text-amber-800">
-                                {isNovo ? '● NOVO' : ped.status === 'pronto' ? '✓ PRONTO' : 'EM PREPARO'}
+                            {ped.cliente?.telefone && (
+                              <div className="text-[10.5px] text-stone-600 flex items-center gap-1">
+                                <Phone className="w-3 h-3 shrink-0 text-amber-700" />
+                                <span>{ped.cliente.telefone}</span>
+                              </div>
+                            )}
+                            <div className="text-[10px] text-stone-600 flex flex-wrap items-center gap-x-2">
+                              <span>
+                                Pgto: <strong className="uppercase">{String(ped.formaPagamento || 'pix').replace('_', ' ')}</strong>
+                                {ped.pagamentoConfirmado ? ' (PAGO)' : ' (A RECEBER)'}
                               </span>
-                              {isNovo && (
+                              {ped.hora && <span>• {ped.hora}</span>}
+                            </div>
+                            {ped.observacao && (
+                              <div className="text-[10px] px-2 py-1 rounded-lg bg-white border border-amber-200 text-amber-900 line-clamp-2">
+                                Obs: {ped.observacao}
+                              </div>
+                            )}
+                            <div className="pt-1 border-t border-amber-200/70 space-y-0.5">
+                              {ped.itens.slice(0, 3).map((it, i) => (
+                                <div key={i} className="flex justify-between text-[11px] gap-1">
+                                  <span className="truncate text-stone-800">{it.quantidade}x {it.nome}</span>
+                                  <span className="font-mono font-bold text-stone-900 shrink-0">
+                                    {formatarBRL(it.subtotal || it.preco_unitario * it.quantidade)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                            <div className="pt-1.5 border-t border-amber-200/70 space-y-1.5">
+                              <div className="flex items-center justify-between gap-1">
+                                <span
+                                  className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                                    isNovo
+                                      ? 'bg-red-600 text-white animate-pulse'
+                                      : ped.status === 'pronto'
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'bg-amber-600 text-white'
+                                  }`}
+                                >
+                                  {isNovo ? '● NOVO' : ped.status === 'pronto' ? '✓ PRONTO' : 'EM PREPARO'}
+                                </span>
                                 <button
                                   type="button"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    onAtualizarStatusDelivery(ped.id, 'em_separacao');
+                                    if (onImprimirPedidoDelivery) {
+                                      onImprimirPedidoDelivery(ped);
+                                    } else {
+                                      abrirPrintDelivery(ped, 'cozinha');
+                                    }
                                   }}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                                  className="p-1.5 bg-white hover:bg-stone-100 border border-amber-200 rounded-lg cursor-pointer"
+                                  title="Imprimir ticket"
                                 >
-                                  ✓ Confirmar
+                                  <Printer className="w-3.5 h-3.5 text-amber-700" />
                                 </button>
-                              )}
+                              </div>
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {isNovo && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onAtualizarStatusDelivery(ped.id, 'em_separacao');
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    ✓ Confirmar
+                                  </button>
+                                )}
+                                {ped.status === 'em_separacao' && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onAtualizarStatusDelivery(ped.id, 'pronto');
+                                    }}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    ✓ Pronto p/ Retirar
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSelecionadoCaixa({ tipo: 'delivery', id: ped.id });
+                                  }}
+                                  className="flex-1 px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Receber / Entregar ➔
+                                </button>
+                              </div>
                             </div>
                           </div>
                         );
@@ -1389,46 +1653,201 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               {/* Coluna 4: CONFERÊNCIA & PAGAMENTO */}
               <div className="col-span-12 md:col-span-1 xl:col-span-3 flex flex-col">
                 <div className="bg-stone-100/70 border border-stone-300/80 rounded-2xl shadow-xs p-5 flex-1 flex flex-col justify-between min-h-[540px]">
-                  {comandaSelecionadaObj ? (
+                  {comandaSelecionadaObj ? (() => {
+                    const subtotalCmd = comandaSelecionadaObj.itens.reduce((a, b) => a + b.subtotal, 0);
+                    const descontoCmd = Math.min(subtotalCmd, Math.max(0, Number(comandaSelecionadaObj.desconto || 0)));
+                    const totalCmd = Number(Math.max(0, subtotalCmd - descontoCmd).toFixed(2));
+                    const pagamentosCmd = Array.isArray(comandaSelecionadaObj.pagamentos)
+                      ? comandaSelecionadaObj.pagamentos
+                      : [];
+                    const totalPagoCmd = Number(
+                      pagamentosCmd.reduce((acc, p) => acc + Number(p.valor || 0), 0).toFixed(2)
+                    );
+                    const saldoRestanteCmd = Number(Math.max(0, totalCmd - totalPagoCmd).toFixed(2));
+                    const valorParcialNum = parseFloat(valorParcialInput.replace(',', '.'));
+                    const valorARegistrar =
+                      Number.isFinite(valorParcialNum) && valorParcialNum > 0
+                        ? Number(valorParcialNum.toFixed(2))
+                        : saldoRestanteCmd;
+                    const recebidoDinNum = parseFloat(valorRecebidoDinheiroInput.replace(',', '.'));
+                    const trocoCalc =
+                      formaPgtoFechamento === 'dinheiro' && Number.isFinite(recebidoDinNum) && recebidoDinNum > valorARegistrar
+                        ? Number((recebidoDinNum - valorARegistrar).toFixed(2))
+                        : 0;
+
+                    const aplicarDesconto = () => {
+                      const raw = parseFloat(descontoValorInput.replace(',', '.'));
+                      const descCalc =
+                        Number.isFinite(raw) && raw > 0
+                          ? descontoTipo === 'percentual'
+                            ? Math.min(subtotalCmd, (subtotalCmd * Math.min(100, raw)) / 100)
+                            : Math.min(subtotalCmd, raw)
+                          : 0;
+                      const descFinal = Number(descCalc.toFixed(2));
+                      onAtualizarComanda({
+                        ...comandaSelecionadaObj,
+                        desconto: descFinal > 0 ? descFinal : undefined,
+                        valorTotal: Number((subtotalCmd - descFinal).toFixed(2)),
+                      });
+                      setDescontoModalAberto(false);
+                    };
+
+                    const registrarPagamentoParcial = () => {
+                      if (valorARegistrar <= 0) return;
+                      if (formaPgtoFechamento === 'fiado' && !clienteFiadoSelecionadoId) {
+                        setAvisoFechamento('Selecione um cliente cadastrado para lançar no Fiado.');
+                        return;
+                      }
+                      setAvisoFechamento(null);
+                      const agora = new Date();
+                      const novoPgto: PagamentoComanda = {
+                        id: `pgcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                        valor: Math.min(valorARegistrar, saldoRestanteCmd > 0 ? saldoRestanteCmd : valorARegistrar),
+                        formaPagamento: formaPgtoFechamento,
+                        pagador:
+                          formaPgtoFechamento === 'fiado'
+                            ? clientesDevedores.find((c) => c.id === clienteFiadoSelecionadoId)?.nome
+                            : undefined,
+                        data: agora.toISOString().slice(0, 10),
+                        hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+                      };
+                      const novosPgtos = [...pagamentosCmd, novoPgto];
+                      const novoTotalPago = Number(
+                        novosPgtos.reduce((acc, p) => acc + Number(p.valor || 0), 0).toFixed(2)
+                      );
+                      onAtualizarComanda({
+                        ...comandaSelecionadaObj,
+                        pagamentos: novosPgtos,
+                        valorPago: novoTotalPago,
+                      });
+                      setValorParcialInput('');
+                      setValorRecebidoDinheiroInput('');
+                    };
+
+                    const removerPagamentoParcial = (pgId: string) => {
+                      const novosPgtos = pagamentosCmd.filter((p) => p.id !== pgId);
+                      const novoTotalPago = Number(
+                        novosPgtos.reduce((acc, p) => acc + Number(p.valor || 0), 0).toFixed(2)
+                      );
+                      onAtualizarComanda({
+                        ...comandaSelecionadaObj,
+                        pagamentos: novosPgtos,
+                        valorPago: novoTotalPago,
+                      });
+                    };
+
+                    return (
                     <>
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-2 pb-3 border-b border-stone-200">
-                          <div>
-                            <div className="text-base font-black text-stone-900">
+                      <div className="space-y-3 overflow-y-auto pr-0.5 flex-1">
+                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-stone-200">
+                          <div className="min-w-0">
+                            <div className="text-base font-black text-stone-900 truncate">
                               {comandaSelecionadaObj.mesaOuReferencia || `Comanda #${comandaSelecionadaObj.numeroComanda}`}
                             </div>
-                            <div className="text-xs text-stone-500">
+                            <div className="text-xs text-stone-500 truncate">
                               #{String(comandaSelecionadaObj.numeroComanda).padStart(4, '0')} • {comandaSelecionadaObj.nomeCliente}
                             </div>
                           </div>
-                          <div className="flex items-center gap-1">
-                            {onImprimirComandaMesa && (
-                              <button
-                                type="button"
-                                onClick={() => onImprimirComandaMesa(comandaSelecionadaObj)}
-                                className="px-2 py-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl text-xs font-semibold flex items-center gap-1 cursor-pointer"
-                                title="Imprimir comanda"
-                              >
-                                <Printer className="w-3.5 h-3.5 text-amber-600" />
-                              </button>
-                            )}
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
-                              onClick={() => setSelecionadoCaixa(null)}
+                              onClick={() => abrirPrintComanda(comandaSelecionadaObj, 'conta')}
+                              className="p-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer"
+                              title="Imprimir pré-conta"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-amber-600" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDescontoTipo('valor');
+                                setDescontoValorInput(descontoCmd > 0 ? String(descontoCmd) : '');
+                                setDescontoModalAberto((prev) => !prev);
+                              }}
+                              className={`p-1.5 border rounded-xl cursor-pointer ${
+                                descontoCmd > 0
+                                  ? 'bg-emerald-50 border-emerald-400 text-emerald-700'
+                                  : 'bg-white hover:bg-stone-50 border-stone-200 text-stone-700'
+                              }`}
+                              title="Aplicar desconto (R$ ou %)"
+                            >
+                              <Percent className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={onAbrirFiscal}
+                              className="p-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer text-sky-700"
+                              title="NFC-e / Fiscal"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelecionadoCaixa(null);
+                                setDescontoModalAberto(false);
+                                setAvisoFechamento(null);
+                              }}
                               className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 cursor-pointer"
-                              title="Desmarcar"
+                              title="Fechar conferência"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           </div>
                         </div>
 
-                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
+                        {descontoModalAberto && (
+                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2 text-xs">
+                            <div className="flex items-center justify-between font-black text-emerald-900">
+                              <span>🏷️ Desconto na Comanda</span>
+                              <div className="flex bg-white rounded-lg border border-emerald-200 p-0.5 text-[10px]">
+                                <button
+                                  type="button"
+                                  onClick={() => setDescontoTipo('valor')}
+                                  className={`px-2 py-0.5 rounded cursor-pointer ${
+                                    descontoTipo === 'valor' ? 'bg-emerald-600 text-white' : 'text-stone-600'
+                                  }`}
+                                >
+                                  R$
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setDescontoTipo('percentual')}
+                                  className={`px-2 py-0.5 rounded cursor-pointer ${
+                                    descontoTipo === 'percentual' ? 'bg-emerald-600 text-white' : 'text-stone-600'
+                                  }`}
+                                >
+                                  %
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex gap-1.5">
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={descontoValorInput}
+                                onChange={(e) => setDescontoValorInput(e.target.value)}
+                                placeholder={descontoTipo === 'percentual' ? 'Ex: 10' : 'Ex: 15,00'}
+                                className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 font-mono text-xs"
+                              />
+                              <button
+                                type="button"
+                                onClick={aplicarDesconto}
+                                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                              >
+                                Aplicar
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
                           {comandaSelecionadaObj.itens.length === 0 ? (
-                            <p className="text-stone-500 text-center py-6 m-0">Nenhum item lançado nesta comanda.</p>
+                            <p className="text-stone-500 text-center py-4 m-0">Nenhum item lançado nesta comanda.</p>
                           ) : (
                             comandaSelecionadaObj.itens.map((it) => (
-                              <div key={it.id} className="pt-2 first:pt-0 flex justify-between gap-2">
+                              <div key={it.id} className="pt-1.5 first:pt-0 flex justify-between gap-2">
                                 <span className="font-semibold text-stone-800">
                                   {it.quantidade}x {it.nome}
                                 </span>
@@ -1440,26 +1859,125 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           )}
                         </div>
 
-                        <div className="bg-white p-3.5 rounded-xl border border-stone-200 space-y-1.5 text-xs">
+                        <div className="bg-white p-3 rounded-xl border border-stone-200 space-y-1 text-xs">
                           <div className="flex justify-between text-stone-600">
-                            <span>Subtotal dos produtos:</span>
-                            <span className="font-mono font-bold">
-                              {formatarBRL(comandaSelecionadaObj.itens.reduce((a, b) => a + b.subtotal, 0))}
-                            </span>
+                            <span>Subtotal:</span>
+                            <span className="font-mono font-bold">{formatarBRL(subtotalCmd)}</span>
                           </div>
-                          {Number(comandaSelecionadaObj.desconto || 0) > 0 && (
+                          {descontoCmd > 0 && (
                             <div className="flex justify-between text-emerald-700 font-bold">
                               <span>Desconto:</span>
-                              <span className="font-mono">-{formatarBRL(Number(comandaSelecionadaObj.desconto || 0))}</span>
+                              <span className="font-mono">-{formatarBRL(descontoCmd)}</span>
                             </div>
                           )}
-                          <div className="flex justify-between items-center pt-2 border-t border-stone-200">
-                            <span className="font-black text-stone-950 text-sm">Total da Conta:</span>
-                            <span className="text-lg font-black font-mono text-emerald-700">
-                              {formatarBRL(Number(comandaSelecionadaObj.valorTotal || 0))}
-                            </span>
+                          <div className="flex justify-between items-center pt-1.5 border-t border-stone-200">
+                            <span className="font-black text-stone-950">Total da Conta:</span>
+                            <span className="text-base font-black font-mono text-stone-900">{formatarBRL(totalCmd)}</span>
                           </div>
+                          {totalPagoCmd > 0 && (
+                            <>
+                              <div className="flex justify-between text-sky-700 font-bold">
+                                <span>Total Pago:</span>
+                                <span className="font-mono">-{formatarBRL(totalPagoCmd)}</span>
+                              </div>
+                              <div className="flex justify-between items-center pt-1 border-t border-dashed border-stone-200">
+                                <span className="font-black text-emerald-900">Saldo Restante:</span>
+                                <span className="text-base font-black font-mono text-emerald-700">
+                                  {formatarBRL(saldoRestanteCmd)}
+                                </span>
+                              </div>
+                            </>
+                          )}
                         </div>
+
+                        {/* Divisão de conta */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">
+                              Divisão da Conta
+                            </label>
+                            <div className="flex bg-white p-0.5 rounded-lg border border-stone-200 text-[10px] font-bold">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModoDivisao('integral');
+                                  setValorParcialInput('');
+                                }}
+                                className={`px-2 py-0.5 rounded cursor-pointer ${
+                                  modoDivisao === 'integral' ? 'bg-stone-900 text-white' : 'text-stone-600'
+                                }`}
+                              >
+                                Integral
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModoDivisao('pessoas');
+                                  const div = saldoRestanteCmd > 0 ? saldoRestanteCmd / numPessoasDivisao : totalCmd / numPessoasDivisao;
+                                  setValorParcialInput(div.toFixed(2));
+                                }}
+                                className={`px-2 py-0.5 rounded cursor-pointer ${
+                                  modoDivisao === 'pessoas' ? 'bg-stone-900 text-white' : 'text-stone-600'
+                                }`}
+                              >
+                                Por Pessoas
+                              </button>
+                            </div>
+                          </div>
+                          {modoDivisao === 'pessoas' && (
+                            <div className="grid grid-cols-4 gap-1">
+                              {[2, 3, 4, 5].map((qtd) => {
+                                const cota = (saldoRestanteCmd > 0 ? saldoRestanteCmd : totalCmd) / qtd;
+                                return (
+                                  <button
+                                    key={qtd}
+                                    type="button"
+                                    onClick={() => {
+                                      setNumPessoasDivisao(qtd);
+                                      setValorParcialInput(cota.toFixed(2));
+                                    }}
+                                    className={`py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                                      numPessoasDivisao === qtd
+                                        ? 'bg-sky-600 text-white border-sky-600'
+                                        : 'bg-white text-stone-700 border-stone-200'
+                                    }`}
+                                  >
+                                    <div>{qtd}x</div>
+                                    <div className="font-mono text-[9px]">{formatarBRL(cota)}</div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Pagamentos parciais já lançados */}
+                        {pagamentosCmd.length > 0 && (
+                          <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 space-y-1 text-[11px]">
+                            <div className="font-black text-sky-900 text-[10px] uppercase">
+                              Pagamentos Registrados ({pagamentosCmd.length})
+                            </div>
+                            {pagamentosCmd.map((pg) => (
+                              <div key={pg.id} className="flex items-center justify-between gap-2">
+                                <span className="truncate text-stone-800">
+                                  • <strong className="uppercase">{pg.formaPagamento.replace('cartao_', '')}</strong>
+                                  {pg.pagador ? ` (${pg.pagador})` : ''}
+                                </span>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <span className="font-mono font-bold text-stone-900">{formatarBRL(pg.valor)}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => removerPagamentoParcial(pg.id)}
+                                    className="text-rose-600 hover:text-rose-800 cursor-pointer"
+                                    title="Remover lançamento"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
                         <div className="space-y-1.5">
                           <label className="text-[10px] font-black uppercase tracking-wider text-stone-500 block">
@@ -1476,7 +1994,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               <button
                                 key={fp.id}
                                 type="button"
-                                onClick={() => setFormaPgtoFechamento(fp.id)}
+                                onClick={() => {
+                                  setFormaPgtoFechamento(fp.id);
+                                  setAvisoFechamento(null);
+                                }}
                                 className={`py-2 px-2.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
                                   fp.id === 'fiado' ? 'col-span-2' : ''
                                 } ${
@@ -1489,21 +2010,124 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               </button>
                             ))}
                           </div>
+
+                          {formaPgtoFechamento === 'fiado' && (
+                            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] font-black uppercase text-rose-800">
+                                  Cliente Devedor *
+                                </label>
+                                {onAbrirCadastroDevedor && (
+                                  <button
+                                    type="button"
+                                    onClick={onAbrirCadastroDevedor}
+                                    className="text-[10px] font-bold text-rose-700 underline cursor-pointer"
+                                  >
+                                    + Novo Cliente
+                                  </button>
+                                )}
+                              </div>
+                              <select
+                                value={clienteFiadoSelecionadoId}
+                                onChange={(e) => {
+                                  setClienteFiadoSelecionadoId(e.target.value);
+                                  setAvisoFechamento(null);
+                                }}
+                                className="w-full px-2.5 py-2 rounded-lg bg-white border border-rose-300 text-xs text-stone-900"
+                              >
+                                <option value="">Selecione o cliente...</option>
+                                {clientesDevedores.map((cli) => (
+                                  <option key={cli.id} value={cli.id}>
+                                    {cli.nome}{cli.telefone ? ` (${cli.telefone})` : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {/* Valor parcial + troco em dinheiro */}
+                          <div className="grid grid-cols-2 gap-1.5 pt-1">
+                            <div>
+                              <label className="text-[9px] font-bold uppercase text-stone-500 block mb-0.5">
+                                Valor p/ Lançar (R$)
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={valorParcialInput}
+                                onChange={(e) => setValorParcialInput(e.target.value)}
+                                placeholder={saldoRestanteCmd.toFixed(2)}
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 font-mono text-xs"
+                              />
+                            </div>
+                            {formaPgtoFechamento === 'dinheiro' && (
+                              <div>
+                                <label className="text-[9px] font-bold uppercase text-stone-500 block mb-0.5">
+                                  Recebido Dinheiro (R$)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={valorRecebidoDinheiroInput}
+                                  onChange={(e) => setValorRecebidoDinheiroInput(e.target.value)}
+                                  placeholder="Ex: 100,00"
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 font-mono text-xs"
+                                />
+                              </div>
+                            )}
+                          </div>
+                          {trocoCalc > 0 && (
+                            <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-black text-amber-900 flex justify-between">
+                              <span>Troco a devolver:</span>
+                              <span className="font-mono">{formatarBRL(trocoCalc)}</span>
+                            </div>
+                          )}
+                          {saldoRestanteCmd > 0 && (
+                            <button
+                              type="button"
+                              onClick={registrarPagamentoParcial}
+                              className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer"
+                            >
+                              + Registrar Pagamento Parcial ({formatarBRL(valorARegistrar)})
+                            </button>
+                          )}
                         </div>
+
+                        {avisoFechamento && (
+                          <div className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-800 text-[11px] font-bold">
+                            ⚠️ {avisoFechamento}
+                          </div>
+                        )}
                       </div>
 
                       <button
                         type="button"
                         onClick={() => {
-                          onFecharComanda(comandaSelecionadaObj.id, formaPgtoFechamento);
+                          const temFiadoNaConta =
+                            (saldoRestanteCmd > 0.009 && formaPgtoFechamento === 'fiado') ||
+                            pagamentosCmd.some((p) => p.formaPagamento === 'fiado');
+                          if (temFiadoNaConta && !clienteFiadoSelecionadoId) {
+                            setAvisoFechamento('Selecione um cliente cadastrado para fechar a mesa no Fiado.');
+                            return;
+                          }
+                          setAvisoFechamento(null);
+                          onFecharComanda(comandaSelecionadaObj.id, formaPgtoFechamento, {
+                            clienteFiadoId: temFiadoNaConta ? clienteFiadoSelecionadoId : undefined,
+                          });
                           setSelecionadoCaixa(null);
+                          setDescontoModalAberto(false);
+                          setValorParcialInput('');
+                          setValorRecebidoDinheiroInput('');
                         }}
-                        className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm mt-4"
+                        className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm mt-3 shrink-0"
                       >
                         ✓ Finalizar Pagamento &amp; Fechar Mesa
                       </button>
                     </>
-                  ) : deliverySelecionadoObj ? (
+                    );
+                  })() : deliverySelecionadoObj ? (
                     <>
                       <div className="space-y-4">
                         <div className="flex items-start justify-between gap-2 pb-3 border-b border-stone-200">
@@ -1516,16 +2140,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             </div>
                           </div>
                           <div className="flex items-center gap-1">
-                            {onImprimirPedidoDelivery && (
-                              <button
-                                type="button"
-                                onClick={() => onImprimirPedidoDelivery(deliverySelecionadoObj)}
-                                className="px-2 py-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer"
-                                title="Imprimir pedido"
-                              >
-                                <Printer className="w-3.5 h-3.5 text-amber-600" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => abrirPrintDelivery(deliverySelecionadoObj, 'conta')}
+                              className="px-2 py-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer"
+                              title="Imprimir conta do pedido"
+                            >
+                              <Printer className="w-3.5 h-3.5 text-amber-600" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => setSelecionadoCaixa(null)}
@@ -1536,7 +2158,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
                         </div>
 
-                        <div className="space-y-2 max-h-64 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
+                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
                           {deliverySelecionadoObj.itens.map((it, idx) => (
                             <div key={idx} className="pt-2 first:pt-0 flex justify-between gap-2">
                               <span className="font-semibold text-stone-800">
@@ -1549,18 +2171,60 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           ))}
                         </div>
 
-                        <div className="bg-white p-3.5 rounded-xl border border-stone-200 flex justify-between items-center">
-                          <span className="font-black text-stone-950 text-sm">Total do Pedido:</span>
-                          <span className="text-lg font-black font-mono text-emerald-700">
-                            {formatarBRL(Number(deliverySelecionadoObj.valorTotal || 0))}
-                          </span>
+                        <div className="bg-white p-3.5 rounded-xl border border-stone-200 space-y-1.5 text-xs">
+                          {Number(deliverySelecionadoObj.taxaEntrega || 0) > 0 && (
+                            <div className="flex justify-between text-stone-600">
+                              <span>Taxa de Entrega:</span>
+                              <span className="font-mono font-bold">
+                                + {formatarBRL(Number(deliverySelecionadoObj.taxaEntrega || 0))}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex justify-between text-stone-600">
+                            <span>Pagamento:</span>
+                            <span className="font-bold uppercase">
+                              {String(deliverySelecionadoObj.formaPagamento || 'pix').replace('_', ' ')}
+                              {deliverySelecionadoObj.pagamentoConfirmado ? ' (PAGO)' : ''}
+                            </span>
+                          </div>
+                          {deliverySelecionadoObj.trocoPara ? (
+                            <div className="flex justify-between text-amber-800 font-bold">
+                              <span>Troco p/:</span>
+                              <span className="font-mono">{formatarBRL(deliverySelecionadoObj.trocoPara)}</span>
+                            </div>
+                          ) : null}
+                          <div className="flex justify-between items-center pt-2 border-t border-stone-200">
+                            <span className="font-black text-stone-950 text-sm">Total do Pedido:</span>
+                            <span className="text-lg font-black font-mono text-emerald-700">
+                              {formatarBRL(Number(deliverySelecionadoObj.valorTotal || 0))}
+                            </span>
+                          </div>
                         </div>
+
+                        {!deliverySelecionadoObj.pagamentoConfirmado && onAtualizarPedidoDelivery && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onAtualizarPedidoDelivery({
+                                ...deliverySelecionadoObj,
+                                pagamentoConfirmado: true,
+                              })
+                            }
+                            className="w-full py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-xs font-bold cursor-pointer"
+                          >
+                            ✓ Marcar Pagamento como Recebido
+                          </button>
+                        )}
                       </div>
 
                       <button
                         type="button"
                         onClick={() => {
-                          onAtualizarStatusDelivery(deliverySelecionadoObj.id, 'entregue');
+                          if (onConcluirPedidoDeliveryCaixa) {
+                            onConcluirPedidoDeliveryCaixa(deliverySelecionadoObj);
+                          } else {
+                            onAtualizarStatusDelivery(deliverySelecionadoObj.id, 'entregue');
+                          }
                           setSelecionadoCaixa(null);
                         }}
                         className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm mt-4"
@@ -1603,8 +2267,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       {categoriasBalcao.map((cat) => {
                         const count =
                           cat === 'Todas'
-                            ? produtosUnicos.length
-                            : produtosUnicos.filter((p) => String(p.categoria || 'Geral').trim() === cat).length;
+                            ? produtosAtivosBalcao.length
+                            : produtosAtivosBalcao.filter((p) => String(p.categoria || 'Geral').trim() === cat).length;
                         return (
                           <button
                             key={cat}
@@ -1846,11 +2510,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           onChange={(e) => setMesaBalcaoSel(e.target.value)}
                           className="w-full px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-semibold text-stone-900"
                         >
-                          {Array.from({ length: qtdMesasTotal }, (_, i) => {
-                            const label = `Mesa ${String(i + 1).padStart(2, '0')}`;
+                          {mesasConfigEfetivo.map((cfg) => {
+                            const label = `Mesa ${String(cfg.numero).padStart(2, '0')}`;
+                            const cmdAberta = comandasAbertas.find(
+                              (c) =>
+                                String(c.mesaOuReferencia || '').toLowerCase().includes(label.toLowerCase()) ||
+                                String(c.mesaOuReferencia || '').trim() === String(cfg.numero)
+                            );
                             return (
-                              <option key={label} value={label}>
-                                {label}
+                              <option key={cfg.numero} value={label}>
+                                {cmdAberta
+                                  ? `🔴 ${label} — Ocupada (${cmdAberta.nomeCliente})`
+                                  : `🟢 ${label} — Livre (${cfg.capacidade} lug.)`}
                               </option>
                             );
                           })}
@@ -1991,23 +2662,84 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       </span>
                     </div>
 
+                    {pedidoBalcaoConfirmado && (
+                      <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 space-y-2.5 text-xs">
+                        <div className="font-black text-emerald-950 flex items-center gap-1.5">
+                          <Check className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <span>{pedidoBalcaoConfirmado.label} Lançado com Sucesso!</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (pedidoBalcaoConfirmado.pedidoDelivery) {
+                                abrirPrintDelivery(pedidoBalcaoConfirmado.pedidoDelivery, 'cozinha');
+                              } else if (pedidoBalcaoConfirmado.comanda) {
+                                abrirPrintComanda(pedidoBalcaoConfirmado.comanda, 'cozinha');
+                              }
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-900 font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Imprimir Ticket</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (pedidoBalcaoConfirmado.pedidoDelivery) {
+                                setSelecionadoCaixa({ tipo: 'delivery', id: pedidoBalcaoConfirmado.pedidoDelivery.id });
+                              } else if (pedidoBalcaoConfirmado.comanda) {
+                                setSelecionadoCaixa({ tipo: 'comanda', id: pedidoBalcaoConfirmado.comanda.id });
+                              }
+                              setSubAbaCaixa('comandas');
+                              setPedidoBalcaoConfirmado(null);
+                            }}
+                            className="px-2.5 py-1.5 rounded-lg bg-stone-900 text-white font-bold cursor-pointer"
+                          >
+                            Cobrar no Caixa
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPedidoBalcaoConfirmado(null)}
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white font-bold cursor-pointer"
+                          >
+                            + Novo Pedido
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       disabled={itensBalcao.length === 0}
                       onClick={() => {
-                        onRegistrarPedidoBalcao({
+                        const mesaNum = Number(mesaBalcaoSel.replace(/\D/g, '')) || 1;
+                        const retorno = onRegistrarPedidoBalcao({
                           itens: itensBalcao,
                           modalidade: modalidadeBalcao,
+                          mesaNumero: modalidadeBalcao === 'mesa' ? mesaNum : undefined,
                           nomeCliente:
                             modalidadeBalcao === 'mesa'
-                              ? clienteBalcao.trim()
-                                ? `${mesaBalcaoSel} - ${clienteBalcao.trim()}`
-                                : mesaBalcaoSel
+                              ? clienteBalcao.trim() || mesaBalcaoSel
                               : clienteBalcao.trim() || 'Cliente Balcão',
                           telefone: telBalcao.trim(),
                           formaPagamento: pgtoBalcao,
                           observacao: obsBalcao.trim(),
                         });
+                        if (retorno && (retorno.pedidoDelivery || retorno.comanda)) {
+                          const label = retorno.pedidoDelivery
+                            ? `Pedido #${formatarNumeroPedido(retorno.pedidoDelivery.numeroPedido)}`
+                            : `${retorno.comanda?.mesaOuReferencia || `Comanda #${retorno.comanda?.numeroComanda}`}`;
+                          setPedidoBalcaoConfirmado({
+                            label,
+                            comanda: retorno.comanda,
+                            pedidoDelivery: retorno.pedidoDelivery,
+                          });
+                        } else {
+                          setPedidoBalcaoConfirmado({
+                            label: modalidadeBalcao === 'mesa' ? mesaBalcaoSel : 'Pedido Balcão',
+                          });
+                        }
                         setItensBalcao([]);
                         setClienteBalcao('');
                         setTelBalcao('');
@@ -2131,15 +2863,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               {ped.itens.map((i) => `${i.quantidade}x ${i.nome}`).join(', ')}
                             </div>
                             <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
-                              {onImprimirPedidoDelivery && (
-                                <button
-                                  type="button"
-                                  onClick={() => onImprimirPedidoDelivery(ped)}
-                                  className="p-1.5 rounded-lg border border-stone-200 bg-white cursor-pointer"
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-stone-600" />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onImprimirPedidoDelivery
+                                    ? onImprimirPedidoDelivery(ped)
+                                    : abrirPrintDelivery(ped, 'cozinha')
+                                }
+                                className="p-1.5 rounded-lg border border-stone-200 bg-white cursor-pointer"
+                                title="Imprimir comanda"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-stone-600" />
+                              </button>
                               {ped.status === 'pendente' && (
                                 <button
                                   type="button"
@@ -2211,6 +2946,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100 flex-wrap">
                               <button
                                 type="button"
+                                onClick={() =>
+                                  onImprimirPedidoDelivery
+                                    ? onImprimirPedidoDelivery(ped)
+                                    : abrirPrintDelivery(ped, 'cozinha')
+                                }
+                                className="p-1.5 rounded-lg border border-stone-200 bg-white cursor-pointer"
+                                title="Imprimir ticket"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-stone-600" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() => {
                                   setSelecionadoCaixa({ tipo: 'delivery', id: ped.id });
                                   setSubAbaCaixa('comandas');
@@ -2280,15 +3027,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               >
                                 Caixa →
                               </button>
-                              {onImprimirComandaMesa && (
-                                <button
-                                  type="button"
-                                  onClick={() => onImprimirComandaMesa(cmd)}
-                                  className="p-1.5 rounded-lg border border-stone-200 bg-white cursor-pointer"
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-stone-600" />
-                                </button>
-                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onImprimirComandaMesa
+                                    ? onImprimirComandaMesa(cmd)
+                                    : abrirPrintComanda(cmd, 'cozinha')
+                                }
+                                className="p-1.5 rounded-lg border border-stone-200 bg-white cursor-pointer"
+                                title="Imprimir comanda"
+                              >
+                                <Printer className="w-3.5 h-3.5 text-stone-600" />
+                              </button>
                             </div>
                           </div>
                         ))
@@ -2598,6 +3348,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               {subAbaAdmin === 'cardapio' && (
                 <FoodCatalogoAdminPanel
                   estoque={estoque}
+                  tamanhosLoja={tamanhosGlobais}
+                  bordasLoja={bordasGlobais}
+                  massasLoja={massasGlobais}
+                  adicionaisLoja={adicionaisGlobais}
                   onSalvarProdutoFood={onSalvarProdutoFood}
                   onExcluirProdutoFood={onExcluirProdutoFood}
                 />
@@ -2607,57 +3361,82 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 <div className="space-y-4">
                   <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs">
                     <h3 className="text-sm font-black text-stone-900 uppercase m-0">
-                      OPÇÕES DE PERSONALIZAÇÃO &amp; BORDAS
+                      OPÇÕES DE PERSONALIZAÇÃO, MASSAS &amp; BORDAS
                     </h3>
                     <p className="text-xs text-stone-500 m-0 mt-0.5">
-                      Cadastre tamanhos, bordas recheadas e adicionais disponíveis para sua loja.
+                      Cadastre, edite ou remova tamanhos, bordas recheadas, tipos de massa e adicionais disponíveis para sua loja.
                     </p>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Tamanhos */}
                     <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-black uppercase text-stone-800">🍕 TAMANHOS REGISTRADOS</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            const nome = window.prompt('Nome do tamanho (ex: Família 10 fatias):');
-                            if (!nome) return;
-                            const mult = Number(window.prompt('Multiplicador de preço (ex: 1.2):', '1.2')) || 1;
-                            const novaLista = [
-                              ...tamanhosGlobais,
-                              { id: `T${Date.now()}`, nome: nome.trim(), multiplicador: mult, maxSabores: 2 },
-                            ];
-                            onSalvarConfigDelivery({ ...configDelivery, tamanhosFoodPadrao: novaLista });
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                          onClick={() =>
+                            setOpcaoModal({
+                              categoria: 'tamanho',
+                              editIndex: null,
+                              nome: '',
+                              preco: '0',
+                              multiplicador: '1.2',
+                              maxSabores: '2',
+                              detalhe: '',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer hover:bg-rose-100"
                         >
                           + Tamanho
                         </button>
                       </div>
                       <div className="space-y-2">
-                        {tamanhosGlobais.map((t) => (
+                        {tamanhosGlobais.map((t, idx) => (
                           <div
                             key={t.id}
-                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs"
+                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs"
                           >
-                            <div>
-                              <div className="font-bold text-stone-900">{t.nome}</div>
-                              <div className="text-[11px] text-stone-500">Mult: {t.multiplicador}x</div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-900 truncate">{t.nome}</div>
+                              <div className="text-[11px] text-stone-500">
+                                Mult: {t.multiplicador}x • Até {t.maxSabores || 1} sabor(es)
+                                {t.detalhe ? ` • ${t.detalhe}` : ''}
+                              </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSalvarConfigDelivery({
-                                  ...configDelivery,
-                                  tamanhosFoodPadrao: tamanhosGlobais.filter((x) => x.id !== t.id),
-                                })
-                              }
-                              className="text-red-500 text-xs font-bold cursor-pointer"
-                            >
-                              Excluir
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpcaoModal({
+                                    categoria: 'tamanho',
+                                    editIndex: idx,
+                                    nome: t.nome,
+                                    preco: '0',
+                                    multiplicador: String(t.multiplicador),
+                                    maxSabores: String(t.maxSabores || 1),
+                                    detalhe: t.detalhe || '',
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:text-stone-900 cursor-pointer"
+                                title="Editar tamanho"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    tamanhosFoodPadrao: tamanhosGlobais.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Excluir tamanho"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -2665,48 +3444,138 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
                     {/* Bordas */}
                     <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-black uppercase text-stone-800">🧀 BORDAS RECHEADAS</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            const nome = window.prompt('Nome da borda (ex: Borda Cream Cheese):');
-                            if (!nome) return;
-                            const preco = Number(window.prompt('Preço adicional R$:', '9')) || 0;
-                            onSalvarConfigDelivery({
-                              ...configDelivery,
-                              bordasFoodPadrao: [...bordasGlobais, { nome: nome.trim(), preco }],
-                            });
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer"
+                          onClick={() =>
+                            setOpcaoModal({
+                              categoria: 'borda',
+                              editIndex: null,
+                              nome: '',
+                              preco: '9',
+                              multiplicador: '1',
+                              maxSabores: '1',
+                              detalhe: '',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-xs font-bold cursor-pointer hover:bg-amber-100"
                         >
                           + Borda
                         </button>
                       </div>
                       <div className="space-y-2">
-                        {bordasGlobais.map((b) => (
+                        {bordasGlobais.map((b, idx) => (
                           <div
-                            key={b.nome}
-                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs"
+                            key={`${b.nome}_${idx}`}
+                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs"
                           >
-                            <div>
-                              <div className="font-bold text-stone-900">{b.nome}</div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-900 truncate">{b.nome}</div>
                               <div className="text-[11px] text-stone-500">
                                 {b.preco > 0 ? `+ ${formatarBRL(b.preco)}` : 'Sem custo extra'}
                               </div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSalvarConfigDelivery({
-                                  ...configDelivery,
-                                  bordasFoodPadrao: bordasGlobais.filter((x) => x.nome !== b.nome),
-                                })
-                              }
-                              className="text-red-500 text-xs font-bold cursor-pointer"
-                            >
-                              Excluir
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpcaoModal({
+                                    categoria: 'borda',
+                                    editIndex: idx,
+                                    nome: b.nome,
+                                    preco: String(b.preco),
+                                    multiplicador: '1',
+                                    maxSabores: '1',
+                                    detalhe: '',
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:text-stone-900 cursor-pointer"
+                                title="Editar borda"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    bordasFoodPadrao: bordasGlobais.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Excluir borda"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Tipos de Massa */}
+                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs md:col-span-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black uppercase text-stone-800">🌾 TIPOS DE MASSA</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpcaoModal({
+                              categoria: 'massa',
+                              editIndex: null,
+                              nome: '',
+                              preco: '0',
+                              multiplicador: '1',
+                              maxSabores: '1',
+                              detalhe: '',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer hover:bg-emerald-100"
+                        >
+                          + Tipo de Massa
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                        {massasGlobais.map((m, idx) => (
+                          <div
+                            key={`${m}_${idx}`}
+                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-bold text-stone-900 truncate">{m}</span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpcaoModal({
+                                    categoria: 'massa',
+                                    editIndex: idx,
+                                    nome: m,
+                                    preco: '0',
+                                    multiplicador: '1',
+                                    maxSabores: '1',
+                                    detalhe: '',
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:text-stone-900 cursor-pointer"
+                                title="Editar massa"
+                              >
+                                <Edit2 className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    massasFoodPadrao: massasGlobais.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Excluir massa"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -2714,46 +3583,69 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
                     {/* Adicionais */}
                     <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs md:col-span-2">
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-black uppercase text-stone-800">🥓 ADICIONAIS OPCIONAIS</span>
                         <button
                           type="button"
-                          onClick={() => {
-                            const nome = window.prompt('Nome do adicional (ex: Calabresa extra):');
-                            if (!nome) return;
-                            const preco = Number(window.prompt('Preço R$:', '5')) || 0;
-                            onSalvarConfigDelivery({
-                              ...configDelivery,
-                              adicionaisFoodPadrao: [...adicionaisGlobais, { nome: nome.trim(), preco }],
-                            });
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold cursor-pointer"
+                          onClick={() =>
+                            setOpcaoModal({
+                              categoria: 'adicional',
+                              editIndex: null,
+                              nome: '',
+                              preco: '5',
+                              multiplicador: '1',
+                              maxSabores: '1',
+                              detalhe: '',
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-lg bg-sky-50 text-sky-700 border border-sky-200 text-xs font-bold cursor-pointer hover:bg-sky-100"
                         >
                           + Adicional
                         </button>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                        {adicionaisGlobais.map((a) => (
+                        {adicionaisGlobais.map((a, idx) => (
                           <div
-                            key={a.nome}
-                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between text-xs"
+                            key={`${a.nome}_${idx}`}
+                            className="p-3 rounded-xl bg-stone-50 border border-stone-200 flex items-center justify-between gap-2 text-xs"
                           >
-                            <div>
-                              <div className="font-bold text-stone-900">{a.nome}</div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-stone-900 truncate">{a.nome}</div>
                               <div className="text-[11px] text-stone-500">+ {formatarBRL(a.preco)}</div>
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onSalvarConfigDelivery({
-                                  ...configDelivery,
-                                  adicionaisFoodPadrao: adicionaisGlobais.filter((x) => x.nome !== a.nome),
-                                })
-                              }
-                              className="text-red-500 text-xs font-bold cursor-pointer"
-                            >
-                              Excluir
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpcaoModal({
+                                    categoria: 'adicional',
+                                    editIndex: idx,
+                                    nome: a.nome,
+                                    preco: String(a.preco),
+                                    multiplicador: '1',
+                                    maxSabores: '1',
+                                    detalhe: '',
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-stone-200 text-stone-600 hover:text-stone-900 cursor-pointer"
+                                title="Editar adicional"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    adicionaisFoodPadrao: adicionaisGlobais.filter((_, i) => i !== idx),
+                                  })
+                                }
+                                className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                title="Excluir adicional"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -2763,30 +3655,90 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               )}
 
               {subAbaAdmin === 'mesas' && (
-                <div className="bg-white rounded-2xl border border-stone-200 p-6 space-y-4 shadow-2xs">
-                  <div>
-                    <h3 className="text-sm font-black text-stone-900 uppercase m-0">
-                      Configuração de Mesas do Salão
-                    </h3>
-                    <p className="text-xs text-stone-500 m-0 mt-1">
-                      Defina quantas mesas aparecem na aba <strong>01 MESAS</strong>.
-                    </p>
+                <div className="space-y-4">
+                  <div className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                    <div>
+                      <h3 className="text-sm font-black text-stone-900 uppercase m-0">
+                        Configuração de Mesas do Salão ({mesasConfigEfetivo.length})
+                      </h3>
+                      <p className="text-xs text-stone-500 m-0 mt-1">
+                        Gerencie número, capacidade e área/localização de cada mesa exibida na aba <strong>01 MESAS</strong>.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const maiorNum = mesasConfigEfetivo.reduce((mx, m) => Math.max(mx, m.numero), 0);
+                        setMesaModal({
+                          editNumero: null,
+                          numero: String(maiorNum + 1),
+                          capacidade: '4',
+                          localizacao: 'Salão Principal',
+                        });
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Adicionar Mesa</span>
+                    </button>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <input
-                      type="number"
-                      min={4}
-                      max={40}
-                      value={qtdMesasTotal}
-                      onChange={(e) =>
-                        onSalvarConfigDelivery({
-                          ...configDelivery,
-                          qtdMesasFood: Math.max(4, Math.min(40, Number(e.target.value) || 12)),
-                        })
-                      }
-                      className="w-28 px-3 py-2.5 rounded-xl border border-stone-200 text-base font-black font-mono"
-                    />
-                    <span className="text-xs font-bold text-stone-600">mesas ativas no mapa</span>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+                    {mesasConfigEfetivo.map((m) => (
+                      <div
+                        key={m.numero}
+                        className="bg-white rounded-2xl border border-stone-200 p-4 flex flex-col justify-between gap-3 shadow-2xs"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-bold uppercase text-stone-400">Mesa</div>
+                            <div className="text-2xl font-black font-mono text-stone-900 leading-none">
+                              {String(m.numero).padStart(2, '0')}
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-md bg-stone-100 border border-stone-200 text-stone-700 text-[10px] font-bold inline-flex items-center gap-1">
+                            <Users className="w-3 h-3" />
+                            <span>{m.capacidade} lug.</span>
+                          </span>
+                        </div>
+                        <div className="text-xs font-semibold text-stone-600 truncate">
+                          📍 {m.localizacao}
+                        </div>
+                        <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMesaModal({
+                                editNumero: m.numero,
+                                numero: String(m.numero),
+                                capacidade: String(m.capacidade),
+                                localizacao: m.localizacao,
+                              })
+                            }
+                            className="flex-1 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            <span>Editar</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={mesasConfigEfetivo.length <= 1}
+                            onClick={() => {
+                              const novaLista = mesasConfigEfetivo.filter((x) => x.numero !== m.numero);
+                              onSalvarConfigDelivery({
+                                ...configDelivery,
+                                mesasFoodConfig: novaLista,
+                                qtdMesasFood: novaLista.length,
+                              });
+                            }}
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 disabled:opacity-40 cursor-pointer"
+                            title="Excluir mesa"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
@@ -2799,9 +3751,299 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         visivel={Boolean(customizerAlvo)}
         produto={customizerAlvo?.produto || null}
         saboresCatalogo={saboresPizza}
+        produtosSaboresCatalogo={produtosAtivosBalcao}
+        massasPadrao={massasGlobais}
         onFechar={() => setCustomizerAlvo(null)}
         onConfirmar={handleConfirmarCustomizer}
       />
+
+      <FoodTicketPrintModal
+        visivel={Boolean(ticketPrintState)}
+        modo={ticketPrintState?.modo || 'cozinha'}
+        loja={loja}
+        chavePix={chavePix || configDelivery.chavePix}
+        comanda={ticketPrintState?.comanda || null}
+        pedidoDelivery={ticketPrintState?.pedidoDelivery || null}
+        onFechar={() => setTicketPrintState(null)}
+      />
+
+      {/* Modal Cadastrar/Editar Opção (Tamanho / Borda / Massa / Adicional) */}
+      {opcaoModal && (
+        <div
+          className="fixed inset-0 z-[100120] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setOpcaoModal(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-stone-200 text-stone-900">
+            <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800">
+              <h3 className="font-bold text-sm m-0">
+                {opcaoModal.editIndex !== null ? 'Editar ' : 'Novo(a) '}
+                {opcaoModal.categoria === 'tamanho'
+                  ? 'Tamanho'
+                  : opcaoModal.categoria === 'borda'
+                  ? 'Borda Recheada'
+                  : opcaoModal.categoria === 'massa'
+                  ? 'Tipo de Massa'
+                  : 'Adicional'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setOpcaoModal(null)}
+                className="p-1 rounded-md text-stone-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const nome = opcaoModal.nome.trim();
+                if (!nome) return;
+                if (opcaoModal.categoria === 'tamanho') {
+                  const mult = Number(opcaoModal.multiplicador.replace(',', '.')) || 1;
+                  const maxS = Math.max(1, Math.min(4, Math.floor(Number(opcaoModal.maxSabores) || 1)));
+                  const novoItem: FoodSizeOption = {
+                    id:
+                      opcaoModal.editIndex !== null
+                        ? tamanhosGlobais[opcaoModal.editIndex].id
+                        : `T${Date.now()}`,
+                    nome,
+                    multiplicador: mult,
+                    maxSabores: maxS,
+                    ...(opcaoModal.detalhe.trim() ? { detalhe: opcaoModal.detalhe.trim() } : {}),
+                  };
+                  const novaLista =
+                    opcaoModal.editIndex !== null
+                      ? tamanhosGlobais.map((t, i) => (i === opcaoModal.editIndex ? novoItem : t))
+                      : [...tamanhosGlobais, novoItem];
+                  onSalvarConfigDelivery({ ...configDelivery, tamanhosFoodPadrao: novaLista });
+                } else if (opcaoModal.categoria === 'borda') {
+                  const preco = Math.max(0, Number(opcaoModal.preco.replace(',', '.')) || 0);
+                  const novaLista =
+                    opcaoModal.editIndex !== null
+                      ? bordasGlobais.map((b, i) => (i === opcaoModal.editIndex ? { nome, preco } : b))
+                      : [...bordasGlobais, { nome, preco }];
+                  onSalvarConfigDelivery({ ...configDelivery, bordasFoodPadrao: novaLista });
+                } else if (opcaoModal.categoria === 'massa') {
+                  const novaLista =
+                    opcaoModal.editIndex !== null
+                      ? massasGlobais.map((m, i) => (i === opcaoModal.editIndex ? nome : m))
+                      : [...massasGlobais, nome];
+                  onSalvarConfigDelivery({ ...configDelivery, massasFoodPadrao: novaLista });
+                } else {
+                  const preco = Math.max(0, Number(opcaoModal.preco.replace(',', '.')) || 0);
+                  const novaLista =
+                    opcaoModal.editIndex !== null
+                      ? adicionaisGlobais.map((a, i) => (i === opcaoModal.editIndex ? { nome, preco } : a))
+                      : [...adicionaisGlobais, { nome, preco }];
+                  onSalvarConfigDelivery({ ...configDelivery, adicionaisFoodPadrao: novaLista });
+                }
+                setOpcaoModal(null);
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Nome *</label>
+                <input
+                  type="text"
+                  autoFocus
+                  required
+                  value={opcaoModal.nome}
+                  onChange={(e) => setOpcaoModal({ ...opcaoModal, nome: e.target.value })}
+                  placeholder={
+                    opcaoModal.categoria === 'tamanho'
+                      ? 'Ex: Família (10 fatias)'
+                      : opcaoModal.categoria === 'borda'
+                      ? 'Ex: Borda Cream Cheese'
+                      : opcaoModal.categoria === 'massa'
+                      ? 'Ex: Massa Napolitana'
+                      : 'Ex: Calabresa extra'
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-sm"
+                />
+              </div>
+
+              {opcaoModal.categoria === 'tamanho' && (
+                <>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block font-bold text-stone-700 mb-1">Multiplicador</label>
+                      <input
+                        type="number"
+                        step="0.05"
+                        min="0.1"
+                        value={opcaoModal.multiplicador}
+                        onChange={(e) => setOpcaoModal({ ...opcaoModal, multiplicador: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-stone-700 mb-1">Máx. Sabores</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="4"
+                        value={opcaoModal.maxSabores}
+                        onChange={(e) => setOpcaoModal({ ...opcaoModal, maxSabores: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-stone-700 mb-1">Detalhe (opcional)</label>
+                    <input
+                      type="text"
+                      value={opcaoModal.detalhe}
+                      onChange={(e) => setOpcaoModal({ ...opcaoModal, detalhe: e.target.value })}
+                      placeholder="Ex: 10 fatias • Até 2 sabores"
+                      className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200"
+                    />
+                  </div>
+                </>
+              )}
+
+              {(opcaoModal.categoria === 'borda' || opcaoModal.categoria === 'adicional') && (
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Preço Adicional (R$)</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={opcaoModal.preco}
+                    onChange={(e) => setOpcaoModal({ ...opcaoModal, preco: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setOpcaoModal(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white font-black cursor-pointer"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Adicionar/Editar Mesa */}
+      {mesaModal && (
+        <div
+          className="fixed inset-0 z-[100120] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMesaModal(null);
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-stone-200 text-stone-900">
+            <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800">
+              <h3 className="font-bold text-sm m-0">
+                {mesaModal.editNumero !== null ? `Editar Mesa ${mesaModal.editNumero}` : 'Adicionar Nova Mesa'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMesaModal(null)}
+                className="p-1 rounded-md text-stone-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const numero = Math.max(1, Math.floor(Number(mesaModal.numero) || 1));
+                const capacidade = Math.max(1, Math.min(30, Math.floor(Number(mesaModal.capacidade) || 4)));
+                const localizacao = mesaModal.localizacao.trim() || 'Salão Principal';
+                const semAntiga =
+                  mesaModal.editNumero !== null
+                    ? mesasConfigEfetivo.filter((m) => m.numero !== mesaModal.editNumero && m.numero !== numero)
+                    : mesasConfigEfetivo.filter((m) => m.numero !== numero);
+                const novaLista = [...semAntiga, { numero, capacidade, localizacao }].sort(
+                  (a, b) => a.numero - b.numero
+                );
+                onSalvarConfigDelivery({
+                  ...configDelivery,
+                  mesasFoodConfig: novaLista,
+                  qtdMesasFood: novaLista.length,
+                });
+                setMesaModal(null);
+              }}
+              className="p-5 space-y-3.5 text-xs"
+            >
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Número da Mesa</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="99"
+                    required
+                    value={mesaModal.numero}
+                    onChange={(e) => setMesaModal({ ...mesaModal, numero: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono text-sm font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-stone-700 mb-1">Capacidade (lug.)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="30"
+                    required
+                    value={mesaModal.capacidade}
+                    onChange={(e) => setMesaModal({ ...mesaModal, capacidade: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono text-sm font-bold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-stone-700 mb-1">Localização / Área</label>
+                <input
+                  type="text"
+                  list="food-mesas-loc-sugestoes"
+                  value={mesaModal.localizacao}
+                  onChange={(e) => setMesaModal({ ...mesaModal, localizacao: e.target.value })}
+                  placeholder="Ex: Salão Principal, Varanda, Deck..."
+                  className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-sm"
+                />
+                <datalist id="food-mesas-loc-sugestoes">
+                  <option value="Salão Principal" />
+                  <option value="Varanda" />
+                  <option value="Área Externa" />
+                  <option value="Mezanino" />
+                  <option value="Deck" />
+                  <option value="VIP" />
+                </datalist>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setMesaModal(null)}
+                  className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white font-black cursor-pointer"
+                >
+                  Salvar Mesa
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

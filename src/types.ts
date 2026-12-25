@@ -67,6 +67,10 @@ export interface ItemEstoque {
   emPromocaoFood?: boolean;
   precoPromocionalFood?: number;
   promocaoFoodAte?: string;
+  destaqueFood?: boolean;
+  ativoFood?: boolean;
+  massasFood?: string[];
+  estoqueMinimoAlerta?: number;
   ncm?: string;
   cfop?: string;
   csosn?: string;
@@ -427,7 +431,7 @@ export interface ComandaLocal {
   fechadaEm?: string;
   operadorAbertura?: string;
   vendaIdGerada?: string;
-  statusCozinha?: 'novo' | 'em_preparo' | 'pronto';
+  statusCozinha?: 'novo' | 'em_preparo' | 'pronto' | 'entregue';
   pedindoConta?: boolean;
   observacaoCozinha?: string;
 }
@@ -710,6 +714,12 @@ export interface PromocaoBannerDelivery {
   dataFim?: string;
 }
 
+export interface FoodMesaConfig {
+  numero: number;
+  capacidade: number;
+  localizacao: string;
+}
+
 export interface ConfiguracaoDelivery {
   ativo: boolean;
   extensaoContratada?: boolean; // Controlado pela Dona do App (Extensão Paga do PDV) // Loja aberta para delivery
@@ -738,7 +748,9 @@ export interface ConfiguracaoDelivery {
   qtdMesasFood?: number;
   tamanhosFoodPadrao?: FoodSizeOption[];
   bordasFoodPadrao?: FoodExtraOption[];
+  massasFoodPadrao?: string[];
   adicionaisFoodPadrao?: FoodExtraOption[];
+  mesasFoodConfig?: FoodMesaConfig[];
   enderecoLoja?: {
     rua: string;
     numero: string;
