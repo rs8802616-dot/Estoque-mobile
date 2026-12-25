@@ -30,6 +30,7 @@ import {
   obterRestantePromocao,
 } from '../utils/promocoesBannerUtils';
 import { MapaPinVisual } from './MapaPinVisual';
+import { FoodCardapioClienteView } from './food/FoodCardapioClienteView';
 import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from './FoodCustomizerModal';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from './FoodCatalogoAdminPanel';
 import {
@@ -983,9 +984,17 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         }
       }
 
+      if (categoriaSelecionada === 'promocoes') {
+        return (
+          isPromocaoFoodAtiva(p) ||
+          Boolean(mapaPromoCarrosselPorCodigo.get(String(p.codigo || '').trim())) ||
+          Boolean(p.destaqueFood)
+        );
+      }
+
       return categoriaCorresponde(p.categoria, categoriaSelecionada);
     });
-  }, [estoqueAgrupado, busca, categoriaSelecionada]);
+  }, [estoqueAgrupado, busca, categoriaSelecionada, mapaPromoCarrosselPorCodigo]);
 
   // Carregamento progressivo sob demanda na rolagem (Lazy Load na vitrine do cliente)
   const [limiteVisivelCliente, setLimiteVisivelCliente] = useState<number>(48);
@@ -1079,6 +1088,46 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         [chave]: { ...prev[chave], qtd: atual - 1 },
       };
     });
+  };
+
+  const handleRemoverLinhaCarrinho = (chaveOuCodigo: string) => {
+    setCarrinho((prev) => {
+      const chave = prev[chaveOuCodigo] ? chaveOuCodigo : obterChaveItemCarrinho({ codigo: chaveOuCodigo, nome: '' });
+      if (!prev[chave]) return prev;
+      const copia = { ...prev };
+      delete copia[chave];
+      return copia;
+    });
+  };
+
+  const handleRepetirPedido = (pedido: PedidoDelivery) => {
+    if (!pedido || !Array.isArray(pedido.itens) || pedido.itens.length === 0) return;
+    setCarrinho((prev) => {
+      const proximo = { ...prev };
+      pedido.itens.forEach((it) => {
+        const cod = String(it.codigo || '').trim();
+        const encontrado = estoqueAgrupado.find((p) => String(p.codigo || '').trim() === cod);
+        const itemBase: ItemEstoque = encontrado
+          ? { ...encontrado }
+          : {
+              codigo: cod || `REP_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+              nome: it.nome,
+              preco_custo: Number(it.preco_custo || 0),
+              preco_venda: Number(it.preco_unitario || 0),
+              quantidade: 99999,
+              estoqueIlimitado: true,
+              lote: it.lote || 'PROD_INTERNA',
+              validade: it.validade || '2099-12-31',
+              foto: it.foto,
+            };
+        const chave = obterChaveItemCarrinho(itemBase);
+        const qtdAdd = Math.max(1, Number(it.quantidade) || 1);
+        const atual = proximo[chave]?.qtd || 0;
+        proximo[chave] = { item: itemBase, qtd: atual + qtdAdd };
+      });
+      return proximo;
+    });
+    setEtapa('carrinho');
   };
 
   // Cálculos do carrinho
@@ -1742,6 +1791,125 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         }
       >
         
+        {ehFoodService ? (
+          <FoodCardapioClienteView
+            loja={loja}
+            lojaScopeId={lojaScopeId}
+            configDelivery={configDelivery}
+            modoTelaCheia={Boolean(modoTelaCheia)}
+            onFechar={onFechar}
+            carregando={Boolean(carregando)}
+            statusLoja={statusLoja}
+            etapa={etapa}
+            setEtapa={setEtapa}
+            estoque={estoque}
+            estoqueAgrupado={estoqueAgrupado}
+            produtosDisponiveis={produtosDisponiveis}
+            produtosExibicao={produtosExibicao}
+            totalItensCliente={totalItensCliente}
+            limiteVisivelCliente={limiteVisivelCliente}
+            onCarregarMais={() =>
+              setLimiteVisivelCliente((prev) => Math.min(prev + 48, totalItensCliente))
+            }
+            onMostrarTodos={() => setLimiteVisivelCliente(totalItensCliente)}
+            sentinelaScrollRef={sentinelaScrollClienteRef}
+            categoriasDisponiveis={categoriasDisponiveis}
+            categoriaSelecionada={categoriaSelecionada}
+            setCategoriaSelecionada={setCategoriaSelecionada}
+            busca={busca}
+            setBusca={setBusca}
+            promocoesBannerVigentes={promocoesBannerVigentes}
+            promocoesCarrosselVigentes={promocoesCarrosselVigentes}
+            mapaPromoCarrosselPorCodigo={mapaPromoCarrosselPorCodigo}
+            pedidosExistentes={pedidosExistentes || []}
+            pedidosDoCliente={pedidosDoCliente}
+            pedidoAtivoVitrine={pedidoAtivoVitrine}
+            pedidoRastreioAtual={pedidoRastreioAtual}
+            onAbrirRastreio={(ped) => {
+              setPedidoAtivoRastreio(ped);
+              setEtapa('rastreio');
+            }}
+            onRepetirPedido={handleRepetirPedido}
+            onAbrirCancelarPedido={(ped) => {
+              setMotivoCancelamentoCliente('');
+              setPedidoParaCancelarCliente(ped);
+            }}
+            onSincronizarPedidos={() => void sincronizarMeusPedidosAgora(true)}
+            sincronizandoPedidos={sincronizandoPedidos}
+            ultimaAtualizacaoRastreio={ultimaAtualizacaoRastreio}
+            onEnviarWhatsAppLoja={handleEnviarPedidoWhatsAppLoja}
+            carrinho={carrinho}
+            itensCarrinho={itensCarrinho}
+            totalItensQtd={totalItensQtd}
+            subtotalCarrinho={subtotalCarrinho}
+            taxaEntregaCalculada={taxaEntregaCalculada}
+            valorTotalFinal={valorTotalFinal}
+            obterChaveItemCarrinho={obterChaveItemCarrinho}
+            produtoTemMontagemFood={produtoTemMontagemFood}
+            onAbrirMontadorFood={(prod) => setProdutoFoodCustomizandoCardapio(prod)}
+            onAdicionarAoCarrinho={adicionarAoCarrinho}
+            onRemoverDoCarrinho={removerDoCarrinho}
+            onRemoverLinhaCarrinho={handleRemoverLinhaCarrinho}
+            tipoPedido={tipoPedido}
+            setTipoPedido={setTipoPedido}
+            nomeCliente={nomeCliente}
+            setNomeCliente={setNomeCliente}
+            telefoneCliente={telefoneCliente}
+            setTelefoneCliente={setTelefoneCliente}
+            endereco={endereco}
+            setEndereco={setEndereco}
+            temTaxasPorBairro={temTaxasPorBairro}
+            listaBairros={listaBairros}
+            bairroSelecionadoId={bairroSelecionadoId}
+            onAlterarBairro={handleAlterarBairro}
+            capturandoGps={capturandoGps}
+            erroGps={erroGps}
+            onCapturarGps={handleCapturarLocalizacaoCliente}
+            formaPagamento={formaPagamento}
+            setFormaPagamento={setFormaPagamento}
+            trocoPara={trocoPara}
+            setTrocoPara={setTrocoPara}
+            observacaoGeral={observacaoGeral}
+            setObservacaoGeral={setObservacaoGeral}
+            pixCopiado={pixCopiado}
+            onCopiarPix={handleCopiarPix}
+            pixOnlineDelivery={pixOnlineDelivery}
+            cobrancaDeliveryPix={cobrancaDeliveryPix}
+            carregandoCobrancaDeliveryPix={carregandoCobrancaDeliveryPix}
+            erroCobrancaDeliveryPix={erroCobrancaDeliveryPix}
+            qrSvgDeliveryUrl={qrSvgDeliveryUrl}
+            pixCopiaColaCopiado={pixCopiaColaCopiado}
+            onCopiarPixCopiaCola={(codigo) => {
+              navigator.clipboard?.writeText(codigo).catch(() => {});
+              setPixCopiaColaCopiado(true);
+              setTimeout(() => setPixCopiaColaCopiado(false), 2400);
+            }}
+            onVerificarPagamentoPix={() => {
+              if (!pedidoRastreioAtual || !cobrancaDeliveryPix) return;
+              void consultarCobrancaPixDeliveryServidor({
+                lojaId: lojaScopeId,
+                pedidoId: pedidoRastreioAtual.id,
+                codigoEntregaPin: String(pedidoRastreioAtual.codigoEntregaPin || ''),
+                cobrancaId: cobrancaDeliveryPix.cobrancaId,
+              }).then((res) => {
+                if (res.sucesso && res.cobranca) {
+                  setCobrancaDeliveryPix(res.cobranca);
+                  if (res.cobranca.pago) {
+                    marcarPedidoDeliveryPagoRef.current(pedidoRastreioAtual);
+                  }
+                }
+              });
+            }}
+            enviandoPedido={enviandoPedido}
+            onFinalizarPedido={handleFinalizarPedido}
+            onAbrirPrivacidadeLgpd={() => {
+              setAvisoPrivacidadeResultado(null);
+              setConfirmandoExclusaoDados(false);
+              setModalPrivacidadeVisivel(true);
+            }}
+          />
+        ) : (
+        <>
         {/* HEADER MODERNO ESTILO PDV / ATENDEJÁ */}
         {etapa !== 'checkout' && (
         <div
@@ -3766,6 +3934,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             Termos de Uso e Política de Privacidade (LGPD)
           </button>
         </footer>
+        )}
+        </>
         )}
 
         {/* MODAL DE CANCELAMENTO PELO CLIENTE (REGRA PADRÃO ZÉ DELIVERY) */}
