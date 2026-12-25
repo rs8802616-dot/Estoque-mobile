@@ -10928,19 +10928,25 @@ export default function App() {
     // Se o pedido está sendo aceito (passando de pendente para em_separacao), valida se há estoque suficiente ANTES de aceitar e baixa em ordem FEFO
     if (pedidoAlvo.status === 'pendente' && novoStatus === 'em_separacao') {
       const hojeIso = obterDataLocalISO();
+      const normalizarCodigoAlvo = (cod?: string) => {
+        const c = String(cod || '').trim();
+        return c.startsWith('food_')
+          ? c.replace(/^food_/, '').replace(/_\d{10,}_[a-z0-9]+$/i, '')
+          : c;
+      };
       const itensSemEstoque: string[] = [];
       (pedidoAlvo.itens || []).forEach((it) => {
-        const itensParaValidar =
-          Array.isArray(it.itensCombo) && it.itensCombo.length > 0
-            ? it.itensCombo.map((ic) => ({
-                codigo: ic.codigo,
-                nome: ic.nome,
-                quantidade: Math.max(1, Number(ic.quantidade) || 1) * Math.max(0, Number(it.quantidade) || 0),
-              }))
-            : [{ codigo: it.codigo, nome: it.nome, quantidade: Math.max(0, Number(it.quantidade) || 0) }];
+        const ehCombo = Array.isArray(it.itensCombo) && it.itensCombo.length > 0;
+        const itensParaValidar = ehCombo
+          ? it.itensCombo!.map((ic) => ({
+              codigo: ic.codigo,
+              nome: ic.nome,
+              quantidade: Math.max(1, Number(ic.quantidade) || 1) * Math.max(0, Number(it.quantidade) || 0),
+            }))
+          : [{ codigo: it.codigo, nome: it.nome, quantidade: Math.max(0, Number(it.quantidade) || 0) }];
 
         itensParaValidar.forEach((alvoItem) => {
-          const codAlvo = String(alvoItem.codigo || '').trim();
+          const codAlvo = normalizarCodigoAlvo(alvoItem.codigo);
           const nomeAlvo = String(alvoItem.nome || '').trim().toLowerCase();
           const qtdPedida = Math.max(0, Number(alvoItem.quantidade) || 0);
           if (qtdPedida <= 0) return;
@@ -10956,6 +10962,8 @@ export default function App() {
           });
           const isIlimitado = lotesDoItem.some((e) => ehProdutoEstoqueIlimitado(e));
           if (isIlimitado) return;
+          if (permitirVendaSemEstoque) return;
+          if (!ehCombo && it.lote === 'PROD_INTERNA' && lotesDoItem.length === 0) return;
 
           const saldoDisponivel = lotesDoItem.reduce(
             (acc, e) => acc + Math.max(0, Number(e.quantidade) || 0),
@@ -10994,7 +11002,7 @@ export default function App() {
             : [{ codigo: it.codigo, nome: it.nome, quantidade: Math.max(0, Number(it.quantidade) || 0) }];
 
         itensParaAbater.forEach((alvoAbate) => {
-          const codAlvo = String(alvoAbate.codigo || '').trim();
+          const codAlvo = normalizarCodigoAlvo(alvoAbate.codigo);
           const nomeAlvo = String(alvoAbate.nome || '').trim().toLowerCase();
           const qtdRestanteAbater = Number(alvoAbate.quantidade) || 0;
           if (qtdRestanteAbater <= 0) return;
@@ -13579,16 +13587,21 @@ export default function App() {
                   bairro: 'Balcão',
                   cidade: configDelivery.enderecoLoja?.cidade || '',
                 },
-                itens: itens.map((it) => ({
-                  codigo: it.codigo,
-                  nome: it.detalhe ? `${it.nome} (${it.detalhe})` : it.nome,
-                  quantidade: it.quantidade,
-                  preco_unitario: it.preco_unitario,
-                  preco_custo: 0,
-                  subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
-                  lote: 'PROD_INTERNA',
-                  validade: '2099-12-31',
-                })),
+                itens: itens.map((it) => {
+                  const codIt = String(it.codigo || '').trim();
+                  const prod = codIt ? estoque.find((p) => String(p.codigo || '').trim() === codIt) : undefined;
+                  return {
+                    codigo: it.codigo,
+                    nome: it.detalhe ? `${it.nome} (${it.detalhe})` : it.nome,
+                    quantidade: it.quantidade,
+                    preco_unitario: it.preco_unitario,
+                    preco_custo: Number(prod?.preco_custo || 0),
+                    subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
+                    ...(prod?.foto ? { foto: prod.foto } : {}),
+                    lote: prod?.lote || 'PROD_INTERNA',
+                    validade: prod?.validade || '2099-12-31',
+                  };
+                }),
                 subtotal,
                 taxaEntrega: 0,
                 valorTotal: subtotal,
@@ -13629,21 +13642,26 @@ export default function App() {
                 telefone: telefone || undefined,
               });
 
-            const novosItensCmd = itens.map((it) => ({
-              id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              codigo: it.codigo,
-              nome: it.nome,
-              quantidade: it.quantidade,
-              preco_unitario: it.preco_unitario,
-              preco_custo: 0,
-              subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
-              lote: 'PROD_INTERNA',
-              validade: '2099-12-31',
-              tipoCadastro: 'interno' as const,
-              estoqueIlimitado: true,
-              detalheCustomizacao: it.detalhe,
-              adicionadoEm: agoraHora,
-            }));
+            const novosItensCmd = itens.map((it) => {
+              const codIt = String(it.codigo || '').trim();
+              const prod = codIt ? estoque.find((p) => String(p.codigo || '').trim() === codIt) : undefined;
+              return {
+                id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                codigo: it.codigo,
+                nome: it.nome,
+                quantidade: it.quantidade,
+                preco_unitario: it.preco_unitario,
+                preco_custo: Number(prod?.preco_custo || 0),
+                subtotal: Number((it.preco_unitario * it.quantidade).toFixed(2)),
+                ...(prod?.foto ? { foto: prod.foto } : {}),
+                lote: prod?.lote || 'PROD_INTERNA',
+                validade: prod?.validade || '2099-12-31',
+                tipoCadastro: prod?.tipoCadastro || ('interno' as const),
+                estoqueIlimitado: prod ? ehProdutoEstoqueIlimitado(prod) : true,
+                detalheCustomizacao: it.detalhe,
+                adicionadoEm: agoraHora,
+              };
+            });
             const itensCombinados = [...alvoCmd.itens, ...novosItensCmd];
             const subtotalCmd = itensCombinados.reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
             const descontoCmd = Math.min(subtotalCmd, Math.max(0, Number(alvoCmd.desconto || 0)));
@@ -15539,6 +15557,10 @@ export default function App() {
       {ehLojaFoodService && modalFoodNovoProdutoAberto && (
         <FoodCatalogoAdminPanel
           estoque={estoque}
+          tamanhosLoja={configDelivery.tamanhosFoodPadrao}
+          bordasLoja={configDelivery.bordasFoodPadrao}
+          massasLoja={configDelivery.massasFoodPadrao}
+          adicionaisLoja={configDelivery.adicionaisFoodPadrao}
           somenteModal
           modalAbertoExterno={modalFoodNovoProdutoAberto}
           onFecharModalExterno={() => setModalFoodNovoProdutoAberto(false)}

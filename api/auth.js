@@ -528,6 +528,11 @@ function sanitizarLojaParaPainel(lojaDoc) {
     telefone: lojaDoc.telefone,
     taxa_entrega: lojaDoc.taxa_entrega,
     tempo_estimado_entrega: lojaDoc.tempo_estimado_entrega,
+    segmentoLoja: lojaDoc.segmentoLoja,
+    marca: lojaDoc.marca,
+    logo_url: lojaDoc.logo_url,
+    permitirVendaSemEstoque: lojaDoc.permitirVendaSemEstoque,
+    botoesOcultosPdv: lojaDoc.botoesOcultosPdv,
   };
 }
 

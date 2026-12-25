@@ -418,6 +418,9 @@ test('sanitizarPedidoDeliveryParaFirestore mantem apenas campos permitidos nas F
       numero: '5',
       bairro: 'Centro',
       cidade: 'DF',
+      latitude: -15.793889,
+      longitude: -47.882778,
+      precisao: 12.4,
       coordenadaPrivada: 123,
     },
     itens: [{ codigo: '10', nome: 'Produto', quantidade: 1, preco_unitario: 55, subtotal: 55 }],
@@ -432,6 +435,9 @@ test('sanitizarPedidoDeliveryParaFirestore mantem apenas campos permitidos nas F
   assert.equal('origemDesconhecida' in limpo, false);
   assert.equal('campoExtraProibido' in limpo.cliente, false);
   assert.equal('coordenadaPrivada' in limpo.enderecoEntrega, false);
+  assert.equal(limpo.enderecoEntrega.latitude, -15.793889);
+  assert.equal(limpo.enderecoEntrega.longitude, -47.882778);
+  assert.equal(limpo.enderecoEntrega.precisao, 12);
   assert.equal(limpo.status, 'em_separacao');
   assert.equal(limpo.lojaId, 'loja_09560620169');
   assert.equal(limpo.codigoEntregaPin, '998877');

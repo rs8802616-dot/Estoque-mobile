@@ -158,6 +158,7 @@ export interface FoodCardapioClienteViewProps {
   enviandoPedido: boolean;
   onFinalizarPedido: () => void;
   onAbrirPrivacidadeLgpd: () => void;
+  onSalvarPerfilCliente?: () => void;
 }
 
 function formatBRL(v: number): string {
@@ -295,6 +296,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   enviandoPedido,
   onFinalizarPedido,
   onAbrirPrivacidadeLgpd,
+  onSalvarPerfilCliente,
 }) => {
   const [abaAtiva, setAbaAtiva] = useState<'inicio' | 'cardapio' | 'pedidos' | 'favoritos' | 'perfil'>('inicio');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
@@ -568,7 +570,13 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     const isFav = favoritos.includes(cod);
     const isIlim = ehProdutoEstoqueIlimitado(prod);
     const esgotado = !isIlim && Number(prod.quantidade || 0) <= 0;
-    const qtdNaSacola = carrinho[obterChaveItemCarrinho(prodEfetivo)]?.qtd || 0;
+    const qtdNaSacola = cod
+      ? Object.values(carrinho).reduce(
+          (acc, c) =>
+            String(c.item.codigo || '').trim() === cod ? acc + (Number(c.qtd) || 0) : acc,
+          0
+        )
+      : carrinho[obterChaveItemCarrinho(prodEfetivo)]?.qtd || 0;
     const srcFoto = obterSrcFoto(prod);
     const ehMontavel = produtoTemMontagemFood(prod);
     const ehPizza = prod.tipoFood === 'pizza' || String(prod.categoria || '').toLowerCase().includes('pizza');
@@ -1687,6 +1695,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <button
                     type="button"
                     onClick={() => {
+                      onSalvarPerfilCliente?.();
                       setPerfilSalvoFeedback(true);
                       window.setTimeout(() => setPerfilSalvoFeedback(false), 2200);
                     }}

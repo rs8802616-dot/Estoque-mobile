@@ -259,7 +259,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     ? adicionaisLoja
     : ADICIONAIS_PADRAO_SALGADO;
 
-  const iniciarNovoProduto = () => {
+  const resetarFormularioNovoProduto = () => {
     setEditandoItem(null);
     setProdNome('');
     setProdCategoria('Pizzas');
@@ -288,14 +288,23 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setCfop('5102');
     setCsosn('102');
     setOrigemFiscal('0');
+  };
+
+  const iniciarNovoProduto = () => {
+    resetarFormularioNovoProduto();
     abrirModal();
   };
 
   useEffect(() => {
-    if (modalAbertoExterno && !editandoItem) {
-      // mantém estado pronto quando aberto externamente
+    if (modalAbertoExterno) {
+      if (!editandoItem) {
+        resetarFormularioNovoProduto();
+      }
+    } else {
+      setEditandoItem(null);
     }
-  }, [modalAbertoExterno, editandoItem]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modalAbertoExterno]);
 
   const iniciarEdicao = (item: ItemEstoque) => {
     setEditandoItem(item);
@@ -424,9 +433,16 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       ? 'POR'
       : 'PIZ';
 
-    const codigoFinal =
-      editandoItem?.codigo ||
-      `${prefixo}-${String(estoque.length + 1).padStart(2, '0')}`;
+    const codigosExistentes = new Set(
+      estoque.map((p) => String(p.codigo || '').trim().toUpperCase()).filter(Boolean)
+    );
+    let seq = 1;
+    let codigoSugerido = `${prefixo}-${String(seq).padStart(2, '0')}`;
+    while (codigosExistentes.has(codigoSugerido)) {
+      seq += 1;
+      codigoSugerido = `${prefixo}-${String(seq).padStart(2, '0')}`;
+    }
+    const codigoFinal = editandoItem?.codigo || codigoSugerido;
 
     const tipoFood: TipoFoodProduto = ehCategoriaAcai
       ? 'acai'

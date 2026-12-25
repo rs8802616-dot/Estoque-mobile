@@ -62,6 +62,25 @@ export function sanitizarPedidoDeliveryParaFirestore(pedido: PedidoDelivery): Pe
       enderecoLimpo[campo] = String(val).slice(0, maxLen);
     }
   }
+  if (
+    endRaw.latitude !== undefined &&
+    endRaw.latitude !== null &&
+    endRaw.longitude !== undefined &&
+    endRaw.longitude !== null
+  ) {
+    const lat = Number(endRaw.latitude);
+    const lng = Number(endRaw.longitude);
+    if (Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
+      enderecoLimpo.latitude = Number(lat.toFixed(6));
+      enderecoLimpo.longitude = Number(lng.toFixed(6));
+      if (endRaw.precisao !== undefined && endRaw.precisao !== null) {
+        const prec = Number(endRaw.precisao);
+        if (Number.isFinite(prec) && prec >= 0) {
+          enderecoLimpo.precisao = Math.round(prec);
+        }
+      }
+    }
+  }
 
   const itensRaw = Array.isArray(bruto.itens) ? bruto.itens.slice(0, 200) : [];
   const itensLimpos = itensRaw.map((item) => {

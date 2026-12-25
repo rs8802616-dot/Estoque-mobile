@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Banknote,
   BarChart3,
@@ -68,6 +68,7 @@ import {
 import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from '../FoodCustomizerModal';
 import { correspondeBusca } from '../../utils/buscaUtils';
 import { formatarNumeroPedido } from '../../utils/formatters';
+import { ehProdutoEstoqueIlimitado } from '../../utils/relatoriosFinanceiros';
 
 function formatarBRL(valor: number): string {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
@@ -220,6 +221,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [valorRecebidoDinheiroInput, setValorRecebidoDinheiroInput] = useState('');
   const [clienteFiadoSelecionadoId, setClienteFiadoSelecionadoId] = useState('');
   const [avisoFechamento, setAvisoFechamento] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDescontoModalAberto(false);
+    setDescontoValorInput('');
+    setModoDivisao('integral');
+    setNumPessoasDivisao(2);
+    setValorParcialInput('');
+    setValorRecebidoDinheiroInput('');
+    setClienteFiadoSelecionadoId('');
+    setAvisoFechamento(null);
+  }, [selecionadoCaixa?.tipo, selecionadoCaixa?.id]);
 
   // Banner de confirmação do Pedido no Balcão
   const [pedidoBalcaoConfirmado, setPedidoBalcaoConfirmado] = useState<{
@@ -474,7 +486,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       lote: res.produto.lote || 'PROD_INTERNA',
       validade: res.produto.validade || '2099-12-31',
       tipoCadastro: res.produto.tipoCadastro,
-      estoqueIlimitado: true,
+      estoqueIlimitado: ehProdutoEstoqueIlimitado(res.produto),
       detalheCustomizacao: res.detalheCustomizacao,
       adicionadoEm: agoraHora,
     };
@@ -505,7 +517,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         lote: prod.lote || 'PROD_INTERNA',
         validade: prod.validade || '2099-12-31',
         tipoCadastro: prod.tipoCadastro,
-        estoqueIlimitado: true,
+        estoqueIlimitado: ehProdutoEstoqueIlimitado(prod),
         adicionadoEm: agoraHora,
       },
     ];

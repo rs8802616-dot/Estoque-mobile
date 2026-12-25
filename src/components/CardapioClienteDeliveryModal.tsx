@@ -1029,25 +1029,49 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     return produtosDisponiveis.slice(0, limiteVisivelCliente);
   }, [produtosDisponiveis, limiteVisivelCliente]);
 
-  // Chave única no carrinho (evita colisão quando produto interno não possui código)
-  const obterChaveItemCarrinho = (item: Pick<ItemEstoque, 'codigo' | 'nome'>): string =>
-    String(item.codigo || '').trim() || `nome:${String(item.nome || '').trim().toLowerCase()}`;
+  // Chave única no carrinho (evita colisão quando produto interno não possui código ou há customizações distintas)
+  const obterChaveItemCarrinho = (
+    item: Pick<ItemEstoque, 'codigo' | 'nome'> & { chaveCarrinho?: string }
+  ): string =>
+    String(item.chaveCarrinho || '').trim() ||
+    String(item.codigo || '').trim() ||
+    `nome:${String(item.nome || '').trim().toLowerCase()}`;
 
   // Adicionar ao carrinho respeitando o estoque disponível somado dos lotes
   const handleConfirmarCustomizacaoCardapio = (res: ResultadoCustomizacaoFood) => {
     setProdutoFoodCustomizandoCardapio(null);
     const prod = res.produto;
+    const isIlim = ehProdutoEstoqueIlimitado(prod);
+    const maxDisponivel = isIlim ? 99999 : Math.max(0, Number(prod.quantidade) || 0);
+    const codProd = String(prod.codigo || '').trim();
+    if (!isIlim) {
+      const qtdJaNaSacola = codProd
+        ? Object.values(carrinho).reduce(
+            (acc, c) =>
+              String(c.item.codigo || '').trim() === codProd ? acc + (Number(c.qtd) || 0) : acc,
+            0
+          )
+        : 0;
+      if (qtdJaNaSacola + res.quantidade > maxDisponivel) {
+        alert(`⚠️ Quantidade máxima disponível em estoque atingida (${maxDisponivel} un).`);
+        return;
+      }
+    }
     const chaveUnica = `food_${prod.codigo}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
     const itemCustom: ItemEstoque = {
       ...prod,
-      codigo: chaveUnica,
+      codigo: prod.codigo,
       nome: res.detalheCustomizacao
         ? `${res.nomeExibicao} (${res.detalheCustomizacao})`
         : res.nomeExibicao,
       preco_venda: res.precoUnitario,
-      quantidade: 99999,
-      estoqueIlimitado: true,
+      preco_custo: Number(prod.preco_custo || 0),
+      quantidade: isIlim ? 99999 : Number(prod.quantidade || 0),
+      estoqueIlimitado: isIlim,
+      lote: prod.lote || 'PROD_INTERNA',
+      validade: prod.validade || '2099-12-31',
     };
+    (itemCustom as ItemEstoque & { chaveCarrinho?: string }).chaveCarrinho = chaveUnica;
     setCarrinho((prev) => ({
       ...prev,
       [chaveUnica]: { item: itemCustom, qtd: res.quantidade },
@@ -1060,10 +1084,30 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     if (maxDisponivel <= 0) return;
 
     const chave = obterChaveItemCarrinho(item);
+    const codItem = String(item.codigo || '').trim();
+    if (!isIlimitado) {
+      const totalAtualMesmoCodigo = codItem
+        ? Object.values(carrinho).reduce(
+            (acc, c) =>
+              String(c.item.codigo || '').trim() === codItem ? acc + (Number(c.qtd) || 0) : acc,
+            0
+          )
+        : carrinho[chave]?.qtd || 0;
+      if (totalAtualMesmoCodigo >= maxDisponivel) {
+        alert(`⚠️ Quantidade máxima disponível em estoque atingida (${maxDisponivel} un).`);
+        return;
+      }
+    }
     setCarrinho((prev) => {
       const atual = prev[chave]?.qtd || 0;
-      if (!isIlimitado && atual >= maxDisponivel) {
-        alert(`⚠️ Quantidade máxima disponível em estoque atingida (${maxDisponivel} un).`);
+      const totalPrevMesmoCodigo = codItem
+        ? Object.values(prev).reduce(
+            (acc, c) =>
+              String(c.item.codigo || '').trim() === codItem ? acc + (Number(c.qtd) || 0) : acc,
+            0
+          )
+        : atual;
+      if (!isIlimitado && totalPrevMesmoCodigo >= maxDisponivel) {
         return prev;
       }
       return {
@@ -1104,11 +1148,22 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     if (!pedido || !Array.isArray(pedido.itens) || pedido.itens.length === 0) return;
     setCarrinho((prev) => {
       const proximo = { ...prev };
-      pedido.itens.forEach((it) => {
+      pedido.itens.forEach((it, idx) => {
         const cod = String(it.codigo || '').trim();
         const encontrado = estoqueAgrupado.find((p) => String(p.codigo || '').trim() === cod);
+        const ehCustomizado =
+          Boolean(encontrado) &&
+          (it.nome !== encontrado!.nome || Number(it.preco_unitario) !== Number(encontrado!.preco_venda));
         const itemBase: ItemEstoque = encontrado
-          ? { ...encontrado }
+          ? {
+              ...encontrado,
+              ...(ehCustomizado
+                ? {
+                    nome: it.nome,
+                    preco_venda: Number(it.preco_unitario || encontrado.preco_venda),
+                  }
+                : {}),
+            }
           : {
               codigo: cod || `REP_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
               nome: it.nome,
@@ -1120,6 +1175,9 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               validade: it.validade || '2099-12-31',
               foto: it.foto,
             };
+        if (ehCustomizado) {
+          (itemBase as ItemEstoque & { chaveCarrinho?: string }).chaveCarrinho = `food_rep_${cod}_${idx}_${Date.now()}`;
+        }
         const chave = obterChaveItemCarrinho(itemBase);
         const qtdAdd = Math.max(1, Number(it.quantidade) || 1);
         const atual = proximo[chave]?.qtd || 0;
@@ -1206,6 +1264,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     }
 
     // Validação estrita de estoque em tempo real no momento exato do envio (impede compra dupla da última unidade)
+    const acumuladoPorCodigo = new Map<string, number>();
     for (const c of itensCarrinho) {
       const promoIdItem = (c.item as any).promoId as string | undefined;
       const itensComboItem = (c.item as any).itensCombo as { codigo: string; nome: string; quantidade: number }[] | undefined;
@@ -1245,25 +1304,32 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           (nomeItem && String(p.nome || '').trim().toLowerCase() === nomeItem)
       );
       const saldoDisponivelAgora = prodAtualizado ? Math.max(0, Number(prodAtualizado.quantidade) || 0) : 0;
+      const chaveAcum = codItem || nomeItem;
+      const acumuladoAnterior = chaveAcum ? acumuladoPorCodigo.get(chaveAcum) || 0 : 0;
+      const acumuladoNovo = acumuladoAnterior + c.qtd;
 
-      if (c.qtd > saldoDisponivelAgora) {
+      if (acumuladoNovo > saldoDisponivelAgora) {
+        const saldoRestante = Math.max(0, saldoDisponivelAgora - acumuladoAnterior);
         alert(
-          saldoDisponivelAgora <= 0
+          saldoRestante <= 0
             ? `⚠️ Ops! O produto "${c.item.nome}" acabou de esgotar (ou sua última unidade já foi reservada em outro pedido simultâneo).\n\nEle foi removido da sua sacola automaticamente.`
-            : `⚠️ Estoque atualizado! Restam apenas ${saldoDisponivelAgora} un. disponíveis do produto "${c.item.nome}".\n\nAjustamos a quantidade na sua sacola.`
+            : `⚠️ Estoque atualizado! Restam apenas ${saldoRestante} un. disponíveis do produto "${c.item.nome}".\n\nAjustamos a quantidade na sua sacola.`
         );
         setCarrinho((prev) => {
           const copia = { ...prev };
           const chaveItem = obterChaveItemCarrinho(c.item);
-          if (saldoDisponivelAgora <= 0) {
+          if (saldoRestante <= 0) {
             delete copia[chaveItem];
           } else if (copia[chaveItem]) {
-            copia[chaveItem] = { ...copia[chaveItem], qtd: saldoDisponivelAgora };
+            copia[chaveItem] = { ...copia[chaveItem], qtd: saldoRestante };
           }
           return copia;
         });
         setEtapa('carrinho');
         return;
+      }
+      if (chaveAcum) {
+        acumuladoPorCodigo.set(chaveAcum, acumuladoNovo);
       }
     }
 
@@ -1336,7 +1402,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       taxaEntrega: taxaEntregaCalculada,
       valorTotal: valorTotalFinal,
       formaPagamento,
-      trocoPara: formaPagamento === 'dinheiro' && trocoPara ? Number(trocoPara) : undefined,
+      trocoPara: formaPagamento === 'dinheiro' && trocoPara.trim() ? Number(trocoPara.replace(',', '.')) : undefined,
       status: 'pendente',
       tipo_pedido: tipoPedido,
       observacao: observacaoGeral,
@@ -1906,6 +1972,14 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               setAvisoPrivacidadeResultado(null);
               setConfirmandoExclusaoDados(false);
               setModalPrivacidadeVisivel(true);
+            }}
+            onSalvarPerfilCliente={() => {
+              try {
+                localStorage.setItem(chaveNomeCliente, nomeCliente);
+                localStorage.setItem(chaveTelefoneCliente, telefoneCliente);
+                localStorage.setItem(chaveEnderecoCliente, JSON.stringify(endereco));
+                localStorage.setItem(chaveBairroCliente, bairroSelecionadoId);
+              } catch {}
             }}
           />
         ) : (

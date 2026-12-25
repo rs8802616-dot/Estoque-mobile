@@ -59,6 +59,9 @@ export function extrairDadosPublicosLoja(loja: Supermercado): Partial<Supermerca
     status: loja.status,
     permissoesLoja: loja.permissoesLoja,
     segmentoLoja: loja.segmentoLoja,
+    marca: loja.marca,
+    logo_url: loja.logo_url,
+    tempo_estimado_entrega: loja.tempo_estimado_entrega,
   };
 }
 
