@@ -127,6 +127,7 @@ import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
 import { OrcamentosModal, type DadosNovoOrcamento } from './components/OrcamentosModal';
 import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from './components/FoodCustomizerModal';
+import { FoodCatalogoAdminPanel } from './components/FoodCatalogoAdminPanel';
 import {
   lojaUsaOrcamentoNoLugarDeComanda,
   montarOrcamentoDoCarrinho,
@@ -1944,6 +1945,8 @@ export default function App() {
     produto: ItemEstoque;
     destino: 'carrinho' | 'comanda';
   } | null>(null);
+  const [abaFoodPdvOuCatalogo, setAbaFoodPdvOuCatalogo] = useState<'pdv' | 'catalogo'>('pdv');
+  const [modalFoodNovoProdutoAberto, setModalFoodNovoProdutoAberto] = useState<boolean>(false);
 
   const [configDelivery, setConfigDelivery] = useState<ConfiguracaoDelivery>(() => {
     try {
@@ -7604,10 +7607,57 @@ export default function App() {
   // Add / Edit Product Modal
   const abrirCadastro = (modo: 'estoque' | 'master' = 'estoque', tipo: 'padrao' | 'interno' = 'padrao') => {
     fecharMenu();
+    if (ehLojaFoodService && modo === 'estoque') {
+      setModalFoodNovoProdutoAberto(true);
+      return;
+    }
     setModoCadastroItem(perfilAtivo === 'dona_app' ? modo : 'estoque');
     resetarCamposCadastro(tipo);
     setMsgCad('');
     setModalCadastroVisivel(true);
+  };
+
+  const handleSalvarProdutoFood = async (itemNovo: ItemEstoque, editandoCodigo?: string) => {
+    const itemComLoja: ItemEstoque = {
+      ...itemNovo,
+      lojaId: itemNovo.lojaId || supermercadoAtual,
+    };
+    setEstoque((prev) => {
+      const existeIdx = prev.findIndex(
+        (p) => String(p.codigo || '').trim() === String(editandoCodigo || itemComLoja.codigo).trim()
+      );
+      const atualizado =
+        existeIdx >= 0
+          ? prev.map((p, i) => (i === existeIdx ? itemComLoja : p))
+          : [itemComLoja, ...prev];
+      safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(atualizado));
+      return atualizado;
+    });
+    await salvarItemEstoqueFirestore(itemComLoja, supermercadoAtual).catch(console.warn);
+    notificarSincronizacao();
+  };
+
+  const handleExcluirProdutoFood = async (item: ItemEstoque) => {
+    if (!window.confirm(`Excluir "${item.nome}" do cardápio?`)) return;
+    setEstoque((prev) => {
+      const atualizado = prev.filter(
+        (p) =>
+          !(
+            String(p.codigo || '').trim() === String(item.codigo || '').trim() &&
+            String(p.validade || '') === String(item.validade || '') &&
+            String(p.lote || '') === String(item.lote || '')
+          )
+      );
+      safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(atualizado));
+      return atualizado;
+    });
+    await excluirItemEstoqueFirestore(
+      item.codigo,
+      item.validade || '2099-12-31',
+      item.lote || 'PROD_INTERNA',
+      supermercadoAtual
+    ).catch(console.warn);
+    notificarSincronizacao();
   };
 
   const handleSincronizarAmbev = async () => {
@@ -14531,6 +14581,35 @@ export default function App() {
                 </span>
               </button>
 
+              {ehLojaFoodService && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAbaFoodPdvOuCatalogo((prev) => (prev === 'catalogo' ? 'pdv' : 'catalogo'))
+                  }
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    fontSize: '0.82rem',
+                    fontWeight: 800,
+                    border: abaFoodPdvOuCatalogo === 'catalogo' ? '1px solid #991b1b' : '1px solid #dc2626',
+                    cursor: 'pointer',
+                    background: abaFoodPdvOuCatalogo === 'catalogo' ? '#991b1b' : '#ffffff',
+                    color: abaFoodPdvOuCatalogo === 'catalogo' ? '#ffffff' : '#b91c1c',
+                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                  }}
+                >
+                  <span>
+                    {abaFoodPdvOuCatalogo === 'catalogo'
+                      ? '🛒 Voltar p/ Frente de Caixa (PDV)'
+                      : '📋 Catálogo & Cardápio Digital'}
+                  </span>
+                </button>
+              )}
+
               {(vencidosOuHoje.length > 0 ||
                 (alertasDespesasResumo.totalAlertas > 0 &&
                   (perfilAtivo === 'dona_app' ||
@@ -14674,6 +14753,21 @@ export default function App() {
             </div>
             )}
 
+            {ehLojaFoodService && (
+              <div style={{ marginBottom: abaFoodPdvOuCatalogo === 'catalogo' ? '16px' : 0 }}>
+                <FoodCatalogoAdminPanel
+                  estoque={estoque}
+                  somenteModal={abaFoodPdvOuCatalogo !== 'catalogo'}
+                  modalAbertoExterno={modalFoodNovoProdutoAberto}
+                  onAbrirModalExterno={() => setModalFoodNovoProdutoAberto(true)}
+                  onFecharModalExterno={() => setModalFoodNovoProdutoAberto(false)}
+                  onSalvarProdutoFood={handleSalvarProdutoFood}
+                  onExcluirProdutoFood={handleExcluirProdutoFood}
+                />
+              </div>
+            )}
+
+            {(!ehLojaFoodService || abaFoodPdvOuCatalogo !== 'catalogo') && (
             <div className="grid-produtos" id="grid-produtos">
               {itensPdvPaginados.length === 0 ? (
                 <div className="vazio">
@@ -15001,6 +15095,7 @@ export default function App() {
                 </div>
               )}
             </div>
+            )}
 
 
               </div>

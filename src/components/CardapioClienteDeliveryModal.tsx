@@ -2118,15 +2118,23 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* CATEGORIAS DO CARDÁPIO (CIRCULARES NO ESTILO ATENDEJÁ PARA FOOD SERVICE) */}
+              {/* CATEGORIAS DO CARDÁPIO (PÍLULAS EM LINHA ÚNICA NO ESTILO ATENDEJÁ PARA FOOD SERVICE) */}
               {categoriasDisponiveis.length > 0 && (
                 ehFoodService ? (
-                  <div className="flex items-start gap-3 overflow-x-auto pb-2 pt-1 scrollbar-none">
+                  <div className="flex items-center gap-2 overflow-x-auto flex-nowrap whitespace-nowrap pb-1.5 pt-0.5 scrollbar-none">
+                    <button
+                      type="button"
+                      onClick={() => setCategoriaSelecionada('todos')}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition shrink-0 cursor-pointer border ${
+                        categoriaSelecionada === 'todos'
+                          ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                          : 'bg-white border-stone-200 text-stone-700 hover:border-amber-300'
+                      }`}
+                    >
+                      Todos
+                    </button>
                     {categoriasDisponiveis.map((cat) => {
                       const ativo = categoriaSelecionada === cat.chave;
-                      const matchEmoji = /^(\p{Extended_Pictographic}|\p{Emoji_Presentation})/u.exec(cat.label.trim());
-                      const iconeCat = matchEmoji ? matchEmoji[0] : '🍽️';
-                      const textoCat = matchEmoji ? cat.label.trim().slice(matchEmoji[0].length).trim() : cat.label;
                       return (
                         <button
                           key={cat.chave}
@@ -2134,24 +2142,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                           onClick={() =>
                             setCategoriaSelecionada((prev) => (prev === cat.chave ? 'todos' : cat.chave))
                           }
-                          className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group"
+                          className={`px-3.5 py-1.5 rounded-full text-xs font-extrabold transition shrink-0 cursor-pointer border inline-flex items-center gap-1.5 ${
+                            ativo
+                              ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                              : 'bg-white border-stone-200 text-stone-700 hover:border-amber-300'
+                          }`}
                         >
-                          <div
-                            className={`w-14 h-14 rounded-full border-2 flex items-center justify-center text-2xl transition ${
-                              ativo
-                                ? 'bg-red-600 border-red-500 text-white ring-4 ring-red-500/20 scale-105 shadow-sm'
-                                : 'bg-white border-stone-200 text-stone-800 group-hover:border-red-300'
-                            }`}
-                          >
-                            {iconeCat}
-                          </div>
-                          <span
-                            className={`text-[11px] leading-tight text-center line-clamp-2 ${
-                              ativo ? 'font-black text-red-700' : 'font-bold text-stone-700'
-                            }`}
-                          >
-                            {textoCat || cat.label}
-                          </span>
+                          {cat.label}
                         </button>
                       );
                     })}
