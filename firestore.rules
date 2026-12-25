@@ -14,7 +14,7 @@ service cloud.firestore {
     // Document ID: {lojaId}
     // Fields: id, nome, slug, telefone, cidade, endereco, status, taxa_entrega,
     //         taxas_bairro (list <= 200), permissoesLoja (map <= 64),
-    //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria', optional).
+    //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria' | 'food_service', optional).
     //         Credential/token/fiscal fields & cnpj are FORBIDDEN.
     //
     // Collection: supermercados
@@ -22,7 +22,7 @@ service cloud.firestore {
     // Fields: id (immutable), nome, slug, marca, logo_url, cnpj, senha/hashes,
     //         tokens, chavePix, permitirVendaSemEstoque, botoesOcultosPdv,
     //         endereco, cidade, telefone, status ('ativo' | 'bloqueado'),
-    //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria', optional),
+    //         segmentoLoja ('adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria' | 'food_service', optional),
     //         permissoesLoja, taxas_bairro, limites, configFiscal.
     //
     // Collection: produtos_catalogo / catalogo_global
@@ -330,7 +330,7 @@ service cloud.firestore {
         && isOptionalNonNegNumber(data, 'taxa_entrega')
         && isOptionalList(data, 'taxas_bairro', 200)
         && isOptionalMap(data, 'permissoesLoja', 64)
-        && isOptionalEnum(data, 'segmentoLoja', ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar', 'agropecuaria']);
+        && isOptionalEnum(data, 'segmentoLoja', ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar', 'agropecuaria', 'food_service']);
     }
 
     function isValidSupermercado(data) {
@@ -368,7 +368,7 @@ service cloud.firestore {
         && isOptionalString(data, 'chavePix', 200)
         && isOptionalBool(data, 'permitirVendaSemEstoque')
         && isOptionalList(data, 'botoesOcultosPdv', 32)
-        && isOptionalEnum(data, 'segmentoLoja', ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar', 'agropecuaria'])
+        && isOptionalEnum(data, 'segmentoLoja', ['adega_bebidas', 'mercado_mercearia', 'utilidades_lar', 'agropecuaria', 'food_service'])
         && isOptionalMap(data, 'configFiscal', 64);
     }
 

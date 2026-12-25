@@ -1,4 +1,11 @@
-import type { ItemEstoque, SegmentoLoja, Supermercado } from '../types';
+import type {
+  FoodExtraOption,
+  FoodSizeOption,
+  ItemEstoque,
+  SegmentoLoja,
+  Supermercado,
+  TipoFoodProduto,
+} from '../types';
 
 export interface OpcaoSegmentoLoja {
   id: SegmentoLoja;
@@ -34,7 +41,102 @@ export const OPCOES_SEGMENTO_LOJA: OpcaoSegmentoLoja[] = [
     resumo:
       'Tema verde agro no PDV, Orçamentos no lugar de Comandas, cadastro livre ou com código de barras e categorias agro/pet/ferragens.',
   },
+  {
+    id: 'food_service',
+    icone: '🍔',
+    rotulo: 'Hamburgueria, Pizzaria & Açaí (Estilo AtendeJá)',
+    resumo:
+      'Visual exato do AtendeJá, montagem de Pizza (tamanhos/bordas/2 sabores), Hambúrguer e Açaí com adicionais no PDV e no Cardápio Delivery.',
+  },
 ];
+
+export const CATEGORIAS_FOOD_SERVICE: string[] = [
+  '🍕 Pizzas',
+  '🍔 Hambúrgueres & Lanches',
+  '🫐 Açaí & Sobremesas',
+  '🍟 Porções & Petiscos',
+  '🥤 Bebidas & Sucos',
+  '🍺 Cervejas & Drinks',
+];
+
+export const ATALHOS_PREFIXO_FOOD_SERVICE: {
+  pref: string;
+  label: string;
+  cat: string;
+  presetFood?: TipoFoodProduto;
+}[] = [
+  { pref: 'PIZ', label: '🍕 Pizza', cat: '🍕 Pizzas', presetFood: 'pizza' },
+  { pref: 'HAM', label: '🍔 Hambúrguer', cat: '🍔 Hambúrgueres & Lanches', presetFood: 'burger' },
+  { pref: 'ACA', label: '🫐 Açaí', cat: '🫐 Açaí & Sobremesas', presetFood: 'acai' },
+  { pref: 'POR', label: '🍟 Porções', cat: '🍟 Porções & Petiscos', presetFood: 'simples' },
+  { pref: 'BEB', label: '🥤 Bebidas', cat: '🥤 Bebidas & Sucos', presetFood: 'simples' },
+];
+
+export const PRESETS_MONTAGEM_FOOD: Record<
+  Exclude<TipoFoodProduto, 'simples'>,
+  {
+    tamanhosFood: FoodSizeOption[];
+    bordasFood: FoodExtraOption[];
+    adicionaisFood: FoodExtraOption[];
+    maxAdicionaisGratis?: number;
+  }
+> = {
+  pizza: {
+    tamanhosFood: [
+      { id: 'P', nome: 'Broto (4 fatias)', detalhe: '1 sabor', maxSabores: 1, multiplicador: 0.7 },
+      { id: 'M', nome: 'Média (6 fatias)', detalhe: 'Até 2 sabores', maxSabores: 2, multiplicador: 0.85 },
+      { id: 'G', nome: 'Grande (8 fatias)', detalhe: 'Até 2 sabores', maxSabores: 2, multiplicador: 1 },
+      { id: 'GG', nome: 'Família (12 fatias)', detalhe: 'Até 3 sabores', maxSabores: 3, multiplicador: 1.35 },
+    ],
+    bordasFood: [
+      { nome: 'Sem borda', preco: 0 },
+      { nome: 'Catupiry', preco: 8 },
+      { nome: 'Cheddar', preco: 8 },
+      { nome: 'Chocolate', preco: 10 },
+    ],
+    adicionaisFood: [
+      { nome: 'Bacon extra', preco: 6 },
+      { nome: 'Catupiry extra', preco: 6 },
+      { nome: 'Mussarela extra', preco: 7 },
+      { nome: 'Azeitona', preco: 3 },
+    ],
+  },
+  burger: {
+    tamanhosFood: [
+      { id: 'S', nome: 'Simples (1 carne)', detalhe: 'Padrão', maxSabores: 1, multiplicador: 1 },
+      { id: 'D', nome: 'Duplo (2 carnes)', detalhe: '+1 hambúrguer', maxSabores: 1, multiplicador: 1.35 },
+      { id: 'C', nome: 'Combo (+Batata e Refri)', detalhe: 'Completo', maxSabores: 1, multiplicador: 1.5 },
+    ],
+    bordasFood: [],
+    adicionaisFood: [
+      { nome: 'Bacon crocante', preco: 4 },
+      { nome: 'Cheddar cremoso', preco: 3.5 },
+      { nome: 'Ovo', preco: 2.5 },
+      { nome: 'Hambúrguer extra', preco: 7 },
+      { nome: 'Molho especial', preco: 2 },
+    ],
+  },
+  acai: {
+    tamanhosFood: [
+      { id: '300', nome: 'Copo 300ml', detalhe: 'Individual', maxSabores: 1, multiplicador: 1 },
+      { id: '500', nome: 'Copo 500ml', detalhe: 'Médio', maxSabores: 1, multiplicador: 1.35 },
+      { id: '700', nome: 'Copo 700ml', detalhe: 'Grande', maxSabores: 1, multiplicador: 1.7 },
+      { id: '1L', nome: 'Barca / Pote 1 Litro', detalhe: 'Para dividir', maxSabores: 1, multiplicador: 2.3 },
+    ],
+    bordasFood: [],
+    maxAdicionaisGratis: 3,
+    adicionaisFood: [
+      { nome: 'Leite em pó (Ninho)', preco: 0 },
+      { nome: 'Granola', preco: 0 },
+      { nome: 'Paçoca', preco: 0 },
+      { nome: 'Banana', preco: 0 },
+      { nome: 'Morango', preco: 4 },
+      { nome: 'Nutella', preco: 6 },
+      { nome: 'Leite Condensado', preco: 2 },
+      { nome: 'Creme de Ninho', preco: 4 },
+    ],
+  },
+};
 
 export const CATEGORIAS_AGROPECUARIA: string[] = [
   '🐕 Rações & Nutrição Animal',
@@ -128,7 +230,8 @@ export function obterSegmentoLoja(
     seg === 'utilidades_lar' ||
     seg === 'mercado_mercearia' ||
     seg === 'adega_bebidas' ||
-    seg === 'agropecuaria'
+    seg === 'agropecuaria' ||
+    seg === 'food_service'
   ) {
     return seg;
   }
@@ -147,11 +250,17 @@ export function ehLojaSegmentoAgropecuaria(
   return obterSegmentoLoja(loja) === 'agropecuaria';
 }
 
+export function ehLojaSegmentoFoodService(
+  loja?: Pick<Supermercado, 'segmentoLoja'> | null
+): boolean {
+  return obterSegmentoLoja(loja) === 'food_service';
+}
+
 /**
  * Define se a loja opera com o Cadastro Livre / Híbrido (código de barras opcional,
  * geração automática de SKU ou EAN-13 interno, estoque controlado e validade opcional).
  * Respeita o override explícito do Dono do App em `permissoesLoja.cadastro_livre_sem_codigo_barras`;
- * quando não definido, ativa automaticamente para lojas dos segmentos `utilidades_lar` e `agropecuaria`.
+ * quando não definido, ativa automaticamente para `utilidades_lar`, `agropecuaria` e `food_service`.
  */
 export function lojaUsaCadastroLivreSemEan(
   loja?: Pick<Supermercado, 'segmentoLoja' | 'permissoesLoja'> | null
@@ -160,7 +269,7 @@ export function lojaUsaCadastroLivreSemEan(
   if (flagExplicita === true) return true;
   if (flagExplicita === false) return false;
   const seg = obterSegmentoLoja(loja);
-  return seg === 'utilidades_lar' || seg === 'agropecuaria';
+  return seg === 'utilidades_lar' || seg === 'agropecuaria' || seg === 'food_service';
 }
 
 /**

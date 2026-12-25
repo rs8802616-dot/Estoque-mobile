@@ -22,6 +22,21 @@ export interface ProdutoCatalogo {
   buscaImagem?: string;
 }
 
+export type TipoFoodProduto = 'pizza' | 'burger' | 'acai' | 'simples';
+
+export interface FoodSizeOption {
+  id: string;
+  nome: string;
+  detalhe?: string;
+  maxSabores?: number;
+  multiplicador: number;
+}
+
+export interface FoodExtraOption {
+  nome: string;
+  preco: number;
+}
+
 export interface ItemEstoque {
   firestoreDocId?: string;
   lojaId?: string;
@@ -41,6 +56,14 @@ export interface ItemEstoque {
   estoqueIlimitado?: boolean; // Se true, não tem limite de quantidade, sempre permite vender/dar baixa
   exclusivoLoja?: boolean; // Se true, não vai para o catálogo global compartilhado, fica 100% restrito à loja
   variacaoDetalhe?: string; // Cor, Material, Tamanho ou Medida opcional (ex: "Inox • 300ml • Azul")
+  isCustomizavel?: boolean;
+  tipoFood?: TipoFoodProduto;
+  descricaoFood?: string;
+  tamanhosFood?: FoodSizeOption[];
+  bordasFood?: FoodExtraOption[];
+  saboresFood?: string[];
+  adicionaisFood?: FoodExtraOption[];
+  maxAdicionaisGratis?: number;
   ncm?: string;
   cfop?: string;
   csosn?: string;
@@ -74,7 +97,7 @@ export interface PermissoesLoja {
   cadastro_livre_sem_codigo_barras?: boolean;  // 🏠 Permitir cadastro livre com código opcional, geração automática e validade opcional (Utilidades do Lar / Variedades)
 }
 
-export type SegmentoLoja = 'adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria';
+export type SegmentoLoja = 'adega_bebidas' | 'mercado_mercearia' | 'utilidades_lar' | 'agropecuaria' | 'food_service';
 
 export interface PermissoesOperador {
   // Frente de Caixa & Vendas (PDV)
@@ -308,6 +331,7 @@ export interface ItemCarrinho {
   estoqueDisponivel: number;
   tipoCadastro?: 'padrao' | 'interno';
   estoqueIlimitado?: boolean;
+  detalheCustomizacao?: string;
 }
 
 export interface VendaItem {
@@ -322,6 +346,7 @@ export interface VendaItem {
   foto?: string;
   tipoCadastro?: 'padrao' | 'interno';
   estoqueIlimitado?: boolean;
+  detalheCustomizacao?: string;
 }
 
 export interface Venda {
@@ -367,6 +392,7 @@ export interface ItemComanda {
   validade?: string;
   tipoCadastro?: 'padrao' | 'interno';
   estoqueIlimitado?: boolean;
+  detalheCustomizacao?: string;
   adicionadoEm: string;
 }
 
@@ -410,6 +436,7 @@ export interface ItemOrcamento {
   variacaoDetalhe?: string;
   tipoCadastro?: 'padrao' | 'interno';
   estoqueIlimitado?: boolean;
+  detalheCustomizacao?: string;
 }
 
 export type StatusOrcamento = 'aberto' | 'convertido' | 'cancelado';

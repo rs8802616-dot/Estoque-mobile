@@ -29,6 +29,7 @@ import {
   obterRestantePromocao,
 } from '../utils/promocoesBannerUtils';
 import { MapaPinVisual } from './MapaPinVisual';
+import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from './FoodCustomizerModal';
 import {
   calcularProximoNumeroPedidoCiclico,
   formatarNumeroPedido,
@@ -466,6 +467,17 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [busca, setBusca] = useState('');
   const [categoriaSelecionada, setCategoriaSelecionada] = useState<string>('todos');
   const [indiceBannerPromo, setIndiceBannerPromo] = useState<number>(0);
+  const [produtoFoodCustomizandoCardapio, setProdutoFoodCustomizandoCardapio] = useState<ItemEstoque | null>(null);
+  const ehFoodService = loja?.segmentoLoja === 'food_service';
+
+  const produtoTemMontagemFood = (p?: ItemEstoque | null): boolean =>
+    Boolean(
+      p &&
+        (p.isCustomizavel ||
+          (Array.isArray(p.tamanhosFood) && p.tamanhosFood.length > 0) ||
+          (Array.isArray(p.bordasFood) && p.bordasFood.length > 0) ||
+          (Array.isArray(p.adicionaisFood) && p.adicionaisFood.length > 0))
+    );
 
   const promocoesVigentesTodas = useMemo(
     () => filtrarPromocoesBannerVigentes(configDelivery?.promocoesBanner),
@@ -987,6 +999,26 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     String(item.codigo || '').trim() || `nome:${String(item.nome || '').trim().toLowerCase()}`;
 
   // Adicionar ao carrinho respeitando o estoque disponível somado dos lotes
+  const handleConfirmarCustomizacaoCardapio = (res: ResultadoCustomizacaoFood) => {
+    setProdutoFoodCustomizandoCardapio(null);
+    const prod = res.produto;
+    const chaveUnica = `food_${prod.codigo}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const itemCustom: ItemEstoque = {
+      ...prod,
+      codigo: chaveUnica,
+      nome: res.detalheCustomizacao
+        ? `${res.nomeExibicao} (${res.detalheCustomizacao})`
+        : res.nomeExibicao,
+      preco_venda: res.precoUnitario,
+      quantidade: 99999,
+      estoqueIlimitado: true,
+    };
+    setCarrinho((prev) => ({
+      ...prev,
+      [chaveUnica]: { item: itemCustom, qtd: res.quantidade },
+    }));
+  };
+
   const adicionarAoCarrinho = (item: ItemEstoque) => {
     const isIlimitado = ehProdutoEstoqueIlimitado(item);
     const maxDisponivel = isIlimitado ? 99999 : (Number(item.quantidade) || 0);
@@ -1679,14 +1711,20 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       <div
         className={
           modoTelaCheia
-            ? 'bg-[#f1f5f9] w-full h-full flex flex-col overflow-hidden text-stone-900'
-            : 'bg-[#f1f5f9] border border-stone-200 rounded-3xl max-w-7xl w-full h-[94vh] max-h-[940px] flex flex-col shadow-2xl overflow-hidden text-stone-900'
+            ? `${ehFoodService ? 'bg-[#FAF7F2]' : 'bg-[#f1f5f9]'} w-full h-full flex flex-col overflow-hidden text-stone-900`
+            : `${ehFoodService ? 'bg-[#FAF7F2]' : 'bg-[#f1f5f9]'} border border-stone-200 rounded-3xl max-w-7xl w-full h-[94vh] max-h-[940px] flex flex-col shadow-2xl overflow-hidden text-stone-900`
         }
       >
         
-        {/* HEADER MODERNO ESTILO PDV (OCULTO NA TELA DE DADOS PARA ENTREGA PARA EVITAR ROLAGEM NO CELULAR) */}
+        {/* HEADER MODERNO ESTILO PDV / ATENDEJÁ */}
         {etapa !== 'checkout' && (
-        <div className="bg-white border-b border-stone-200 px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div
+          className={`${
+            ehFoodService
+              ? 'bg-stone-900 text-white border-b border-stone-800'
+              : 'bg-white border-b border-stone-200'
+          } px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3 shrink-0`}
+        >
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
             {loja?.logo_url ? (
               <img
@@ -1702,7 +1740,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 min-w-0">
-                <h1 className="font-black text-sm sm:text-base text-stone-900 truncate leading-tight">
+                <h1 className={`font-black text-sm sm:text-base truncate leading-tight ${ehFoodService ? 'text-white' : 'text-stone-900'}`}>
                   {loja?.marca || loja?.nome || 'Cardápio Digital'}
                 </h1>
                 <span
@@ -1771,7 +1809,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
               title="Sacola de Compras"
               className={`h-9 px-2.5 sm:px-3 rounded-xl border text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs ${
                 totalItensQtd > 0
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                  ? ehFoodService
+                    ? 'bg-red-600 hover:bg-red-700 text-white border-red-600'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-600'
+                  : ehFoodService
+                  ? 'bg-red-600/90 hover:bg-red-600 border-red-500 text-white'
                   : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
               }`}
             >
@@ -2076,26 +2118,64 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* CATEGORIAS DO CARDÁPIO (SEM FILTROS TODOS / INDUSTRIAL EAN) */}
+              {/* CATEGORIAS DO CARDÁPIO (CIRCULARES NO ESTILO ATENDEJÁ PARA FOOD SERVICE) */}
               {categoriasDisponiveis.length > 0 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
-                  {categoriasDisponiveis.map((cat) => (
-                    <button
-                      key={cat.chave}
-                      type="button"
-                      onClick={() =>
-                        setCategoriaSelecionada((prev) => (prev === cat.chave ? 'todos' : cat.chave))
-                      }
-                      className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
-                        categoriaSelecionada === cat.chave
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
-                </div>
+                ehFoodService ? (
+                  <div className="flex items-start gap-3 overflow-x-auto pb-2 pt-1 scrollbar-none">
+                    {categoriasDisponiveis.map((cat) => {
+                      const ativo = categoriaSelecionada === cat.chave;
+                      const matchEmoji = /^(\p{Extended_Pictographic}|\p{Emoji_Presentation})/u.exec(cat.label.trim());
+                      const iconeCat = matchEmoji ? matchEmoji[0] : '🍽️';
+                      const textoCat = matchEmoji ? cat.label.trim().slice(matchEmoji[0].length).trim() : cat.label;
+                      return (
+                        <button
+                          key={cat.chave}
+                          type="button"
+                          onClick={() =>
+                            setCategoriaSelecionada((prev) => (prev === cat.chave ? 'todos' : cat.chave))
+                          }
+                          className="flex flex-col items-center gap-1.5 shrink-0 w-16 cursor-pointer group"
+                        >
+                          <div
+                            className={`w-14 h-14 rounded-full border-2 flex items-center justify-center text-2xl transition ${
+                              ativo
+                                ? 'bg-red-600 border-red-500 text-white ring-4 ring-red-500/20 scale-105 shadow-sm'
+                                : 'bg-white border-stone-200 text-stone-800 group-hover:border-red-300'
+                            }`}
+                          >
+                            {iconeCat}
+                          </div>
+                          <span
+                            className={`text-[11px] leading-tight text-center line-clamp-2 ${
+                              ativo ? 'font-black text-red-700' : 'font-bold text-stone-700'
+                            }`}
+                          >
+                            {textoCat || cat.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-xs font-bold">
+                    {categoriasDisponiveis.map((cat) => (
+                      <button
+                        key={cat.chave}
+                        type="button"
+                        onClick={() =>
+                          setCategoriaSelecionada((prev) => (prev === cat.chave ? 'todos' : cat.chave))
+                        }
+                        className={`px-3 py-1.5 rounded-2xl transition whitespace-nowrap cursor-pointer shrink-0 ${
+                          categoriaSelecionada === cat.chave
+                            ? 'bg-emerald-600 text-white shadow-xs'
+                            : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-100'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+                )
               )}
 
               {/* CARROSSEL HORIZONTAL DE PRODUTOS EM PROMOÇÃO */}
@@ -2316,7 +2396,12 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                         <div
                           className="foto-produto"
                           onClick={() => {
-                            if (!esgotado) adicionarAoCarrinho(prodEfetivo);
+                            if (esgotado) return;
+                            if (produtoTemMontagemFood(prod)) {
+                              setProdutoFoodCustomizandoCardapio(prodEfetivo);
+                            } else {
+                              adicionarAoCarrinho(prodEfetivo);
+                            }
                           }}
                         >
                           {srcFotoExibicao ? (
@@ -2386,7 +2471,12 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                             <div
                               className="nome-prod"
                               onClick={() => {
-                                if (!esgotado) adicionarAoCarrinho(prodEfetivo);
+                                if (esgotado) return;
+                                if (produtoTemMontagemFood(prod)) {
+                                  setProdutoFoodCustomizandoCardapio(prodEfetivo);
+                                } else {
+                                  adicionarAoCarrinho(prodEfetivo);
+                                }
                               }}
                             >
                               {prod.nome}
@@ -2457,6 +2547,15 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                                     <Plus className="w-3 h-3" />
                                   </button>
                                 </div>
+                              ) : produtoTemMontagemFood(prod) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setProdutoFoodCustomizandoCardapio(prodEfetivo)}
+                                  className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-black cursor-pointer whitespace-nowrap shadow-2xs"
+                                  title="Escolher tamanho, borda e adicionais"
+                                >
+                                  ✨ Montar
+                                </button>
                               ) : (
                                 <button
                                   type="button"
@@ -3829,6 +3928,19 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           </div>
         )}
 
+      <FoodCustomizerModal
+        visivel={Boolean(produtoFoodCustomizandoCardapio)}
+        produto={produtoFoodCustomizandoCardapio}
+        saboresCatalogo={produtosDisponiveis
+          .filter(
+            (it) =>
+              it.tipoFood === 'pizza' ||
+              String(it.categoria || '').toLowerCase().includes('pizza')
+          )
+          .map((it) => it.nome)}
+        onFechar={() => setProdutoFoodCustomizandoCardapio(null)}
+        onConfirmar={handleConfirmarCustomizacaoCardapio}
+      />
       </div>
     </div>
   );

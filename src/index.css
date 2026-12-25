@@ -40,6 +40,25 @@
     background: linear-gradient(135deg, #14532d 0%, #166534 100%);
   }
 
+  :root[data-segmento="food_service"] {
+    --primario: #dc2626;
+    --sucesso: #059669;
+    --aviso: #f59e0b;
+    --erro: #dc2626;
+    --fundo: #FAF7F2;
+    --borda: #E7E0D8;
+    --texto: #1C1917;
+  }
+
+  :root[data-segmento="food_service"] .cabecalho {
+    background: #1c1917;
+    border-bottom: 2px solid #dc2626;
+  }
+
+  :root[data-segmento="food_service"] .sidebar-header {
+    background: linear-gradient(135deg, #991b1b 0%, #b91c1c 55%, #b45309 100%);
+  }
+
   html {
     background-color: var(--fundo);
     color: var(--texto);

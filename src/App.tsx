@@ -108,6 +108,9 @@ import {
   DespesaLoja,
   SessaoAtivaDoc,
   ConfigAcrescimoHorario,
+  TipoFoodProduto,
+  FoodSizeOption,
+  FoodExtraOption,
 } from './types';
 import {
   DEFAULT_ACRESCIMO_HORARIO,
@@ -123,6 +126,7 @@ import {
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
 import { OrcamentosModal, type DadosNovoOrcamento } from './components/OrcamentosModal';
+import { FoodCustomizerModal, type ResultadoCustomizacaoFood } from './components/FoodCustomizerModal';
 import {
   lojaUsaOrcamentoNoLugarDeComanda,
   montarOrcamentoDoCarrinho,
@@ -390,9 +394,13 @@ import {
   CATEGORIAS_AGROPECUARIA,
   ATALHOS_PREFIXO_AGROPECUARIA,
   SUGESTOES_VARIACAO_AGROPECUARIA,
+  CATEGORIAS_FOOD_SERVICE,
+  ATALHOS_PREFIXO_FOOD_SERVICE,
+  PRESETS_MONTAGEM_FOOD,
   obterSegmentoLoja,
   ehLojaSegmentoUtilidadesLar,
   ehLojaSegmentoAgropecuaria,
+  ehLojaSegmentoFoodService,
   lojaUsaCadastroLivreSemEan,
   gerarEan13InternoUnicoParaLoja,
   ehCodigoGeradoInternoLoja,
@@ -1924,6 +1932,18 @@ export default function App() {
   const [abaPainelLateral, setAbaPainelLateral] = useState<'caixa' | 'comandas' | 'delivery'>('caixa');
   const [comandaLateralSelecionadaId, setComandaLateralSelecionadaId] = useState<string | null>(null);
   const [comandaLateralAbertaNaTela, setComandaLateralAbertaNaTela] = useState<boolean>(false);
+
+  // Estados de Montagem Food Service (Hamburgueria / Pizzaria / Açaí — estilo AtendeJá)
+  const [cadTipoFood, setCadTipoFood] = useState<TipoFoodProduto>('simples');
+  const [cadDescricaoFood, setCadDescricaoFood] = useState<string>('');
+  const [cadTamanhosFoodText, setCadTamanhosFoodText] = useState<string>('');
+  const [cadBordasFoodText, setCadBordasFoodText] = useState<string>('');
+  const [cadAdicionaisFoodText, setCadAdicionaisFoodText] = useState<string>('');
+  const [cadMaxGratisFood, setCadMaxGratisFood] = useState<string>('0');
+  const [produtoFoodCustomizando, setProdutoFoodCustomizando] = useState<{
+    produto: ItemEstoque;
+    destino: 'carrinho' | 'comanda';
+  } | null>(null);
 
   const [configDelivery, setConfigDelivery] = useState<ConfiguracaoDelivery>(() => {
     try {
@@ -5381,7 +5401,8 @@ export default function App() {
   const isLojaBloqueadaPeloDono = lojaAtualObj?.status === 'bloqueado';
   const ehLojaUtilidadesLar = ehLojaSegmentoUtilidadesLar(lojaAtualObj);
   const ehLojaAgropecuaria = ehLojaSegmentoAgropecuaria(lojaAtualObj);
-  const ehLojaNaoAdega = ehLojaUtilidadesLar || ehLojaAgropecuaria;
+  const ehLojaFoodService = ehLojaSegmentoFoodService(lojaAtualObj);
+  const ehLojaNaoAdega = ehLojaUtilidadesLar || ehLojaAgropecuaria || ehLojaFoodService;
   const botoesOcultosPdv = resolverBotoesOcultosPdv(lojaAtualObj, configDelivery);
   const configAcrescimoHorario = resolverConfigAcrescimoHorario(lojaAtualObj, configDelivery);
   const acrescimoHorarioAtivoAgora = Boolean(
@@ -5436,13 +5457,41 @@ export default function App() {
     : comandasLocais.filter((c) => c.status === 'aberta').length;
   const listaCategoriasSugeridasLoja = useMemo(
     () =>
-      ehLojaAgropecuaria
+      ehLojaFoodService
+        ? [...CATEGORIAS_FOOD_SERVICE, ...LISTA_CATEGORIAS]
+        : ehLojaAgropecuaria
         ? [...CATEGORIAS_AGROPECUARIA, ...LISTA_CATEGORIAS]
         : ehLojaUtilidadesLar
         ? [...CATEGORIAS_UTILIDADES_LAR, ...LISTA_CATEGORIAS]
         : LISTA_CATEGORIAS,
-    [ehLojaAgropecuaria, ehLojaUtilidadesLar]
+    [ehLojaFoodService, ehLojaAgropecuaria, ehLojaUtilidadesLar]
   );
+
+  const saboresPizzaCatalogo = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          estoque
+            .filter(
+              (it) =>
+                it.tipoFood === 'pizza' ||
+                String(it.categoria || '').toLowerCase().includes('pizza')
+            )
+            .map((it) => String(it.nome || '').trim())
+            .filter(Boolean)
+        )
+      ),
+    [estoque]
+  );
+
+  const produtoTemMontagemFood = (p?: ItemEstoque | null): boolean =>
+    Boolean(
+      p &&
+        (p.isCustomizavel ||
+          (Array.isArray(p.tamanhosFood) && p.tamanhosFood.length > 0) ||
+          (Array.isArray(p.bordasFood) && p.bordasFood.length > 0) ||
+          (Array.isArray(p.adicionaisFood) && p.adicionaisFood.length > 0))
+    );
 
   const existeBarcodeNoEstoqueAtual = useMemo(() => {
     if (tipoProdutoCadastro === 'interno') return false;
@@ -7240,18 +7289,78 @@ export default function App() {
     return `${limpoPrefixo}-${prox}`;
   };
 
+  const construirCamposFoodCadastro = (): Partial<ItemEstoque> => {
+    if (!ehLojaFoodService) return {};
+    const parseExtras = (txt: string): FoodExtraOption[] =>
+      txt
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l) => {
+          const [nome, precoStr] = l.split('|').map((x) => x.trim());
+          return { nome: nome || l, preco: Number(String(precoStr || '0').replace(',', '.')) || 0 };
+        });
+    const parseTamanhos = (txt: string): FoodSizeOption[] =>
+      txt
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .map((l, idxT) => {
+          const [nome, multStr, det, maxSabStr] = l.split('|').map((x) => x.trim());
+          return {
+            id: `T${idxT + 1}`,
+            nome: nome || l,
+            multiplicador: Number(String(multStr || '1').replace(',', '.')) || 1,
+            ...(det ? { detalhe: det } : {}),
+            ...(Number(maxSabStr) > 1 ? { maxSabores: Number(maxSabStr) } : {}),
+          };
+        });
+    const tamanhosFood = parseTamanhos(cadTamanhosFoodText);
+    const bordasFood = parseExtras(cadBordasFoodText);
+    const adicionaisFood = parseExtras(cadAdicionaisFoodText);
+    const isCustom =
+      cadTipoFood !== 'simples' ||
+      tamanhosFood.length > 0 ||
+      bordasFood.length > 0 ||
+      adicionaisFood.length > 0;
+    return {
+      isCustomizavel: isCustom,
+      tipoFood: cadTipoFood,
+      descricaoFood: cadDescricaoFood.trim() || undefined,
+      tamanhosFood,
+      bordasFood,
+      adicionaisFood,
+      maxAdicionaisGratis: Math.max(0, Number(cadMaxGratisFood) || 0),
+    };
+  };
+
   const resetarCamposCadastro = (tipo: 'padrao' | 'interno' = 'padrao') => {
     setTipoProdutoCadastro(tipo);
     setCadEstoqueIlimitado(tipo === 'interno' && !ehLojaNaoAdega);
     setCodigoEditando(null);
     setFotoTemp('');
     setCadVariacaoDetalhe('');
+    setCadTipoFood('simples');
+    setCadDescricaoFood('');
+    setCadTamanhosFoodText('');
+    setCadBordasFoodText('');
+    setCadAdicionaisFoodText('');
+    setCadMaxGratisFood('0');
     setMostrarValidadeLoteOpcional(false);
     if (tipo === 'interno') {
       if (ehLojaNaoAdega) {
-        setCadCod(gerarCodigoInternoUnicoParaLoja(estoque, ehLojaAgropecuaria ? 'AGR' : 'LAR'));
+        setCadCod(
+          gerarCodigoInternoUnicoParaLoja(
+            estoque,
+            ehLojaFoodService ? 'PIZ' : ehLojaAgropecuaria ? 'AGR' : 'LAR'
+          )
+        );
         setCadCategoria(
-          ehLojaAgropecuaria ? '🐕 Rações & Nutrição Animal' : '🍽️ Louças, Pratos & Travessas'
+          ehLojaFoodService
+            ? '🍕 Pizzas'
+            : ehLojaAgropecuaria
+            ? '🐕 Rações & Nutrição Animal'
+            : '🍽️ Louças, Pratos & Travessas'
         );
         setCadMarca('');
         setCadQtd('1');
@@ -7701,6 +7810,26 @@ export default function App() {
     setCadMarca((!p.exclusivoLoja && cat?.marca) || p.marca || '');
     setCadCategoria((!p.exclusivoLoja && cat?.categoria) || p.categoria || '');
     setCadVariacaoDetalhe(p.variacaoDetalhe || '');
+    setCadTipoFood(p.tipoFood || 'simples');
+    setCadDescricaoFood(p.descricaoFood || '');
+    setCadTamanhosFoodText(
+      Array.isArray(p.tamanhosFood)
+        ? p.tamanhosFood
+            .map((t) => `${t.nome} | ${t.multiplicador}${t.detalhe ? ` | ${t.detalhe}` : ''}${t.maxSabores && t.maxSabores > 1 ? ` | ${t.maxSabores}` : ''}`)
+            .join('\n')
+        : ''
+    );
+    setCadBordasFoodText(
+      Array.isArray(p.bordasFood)
+        ? p.bordasFood.map((b) => `${b.nome} | ${b.preco}`).join('\n')
+        : ''
+    );
+    setCadAdicionaisFoodText(
+      Array.isArray(p.adicionaisFood)
+        ? p.adicionaisFood.map((a) => `${a.nome} | ${a.preco}`).join('\n')
+        : ''
+    );
+    setCadMaxGratisFood(String(p.maxAdicionaisGratis || 0));
     setMostrarValidadeLoteOpcional(
       Boolean(
         (p.validade && p.validade !== '2099-12-31') ||
@@ -8158,6 +8287,7 @@ export default function App() {
                 ? '🍢 Balcão / Adega'
                 : 'Geral'),
             variacaoDetalhe: variacaoLimpa,
+            ...construirCamposFoodCadastro(),
             quantidade:
               idx !== -1 && !codigoEditando
                 ? isInterno && cadEstoqueIlimitado
@@ -8191,6 +8321,7 @@ export default function App() {
                 marca: marcaFinal || p.marca,
                 categoria: categoriaFinal || p.categoria,
                 variacaoDetalhe: variacaoLimpa,
+            ...construirCamposFoodCadastro(),
                 foto: fotoFinal,
                 ...(isInterno ? { estoqueIlimitado: cadEstoqueIlimitado } : {}),
               };
@@ -8242,6 +8373,7 @@ export default function App() {
               ? '🍢 Balcão / Adega'
               : 'Geral'),
           variacaoDetalhe: variacaoLimpa,
+          ...construirCamposFoodCadastro(),
           quantidade:
             indexExistenteClosure !== -1 && !codigoEditando
               ? isInterno && cadEstoqueIlimitado
@@ -8299,6 +8431,7 @@ export default function App() {
                 marca: marcaFinal || p.marca,
                 categoria: categoriaFinal || p.categoria,
                 variacaoDetalhe: variacaoLimpa,
+            ...construirCamposFoodCadastro(),
                 foto: fotoFinal,
                 ...(isInterno ? { estoqueIlimitado: cadEstoqueIlimitado } : {}),
               },
@@ -9742,6 +9875,88 @@ export default function App() {
     );
     if (avisos.length > 0) {
       alert(`Orçamento levado para o caixa.\n\n${avisos.join('\n')}`);
+    }
+  };
+
+  const handleConfirmarCustomizacaoFood = (res: ResultadoCustomizacaoFood) => {
+    const prod = res.produto;
+    const destino = produtoFoodCustomizando?.destino || 'carrinho';
+    setProdutoFoodCustomizando(null);
+    const nomeComDetalhe = res.detalheCustomizacao
+      ? `${res.nomeExibicao} (${res.detalheCustomizacao})`
+      : res.nomeExibicao;
+
+    if (destino === 'comanda') {
+      let alvo = comandaAtivaLateral;
+      if (!alvo) {
+        const nome = window.prompt('Nenhuma comanda aberta. Informe o nome do cliente para abrir a comanda:');
+        if (!nome || !nome.trim()) return;
+        alvo = handleCriarComandaLocal({ nomeCliente: nome.trim() });
+        setComandaLateralSelecionadaId(alvo.id);
+      }
+      const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const novoItemComanda = {
+        id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        codigo: prod.codigo,
+        nome: nomeComDetalhe,
+        quantidade: res.quantidade,
+        preco_unitario: res.precoUnitario,
+        preco_custo: Number(prod.preco_custo || 0),
+        subtotal: Number((res.precoUnitario * res.quantidade).toFixed(2)),
+        lote: prod.lote,
+        validade: prod.validade,
+        tipoCadastro: prod.tipoCadastro,
+        estoqueIlimitado: true,
+        detalheCustomizacao: res.detalheCustomizacao,
+        adicionadoEm: agoraHora,
+      };
+      const novosItens = [...alvo.itens, novoItemComanda];
+      const subtotalItens = novosItens.reduce((acc, it) => acc + it.subtotal, 0);
+      const descontoAplicado = Math.min(subtotalItens, Math.max(0, Number(alvo.desconto) || 0));
+      const valorTotal = Number((subtotalItens - descontoAplicado).toFixed(2));
+      handleAtualizarComandaLocal({
+        ...alvo,
+        itens: novosItens,
+        desconto: descontoAplicado > 0 ? Number(descontoAplicado.toFixed(2)) : undefined,
+        valorTotal,
+      });
+      return;
+    }
+
+    if (!sessaoCaixaAtiva || sessaoCaixaAtiva.status !== 'aberto') {
+      alert(
+        '⚠️ O Caixa está FECHADO!\n\nPara realizar vendas e adicionar itens ao carrinho, é obrigatório abrir o turno do caixa primeiro (informando o troco inicial).'
+      );
+      setModalCaixaVisivel(true);
+      return;
+    }
+
+    const itemIdUnico = `${prod.codigo}_${prod.validade}_${prod.lote}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+    const novoCarrinho = [
+      ...carrinho,
+      {
+        id: itemIdUnico,
+        codigo: prod.codigo,
+        nome: nomeComDetalhe,
+        marca: prod.marca,
+        categoria: prod.categoria,
+        quantidade: res.quantidade,
+        preco_unitario: res.precoUnitario,
+        preco_custo: Number(prod.preco_custo || 0),
+        subtotal: Number((res.precoUnitario * res.quantidade).toFixed(2)),
+        lote: prod.lote,
+        validade: prod.validade,
+        foto: obterFotoProduto(prod.codigo, prod.foto),
+        estoqueDisponivel: ehProdutoEstoqueIlimitado(prod) ? 99999 : prod.quantidade,
+        tipoCadastro: prod.tipoCadastro,
+        estoqueIlimitado: true,
+        detalheCustomizacao: res.detalheCustomizacao,
+      },
+    ];
+    salvarCarrinho(novoCarrinho);
+    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+      setColunaDeliveryFixaVisivel(true);
+      setAbaPainelLateral('caixa');
     }
   };
 
@@ -14501,7 +14716,12 @@ export default function App() {
                       <div
                         className="foto-produto"
                         onClick={() => {
-                          if (modoComandaLateralAtivo && itemCompleto) {
+                          if (itemCompleto && produtoTemMontagemFood(itemCompleto)) {
+                            setProdutoFoodCustomizando({
+                              produto: itemCompleto,
+                              destino: modoComandaLateralAtivo ? 'comanda' : 'carrinho',
+                            });
+                          } else if (modoComandaLateralAtivo && itemCompleto) {
                             handleAdicionarProdutoNaComandaAtiva(itemCompleto, 1);
                           } else if (typeof window !== 'undefined' && window.innerWidth >= 768 && itemCompleto) {
                             adicionarAoCarrinho(itemCompleto, 1);
@@ -14540,7 +14760,15 @@ export default function App() {
                               boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
                             }}
                           >
-                            {ehLojaAgropecuaria ? '🌾 Agro' : ehLojaUtilidadesLar ? '🏠 Loja' : '🍢 Adega'}
+                            {ehLojaFoodService
+                              ? produtoTemMontagemFood(itemCompleto)
+                                ? '🍔 Montar'
+                                : '🍽️ Cozinha'
+                              : ehLojaAgropecuaria
+                              ? '🌾 Agro'
+                              : ehLojaUtilidadesLar
+                              ? '🏠 Loja'
+                              : '🍢 Adega'}
                           </div>
                         )}
                         {qtdNaComanda > 0 ? (
@@ -19492,7 +19720,9 @@ export default function App() {
                               <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600, marginRight: '2px' }}>
                                 Setor rápido:
                               </span>
-                              {(ehLojaAgropecuaria
+                              {(ehLojaFoodService
+                                ? ATALHOS_PREFIXO_FOOD_SERVICE
+                                : ehLojaAgropecuaria
                                 ? ATALHOS_PREFIXO_AGROPECUARIA
                                 : ATALHOS_PREFIXO_UTILIDADES_LAR
                               ).map((btn) => {
@@ -19706,6 +19936,144 @@ export default function App() {
                               </div>
                             </div>
                           )}
+
+                        {/* OPÇÕES DE MONTAGEM (PIZZA / HAMBÚRGUER / AÇAÍ — ESTILO ATENDEJÁ) */}
+                        {ehLojaFoodService && (perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') && (
+                          <div
+                            style={{
+                              background: '#FAF7F2',
+                              border: '1px solid #E7E0D8',
+                              borderRadius: '12px',
+                              padding: '10px 12px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#991b1b' }}>
+                                🍔 Montagem (Pizza / Hambúrguer / Açaí)
+                              </span>
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                                {([
+                                  { id: 'pizza', label: '🍕 Preset Pizza' },
+                                  { id: 'burger', label: '🍔 Preset Lanche' },
+                                  { id: 'acai', label: '🫐 Preset Açaí' },
+                                  { id: 'simples', label: '🥤 Item Simples' },
+                                ] as const).map((op) => (
+                                  <button
+                                    key={op.id}
+                                    type="button"
+                                    onClick={() => {
+                                      setCadTipoFood(op.id);
+                                      if (op.id === 'simples') {
+                                        setCadTamanhosFoodText('');
+                                        setCadBordasFoodText('');
+                                        setCadAdicionaisFoodText('');
+                                        setCadMaxGratisFood('0');
+                                      } else {
+                                        const pre = PRESETS_MONTAGEM_FOOD[op.id];
+                                        setCadTamanhosFoodText(
+                                          pre.tamanhosFood
+                                            .map((t) => `${t.nome} | ${t.multiplicador}${t.detalhe ? ` | ${t.detalhe}` : ''}${t.maxSabores && t.maxSabores > 1 ? ` | ${t.maxSabores}` : ''}`)
+                                            .join('\n')
+                                        );
+                                        setCadBordasFoodText(
+                                          pre.bordasFood.map((b) => `${b.nome} | ${b.preco}`).join('\n')
+                                        );
+                                        setCadAdicionaisFoodText(
+                                          pre.adicionaisFood.map((a) => `${a.nome} | ${a.preco}`).join('\n')
+                                        );
+                                        setCadMaxGratisFood(String(pre.maxAdicionaisGratis || 0));
+                                      }
+                                    }}
+                                    style={{
+                                      padding: '4px 8px',
+                                      borderRadius: '8px',
+                                      fontSize: '0.7rem',
+                                      fontWeight: 700,
+                                      cursor: 'pointer',
+                                      border: cadTipoFood === op.id ? '1px solid #dc2626' : '1px solid #cbd5e1',
+                                      background: cadTipoFood === op.id ? '#dc2626' : '#ffffff',
+                                      color: cadTipoFood === op.id ? '#ffffff' : '#334155',
+                                    }}
+                                  >
+                                    {op.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {cadTipoFood !== 'simples' && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                                <input
+                                  type="text"
+                                  className="input-modal"
+                                  style={{ marginBottom: 0 }}
+                                  value={cadDescricaoFood}
+                                  onChange={(e) => setCadDescricaoFood(e.target.value)}
+                                  placeholder="Descrição dos ingredientes (ex: Molho, mussarela, calabresa fatiada e cebola)"
+                                />
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                                  <div>
+                                    <label style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>
+                                      Tamanhos (Nome | Multiplicador | Detalhe)
+                                    </label>
+                                    <textarea
+                                      rows={3}
+                                      className="input-modal"
+                                      style={{ marginBottom: 0, fontSize: '0.72rem', fontFamily: 'monospace' }}
+                                      value={cadTamanhosFoodText}
+                                      onChange={(e) => setCadTamanhosFoodText(e.target.value)}
+                                      placeholder="Grande (8 fatias) | 1 | Até 2 sabores | 2"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>
+                                      Adicionais (Nome | Preço)
+                                    </label>
+                                    <textarea
+                                      rows={3}
+                                      className="input-modal"
+                                      style={{ marginBottom: 0, fontSize: '0.72rem', fontFamily: 'monospace' }}
+                                      value={cadAdicionaisFoodText}
+                                      onChange={(e) => setCadAdicionaisFoodText(e.target.value)}
+                                      placeholder="Bacon extra | 4.00"
+                                    />
+                                  </div>
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 130px', gap: '6px' }}>
+                                  <div>
+                                    <label style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>
+                                      Bordas (Nome | Preço — opcional p/ Pizza)
+                                    </label>
+                                    <textarea
+                                      rows={2}
+                                      className="input-modal"
+                                      style={{ marginBottom: 0, fontSize: '0.72rem', fontFamily: 'monospace' }}
+                                      value={cadBordasFoodText}
+                                      onChange={(e) => setCadBordasFoodText(e.target.value)}
+                                      placeholder="Catupiry | 8"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label style={{ fontSize: '0.68rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '2px' }}>
+                                      Grátis (ex: Açaí)
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min="0"
+                                      className="input-modal"
+                                      style={{ marginBottom: 0 }}
+                                      value={cadMaxGratisFood}
+                                      onChange={(e) => setCadMaxGratisFood(e.target.value)}
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
                         {/* CAMPOS DO ESTOQUE DA LOJA (Quantidade, e Lote/Validade recolhidos quando cadastro livre) */}
                         {(perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') && (
@@ -20560,6 +20928,14 @@ export default function App() {
       />
 
       {/* MÓDULO DE GESTÃO DE DELIVERY (ESTILO ZÉ DELIVERY - PAINEL LOJISTA) */}
+      <FoodCustomizerModal
+        visivel={Boolean(produtoFoodCustomizando)}
+        produto={produtoFoodCustomizando?.produto || null}
+        saboresCatalogo={saboresPizzaCatalogo}
+        onFechar={() => setProdutoFoodCustomizando(null)}
+        onConfirmar={handleConfirmarCustomizacaoFood}
+      />
+
       <PromocoesComboModal
         visivel={modalPromocoesDeliveryVisivel}
         onFechar={() => setModalPromocoesDeliveryVisivel(false)}
