@@ -1,8 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Calendar, Camera, Clock, Edit3, Flame, Package, Plus, Tag, Trash2, Upload, X } from 'lucide-react';
+import { AlertTriangle, Calendar, Camera, Clock, Edit3, Flame, Package, Plus, ScanBarcode, Search, Tag, Trash2, Upload, X } from 'lucide-react';
 import type { FoodExtraOption, FoodSizeOption, ItemEstoque, TipoFoodProduto } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
+import {
+  consultarProdutoBomJawaKitPorCodigo,
+  consultarSI5GlobalCascata,
+} from '../lib/bomJawaKitApi';
+import { materializarFotoProdutoParaBanco } from '../lib/produtoFotoBanco';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
+import {
+  ehProdutoBebidaFood,
+  produtoVaiParaCozinha,
+} from '../utils/foodCozinhaUtils';
 
 function paraInputDatetimeLocal(iso?: string): string {
   if (!iso) return '';
@@ -209,6 +218,11 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [csosn, setCsosn] = useState('102');
   const [origemFiscal, setOrigemFiscal] = useState('0');
   const [salvando, setSalvando] = useState(false);
+  const [buscandoEanApi, setBuscandoEanApi] = useState(false);
+  const [statusBuscaEan, setStatusBuscaEan] = useState<{
+    tipo: 'ok' | 'aviso' | 'erro';
+    texto: string;
+  } | null>(null);
 
   // Estado do Modal de Promoção Rápida
   const [quickPromoProduto, setQuickPromoProduto] = useState<ItemEstoque | null>(null);
@@ -374,6 +388,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setCfop('5102');
     setCsosn('102');
     setOrigemFiscal('0');
+    setStatusBuscaEan(null);
   };
 
   const iniciarNovoProduto = () => {
@@ -427,7 +442,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     );
 
     setPermitirMeioAMeio(item.tipoFood === 'pizza' && tams.some((t) => (t.maxSabores || 1) > 1));
-    setImprimeCozinha(item.tipoCadastro === 'interno' || item.isCustomizavel === true);
+    setImprimeCozinha(produtoVaiParaCozinha(item));
+    setStatusBuscaEan(null);
     setDestaqueFood(Boolean(item.destaqueFood));
     setEmPromocaoForm(Boolean(item.emPromocaoFood && Number(item.precoPromocionalFood) > 0));
     setPrecoPromocionalForm(
@@ -518,6 +534,163 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     }
   };
 
+  const buscarProdutoPorCodigoBarrasApi = async (eanInformado?: string) => {
+    const eanLimpo = String(eanInformado ?? codigoBarras).replace(/\D/g, '');
+    if (eanLimpo.length < 8) {
+      setStatusBuscaEan({
+        tipo: 'erro',
+        texto: 'Digite ou bipe um código de barras (EAN) válido com pelo menos 8 dígitos.',
+      });
+      return;
+    }
+
+    setCodigoBarras(eanLimpo);
+    setBuscandoEanApi(true);
+    setStatusBuscaEan(null);
+
+    try {
+      let nomeAchado = '';
+      let categoriaAchada = '';
+      let ncmAchado = '';
+      let fotoBruta = '';
+      const fontes: string[] = [];
+
+      // 1. SI5 Global (proxy /api/si5)
+      try {
+        const si5 = await consultarSI5GlobalCascata(eanLimpo);
+        if (si5) {
+          if (si5.nomeProduto) nomeAchado = si5.nomeProduto;
+          if (si5.categoria) categoriaAchada = si5.categoria;
+          if (si5.ncm) ncmAchado = si5.ncm;
+          if (si5.fotoUrl) fotoBruta = si5.fotoUrl;
+          fontes.push(si5.fonte || 'SI5');
+        }
+      } catch {}
+
+      // 2. Bluesoft Cosmos -> BomJawaKit -> /api/consultar-produto-codigo
+      if (!nomeAchado || !fotoBruta) {
+        try {
+          const bk = await consultarProdutoBomJawaKitPorCodigo(eanLimpo);
+          if (bk) {
+            if (!nomeAchado && bk.nomeProduto) nomeAchado = bk.nomeProduto;
+            if (!categoriaAchada && bk.categoria) categoriaAchada = bk.categoria;
+            if (!ncmAchado && bk.ncm) ncmAchado = bk.ncm;
+            if (!fotoBruta && bk.fotoUrl) fotoBruta = bk.fotoUrl;
+            fontes.push(bk.fonte || 'Cosmos/BomJawaKit');
+          }
+        } catch {}
+      }
+
+      // 3. Fallback Open Food Facts Brasil
+      if (!nomeAchado || !fotoBruta) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = ctrl ? window.setTimeout(() => ctrl.abort(), 5000) : null;
+        try {
+          const res = await fetch(
+            `https://br.openfoodfacts.org/api/v2/product/${encodeURIComponent(eanLimpo)}.json`,
+            { signal: ctrl ? ctrl.signal : undefined }
+          );
+          if (res.ok) {
+            const json = await res.json().catch(() => null);
+            const pOff = json?.product;
+            if (pOff) {
+              if (!nomeAchado) {
+                nomeAchado = String(
+                  pOff.product_name_pt || pOff.product_name || ''
+                ).trim();
+              }
+              if (!categoriaAchada) {
+                categoriaAchada = String(pOff.categories || '').trim();
+              }
+              if (!fotoBruta) {
+                fotoBruta = String(
+                  pOff.image_front_url || pOff.image_url || ''
+                ).trim();
+              }
+              fontes.push('OpenFoodFacts');
+            }
+          }
+        } catch {} finally {
+          if (timer) window.clearTimeout(timer);
+        }
+      }
+
+      // Materializa/baixa a imagem ou busca por EAN no backend se vazia
+      let fotoFinal = '';
+      try {
+        fotoFinal = await materializarFotoProdutoParaBanco(fotoBruta, eanLimpo, {
+          buscarPorEanSeVazio: true,
+        });
+      } catch {
+        fotoFinal = fotoBruta;
+      }
+
+      if (!nomeAchado && !fotoFinal) {
+        setStatusBuscaEan({
+          tipo: 'aviso',
+          texto: `Código ${eanLimpo} não encontrado nas APIs. Preencha nome e foto manualmente.`,
+        });
+        return;
+      }
+
+      if (nomeAchado && (!editandoItem || !prodNome.trim())) {
+        setProdNome(nomeAchado);
+      }
+      if (fotoFinal) {
+        setProdImagem(fotoFinal);
+      }
+      if (ncmAchado && (!editandoItem || !ncm.trim())) {
+        setNcm(ncmAchado);
+      }
+
+      if (
+        !editandoItem &&
+        ehProdutoBebidaFood({
+          nome: nomeAchado,
+          categoria: categoriaAchada,
+          tipoFood: 'simples',
+        })
+      ) {
+        setProdCategoria('Bebidas');
+        setPermitirTamanhos(false);
+        setTamanhosSel([]);
+        setPermitirBordas(false);
+        setBordasSel([]);
+        setPermitirMassas(false);
+        setMassasSel([]);
+        setPermitirMeioAMeio(false);
+        setPermitirAdicionais(false);
+        setAdicionaisSel([]);
+        setImprimeCozinha(false);
+        setControlarEstoque(true);
+        if (!ncmAchado) setNcm('2202.10.00');
+        setCest('03.010.00');
+        setCfop('5405');
+        setCsosn('500');
+      }
+
+      const fonteTxt = fontes.length > 0 ? ` (${fontes[0]})` : '';
+      if (nomeAchado && fotoFinal) {
+        setStatusBuscaEan({
+          tipo: 'ok',
+          texto: `Encontrado${fonteTxt}: ${nomeAchado} • Foto carregada!`,
+        });
+      } else if (fotoFinal) {
+        setStatusBuscaEan({
+          tipo: 'ok',
+          texto: `Foto carregada automaticamente pelo EAN ${eanLimpo}${fonteTxt}!`,
+        });
+      } else {
+        setStatusBuscaEan({
+          tipo: 'aviso',
+          texto: `Encontrado${fonteTxt}: ${nomeAchado} (sem imagem disponível — você pode anexar uma foto).`,
+        });
+      }
+    } finally {
+      setBuscandoEanApi(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const nomeLimpo = prodNome.trim();
@@ -547,7 +720,14 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       seq += 1;
       codigoSugerido = `${prefixo}-${String(seq).padStart(2, '0')}`;
     }
-    const codigoFinal = editandoItem?.codigo || codigoSugerido;
+    const eanLimpoSubmit = codigoBarras.replace(/\D/g, '');
+    const usarEanComoCodigo =
+      !editandoItem &&
+      !imprimeCozinha &&
+      controlarEstoque &&
+      /^\d{8,14}$/.test(eanLimpoSubmit) &&
+      !codigosExistentes.has(eanLimpoSubmit);
+    const codigoFinal = editandoItem?.codigo || (usarEanComoCodigo ? eanLimpoSubmit : codigoSugerido);
 
     const tipoFood: TipoFoodProduto = ehCategoriaAcai
       ? 'acai'
@@ -592,6 +772,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       preco_custo: editandoItem?.preco_custo || 0,
       foto: prodImagem.trim() || undefined,
       tipoCadastro: imprimeCozinha ? 'interno' : 'padrao',
+      enviarParaCozinha: imprimeCozinha,
       estoqueIlimitado: !controlarEstoque,
       quantidade: controlarEstoque ? Math.max(0, Number(qtdEstoque) || 0) : 99999,
       estoqueMinimoAlerta: controlarEstoque ? Math.max(1, Number(estoqueMinAlerta) || 5) : 5,
@@ -739,7 +920,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
               ) : (
                 estoque.map((p, idx) => {
                   const ilimitado = ehProdutoEstoqueIlimitado(p);
-                  const vaiCozinha = p.tipoCadastro === 'interno' || p.isCustomizavel;
+                  const vaiCozinha = produtoVaiParaCozinha(p);
                   const promoAtiva = isPromocaoFoodAtiva(p);
                   return (
                     <tr key={`${p.codigo}_${idx}`} className="hover:bg-stone-50/80 transition">
@@ -1000,6 +1181,52 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
             </div>
 
             <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-3">
+              {/* BUSCA RÁPIDA POR CÓDIGO DE BARRAS (EAN) NAS APIS */}
+              <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2">
+                <label className="text-[11px] font-black uppercase text-amber-950 flex items-center gap-1.5">
+                  <ScanBarcode className="w-3.5 h-3.5 text-amber-700" />
+                  <span>Buscar Produto &amp; Foto por Código de Barras (EAN)</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={codigoBarras}
+                    onChange={(e) => setCodigoBarras(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void buscarProdutoPorCodigoBarrasApi();
+                      }
+                    }}
+                    placeholder="Bipe ou digite o EAN (ex: 7894900011517)"
+                    className="flex-1 min-w-0 px-3 py-2 bg-white border border-amber-300 rounded-xl text-xs font-mono font-bold text-stone-900 focus:outline-hidden focus:border-amber-600"
+                  />
+                  <button
+                    type="button"
+                    disabled={buscandoEanApi}
+                    onClick={() => void buscarProdutoPorCodigoBarrasApi()}
+                    className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60"
+                  >
+                    <Search className="w-3.5 h-3.5" />
+                    <span>{buscandoEanApi ? 'Buscando...' : 'Buscar na API'}</span>
+                  </button>
+                </div>
+                {statusBuscaEan && (
+                  <p
+                    className={`text-[11px] font-semibold m-0 ${
+                      statusBuscaEan.tipo === 'ok'
+                        ? 'text-emerald-700'
+                        : statusBuscaEan.tipo === 'erro'
+                        ? 'text-red-600'
+                        : 'text-amber-800'
+                    }`}
+                  >
+                    {statusBuscaEan.texto}
+                  </p>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-stone-700 mb-1">
                   Nome do Produto:

@@ -105,6 +105,10 @@ import {
   playWaiterReadyBell,
   vibrarCelularGarcom,
 } from '../../utils/foodAudio';
+import {
+  comandaTemItensParaCozinha,
+  produtoVaiParaCozinha,
+} from '../../utils/foodCozinhaUtils';
 import { MapaPinVisual } from '../MapaPinVisual';
 import { PixIcon } from '../PixIcon';
 
@@ -288,13 +292,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const podeVerAdmin = podeFood('acessar_admin_food');
   const totalModulosPermitidos = [podeVerMesas, podeVerCozinha, podeVerCaixa, podeVerAdmin].filter(Boolean).length;
   const isModoGarcomSimples = podeVerMesas && !podeVerAdmin && !podeVerCaixa && !podeVerCozinha;
+  const isGarcomApenas =
+    perfilAtivo !== 'dona_app' &&
+    perfilAtivo !== 'admin_loja' &&
+    (isModoGarcomSimples || cargoOperador === 'Garçom');
   const podeVerAlertasLoja =
     perfilAtivo === 'dona_app' ||
     perfilAtivo === 'admin_loja' ||
-    podeVerAdmin ||
-    podeFood('cadastrar_produtos') ||
-    podeFood('ver_relatorios') ||
-    podeFood('gestao_caixa');
+    (!isGarcomApenas &&
+      (podeVerAdmin ||
+        podeFood('cadastrar_produtos') ||
+        podeFood('ver_relatorios') ||
+        podeFood('gestao_caixa')));
 
   const [somGarcomAtivo, setSomGarcomAtivo] = useState<boolean>(() => {
     try {
@@ -1053,19 +1062,27 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const countNovosDelivery = pedidosDeliveryAtivos.filter((p) => p.status === 'pendente').length;
   const countNovosRetirada = pedidosRetiradaAtivos.filter((p) => p.status === 'pendente').length;
   const countNovosMesas = comandasAbertas.filter(
-    (c) => c.itens.length > 0 && (!c.statusCozinha || c.statusCozinha === 'novo')
+    (c) =>
+      comandaTemItensParaCozinha(c, estoque) &&
+      (!c.statusCozinha || c.statusCozinha === 'novo')
   ).length;
   const totalNovos = countNovosDelivery + countNovosRetirada + countNovosMesas;
 
   const filaCozinhaCount =
     pedidosDelivery.filter((p) => p.status === 'pendente' || p.status === 'em_separacao').length +
     comandasAbertas.filter(
-      (c) => c.itens.length > 0 && c.statusCozinha !== 'pronto' && c.statusCozinha !== 'entregue'
+      (c) =>
+        comandaTemItensParaCozinha(c, estoque) &&
+        c.statusCozinha !== 'pronto' &&
+        c.statusCozinha !== 'entregue'
     ).length;
 
   const comandasProntasServir = useMemo(
-    () => comandasAbertas.filter((c) => c.statusCozinha === 'pronto'),
-    [comandasAbertas]
+    () =>
+      comandasAbertas.filter(
+        (c) => c.statusCozinha === 'pronto' && comandaTemItensParaCozinha(c, estoque)
+      ),
+    [comandasAbertas, estoque]
   );
 
   useEffect(() => {
@@ -1251,6 +1268,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const adicionarDiretoNaMesa = (prod: ItemEstoque, cmd: ComandaLocal) => {
     const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const precoUnit = obterPrecoEfetivoFood(prod);
+    const vaiCozinha = produtoVaiParaCozinha(prod);
     const novosItens: ItemComanda[] = [
       ...cmd.itens,
       {
@@ -1264,6 +1282,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         lote: prod.lote || 'PROD_INTERNA',
         validade: prod.validade || '2099-12-31',
         tipoCadastro: prod.tipoCadastro,
+        vaiParaCozinha: vaiCozinha,
+        statusCozinhaItem: vaiCozinha ? 'novo' : 'entregue',
         estoqueIlimitado: ehProdutoEstoqueIlimitado(prod),
         adicionadoEm: agoraHora,
       },
@@ -1274,7 +1294,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     onAtualizarComanda({
       ...cmd,
       itens: novosItens,
-      statusCozinha: 'novo',
+      statusCozinha: vaiCozinha ? 'novo' : cmd.statusCozinha,
       taxaServico: taxaServico > 0 ? taxaServico : undefined,
       valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
     });

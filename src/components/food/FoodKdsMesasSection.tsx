@@ -9,6 +9,7 @@ import {
   CheckCircle,
   ChefHat,
   Clock,
+  Edit2,
   Flame,
   LayoutGrid,
   List,
@@ -35,6 +36,14 @@ import type {
 } from '../../types';
 import { correspondeBusca } from '../../utils/buscaUtils';
 import { playAddPop, playKitchenBell } from '../../utils/foodAudio';
+import {
+  QUICK_OBS_BEBIDA,
+  QUICK_OBS_COZINHA,
+  comandaTemItensParaCozinha,
+  ehProdutoBebidaFood,
+  itemComandaVaiParaCozinha,
+  produtoVaiParaCozinha,
+} from '../../utils/foodCozinhaUtils';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from '../FoodCatalogoAdminPanel';
 
 const MOTIVOS_CANCELAMENTO = [
@@ -44,15 +53,6 @@ const MOTIVOS_CANCELAMENTO = [
   'Erro de digitação do garçom',
   'Demora excessiva no preparo',
   'Outro motivo',
-];
-
-const QUICK_OBS_CARRINHO = [
-  'Sem gelo',
-  'Gelo e limão',
-  'Sem cebola',
-  'Bem passada',
-  'Caprichar no queijo',
-  'Para viagem',
 ];
 
 function formatarBRL(valor: number): string {
@@ -145,13 +145,22 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   const [kdsTick, setKdsTick] = useState(0);
   const prevKdsNovosRef = useRef<number | null>(null);
 
-  // Carrinho do garçom (revisão em lote antes de enviar para cozinha)
+  // Carrinho do garçom (revisão em lote antes de enviar para cozinha / mesa)
   const [carrinhoGarcom, setCarrinhoGarcom] = useState<
-    { produto: ItemEstoque; quantidade: number; precoUnitario: number }[]
+    { produto: ItemEstoque; quantidade: number; precoUnitario: number; observacao?: string }[]
   >([]);
   const [carrinhoModalAberto, setCarrinhoModalAberto] = useState(false);
   const [obsGeralCarrinho, setObsGeralCarrinho] = useState('');
+  const [itemObsAbertaCodigo, setItemObsAbertaCodigo] = useState<string | null>(null);
   const [toastGarcom, setToastGarcom] = useState<string | null>(null);
+
+  // Edição do nome do cliente e de item individual na comanda
+  const [editandoNomeClienteMesa, setEditandoNomeClienteMesa] = useState(false);
+  const [nomeClienteMesaDraft, setNomeClienteMesaDraft] = useState('');
+  const [itemEditarModal, setItemEditarModal] = useState<{ comanda: ComandaLocal; item: ItemComanda } | null>(null);
+  const [editItemQtd, setEditItemQtd] = useState(1);
+  const [editItemObs, setEditItemObs] = useState('');
+  const [editItemDetalhe, setEditItemDetalhe] = useState('');
 
   // Transferência com confirmação visual
   const [mesaDestinoConfirmar, setMesaDestinoConfirmar] = useState<{
@@ -325,7 +334,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
       (p) => p.status === 'pendente' || p.status === 'em_separacao' || p.status === 'pronto'
     );
     const comandasKdsAll = comandasAbertas.filter(
-      (c) => c.itens.length > 0 && c.statusCozinha !== 'entregue'
+      (c) => comandaTemItensParaCozinha(c, estoque) && c.statusCozinha !== 'entregue'
     );
 
     const countNovos =
@@ -701,26 +710,33 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     </div>
 
                     <div className="p-3.5 space-y-2.5 flex-1 overflow-y-auto max-h-72 bg-white">
-                      {cmd.itens.filter((it) => !it.cancelado).map((it) => (
-                        <div
-                          key={it.id}
-                          className="bg-stone-50/90 p-2.5 rounded-xl border border-stone-200/80"
-                        >
-                          <div className="flex items-baseline gap-2">
-                            <span className="bg-red-600 text-white font-mono font-bold text-xs px-2 py-0.5 rounded-md shrink-0">
-                              {it.quantidade}x
-                            </span>
-                            <span className="font-bold text-xs text-stone-900 uppercase tracking-tight">
-                              {it.nome}
-                            </span>
+                      {cmd.itens
+                        .filter((it) => !it.cancelado && itemComandaVaiParaCozinha(it, estoque))
+                        .map((it) => (
+                          <div
+                            key={it.id}
+                            className="bg-stone-50/90 p-2.5 rounded-xl border border-stone-200/80"
+                          >
+                            <div className="flex items-baseline gap-2">
+                              <span className="bg-red-600 text-white font-mono font-bold text-xs px-2 py-0.5 rounded-md shrink-0">
+                                {it.quantidade}x
+                              </span>
+                              <span className="font-bold text-xs text-stone-900 uppercase tracking-tight">
+                                {it.nome}
+                              </span>
+                            </div>
+                            {it.detalheCustomizacao && (
+                              <p className="text-[10.5px] text-stone-600 m-0 mt-1 pl-9">
+                                {it.detalheCustomizacao}
+                              </p>
+                            )}
+                            {it.observacaoItem && (
+                              <div className="text-[10.5px] font-bold text-red-800 bg-red-50 border border-red-200 rounded-lg px-2 py-1 mt-1.5">
+                                Obs: {it.observacaoItem}
+                              </div>
+                            )}
                           </div>
-                          {it.detalheCustomizacao && (
-                            <p className="text-[10.5px] text-stone-600 m-0 mt-1 pl-9">
-                              {it.detalheCustomizacao}
-                            </p>
-                          )}
-                        </div>
-                      ))}
+                        ))}
 
                       {cmd.observacaoCozinha && (
                         <div className="p-2.5 bg-red-50 border border-red-200 rounded-xl text-red-900 font-semibold text-xs">
@@ -813,6 +829,15 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
       }
     };
 
+    const temItemCozinhaNoCarrinho = carrinhoGarcom.some((c) => produtoVaiParaCozinha(c.produto));
+    const somenteBebidasNoCarrinho =
+      carrinhoGarcom.length > 0 && carrinhoGarcom.every((c) => ehProdutoBebidaFood(c.produto));
+    const chipsObsGeral = somenteBebidasNoCarrinho
+      ? QUICK_OBS_BEBIDA
+      : temItemCozinhaNoCarrinho
+      ? QUICK_OBS_COZINHA
+      : QUICK_OBS_BEBIDA;
+
     const enviarCarrinhoParaCozinha = () => {
       if (carrinhoGarcom.length === 0) return;
       if (onEnviarLoteParaMesa) {
@@ -820,42 +845,49 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
       } else {
         const loteId = `lote_${Date.now()}`;
         const horaAgora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-        const novosItens: ItemComanda[] = carrinhoGarcom.map((c, idx) => ({
-          id: `it_${Date.now()}_${idx}`,
-          codigo: c.produto.codigo,
-          nome: c.produto.nome,
-          quantidade: c.quantidade,
-          preco_unitario: c.precoUnitario,
-          preco_custo: Number(c.produto.preco_custo || 0),
-          subtotal: Math.round(c.precoUnitario * c.quantidade * 100) / 100,
-          tipoCadastro: c.produto.tipoCadastro,
-          estoqueIlimitado: c.produto.estoqueIlimitado,
-          adicionadoEm: horaAgora,
-          pedidoLoteId: loteId,
-          statusCozinhaItem: 'novo',
-        }));
+        const novosItens: ItemComanda[] = carrinhoGarcom.map((c, idx) => {
+          const vaiCozinha = produtoVaiParaCozinha(c.produto);
+          return {
+            id: `it_${Date.now()}_${idx}`,
+            codigo: c.produto.codigo,
+            nome: c.produto.nome,
+            quantidade: c.quantidade,
+            preco_unitario: c.precoUnitario,
+            preco_custo: Number(c.produto.preco_custo || 0),
+            subtotal: Math.round(c.precoUnitario * c.quantidade * 100) / 100,
+            tipoCadastro: c.produto.tipoCadastro,
+            vaiParaCozinha: vaiCozinha,
+            estoqueIlimitado: c.produto.estoqueIlimitado,
+            adicionadoEm: horaAgora,
+            pedidoLoteId: loteId,
+            statusCozinhaItem: vaiCozinha ? 'novo' : 'entregue',
+            observacaoItem: c.observacao?.trim() || undefined,
+          };
+        });
         const todosItens = [...cmd.itens, ...novosItens];
         const subtotal = todosItens
           .filter((x) => !x.cancelado)
           .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
         const taxaServico = cmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
         const desconto = Math.min(subtotal + taxaServico, Math.max(0, Number(cmd.desconto || 0)));
-        const obsCombinada = obsGeralCarrinho.trim()
-          ? cmd.observacaoCozinha
-            ? `${cmd.observacaoCozinha} | ${obsGeralCarrinho.trim()}`
-            : obsGeralCarrinho.trim()
-          : cmd.observacaoCozinha;
+        const obsCombinada =
+          temItemCozinhaNoCarrinho && obsGeralCarrinho.trim()
+            ? cmd.observacaoCozinha
+              ? `${cmd.observacaoCozinha} | ${obsGeralCarrinho.trim()}`
+              : obsGeralCarrinho.trim()
+            : cmd.observacaoCozinha;
         onAtualizarComanda({
           ...cmd,
           itens: todosItens,
           taxaServico: taxaServico > 0 ? taxaServico : undefined,
           valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
-          statusCozinha: 'novo',
+          statusCozinha: temItemCozinhaNoCarrinho ? 'novo' : cmd.statusCozinha,
           observacaoCozinha: obsCombinada,
         });
       }
       setCarrinhoGarcom([]);
       setObsGeralCarrinho('');
+      setItemObsAbertaCodigo(null);
       setCarrinhoModalAberto(false);
       setLancandoPedidoMesa(false);
     };
@@ -1200,53 +1232,134 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 ) : (
                   <>
                     <div className="divide-y divide-stone-100">
-                      {carrinhoGarcom.map((c) => (
-                        <div key={c.produto.codigo} className="py-2.5 flex items-center justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="font-bold text-stone-900 truncate">{c.produto.nome}</div>
-                            <div className="text-[11px] text-stone-500 font-mono">
-                              {formatarBRL(c.precoUnitario)} cada
+                      {carrinhoGarcom.map((c) => {
+                        const vaiCozinhaItem = produtoVaiParaCozinha(c.produto);
+                        const ehBebidaItem = ehProdutoBebidaFood(c.produto);
+                        const chipsDoItem = ehBebidaItem ? QUICK_OBS_BEBIDA : QUICK_OBS_COZINHA;
+                        const obsAberta = itemObsAbertaCodigo === c.produto.codigo;
+                        return (
+                          <div key={c.produto.codigo} className="py-2.5 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-stone-900 truncate">{c.produto.nome}</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                      vaiCozinhaItem
+                                        ? 'bg-orange-100 text-orange-800'
+                                        : 'bg-sky-100 text-sky-800'
+                                    }`}
+                                  >
+                                    {vaiCozinhaItem ? '🍳 Cozinha' : '🥤 Bar / Balcão'}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                  <span className="text-[11px] text-stone-500 font-mono">
+                                    {formatarBRL(c.precoUnitario)} cada
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setItemObsAbertaCodigo(obsAberta ? null : c.produto.codigo)
+                                    }
+                                    className="text-[10px] font-bold text-amber-700 hover:underline cursor-pointer inline-flex items-center gap-1"
+                                  >
+                                    <Edit2 className="w-2.5 h-2.5" />
+                                    <span>{c.observacao?.trim() ? `Obs: ${c.observacao.trim()}` : 'Obs. do item'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => adicionarAoCarrinhoGarcom(c.produto, -1)}
+                                  className="w-7 h-7 rounded-lg bg-stone-100 flex items-center justify-center cursor-pointer"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <span className="font-mono font-black w-5 text-center">{c.quantidade}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => adicionarAoCarrinhoGarcom(c.produto, 1)}
+                                  className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCarrinhoGarcom((prev) =>
+                                      prev.filter((x) => x.produto.codigo !== c.produto.codigo)
+                                    )
+                                  }
+                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Remover"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
+                            {obsAberta && (
+                              <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+                                <div className="flex flex-wrap gap-1">
+                                  {chipsDoItem.map((chip) => (
+                                    <button
+                                      key={chip}
+                                      type="button"
+                                      onClick={() =>
+                                        setCarrinhoGarcom((prev) =>
+                                          prev.map((x) =>
+                                            x.produto.codigo === c.produto.codigo
+                                              ? {
+                                                  ...x,
+                                                  observacao: x.observacao?.trim()
+                                                    ? `${x.observacao.trim()}, ${chip}`
+                                                    : chip,
+                                                }
+                                              : x
+                                          )
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded-full bg-white border border-stone-200 hover:bg-amber-100 text-[10px] font-bold text-stone-700 cursor-pointer"
+                                    >
+                                      + {chip}
+                                    </button>
+                                  ))}
+                                </div>
+                                <input
+                                  type="text"
+                                  value={c.observacao || ''}
+                                  onChange={(e) =>
+                                    setCarrinhoGarcom((prev) =>
+                                      prev.map((x) =>
+                                        x.produto.codigo === c.produto.codigo
+                                          ? { ...x, observacao: e.target.value }
+                                          : x
+                                      )
+                                    )
+                                  }
+                                  placeholder={
+                                    ehBebidaItem
+                                      ? 'Ex: Com copo e gelo, bem gelada...'
+                                      : 'Ex: Sem cebola, carne bem passada...'
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[11px] outline-none focus:border-amber-500"
+                                />
+                              </div>
+                            )}
                           </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => adicionarAoCarrinhoGarcom(c.produto, -1)}
-                              className="w-7 h-7 rounded-lg bg-stone-100 flex items-center justify-center cursor-pointer"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="font-mono font-black w-5 text-center">{c.quantidade}</span>
-                            <button
-                              type="button"
-                              onClick={() => adicionarAoCarrinhoGarcom(c.produto, 1)}
-                              className="w-7 h-7 rounded-lg bg-amber-500 text-white flex items-center justify-center cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setCarrinhoGarcom((prev) =>
-                                  prev.filter((x) => x.produto.codigo !== c.produto.codigo)
-                                )
-                              }
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              title="Remover"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     <div className="pt-2 border-t border-stone-200 space-y-2">
                       <label className="font-bold text-stone-700 block">
-                        Observação Geral da Cozinha
+                        {temItemCozinhaNoCarrinho
+                          ? 'Observação Geral da Cozinha'
+                          : 'Observação do Pedido (Bar / Balcão)'}
                       </label>
                       <div className="flex flex-wrap gap-1.5">
-                        {QUICK_OBS_CARRINHO.map((chip) => (
+                        {chipsObsGeral.map((chip) => (
                           <button
                             key={chip}
                             type="button"
@@ -1265,7 +1378,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                         rows={2}
                         value={obsGeralCarrinho}
                         onChange={(e) => setObsGeralCarrinho(e.target.value)}
-                        placeholder="Ex: Entregar tudo junto, bem passado..."
+                        placeholder={
+                          temItemCozinhaNoCarrinho
+                            ? 'Ex: Entregar tudo junto, bem passado...'
+                            : 'Ex: Trazer copos com gelo e limão...'
+                        }
                         className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 outline-none focus:border-red-600"
                       />
                     </div>
@@ -1285,7 +1402,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   onClick={enviarCarrinhoParaCozinha}
                   className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
                 >
-                  🚀 ENVIAR COZINHA
+                  {temItemCozinhaNoCarrinho ? '🍳 ENVIAR P/ COZINHA' : '✓ LANÇAR NA MESA'}
                 </button>
               </div>
             </div>
@@ -1377,9 +1494,59 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   })}
                 </span>
               </div>
-              <div className="text-sm text-stone-700 mt-1.5">
-                Cliente / Responsável: <strong>{cmd.nomeCliente}</strong>
-              </div>
+              {editandoNomeClienteMesa ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const nomeLimpo = nomeClienteMesaDraft.trim();
+                    if (!nomeLimpo) return;
+                    onAtualizarComanda({ ...cmd, nomeCliente: nomeLimpo });
+                    setEditandoNomeClienteMesa(false);
+                  }}
+                  className="flex items-center gap-1.5 mt-2 flex-wrap"
+                >
+                  <input
+                    type="text"
+                    required
+                    value={nomeClienteMesaDraft}
+                    onChange={(e) => setNomeClienteMesaDraft(e.target.value)}
+                    placeholder="Nome do cliente / responsável"
+                    autoFocus
+                    className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-stone-50 text-xs font-bold text-stone-900 focus:outline-hidden focus:border-red-500"
+                  />
+                  <button
+                    type="submit"
+                    className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Salvar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditandoNomeClienteMesa(false)}
+                    className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </form>
+              ) : (
+                <div className="text-sm text-stone-700 mt-1.5 flex items-center gap-2 flex-wrap">
+                  <span>
+                    Cliente / Responsável: <strong>{cmd.nomeCliente}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNomeClienteMesaDraft(cmd.nomeCliente || '');
+                      setEditandoNomeClienteMesa(true);
+                    }}
+                    className="px-2 py-0.5 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    title="Editar nome do cliente"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    <span>Editar</span>
+                  </button>
+                </div>
+              )}
             </div>
             <div className="text-right">
               <div className="text-[10px] font-bold uppercase text-stone-400">Total Consumido</div>
@@ -1478,71 +1645,122 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               Itens Lançados na Comanda ({itensAtivosMesa.length})
             </h4>
             {cmd.itens.length === 0 ? (
-              <div className="text-xs text-stone-500 py-8 text-center space-y-1.5">
+              <div className="text-xs text-stone-500 py-8 text-center space-y-2.5">
                 <p className="m-0">
                   Nenhum item lançado ainda. Clique em <strong>+ Novo Pedido</strong> para lançar pizzas, lanches, açaí ou bebidas.
                 </p>
                 <p className="m-0 text-[11px] text-rose-600 font-semibold">
-                  Abriu a mesa errada? Toque em <strong>Liberar Mesa</strong> acima para deixá-la livre novamente.
+                  Abriu a mesa errada? Toque abaixo para deixá-la livre novamente.
                 </p>
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMotivoCancelMesaPreset(MOTIVOS_CANCELAMENTO[0]);
+                      setMotivoCancelMesaTexto('');
+                      setMesaCancelarModal(true);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Liberar Mesa Agora</span>
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="divide-y divide-stone-100">
-                {cmd.itens.map((it) => (
-                  <div
-                    key={it.id}
-                    className={`py-2.5 flex items-center justify-between gap-2 text-sm ${
-                      it.cancelado ? 'opacity-65 bg-rose-50/40 px-2 rounded-lg' : ''
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <span
-                        className={`font-bold ${
-                          it.cancelado ? 'line-through text-rose-700' : 'text-stone-900'
-                        }`}
-                      >
-                        {it.quantidade}x {it.nome}
-                      </span>
-                      <span className="text-[11px] text-stone-400 ml-2">{it.adicionadoEm}</span>
-                      {it.pedidoLoteId && !it.cancelado && (
-                        <span className="ml-2 px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 text-[10px] font-mono">
-                          Lote #{it.pedidoLoteId.slice(-4)}
-                        </span>
-                      )}
-                      {it.detalheCustomizacao && (
-                        <p className="text-xs text-stone-500 m-0 mt-0.5">{it.detalheCustomizacao}</p>
-                      )}
-                      {it.cancelado && (
-                        <p className="text-[11px] font-bold text-rose-600 m-0 mt-0.5">
-                          Cancelado: {it.motivoCancelamento || 'Sem motivo'} (por {it.canceladoPor || 'Operador'})
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span
-                        className={`font-mono font-black ${
-                          it.cancelado ? 'line-through text-rose-400' : 'text-stone-800'
-                        }`}
-                      >
-                        {formatarBRL(it.subtotal)}
-                      </span>
-                      {!it.cancelado && podeCancelarItem && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMotivoPresetCancel(MOTIVOS_CANCELAMENTO[0]);
-                            setMotivoCancelamentoItem('');
-                            setItemCancelarModal({ comanda: cmd, item: it });
-                          }}
-                          className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
-                          title="Cancelar este item"
+                {cmd.itens.map((it) => {
+                  const vaiCozinhaItem = itemComandaVaiParaCozinha(it, estoque);
+                  return (
+                    <div
+                      key={it.id}
+                      className={`py-2.5 flex items-center justify-between gap-2 text-sm ${
+                        it.cancelado ? 'opacity-65 bg-rose-50/40 px-2 rounded-lg' : ''
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`font-bold ${
+                              it.cancelado ? 'line-through text-rose-700' : 'text-stone-900'
+                            }`}
+                          >
+                            {it.quantidade}x {it.nome}
+                          </span>
+                          {!it.cancelado && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                vaiCozinhaItem
+                                  ? 'bg-orange-100 text-orange-800'
+                                  : 'bg-sky-100 text-sky-800'
+                              }`}
+                            >
+                              {vaiCozinhaItem ? '🍳 Cozinha' : '🥤 Bar'}
+                            </span>
+                          )}
+                          <span className="text-[11px] text-stone-400">{it.adicionadoEm}</span>
+                          {it.pedidoLoteId && !it.cancelado && (
+                            <span className="px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 text-[10px] font-mono">
+                              Lote #{it.pedidoLoteId.slice(-4)}
+                            </span>
+                          )}
+                        </div>
+                        {it.detalheCustomizacao && (
+                          <p className="text-xs text-stone-500 m-0 mt-0.5">{it.detalheCustomizacao}</p>
+                        )}
+                        {it.observacaoItem && !it.cancelado && (
+                          <p className="text-[11px] font-semibold text-amber-800 m-0 mt-0.5">
+                            Obs: {it.observacaoItem}
+                          </p>
+                        )}
+                        {it.cancelado && (
+                          <p className="text-[11px] font-bold text-rose-600 m-0 mt-0.5">
+                            Cancelado: {it.motivoCancelamento || 'Sem motivo'} (por {it.canceladoPor || 'Operador'})
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                        <span
+                          className={`font-mono font-black ${
+                            it.cancelado ? 'line-through text-rose-400' : 'text-stone-800'
+                          }`}
                         >
-                          ✕ Cancelar
-                        </button>
-                      )}
+                          {formatarBRL(it.subtotal)}
+                        </span>
+                        {!it.cancelado && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditItemQtd(Math.max(1, Number(it.quantidade) || 1));
+                              setEditItemObs(it.observacaoItem || '');
+                              setEditItemDetalhe(it.detalheCustomizacao || '');
+                              setItemEditarModal({ comanda: cmd, item: it });
+                            }}
+                            className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 border border-stone-200 text-stone-700 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                            title="Editar quantidade, observação ou remover este item"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            <span>Editar</span>
+                          </button>
+                        )}
+                        {!it.cancelado && podeCancelarItem && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMotivoPresetCancel(MOTIVOS_CANCELAMENTO[0]);
+                              setMotivoCancelamentoItem('');
+                              setItemCancelarModal({ comanda: cmd, item: it });
+                            }}
+                            className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold cursor-pointer"
+                            title="Cancelar este item"
+                          >
+                            ✕ Cancelar
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1651,6 +1869,193 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             </div>
           </div>
         )}
+
+        {/* Modal Editar Item Individual da Comanda */}
+        {itemEditarModal && (() => {
+          const { comanda: alvoCmd, item: alvoItem } = itemEditarModal;
+          const ehBebidaEdit = ehProdutoBebidaFood({
+            nome: alvoItem.nome,
+            categoria:
+              estoque.find(
+                (p) => String(p.codigo || '').trim().toLowerCase() === String(alvoItem.codigo || '').trim().toLowerCase()
+              )?.categoria || '',
+          });
+          const chipsEdit = ehBebidaEdit ? QUICK_OBS_BEBIDA : QUICK_OBS_COZINHA;
+          const podeRemoverItemEdit =
+            alvoItem.statusCozinhaItem === 'novo' ||
+            !itemComandaVaiParaCozinha(alvoItem, estoque) ||
+            podeCancelarItem;
+
+          const recalcularComanda = (novosItens: ItemComanda[]): ComandaLocal => {
+            const subtotal = novosItens
+              .filter((x) => !x.cancelado)
+              .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
+            const taxaServico = alvoCmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
+            const desconto = Math.min(subtotal + taxaServico, Math.max(0, Number(alvoCmd.desconto || 0)));
+            return {
+              ...alvoCmd,
+              itens: novosItens,
+              desconto: desconto > 0 ? Number(desconto.toFixed(2)) : undefined,
+              taxaServico: taxaServico > 0 ? taxaServico : undefined,
+              valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
+            };
+          };
+
+          return (
+            <div
+              className="fixed inset-0 z-[100075] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setItemEditarModal(null);
+              }}
+            >
+              <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 text-stone-900">
+                <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between">
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-sm m-0 truncate">Editar Item da Comanda</h3>
+                    <p className="text-[11px] text-stone-400 m-0 truncate">{alvoItem.nome}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setItemEditarModal(null)}
+                    className="p-1 rounded-md text-stone-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const qtdFinal = Math.max(1, editItemQtd);
+                    const unit = Number(alvoItem.preco_unitario || 0);
+                    const novosItens = alvoCmd.itens.map((x) =>
+                      x.id === alvoItem.id
+                        ? {
+                            ...x,
+                            quantidade: qtdFinal,
+                            subtotal: Number((unit * qtdFinal).toFixed(2)),
+                            observacaoItem: editItemObs.trim() || undefined,
+                            detalheCustomizacao: editItemDetalhe.trim() || undefined,
+                          }
+                        : x
+                    );
+                    onAtualizarComanda(recalcularComanda(novosItens));
+                    setItemEditarModal(null);
+                  }}
+                  className="p-5 space-y-4 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-stone-50 border border-stone-200">
+                    <div>
+                      <div className="font-bold text-stone-800">Quantidade</div>
+                      <div className="text-[11px] font-mono text-stone-500">
+                        Unit.: {formatarBRL(Number(alvoItem.preco_unitario || 0))} • Subtotal:{' '}
+                        <strong className="text-stone-900">
+                          {formatarBRL(Number(alvoItem.preco_unitario || 0) * Math.max(1, editItemQtd))}
+                        </strong>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditItemQtd((q) => Math.max(1, q - 1))}
+                        className="w-8 h-8 rounded-lg bg-white border border-stone-300 flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-6 text-center text-sm font-mono font-black">{editItemQtd}</span>
+                      <button
+                        type="button"
+                        onClick={() => setEditItemQtd((q) => q + 1)}
+                        className="w-8 h-8 rounded-lg bg-amber-500 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block font-bold text-stone-700">Observação do Item</label>
+                    <div className="flex flex-wrap gap-1">
+                      {chipsEdit.map((chip) => (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() =>
+                            setEditItemObs((prev) =>
+                              prev.trim() ? `${prev.trim()}, ${chip}` : chip
+                            )
+                          }
+                          className="px-2 py-0.5 rounded-full bg-stone-100 hover:bg-amber-100 text-[10px] font-bold text-stone-700 cursor-pointer"
+                        >
+                          + {chip}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="text"
+                      value={editItemObs}
+                      onChange={(e) => setEditItemObs(e.target.value)}
+                      placeholder={
+                        ehBebidaEdit
+                          ? 'Ex: Sem gelo, gelo e limão...'
+                          : 'Ex: Sem cebola, bem passada...'
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:outline-hidden focus:border-amber-500"
+                    />
+                  </div>
+
+                  {alvoItem.detalheCustomizacao !== undefined && (
+                    <div className="space-y-1">
+                      <label className="block font-bold text-stone-700">Detalhe / Customização</label>
+                      <input
+                        type="text"
+                        value={editItemDetalhe}
+                        onChange={(e) => setEditItemDetalhe(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-stone-50 focus:outline-hidden focus:border-amber-500"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1 flex-wrap">
+                    {podeRemoverItemEdit && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!itemComandaVaiParaCozinha(alvoItem, estoque) || alvoItem.statusCozinhaItem === 'novo') {
+                            const novosItens = alvoCmd.itens.filter((x) => x.id !== alvoItem.id);
+                            onAtualizarComanda(recalcularComanda(novosItens));
+                            setItemEditarModal(null);
+                          } else {
+                            setItemEditarModal(null);
+                            setMotivoPresetCancel(MOTIVOS_CANCELAMENTO[0]);
+                            setMotivoCancelamentoItem('');
+                            setItemCancelarModal({ comanda: alvoCmd, item: alvoItem });
+                          }
+                        }}
+                        className="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Remover Item</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setItemEditarModal(null)}
+                      className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold cursor-pointer"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="submit"
+                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
+                    >
+                      Salvar Alterações
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Modal Liberar Mesa / Cancelar Comanda */}
         {mesaCancelarModal && (

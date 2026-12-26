@@ -12015,17 +12015,32 @@ export default function App() {
     await handleSalvarDespesasLoja([atualizado]);
   };
 
+  const isGarcomOuCozinhaApp =
+    perfilAtivo === 'caixa' &&
+    (opAtualLogado?.cargo === 'Garçom' ||
+      opAtualLogado?.cargo === 'Cozinha (KDS)' ||
+      (Boolean(opAtualLogado?.permissoes?.acessar_mesas) &&
+        !opAtualLogado?.permissoes?.acessar_admin_food &&
+        !opAtualLogado?.permissoes?.acessar_caixa_food));
+
   const podeVerAlertasLojaApp =
     perfilAtivo === 'dona_app' ||
     perfilAtivo === 'admin_loja' ||
-    (opAtualLogado?.permissoes
-      ? Boolean(
-          opAtualLogado.permissoes.acessar_admin_food ||
-            opAtualLogado.permissoes.cadastrar_produtos ||
-            opAtualLogado.permissoes.ver_relatorios ||
-            opAtualLogado.permissoes.gestao_caixa
-        )
-      : opAtualLogado?.cargo !== 'Garçom' && opAtualLogado?.cargo !== 'Cozinha (KDS)');
+    (!isGarcomOuCozinhaApp &&
+      (opAtualLogado?.permissoes
+        ? Boolean(
+            opAtualLogado.permissoes.acessar_admin_food ||
+              opAtualLogado.permissoes.cadastrar_produtos ||
+              opAtualLogado.permissoes.ver_relatorios ||
+              opAtualLogado.permissoes.gestao_caixa
+          )
+        : true));
+
+  useEffect(() => {
+    if (!podeVerAlertasLojaApp && modalNotificacoesVisivel) {
+      setModalNotificacoesVisivel(false);
+    }
+  }, [podeVerAlertasLojaApp, modalNotificacoesVisivel]);
 
   // Notifications Modal
   const abrirNotificacoes = (aba: 'estoque_baixo' | 'validade' | 'boletos' | 'resumo' = 'estoque_baixo') => {

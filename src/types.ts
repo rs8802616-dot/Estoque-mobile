@@ -54,6 +54,7 @@ export interface ItemEstoque {
   preco_venda: number;
   foto?: string;
   tipoCadastro?: 'padrao' | 'interno'; // 'interno' para produtos de adega/balcão sem código de barras (espetinhos, doses, etc)
+  enviarParaCozinha?: boolean; // Controla explicitamente se o item vai para o KDS / impressora da cozinha
   estoqueIlimitado?: boolean; // Se true, não tem limite de quantidade, sempre permite vender/dar baixa
   exclusivoLoja?: boolean; // Se true, não vai para o catálogo global compartilhado, fica 100% restrito à loja
   variacaoDetalhe?: string; // Cor, Material, Tamanho ou Medida opcional (ex: "Inox • 300ml • Azul")
@@ -350,6 +351,7 @@ export interface ItemCarrinho {
   foto?: string;
   estoqueDisponivel: number;
   tipoCadastro?: 'padrao' | 'interno';
+  vaiParaCozinha?: boolean;
   estoqueIlimitado?: boolean;
   detalheCustomizacao?: string;
 }
@@ -365,6 +367,7 @@ export interface VendaItem {
   validade?: string;
   foto?: string;
   tipoCadastro?: 'padrao' | 'interno';
+  vaiParaCozinha?: boolean;
   estoqueIlimitado?: boolean;
   detalheCustomizacao?: string;
 }
@@ -411,6 +414,7 @@ export interface ItemComanda {
   lote?: string;
   validade?: string;
   tipoCadastro?: 'padrao' | 'interno';
+  vaiParaCozinha?: boolean;
   estoqueIlimitado?: boolean;
   detalheCustomizacao?: string;
   adicionadoEm: string;
@@ -469,6 +473,7 @@ export interface ItemOrcamento {
   preco_custo?: number;
   variacaoDetalhe?: string;
   tipoCadastro?: 'padrao' | 'interno';
+  vaiParaCozinha?: boolean;
   estoqueIlimitado?: boolean;
   detalheCustomizacao?: string;
 }

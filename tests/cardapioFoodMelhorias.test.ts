@@ -11,7 +11,12 @@ import {
   mesmoRankingMaisPedidos,
   obterTop3MaisPedidosCardapio,
 } from '../src/utils/maisPedidosUtils';
-import type { ItemEstoque, PedidoDelivery, Venda } from '../src/types';
+import {
+  ehProdutoBebidaFood,
+  itemComandaVaiParaCozinha,
+  produtoVaiParaCozinha,
+} from '../src/utils/foodCozinhaUtils';
+import type { ItemComanda, ItemEstoque, PedidoDelivery, Venda } from '../src/types';
 
 function makeItem(codigo: string, nome: string, extra: Partial<ItemEstoque> = {}): ItemEstoque {
   return {
@@ -326,10 +331,96 @@ test('regressao garcom: liberar mesa errada e alertas em tempo real com som e vi
   assert.match(shellCode, /setModalAlertasGarcomAberto\(true\)/);
   assert.match(shellCode, /playWaiterReadyBell\(\)/);
   assert.match(shellCode, /vibrarCelularGarcom\(\)/);
-  assert.match(shellCode, /comandasAbertas\.filter\(\(c\) => c\.statusCozinha === 'pronto'\)/);
+  assert.match(shellCode, /c\.statusCozinha === 'pronto' && comandaTemItensParaCozinha\(c, estoque\)/);
   assert.match(shellCode, /Pedidos Prontos para Servir/);
 
   const appCode = fs.readFileSync(path.join(srcRoot, 'App.tsx'), 'utf8');
   assert.match(appCode, /onCancelarComanda=\{handleCancelarComandaLocal\}/);
   assert.match(appCode, /visivel=\{modalNotificacoesVisivel && podeVerAlertasLojaApp\}/);
+});
+
+test('roteamento cozinha vs bar, obs por item, edicao de cliente/item, busca EAN e bloqueio de alertas do garcom', () => {
+  const cocaLegada = makeItem('BEB-01', 'Coca-Cola 2L', {
+    categoria: 'Bebidas',
+    tipoCadastro: 'interno',
+    estoqueIlimitado: false,
+  });
+  const guaranaLegado = makeItem('BEB-05', 'Guaraná 600ml', {
+    categoria: 'Bebidas',
+    tipoCadastro: 'interno',
+    estoqueIlimitado: false,
+  });
+  const burger = makeItem('LAN-01', 'X-Burger Artesanal', {
+    categoria: 'Hambúrgueres & Lanches',
+    tipoCadastro: 'interno',
+    estoqueIlimitado: true,
+  });
+  const pizza = makeItem('PIZ-01', 'Pizza Calabresa', {
+    categoria: 'Pizzas',
+    tipoCadastro: 'interno',
+    isCustomizavel: true,
+  });
+  const sucoPolpa = makeItem('BEB-06', 'Suco Polpa de Morango', {
+    categoria: 'Bebidas',
+    tipoCadastro: 'interno',
+    estoqueIlimitado: false,
+  });
+
+  assert.equal(ehProdutoBebidaFood(cocaLegada), true);
+  assert.equal(produtoVaiParaCozinha(cocaLegada), false);
+  assert.equal(produtoVaiParaCozinha(guaranaLegado), false);
+  assert.equal(produtoVaiParaCozinha(burger), true);
+  assert.equal(produtoVaiParaCozinha(pizza), true);
+  assert.equal(produtoVaiParaCozinha(sucoPolpa), true);
+  assert.equal(produtoVaiParaCozinha({ ...cocaLegada, enviarParaCozinha: true }), true);
+  assert.equal(produtoVaiParaCozinha({ ...burger, enviarParaCozinha: false }), false);
+
+  const itemCoca: ItemComanda = {
+    id: 'it_1',
+    codigo: 'BEB-01',
+    nome: 'Coca-Cola 2L',
+    quantidade: 1,
+    preco_unitario: 14,
+    subtotal: 14,
+    tipoCadastro: 'interno',
+    adicionadoEm: '20:00',
+  };
+  assert.equal(itemComandaVaiParaCozinha(itemCoca, [cocaLegada]), false);
+  assert.equal(itemComandaVaiParaCozinha({ ...itemCoca, vaiParaCozinha: true }, [cocaLegada]), true);
+
+  const repoRoot = path.resolve(import.meta.dirname, '..');
+  const srcRoot = path.join(repoRoot, 'src');
+
+  const mesasCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodKdsMesasSection.tsx'),
+    'utf8'
+  );
+  assert.match(mesasCode, /QUICK_OBS_BEBIDA/);
+  assert.match(mesasCode, /QUICK_OBS_COZINHA/);
+  assert.match(mesasCode, /LANÇAR NA MESA/);
+  assert.match(mesasCode, /Editar Item da Comanda/);
+  assert.match(mesasCode, /Liberar Mesa Agora/);
+  assert.match(mesasCode, /editandoNomeClienteMesa/);
+
+  const catalogoCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'FoodCatalogoAdminPanel.tsx'),
+    'utf8'
+  );
+  assert.match(catalogoCode, /buscarProdutoPorCodigoBarrasApi/);
+  assert.match(catalogoCode, /consultarProdutoBomJawaKitPorCodigo/);
+  assert.match(catalogoCode, /materializarFotoProdutoParaBanco/);
+  assert.match(catalogoCode, /enviarParaCozinha:\s*imprimeCozinha/);
+
+  const shellCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
+    'utf8'
+  );
+  assert.match(shellCode, /isGarcomApenas/);
+  assert.match(shellCode, /comandaTemItensParaCozinha/);
+
+  const appCode = fs.readFileSync(path.join(srcRoot, 'App.tsx'), 'utf8');
+  assert.match(appCode, /isGarcomOuCozinhaApp/);
+
+  const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
+  assert.match(swCode, /estoque-mobile-pwa-v101/);
 });
