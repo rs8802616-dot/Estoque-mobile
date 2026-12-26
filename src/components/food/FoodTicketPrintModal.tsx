@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BrowserQRCodeSvgWriter } from '@zxing/library';
 import { Printer, X } from 'lucide-react';
 import type { ComandaLocal, PedidoDelivery, Supermercado } from '../../types';
 import { imprimirCupomTermico } from '../../utils/impressaoTermica';
@@ -6,6 +7,7 @@ import { imprimirCupomTermico } from '../../utils/impressaoTermica';
 export interface FoodTicketPrintModalProps {
   visivel: boolean;
   modo: 'cozinha' | 'conta';
+  autoPrint?: boolean;
   loja: Supermercado | null;
   chavePix?: string;
   comanda?: ComandaLocal | null;
@@ -31,6 +33,7 @@ function fmtFormaPgto(raw?: string): string {
 export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
   visivel,
   modo,
+  autoPrint = false,
   loja,
   chavePix,
   comanda,
@@ -38,6 +41,7 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
   onFechar,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const autoPrintedRef = useRef(false);
   const [paperSize, setPaperSize] = useState<'80mm' | '58mm'>(() => {
     try {
       const saved = localStorage.getItem('food_paper_size');
@@ -46,6 +50,36 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
       return '80mm';
     }
   });
+
+  const qrSvgHtml = useMemo(() => {
+    if (!chavePix || modo !== 'conta') return '';
+    try {
+      const writer = new BrowserQRCodeSvgWriter();
+      const svgEl = writer.write(String(chavePix).trim(), 120, 120);
+      return svgEl.outerHTML;
+    } catch {
+      return '';
+    }
+  }, [chavePix, modo]);
+
+  useEffect(() => {
+    if (!visivel) {
+      autoPrintedRef.current = false;
+      return;
+    }
+    if (autoPrint && !autoPrintedRef.current) {
+      autoPrintedRef.current = true;
+      const t = setTimeout(() => {
+        if (containerRef.current) {
+          const tit = pedidoDelivery
+            ? `${modo === 'cozinha' ? 'Comanda' : 'Conta'}_Pedido_${pedidoDelivery.numeroPedido || pedidoDelivery.id}`
+            : `${modo === 'cozinha' ? 'Comanda' : 'Conta'}_${comanda?.mesaOuReferencia || comanda?.numeroComanda}`;
+          imprimirCupomTermico(containerRef.current, paperSize, tit);
+        }
+      }, 350);
+      return () => clearTimeout(t);
+    }
+  }, [visivel, autoPrint, modo, paperSize, comanda, pedidoDelivery]);
 
   if (!visivel || (!comanda && !pedidoDelivery)) return null;
 
@@ -75,11 +109,17 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
   };
 
   // Valores financeiros para pré-conta
+  const itensAtivosComanda = comanda ? comanda.itens.filter((it) => !it.cancelado) : [];
   const subtotalComanda = comanda
-    ? comanda.itens.reduce((acc, it) => acc + Number(it.subtotal || it.preco_unitario * it.quantidade), 0)
+    ? itensAtivosComanda.reduce((acc, it) => acc + Number(it.subtotal || it.preco_unitario * it.quantidade), 0)
+    : 0;
+  const taxaServicoComanda = comanda?.aplicarTaxaServico
+    ? Number((comanda.taxaServico || subtotalComanda * 0.1).toFixed(2))
     : 0;
   const descontoComanda = comanda ? Math.max(0, Number(comanda.desconto || 0)) : 0;
-  const totalComanda = comanda ? Number(comanda.valorTotal || Math.max(0, subtotalComanda - descontoComanda)) : 0;
+  const totalComanda = comanda
+    ? Number(comanda.valorTotal || Math.max(0, subtotalComanda + taxaServicoComanda - descontoComanda))
+    : 0;
   const pagamentosComanda = comanda && Array.isArray(comanda.pagamentos) ? comanda.pagamentos : [];
   const totalPagoComanda = pagamentosComanda.reduce((acc, p) => acc + Number(p.valor || 0), 0);
   const saldoRestanteComanda = Math.max(0, Number((totalComanda - totalPagoComanda).toFixed(2)));
@@ -230,6 +270,9 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
                   </div>
                   <div style={{ textAlign: 'left', fontSize: '10.5px', marginTop: '4px' }}>
                     <div><strong>CLIENTE:</strong> {comanda.nomeCliente}</div>
+                    {(comanda.garcomNome || comanda.operadorAbertura) && (
+                      <div><strong>ATENDENTE:</strong> {comanda.garcomNome || comanda.operadorAbertura}</div>
+                    )}
                     {comanda.telefone && <div><strong>TEL:</strong> {comanda.telefone}</div>}
                     <div>
                       <strong>ABERTA:</strong>{' '}
@@ -249,7 +292,7 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
             <div style={{ borderBottom: '2px dashed #000', paddingBottom: '8px', marginBottom: '8px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, borderBottom: '1px solid #000', paddingBottom: '3px', marginBottom: '5px', fontSize: '10.5px' }}>
                 <span>QTD ITEM</span>
-                <span>SUBTOTAL</span>
+                {modo === 'conta' && <span>SUBTOTAL</span>}
               </div>
 
               {pedidoDelivery
@@ -257,17 +300,31 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
                     <div key={idx} style={{ marginBottom: '5px', paddingBottom: '4px', borderBottom: '1px dotted #ccc' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', fontWeight: 800 }}>
                         <span>[{it.quantidade}x] {it.nome.toUpperCase()}</span>
-                        <span style={{ whiteSpace: 'nowrap' }}>
-                          {fmtBRL(it.subtotal || it.preco_unitario * it.quantidade)}
-                        </span>
+                        {modo === 'conta' && (
+                          <span style={{ whiteSpace: 'nowrap' }}>
+                            {fmtBRL(it.subtotal || it.preco_unitario * it.quantidade)}
+                          </span>
+                        )}
                       </div>
+                      {((it as any).detalheCustomizacao || (it as any).variacaoDetalhe) && (
+                        <div style={{ fontSize: '10px', paddingLeft: '10px' }}>
+                          • {(it as any).detalheCustomizacao || (it as any).variacaoDetalhe}
+                        </div>
+                      )}
+                      {(it as any).observacaoItem && (
+                        <div style={{ fontSize: '10px', paddingLeft: '10px', fontWeight: 700 }}>
+                          Obs: {(it as any).observacaoItem}
+                        </div>
+                      )}
                     </div>
                   ))
-                : comanda?.itens.map((it) => (
+                : itensAtivosComanda.map((it) => (
                     <div key={it.id} style={{ marginBottom: '5px', paddingBottom: '4px', borderBottom: '1px dotted #ccc' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', fontWeight: 800 }}>
                         <span>[{it.quantidade}x] {it.nome.toUpperCase()}</span>
-                        <span style={{ whiteSpace: 'nowrap' }}>{fmtBRL(it.subtotal)}</span>
+                        {modo === 'conta' && (
+                          <span style={{ whiteSpace: 'nowrap' }}>{fmtBRL(it.subtotal)}</span>
+                        )}
                       </div>
                       {it.detalheCustomizacao && (
                         <div style={{ fontSize: '10px', paddingLeft: '10px' }}>
@@ -289,7 +346,8 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
               )}
             </div>
 
-            {/* Totais */}
+            {/* Totais (somente no modo conta) */}
+            {modo === 'conta' && (
             <div style={{ fontSize: '11px', marginBottom: '8px' }}>
               {pedidoDelivery ? (
                 <>
@@ -319,6 +377,12 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
                     <span>Subtotal:</span>
                     <span>{fmtBRL(subtotalComanda)}</span>
                   </div>
+                  {taxaServicoComanda > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Taxa de Serviço (10%):</span>
+                      <span>+ {fmtBRL(taxaServicoComanda)}</span>
+                    </div>
+                  )}
                   {descontoComanda > 0 && (
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
                       <span>Desconto:</span>
@@ -329,34 +393,42 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
                     <span>TOTAL:</span>
                     <span>{fmtBRL(totalComanda)}</span>
                   </div>
-                  {modo === 'conta' && (
-                    <div style={{ borderTop: '1px dashed #000', marginTop: '6px', paddingTop: '6px', fontSize: '10.5px' }}>
-                      <div style={{ fontWeight: 800, marginBottom: '2px' }}>Pagamentos Registrados:</div>
-                      {pagamentosComanda.length === 0 ? (
-                        <div style={{ fontStyle: 'italic' }}>Aguardando recebimento no caixa</div>
-                      ) : (
-                        pagamentosComanda.map((pg, i) => (
-                          <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>• {fmtFormaPgto(pg.formaPagamento)}</span>
-                            <span>{fmtBRL(pg.valor)}</span>
-                          </div>
-                        ))
-                      )}
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, marginTop: '4px', borderTop: '1px solid #000', paddingTop: '3px' }}>
-                        <span>{saldoRestanteComanda > 0 ? 'SALDO A PAGAR:' : 'STATUS:'}</span>
-                        <span>{saldoRestanteComanda > 0 ? fmtBRL(saldoRestanteComanda) : 'CONTA QUITADA'}</span>
-                      </div>
-                      {saldoRestanteComanda > 0 && chavePix && (
-                        <div style={{ textAlign: 'center', marginTop: '8px', padding: '5px', border: '1px solid #000', fontSize: '10px' }}>
-                          <div style={{ fontWeight: 900 }}>PAGUE COM PIX</div>
-                          <div>Chave: {chavePix}</div>
+                  <div style={{ borderTop: '1px dashed #000', marginTop: '6px', paddingTop: '6px', fontSize: '10.5px' }}>
+                    <div style={{ fontWeight: 800, marginBottom: '2px' }}>Pagamentos Registrados:</div>
+                    {pagamentosComanda.length === 0 ? (
+                      <div style={{ fontStyle: 'italic' }}>Aguardando recebimento no caixa</div>
+                    ) : (
+                      pagamentosComanda.map((pg, i) => (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between' }}>
+                          <span>
+                            • {fmtFormaPgto(pg.formaPagamento)}
+                            {pg.pagador ? ` (${pg.pagador})` : ''}
+                          </span>
+                          <span>{fmtBRL(pg.valor)}</span>
                         </div>
-                      )}
+                      ))
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, marginTop: '4px', borderTop: '1px solid #000', paddingTop: '3px' }}>
+                      <span>{saldoRestanteComanda > 0 ? 'SALDO A PAGAR:' : 'STATUS:'}</span>
+                      <span>{saldoRestanteComanda > 0 ? fmtBRL(saldoRestanteComanda) : 'CONTA QUITADA'}</span>
                     </div>
-                  )}
+                    {saldoRestanteComanda > 0 && chavePix && (
+                      <div style={{ textAlign: 'center', marginTop: '8px', padding: '6px', border: '1px solid #000', fontSize: '10px' }}>
+                        <div style={{ fontWeight: 900, marginBottom: '4px' }}>PAGUE COM PIX NA MESA</div>
+                        {qrSvgHtml && (
+                          <div
+                            style={{ display: 'flex', justifyContent: 'center', marginBottom: '4px' }}
+                            dangerouslySetInnerHTML={{ __html: qrSvgHtml }}
+                          />
+                        )}
+                        <div>Chave: {chavePix}</div>
+                      </div>
+                    )}
+                  </div>
                 </>
               )}
             </div>
+            )}
 
             <div style={{ textAlign: 'center', borderTop: '1px dashed #000', paddingTop: '6px', fontSize: '9.5px' }}>
               <div>Obrigado pela preferência!</div>

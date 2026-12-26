@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Banknote,
   BarChart3,
   Bell,
@@ -25,6 +26,7 @@ import {
   MessageCircle,
   Minus,
   MinusCircle,
+  Package,
   Percent,
   Phone,
   Plus,
@@ -47,12 +49,14 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  CancelamentoAuditFood,
   ClienteDevedor,
   ComandaLocal,
   ConfiguracaoDelivery,
   FoodExtraOption,
   FoodMesaConfig,
   FoodSizeOption,
+  IngredienteFood,
   ItemEstoque,
   PagamentoComanda,
   PedidoDelivery,
@@ -63,6 +67,8 @@ import type {
 } from '../../types';
 import { FoodKdsMesasSection } from './FoodKdsMesasSection';
 import { FoodTicketPrintModal } from './FoodTicketPrintModal';
+import { FoodIngredientesPanel } from './FoodIngredientesPanel';
+import { FoodGraficosBiPanel } from './FoodGraficosBiPanel';
 import {
   FoodCatalogoAdminPanel,
   isPromocaoFoodAtiva,
@@ -204,7 +210,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 }) => {
   const [moduloAtivo, setModuloAtivo] = useState<'mesas' | 'cozinha' | 'caixa' | 'admin'>('caixa');
   const [subAbaCaixa, setSubAbaCaixa] = useState<'comandas' | 'balcao' | 'producao'>('comandas');
-  const [subAbaAdmin, setSubAbaAdmin] = useState<'cardapio' | 'opcoes' | 'mesas' | 'aparencia'>('cardapio');
+  const [subAbaAdmin, setSubAbaAdmin] = useState<
+    'graficos' | 'metricas' | 'cardapio' | 'insumos' | 'opcoes' | 'mesas' | 'cancelamentos' | 'aparencia'
+  >('cardapio');
   const [adminSidebarAberta, setAdminSidebarAberta] = useState(true);
   const [logoCardapioDraft, setLogoCardapioDraft] = useState(configDelivery.logoCardapioUrl || '');
   const [capaCardapioDraft, setCapaCardapioDraft] = useState(configDelivery.capaCardapioUrl || '');
@@ -250,8 +258,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [descontoModalAberto, setDescontoModalAberto] = useState(false);
   const [descontoTipo, setDescontoTipo] = useState<'valor' | 'percentual'>('valor');
   const [descontoValorInput, setDescontoValorInput] = useState('');
-  const [modoDivisao, setModoDivisao] = useState<'integral' | 'pessoas'>('integral');
+  const [descontoMotivoInput, setDescontoMotivoInput] = useState('');
+  const [modoDivisao, setModoDivisao] = useState<'integral' | 'pessoas' | 'itens'>('integral');
   const [numPessoasDivisao, setNumPessoasDivisao] = useState(2);
+  const [itensSelecionadosDivisao, setItensSelecionadosDivisao] = useState<string[]>([]);
+  const [pagadorDivisaoInput, setPagadorDivisaoInput] = useState('');
   const [valorParcialInput, setValorParcialInput] = useState('');
   const [valorRecebidoDinheiroInput, setValorRecebidoDinheiroInput] = useState('');
   const [clienteFiadoSelecionadoId, setClienteFiadoSelecionadoId] = useState('');
@@ -260,8 +271,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   useEffect(() => {
     setDescontoModalAberto(false);
     setDescontoValorInput('');
+    setDescontoMotivoInput('');
     setModoDivisao('integral');
     setNumPessoasDivisao(2);
+    setItensSelecionadosDivisao([]);
+    setPagadorDivisaoInput('');
     setValorParcialInput('');
     setValorRecebidoDinheiroInput('');
     setClienteFiadoSelecionadoId('');
@@ -283,6 +297,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     preco: string;
     multiplicador: string;
     maxSabores: string;
+    fatias?: string;
     detalhe: string;
   } | null>(null);
   const [mesaModal, setMesaModal] = useState<{
@@ -339,11 +354,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     String(p.enderecoEntrega?.logradouro || '').toLowerCase().includes('retirada') ||
     (p as any).tipoEntrega === 'retirada';
 
-  const abrirPrintComanda = (cmd: ComandaLocal, modo: 'cozinha' | 'conta') => {
-    setTicketPrintState({ modo, comanda: cmd, pedidoDelivery: null });
+  const abrirPrintComanda = (cmd: ComandaLocal, modo: 'cozinha' | 'conta', autoPrint = false) => {
+    setTicketPrintState({ modo, comanda: cmd, pedidoDelivery: null, autoPrint } as any);
   };
-  const abrirPrintDelivery = (ped: PedidoDelivery, modo: 'cozinha' | 'conta') => {
-    setTicketPrintState({ modo, comanda: null, pedidoDelivery: ped });
+  const abrirPrintDelivery = (ped: PedidoDelivery, modo: 'cozinha' | 'conta', autoPrint = false) => {
+    setTicketPrintState({ modo, comanda: null, pedidoDelivery: ped, autoPrint } as any);
   };
 
   const gerarTokenSeguroMotoboy = (): string => {
@@ -1198,6 +1213,29 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             setModuloAtivo('caixa');
             setSubAbaCaixa('comandas');
           }}
+          nomeOperador={nomeOperador}
+          onRegistrarCancelamentoAudit={(audit) => {
+            const listaAtual = configDelivery?.cancelamentosAuditFood || [];
+            onSalvarConfigDelivery({
+              ...configDelivery,
+              cancelamentosAuditFood: [audit, ...listaAtual].slice(0, 200),
+            });
+          }}
+          onAlternarReservaMesa={(numeroMesa, reservada, nomeReserva) => {
+            const atualizadas = mesasConfigEfetivo.map((m) =>
+              m.numero === numeroMesa
+                ? {
+                    ...m,
+                    reservada,
+                    reservaNome: reservada ? nomeReserva || `Reserva Mesa ${numeroMesa}` : '',
+                    reservaHorario: reservada
+                      ? new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+                      : '',
+                  }
+                : m
+            );
+            onSalvarConfigDelivery({ ...configDelivery, mesasFoodConfig: atualizadas });
+          }}
         />
       )}
 
@@ -1539,16 +1577,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                     <Printer className="w-3.5 h-3.5 text-emerald-700" />
                                   </button>
                                   {isNovo && (
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        onAtualizarStatusDelivery(ped.id, 'em_separacao');
-                                      }}
-                                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
-                                    >
-                                      ✓ Confirmar
-                                    </button>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onAtualizarStatusDelivery(ped.id, 'em_separacao');
+                                          abrirPrintDelivery(ped, 'cozinha', true);
+                                        }}
+                                        className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold cursor-pointer"
+                                      >
+                                        ✓ Confirmar
+                                      </button>
                                   )}
                                 </div>
                               </div>
@@ -1789,6 +1828,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                     onClick={(e) => {
                                       e.stopPropagation();
                                       onAtualizarStatusDelivery(ped.id, 'em_separacao');
+                                      abrirPrintDelivery(ped, 'cozinha', true);
                                     }}
                                     className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
                                   >
@@ -2023,9 +2063,13 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <div className="col-span-12 md:col-span-1 xl:col-span-3 flex flex-col">
                 <div className="bg-stone-100/70 border border-stone-300/80 rounded-2xl shadow-xs p-5 flex-1 flex flex-col justify-between min-h-[540px]">
                   {comandaSelecionadaObj ? (() => {
-                    const subtotalCmd = comandaSelecionadaObj.itens.reduce((a, b) => a + b.subtotal, 0);
-                    const descontoCmd = Math.min(subtotalCmd, Math.max(0, Number(comandaSelecionadaObj.desconto || 0)));
-                    const totalCmd = Number(Math.max(0, subtotalCmd - descontoCmd).toFixed(2));
+                    const itensAtivosCmd = comandaSelecionadaObj.itens.filter((it) => !it.cancelado);
+                    const subtotalCmd = itensAtivosCmd.reduce((a, b) => a + b.subtotal, 0);
+                    const taxaServicoCmd = comandaSelecionadaObj.aplicarTaxaServico
+                      ? Number((subtotalCmd * 0.1).toFixed(2))
+                      : 0;
+                    const descontoCmd = Math.min(subtotalCmd + taxaServicoCmd, Math.max(0, Number(comandaSelecionadaObj.desconto || 0)));
+                    const totalCmd = Number(Math.max(0, subtotalCmd + taxaServicoCmd - descontoCmd).toFixed(2));
                     const pagamentosCmd = Array.isArray(comandaSelecionadaObj.pagamentos)
                       ? comandaSelecionadaObj.pagamentos
                       : [];
@@ -2046,19 +2090,46 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
                     const aplicarDesconto = () => {
                       const raw = parseFloat(descontoValorInput.replace(',', '.'));
+                      const baseDesc = subtotalCmd + taxaServicoCmd;
                       const descCalc =
                         Number.isFinite(raw) && raw > 0
                           ? descontoTipo === 'percentual'
-                            ? Math.min(subtotalCmd, (subtotalCmd * Math.min(100, raw)) / 100)
-                            : Math.min(subtotalCmd, raw)
+                            ? Math.min(baseDesc, (baseDesc * Math.min(100, raw)) / 100)
+                            : Math.min(baseDesc, raw)
                           : 0;
                       const descFinal = Number(descCalc.toFixed(2));
                       onAtualizarComanda({
                         ...comandaSelecionadaObj,
                         desconto: descFinal > 0 ? descFinal : undefined,
-                        valorTotal: Number((subtotalCmd - descFinal).toFixed(2)),
+                        motivoDesconto: descFinal > 0 ? descontoMotivoInput.trim() || undefined : undefined,
+                        valorTotal: Number(Math.max(0, baseDesc - descFinal).toFixed(2)),
                       });
                       setDescontoModalAberto(false);
+                    };
+
+                    const removerDesconto = () => {
+                      const baseDesc = subtotalCmd + taxaServicoCmd;
+                      onAtualizarComanda({
+                        ...comandaSelecionadaObj,
+                        desconto: undefined,
+                        motivoDesconto: undefined,
+                        valorTotal: Number(baseDesc.toFixed(2)),
+                      });
+                      setDescontoValorInput('');
+                      setDescontoMotivoInput('');
+                      setDescontoModalAberto(false);
+                    };
+
+                    const alternarTaxaServico = () => {
+                      const novoFlag = !comandaSelecionadaObj.aplicarTaxaServico;
+                      const novaTaxa = novoFlag ? Number((subtotalCmd * 0.1).toFixed(2)) : 0;
+                      const descFinal = Math.min(subtotalCmd + novaTaxa, Math.max(0, Number(comandaSelecionadaObj.desconto || 0)));
+                      onAtualizarComanda({
+                        ...comandaSelecionadaObj,
+                        aplicarTaxaServico: novoFlag,
+                        taxaServico: novaTaxa > 0 ? novaTaxa : undefined,
+                        valorTotal: Number(Math.max(0, subtotalCmd + novaTaxa - descFinal).toFixed(2)),
+                      });
                     };
 
                     const registrarPagamentoParcial = () => {
@@ -2076,7 +2147,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         pagador:
                           formaPgtoFechamento === 'fiado'
                             ? clientesDevedores.find((c) => c.id === clienteFiadoSelecionadoId)?.nome
-                            : undefined,
+                            : pagadorDivisaoInput.trim() || undefined,
                         data: agora.toISOString().slice(0, 10),
                         hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
                       };
@@ -2090,6 +2161,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         valorPago: novoTotalPago,
                       });
                       setValorParcialInput('');
+                      setPagadorDivisaoInput('');
+                      setItensSelecionadosDivisao([]);
                       setValorRecebidoDinheiroInput('');
                     };
 
@@ -2208,14 +2281,30 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 Aplicar
                               </button>
                             </div>
+                            <input
+                              type="text"
+                              value={descontoMotivoInput}
+                              onChange={(e) => setDescontoMotivoInput(e.target.value)}
+                              placeholder="Motivo / Justificativa do desconto (opcional)"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-emerald-200 text-xs"
+                            />
+                            {descontoCmd > 0 && (
+                              <button
+                                type="button"
+                                onClick={removerDesconto}
+                                className="w-full py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer"
+                              >
+                                Remover Desconto
+                              </button>
+                            )}
                           </div>
                         )}
 
                         <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
-                          {comandaSelecionadaObj.itens.length === 0 ? (
-                            <p className="text-stone-500 text-center py-4 m-0">Nenhum item lançado nesta comanda.</p>
+                          {itensAtivosCmd.length === 0 ? (
+                            <p className="text-stone-500 text-center py-4 m-0">Nenhum item ativo nesta comanda.</p>
                           ) : (
-                            comandaSelecionadaObj.itens.map((it) => (
+                            itensAtivosCmd.map((it) => (
                               <div key={it.id} className="pt-1.5 first:pt-0 flex justify-between gap-2">
                                 <span className="font-semibold text-stone-800">
                                   {it.quantidade}x {it.nome}
@@ -2228,14 +2317,30 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           )}
                         </div>
 
-                        <div className="bg-white p-3 rounded-xl border border-stone-200 space-y-1 text-xs">
+                        <div className="bg-white p-3 rounded-xl border border-stone-200 space-y-1.5 text-xs">
                           <div className="flex justify-between text-stone-600">
                             <span>Subtotal:</span>
                             <span className="font-mono font-bold">{formatarBRL(subtotalCmd)}</span>
                           </div>
+                          <div className="flex items-center justify-between text-stone-700">
+                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(comandaSelecionadaObj.aplicarTaxaServico)}
+                                onChange={alternarTaxaServico}
+                                className="accent-emerald-600"
+                              />
+                              <span>Taxa de Serviço (10%)</span>
+                            </label>
+                            <span className="font-mono font-bold text-sky-700">
+                              {taxaServicoCmd > 0 ? `+${formatarBRL(taxaServicoCmd)}` : 'R$ 0,00'}
+                            </span>
+                          </div>
                           {descontoCmd > 0 && (
                             <div className="flex justify-between text-emerald-700 font-bold">
-                              <span>Desconto:</span>
+                              <span>
+                                Desconto{comandaSelecionadaObj.motivoDesconto ? ` (${comandaSelecionadaObj.motivoDesconto})` : ''}:
+                              </span>
                               <span className="font-mono">-{formatarBRL(descontoCmd)}</span>
                             </div>
                           )}
@@ -2261,9 +2366,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
                         {/* Divisão de conta */}
                         <div className="space-y-1.5">
-                          <div className="flex items-center justify-between">
+                          <div className="flex items-center justify-between gap-1">
                             <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">
-                              Divisão da Conta
+                              Divisão
                             </label>
                             <div className="flex bg-white p-0.5 rounded-lg border border-stone-200 text-[10px] font-bold">
                               <button
@@ -2289,7 +2394,20 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   modoDivisao === 'pessoas' ? 'bg-stone-900 text-white' : 'text-stone-600'
                                 }`}
                               >
-                                Por Pessoas
+                                Pessoas
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setModoDivisao('itens');
+                                  setItensSelecionadosDivisao([]);
+                                  setValorParcialInput('0.00');
+                                }}
+                                className={`px-2 py-0.5 rounded cursor-pointer ${
+                                  modoDivisao === 'itens' ? 'bg-stone-900 text-white' : 'text-stone-600'
+                                }`}
+                              >
+                                Por Itens
                               </button>
                             </div>
                           </div>
@@ -2317,6 +2435,52 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 );
                               })}
                             </div>
+                          )}
+                          {modoDivisao === 'itens' && (
+                            <div className="bg-white border border-stone-200 rounded-xl p-2 space-y-1 max-h-32 overflow-y-auto text-[11px]">
+                              {itensAtivosCmd.map((it) => {
+                                const checked = itensSelecionadosDivisao.includes(it.id);
+                                return (
+                                  <label
+                                    key={it.id}
+                                    className="flex items-center justify-between gap-2 cursor-pointer py-0.5"
+                                  >
+                                    <span className="flex items-center gap-1.5 truncate">
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => {
+                                          const prox = checked
+                                            ? itensSelecionadosDivisao.filter((id) => id !== it.id)
+                                            : [...itensSelecionadosDivisao, it.id];
+                                          setItensSelecionadosDivisao(prox);
+                                          const soma = itensAtivosCmd
+                                            .filter((x) => prox.includes(x.id))
+                                            .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
+                                          setValorParcialInput(soma.toFixed(2));
+                                        }}
+                                        className="accent-sky-600"
+                                      />
+                                      <span className="truncate">
+                                        {it.quantidade}x {it.nome}
+                                      </span>
+                                    </span>
+                                    <span className="font-mono font-bold shrink-0">
+                                      {formatarBRL(it.subtotal)}
+                                    </span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {modoDivisao !== 'integral' && (
+                            <input
+                              type="text"
+                              value={pagadorDivisaoInput}
+                              onChange={(e) => setPagadorDivisaoInput(e.target.value)}
+                              placeholder="Identificação do pagador (opcional)"
+                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-[11px]"
+                            />
                           )}
                         </div>
 
@@ -3500,13 +3664,25 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             <div className="md:hidden pt-2.5 w-full">
               <select
                 value={subAbaAdmin}
-                onChange={(e) => setSubAbaAdmin(e.target.value as 'cardapio' | 'opcoes' | 'mesas' | 'aparencia')}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '_equipe') {
+                    onAbrirEquipe();
+                    return;
+                  }
+                  setSubAbaAdmin(val as any);
+                }}
                 className="w-full px-3.5 py-2.5 bg-stone-950 border-2 border-stone-700 text-white text-xs font-bold rounded-xl"
               >
+                <option value="graficos">📊 Gráficos (BI)</option>
+                <option value="metricas">📈 Métricas &amp; Rankings</option>
                 <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>
-                <option value="opcoes">📦 Opções &amp; Bordas</option>
+                <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>
+                <option value="opcoes">⚙️ Opções &amp; Bordas</option>
                 <option value="mesas">🪑 Mesas ({qtdMesasTotal} mesas)</option>
-                <option value="aparencia">🎨 Aparência &amp; Logo</option>
+                <option value="cancelamentos">🚫 Auditoria de Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>
+                <option value="aparencia">🎨 Aparência &amp; Links Equipe</option>
+                <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>
               </select>
             </div>
           </header>
@@ -3547,8 +3723,12 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <nav className="p-3 space-y-1.5 flex-1">
                 <button
                   type="button"
-                  onClick={onAbrirGraficos}
-                  className="w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2.5 text-xs font-semibold text-stone-300 hover:text-white hover:bg-white/10 text-left"
+                  onClick={() => setSubAbaAdmin('graficos')}
+                  className={`w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2.5 text-xs text-left ${
+                    subAbaAdmin === 'graficos'
+                      ? 'bg-red-700 text-white shadow-xs font-bold'
+                      : 'text-stone-300 hover:text-white hover:bg-white/10 font-semibold'
+                  }`}
                 >
                   <BarChart3 className="w-4 h-4 shrink-0 text-amber-400" />
                   <span className="truncate">Gráficos (BI)</span>
@@ -3556,8 +3736,12 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
                 <button
                   type="button"
-                  onClick={onAbrirRelatorios}
-                  className="w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2.5 text-xs font-semibold text-stone-300 hover:text-white hover:bg-white/10 text-left"
+                  onClick={() => setSubAbaAdmin('metricas')}
+                  className={`w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2.5 text-xs text-left ${
+                    subAbaAdmin === 'metricas'
+                      ? 'bg-red-700 text-white shadow-xs font-bold'
+                      : 'text-stone-300 hover:text-white hover:bg-white/10 font-semibold'
+                  }`}
                 >
                   <TrendingUp className="w-4 h-4 shrink-0 text-emerald-400" />
                   <span className="truncate">Métricas de Vendas</span>
@@ -3617,6 +3801,42 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     }`}
                   >
                     {qtdMesasTotal}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSubAbaAdmin('insumos')}
+                  className={`w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center justify-between text-xs text-left ${
+                    subAbaAdmin === 'insumos'
+                      ? 'bg-red-700 text-white shadow-xs font-bold'
+                      : 'text-stone-300 hover:text-white hover:bg-white/10 font-semibold'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Package className="w-4 h-4 shrink-0 text-amber-300" />
+                    <span className="truncate">Insumos &amp; Estoque</span>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 text-[10px] font-mono">
+                    {(configDelivery?.ingredientesFood || []).length}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSubAbaAdmin('cancelamentos')}
+                  className={`w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center justify-between text-xs text-left ${
+                    subAbaAdmin === 'cancelamentos'
+                      ? 'bg-red-700 text-white shadow-xs font-bold'
+                      : 'text-stone-300 hover:text-white hover:bg-white/10 font-semibold'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+                    <span className="truncate">Cancelamentos</span>
+                  </div>
+                  <span className="px-1.5 py-0.5 rounded bg-stone-800 text-stone-300 text-[10px] font-mono">
+                    {(configDelivery?.cancelamentosAuditFood || []).length}
                   </span>
                 </button>
 
@@ -3764,6 +3984,184 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
             {/* Conteúdo Principal à Direita — Preenche 100% da largura restante */}
             <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 space-y-5">
+              {subAbaAdmin === 'graficos' && (
+                <div className="space-y-4">
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={onAbrirGraficos}
+                      className="px-3 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Abrir Gráficos Globais do PDV
+                    </button>
+                  </div>
+                  <FoodGraficosBiPanel vendas={vendas} estoque={estoque} />
+                </div>
+              )}
+
+              {subAbaAdmin === 'metricas' && (() => {
+                const mapaProdutos = new Map<string, { nome: string; qtd: number; total: number }>();
+                const mapaGarcons = new Map<string, { nome: string; pedidos: number; total: number }>();
+                vendas.filter((v) => v.status !== 'estornada').forEach((v) => {
+                  (v.itens || []).forEach((it) => {
+                    const p = mapaProdutos.get(it.nome) || { nome: it.nome, qtd: 0, total: 0 };
+                    p.qtd += Number(it.quantidade || 1);
+                    p.total += Number(it.subtotal || 0);
+                    mapaProdutos.set(it.nome, p);
+                  });
+                  const garcom = v.operadorNome || 'Caixa / Balcão';
+                  const g = mapaGarcons.get(garcom) || { nome: garcom, pedidos: 0, total: 0 };
+                  g.pedidos += 1;
+                  g.total += Number(v.total || 0);
+                  mapaGarcons.set(garcom, g);
+                });
+                const topProdutos = Array.from(mapaProdutos.values()).sort((a, b) => b.total - a.total).slice(0, 15);
+                const topGarcons = Array.from(mapaGarcons.values()).sort((a, b) => b.total - a.total);
+                return (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-base font-black text-stone-900 m-0">Métricas &amp; Rankings de Atendimento</h3>
+                        <p className="text-xs text-stone-500 m-0">Desempenho por produto, equipe/garçons e produção da cozinha.</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={onAbrirRelatorios}
+                        className="px-3.5 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Abrir Relatório Geral (Excel A4)
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="bg-white border border-stone-200 rounded-2xl p-4">
+                        <div className="text-[11px] font-bold text-stone-500">Comandas / Pedidos na Cozinha</div>
+                        <div className="text-xl font-black text-stone-900 mt-1">
+                          {comandas.filter((c) => c.status === 'aberta').length} abertas
+                        </div>
+                      </div>
+                      <div className="bg-white border border-stone-200 rounded-2xl p-4">
+                        <div className="text-[11px] font-bold text-stone-500">Tempo Médio Cozinha (Estimado)</div>
+                        <div className="text-xl font-black text-amber-700 mt-1">~14 min</div>
+                      </div>
+                      <div className="bg-white border border-stone-200 rounded-2xl p-4">
+                        <div className="text-[11px] font-bold text-stone-500">Cancelamentos Auditados</div>
+                        <div className="text-xl font-black text-rose-700 mt-1">
+                          {(configDelivery?.cancelamentosAuditFood || []).length}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
+                        <h4 className="text-xs font-black uppercase text-stone-800 m-0">Produtos Mais Vendidos</h4>
+                        {topProdutos.length === 0 ? (
+                          <p className="text-xs text-stone-400">Nenhuma venda registrada ainda.</p>
+                        ) : (
+                          <div className="divide-y divide-stone-100 text-xs">
+                            {topProdutos.map((p, i) => (
+                              <div key={p.nome} className="py-2 flex items-center justify-between gap-2">
+                                <span className="font-bold text-stone-800 truncate">
+                                  <span className="text-stone-400 mr-1.5">{i + 1}º</span>
+                                  {p.nome}
+                                </span>
+                                <span className="font-mono text-stone-600 shrink-0">
+                                  {p.qtd} un • <strong className="text-emerald-700">R$ {p.total.toFixed(2).replace('.', ',')}</strong>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-2.5">
+                        <h4 className="text-xs font-black uppercase text-stone-800 m-0">Vendas por Atendente / Operador</h4>
+                        {topGarcons.length === 0 ? (
+                          <p className="text-xs text-stone-400">Nenhum atendimento registrado ainda.</p>
+                        ) : (
+                          <div className="divide-y divide-stone-100 text-xs">
+                            {topGarcons.map((g, i) => (
+                              <div key={g.nome} className="py-2 flex items-center justify-between gap-2">
+                                <span className="font-bold text-stone-800 truncate">
+                                  <span className="text-stone-400 mr-1.5">{i + 1}º</span>
+                                  {g.nome}
+                                </span>
+                                <span className="font-mono text-stone-600 shrink-0">
+                                  {g.pedidos} ped. • <strong className="text-sky-700">R$ {g.total.toFixed(2).replace('.', ',')}</strong>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {subAbaAdmin === 'insumos' && (
+                <FoodIngredientesPanel
+                  ingredientes={configDelivery?.ingredientesFood || []}
+                  onSalvarIngredientes={(novos: IngredienteFood[]) =>
+                    onSalvarConfigDelivery({ ...configDelivery, ingredientesFood: novos })
+                  }
+                />
+              )}
+
+              {subAbaAdmin === 'cancelamentos' && (() => {
+                const listaCanc: CancelamentoAuditFood[] = configDelivery?.cancelamentosAuditFood || [];
+                const totalEstornado = listaCanc.reduce((acc, c) => acc + Number(c.valorEstornado || 0), 0);
+                return (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-base font-black text-stone-900 m-0 flex items-center gap-2">
+                          <AlertTriangle className="w-5 h-5 text-rose-600" />
+                          <span>Auditoria de Itens Cancelados</span>
+                        </h3>
+                        <p className="text-xs text-stone-500 m-0">
+                          Histórico de cancelamentos realizados nas mesas com justificativa obrigatória e operador responsável.
+                        </p>
+                      </div>
+                      <div className="px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-black text-rose-800">
+                        Total Estornado: R$ {totalEstornado.toFixed(2).replace('.', ',')} ({listaCanc.length} itens)
+                      </div>
+                    </div>
+                    {listaCanc.length === 0 ? (
+                      <div className="bg-white border border-dashed border-stone-300 rounded-2xl p-8 text-center text-xs text-stone-500">
+                        Nenhum item cancelado registrado até o momento.
+                      </div>
+                    ) : (
+                      <div className="overflow-x-auto bg-white border border-stone-200 rounded-2xl">
+                        <table className="w-full text-left border-collapse text-xs">
+                          <thead>
+                            <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-black text-stone-600 uppercase">
+                              <th className="py-2.5 px-3">Data / Hora</th>
+                              <th className="py-2.5 px-3">Mesa / Comanda</th>
+                              <th className="py-2.5 px-3">Item Cancelado</th>
+                              <th className="py-2.5 px-3">Motivo</th>
+                              <th className="py-2.5 px-3">Operador</th>
+                              <th className="py-2.5 px-3 text-right">Valor</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-stone-100">
+                            {listaCanc.map((c) => (
+                              <tr key={c.id} className="hover:bg-rose-50/30">
+                                <td className="py-2.5 px-3 font-mono text-[11px] text-stone-500">{c.dataHora}</td>
+                                <td className="py-2.5 px-3 font-bold text-stone-800">{c.mesaOuPedido}</td>
+                                <td className="py-2.5 px-3 font-bold text-rose-700">{c.nomeItem}</td>
+                                <td className="py-2.5 px-3 text-stone-700">{c.motivo}</td>
+                                <td className="py-2.5 px-3 font-semibold text-stone-600">{c.operador}</td>
+                                <td className="py-2.5 px-3 text-right font-mono font-black text-rose-700">
+                                  R$ {Number(c.valorEstornado || 0).toFixed(2).replace('.', ',')}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {subAbaAdmin === 'cardapio' && (
                 <FoodCatalogoAdminPanel
                   estoque={estoque}
@@ -3839,6 +4237,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               preco: '0',
                               multiplicador: '1.2',
                               maxSabores: '2',
+                              fatias: '8',
                               detalhe: '',
                             })
                           }
@@ -3871,6 +4270,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                     preco: '0',
                                     multiplicador: String(t.multiplicador),
                                     maxSabores: String(t.maxSabores || 1),
+                                    fatias: String(t.fatias || ''),
                                     detalhe: t.detalhe || '',
                                   })
                                 }
@@ -4300,6 +4700,55 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Links Exclusivos da Equipe (Tokens) */}
+                  <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-black text-stone-900 m-0 flex items-center gap-2">
+                          <Link2 className="w-4 h-4 text-sky-600" />
+                          <span>Links Exclusivos de Acesso da Equipe</span>
+                        </h4>
+                        <p className="text-xs text-stone-500 m-0 mt-0.5">
+                          Compartilhe o acesso direto do PDV para Garçom, Cozinha (KDS) ou Caixa com sincronização em tempo real no Cloud Firestore.
+                        </p>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                        ● Cloud Firestore Sincronizado
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                      {[
+                        { label: 'Link Garçom (Mesas)', key: 'garcom', token: configDelivery?.tokenGarcomFood || 'garcom' },
+                        { label: 'Link Cozinha (KDS)', key: 'cozinha', token: configDelivery?.tokenCozinhaFood || 'cozinha' },
+                        { label: 'Link Caixa / Balcão', key: 'caixa', token: configDelivery?.tokenCaixaFood || 'caixa' },
+                      ].map((lnk) => {
+                        const base = typeof window !== 'undefined' ? window.location.origin : '';
+                        const url = `${base}/?loja=${encodeURIComponent(loja?.id || '')}&perfil=${lnk.key}&token=${encodeURIComponent(lnk.token)}`;
+                        return (
+                          <div key={lnk.key} className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+                            <div className="text-xs font-black text-stone-800">{lnk.label}</div>
+                            <div className="text-[10px] font-mono text-stone-500 truncate">{url}</div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(url);
+                                  alert(`Link "${lnk.label}" copiado!`);
+                                } catch {
+                                  alert(url);
+                                }
+                              }}
+                              className="w-full py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-[11px] font-bold text-stone-800 cursor-pointer flex items-center justify-center gap-1"
+                            >
+                              <Copy className="w-3 h-3" />
+                              <span>Copiar Link</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -4409,6 +4858,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       <FoodTicketPrintModal
         visivel={Boolean(ticketPrintState)}
         modo={ticketPrintState?.modo || 'cozinha'}
+        autoPrint={Boolean((ticketPrintState as any)?.autoPrint)}
         loja={loja}
         chavePix={chavePix || configDelivery.chavePix}
         comanda={ticketPrintState?.comanda || null}
@@ -4452,6 +4902,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 if (opcaoModal.categoria === 'tamanho') {
                   const mult = Number(opcaoModal.multiplicador.replace(',', '.')) || 1;
                   const maxS = Math.max(1, Math.min(4, Math.floor(Number(opcaoModal.maxSabores) || 1)));
+                  const fatiasNum = Math.floor(Number(opcaoModal.fatias) || 0);
                   const novoItem: FoodSizeOption = {
                     id:
                       opcaoModal.editIndex !== null
@@ -4460,6 +4911,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     nome,
                     multiplicador: mult,
                     maxSabores: maxS,
+                    ...(fatiasNum > 0 ? { fatias: fatiasNum } : {}),
                     ...(opcaoModal.detalhe.trim() ? { detalhe: opcaoModal.detalhe.trim() } : {}),
                   };
                   const novaLista =
@@ -4515,7 +4967,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
               {opcaoModal.categoria === 'tamanho' && (
                 <>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-3 gap-2.5">
                     <div>
                       <label className="block font-bold text-stone-700 mb-1">Multiplicador</label>
                       <input
@@ -4535,6 +4987,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         max="4"
                         value={opcaoModal.maxSabores}
                         onChange={(e) => setOpcaoModal({ ...opcaoModal, maxSabores: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-stone-700 mb-1">Fatias</label>
+                      <input
+                        type="number"
+                        min="0"
+                        max="32"
+                        value={opcaoModal.fatias}
+                        onChange={(e) => setOpcaoModal({ ...opcaoModal, fatias: e.target.value })}
+                        placeholder="Ex: 8"
                         className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 font-mono"
                       />
                     </div>

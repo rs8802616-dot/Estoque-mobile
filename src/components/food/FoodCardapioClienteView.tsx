@@ -780,6 +780,35 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     configDelivery.capaCardapioUrl?.trim() || heroOffers[0]?.imagemUrl?.trim() || '';
   const corCapaEfetiva = configDelivery.corCapaCardapio?.trim() || '#D9231B';
 
+  if (
+    loja &&
+    ((loja as any).ativo === false ||
+      (loja as any).ativa === false ||
+      (loja as any).status_assinatura === 'suspenso') &&
+    abaAtiva !== 'pedidos'
+  ) {
+    return (
+      <div className="flex-1 flex items-center justify-center p-6 bg-stone-950 text-white">
+        <div className="max-w-md w-full bg-stone-900 border border-stone-800 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+          <div className="w-16 h-16 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center mx-auto text-3xl">
+            ⏸️
+          </div>
+          <h2 className="text-xl font-black m-0">{loja.marca || loja.nome}</h2>
+          <p className="text-sm text-stone-300 m-0 leading-relaxed">
+            Este estabelecimento está temporariamente indisponível para novos pedidos no momento.
+          </p>
+          <button
+            type="button"
+            onClick={() => setAbaAtiva('pedidos')}
+            className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-xs cursor-pointer"
+          >
+            Consultar Meus Pedidos Anteriores
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={`relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
       {/* 1. CORPO ROLÁVEL PRINCIPAL */}
@@ -981,6 +1010,18 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     Mais informações
                   </button>
                 </div>
+
+                {nomeCliente.trim() && (
+                  <div
+                    className={`mb-2 px-3 py-2 rounded-xl text-[11px] font-semibold text-center border ${
+                      isDarkMode
+                        ? 'bg-emerald-950/50 border-emerald-800/60 text-emerald-300'
+                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}
+                  >
+                    👋 Olá, <strong>{nomeCliente.trim()}</strong>! Seus dados de entrega já estão salvos para agilizar seu pedido.
+                  </div>
+                )}
               </div>
             </header>
 
@@ -2646,6 +2687,22 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </div>
                 </div>
               </div>
+
+              {st === 'pendente' && (
+                <div className="p-3 rounded-2xl bg-emerald-950/60 border border-emerald-700/60 flex items-center justify-between gap-2">
+                  <div className="text-xs text-emerald-200">
+                    <strong className="block text-emerald-400">✅ Pedido Recebido com Sucesso!</strong>
+                    <span>A loja já foi notificada e está confirmando seu pedido.</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEtapa('vitrine')}
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer shrink-0"
+                  >
+                    Novo Pedido
+                  </button>
+                </div>
+              )}
 
               {/* Tempo Estimado */}
               <div className="bg-[#1A1A22] border border-stone-800 rounded-2xl p-4 flex items-center gap-4">

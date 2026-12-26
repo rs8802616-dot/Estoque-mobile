@@ -29,6 +29,7 @@ export interface FoodSizeOption {
   nome: string;
   detalhe?: string;
   maxSabores?: number;
+  fatias?: number;
   multiplicador: number;
 }
 
@@ -401,6 +402,13 @@ export interface ItemComanda {
   estoqueIlimitado?: boolean;
   detalheCustomizacao?: string;
   adicionadoEm: string;
+  pedidoLoteId?: string;
+  statusCozinhaItem?: 'novo' | 'em_preparo' | 'pronto' | 'entregue' | 'cancelado';
+  observacaoItem?: string;
+  cancelado?: boolean;
+  motivoCancelamento?: string;
+  canceladoPor?: string;
+  canceladoEm?: string;
 }
 
 export interface PagamentoComanda {
@@ -424,12 +432,16 @@ export interface ComandaLocal {
   pagamentos: PagamentoComanda[];
   qtdPessoasDivisao?: number;
   desconto?: number;
+  motivoDesconto?: string;
+  taxaServico?: number;
+  aplicarTaxaServico?: boolean;
   arquivada?: boolean;
   valorTotal: number;
   valorPago: number;
   abertaEm: string;
   fechadaEm?: string;
   operadorAbertura?: string;
+  garcomNome?: string;
   vendaIdGerada?: string;
   statusCozinha?: 'novo' | 'em_preparo' | 'pronto' | 'entregue';
   pedindoConta?: boolean;
@@ -718,6 +730,33 @@ export interface FoodMesaConfig {
   numero: number;
   capacidade: number;
   localizacao: string;
+  reservada?: boolean;
+  reservaNome?: string;
+  reservaHorario?: string;
+}
+
+export interface IngredienteFood {
+  id: string;
+  nome: string;
+  codigo?: string;
+  categoria: string;
+  quantidade: number;
+  unidade: string;
+  estoqueMinimo: number;
+  custoUnitario?: number;
+  localArmazenamento?: string;
+  observacoes?: string;
+  atualizadoEm: string;
+}
+
+export interface CancelamentoAuditFood {
+  id: string;
+  dataHora: string;
+  mesaOuPedido: string;
+  nomeItem: string;
+  valorEstornado: number;
+  motivo: string;
+  operador: string;
 }
 
 export interface ConfiguracaoDelivery {
@@ -754,6 +793,11 @@ export interface ConfiguracaoDelivery {
   logoCardapioUrl?: string;
   capaCardapioUrl?: string;
   corCapaCardapio?: string;
+  ingredientesFood?: IngredienteFood[];
+  cancelamentosAuditFood?: CancelamentoAuditFood[];
+  tokenGarcomFood?: string;
+  tokenCozinhaFood?: string;
+  tokenCaixaFood?: string;
   enderecoLoja?: {
     rua: string;
     numero: string;

@@ -84,6 +84,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   }, [produto, ehPizza, massasPadrao]);
 
   const [tamanhoSel, setTamanhoSel] = useState<FoodSizeOption | null>(null);
+  const [primeiroSabor, setPrimeiroSabor] = useState<string>('');
   const [meioAMeio, setMeioAMeio] = useState<boolean>(false);
   const [segundoSabor, setSegundoSabor] = useState<string>('');
   const [buscaSegundoSabor, setBuscaSegundoSabor] = useState<string>('');
@@ -105,6 +106,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     }
     lastInitKeyRef.current = initKey;
     setTamanhoSel(tamanhos[0] || null);
+    setPrimeiroSabor(produto.nome);
     setMeioAMeio(false);
     setSegundoSabor(
       saboresDisponiveis.find((s) => s.toLowerCase() !== produto.nome.toLowerCase()) ||
@@ -131,12 +133,14 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
         normalizarNomeSabor(p.nome) === normalizarNomeSabor(nomeSabor)
     );
 
+  const primeiroSaborEfetivo = (ehPizza && primeiroSabor ? primeiroSabor : produto.nome).trim();
+  const prodPrimeiroSabor = ehPizza ? encontrarProdutoSabor(primeiroSaborEfetivo) || produto : produto;
   const prodSegundoSabor =
     ehPizza && (tamanhoSel?.maxSabores || 1) > 1 && meioAMeio && segundoSabor
       ? encontrarProdutoSabor(segundoSabor)
       : undefined;
 
-  const precoBasePrimeiro = obterPrecoEfetivoFood(produto);
+  const precoBasePrimeiro = obterPrecoEfetivoFood(prodPrimeiroSabor);
   const basePreco = prodSegundoSabor
     ? Math.max(precoBasePrimeiro, obterPrecoEfetivoFood(prodSegundoSabor))
     : precoBasePrimeiro;
@@ -201,7 +205,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
 
   const podeMeioAMeio = ehPizza && (tamanhoSel?.maxSabores || 1) > 1 && saboresDisponiveis.length > 1;
   const outrosSaboresMeio = saboresDisponiveis.filter(
-    (s) => s.toLowerCase() !== produto.nome.toLowerCase()
+    (s) => s.toLowerCase() !== primeiroSaborEfetivo.toLowerCase()
   );
   const baseSaboresMeio = outrosSaboresMeio.length > 0 ? outrosSaboresMeio : saboresDisponiveis;
   const saboresFiltradosMeio = baseSaboresMeio.filter((sab) => {
@@ -216,7 +220,9 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
       partes.push(tamanhoSel.detalhe ? `${tamanhoSel.nome} (${tamanhoSel.detalhe})` : tamanhoSel.nome);
     }
     if (podeMeioAMeio && meioAMeio && segundoSabor) {
-      partes.push(`1/2 ${produto.nome} + 1/2 ${segundoSabor}`);
+      partes.push(`1/2 ${primeiroSaborEfetivo} + 1/2 ${segundoSabor}`);
+    } else if (ehPizza && primeiroSaborEfetivo !== produto.nome) {
+      partes.push(`Sabor: ${primeiroSaborEfetivo}`);
     }
     if (bordaSel && bordaSel.nome.toLowerCase() !== 'sem borda') {
       partes.push(
@@ -243,8 +249,8 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
 
     const nomeExibicao =
       podeMeioAMeio && meioAMeio && segundoSabor
-        ? `1/2 ${produto.nome} + 1/2 ${segundoSabor}`
-        : produto.nome;
+        ? `1/2 ${primeiroSaborEfetivo} + 1/2 ${segundoSabor}`
+        : primeiroSaborEfetivo;
 
     onConfirmar({
       produto,
@@ -412,9 +418,26 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
 
               {meioAMeio && (
                 <div className="p-3 rounded-2xl bg-stone-50 border border-stone-200 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2 text-xs bg-white px-3 py-2 rounded-xl border border-stone-200">
-                    <span className="text-stone-500 font-semibold">1º Sabor:</span>
-                    <span className="font-black text-stone-900 truncate">{produto.nome}</span>
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-stone-500 font-bold block">1º Sabor (1/2):</label>
+                    <select
+                      value={primeiroSaborEfetivo}
+                      onChange={(e) => {
+                        const novo1 = e.target.value;
+                        setPrimeiroSabor(novo1);
+                        if (segundoSabor.toLowerCase() === novo1.toLowerCase()) {
+                          const alt = saboresDisponiveis.find((s) => s.toLowerCase() !== novo1.toLowerCase());
+                          if (alt) setSegundoSabor(alt);
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs font-black text-stone-900 outline-none focus:border-red-500"
+                    >
+                      {saboresDisponiveis.map((sab) => (
+                        <option key={sab} value={sab}>
+                          {sab}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <div className="relative">
