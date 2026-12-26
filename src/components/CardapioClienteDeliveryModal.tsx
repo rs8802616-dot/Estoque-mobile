@@ -7,6 +7,7 @@ import {
   ItemPedidoDelivery,
   PromocaoBannerDelivery,
   TaxaBairro,
+  obterSlugCanonicoLoja,
 } from '../types';
 import {
   DEFAULT_CONFIG_DELIVERY,
@@ -319,7 +320,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     if (!pLoja) return false;
     if (pLoja === lojaScopeId.toLowerCase()) return true;
     const slugAtual = String(loja?.slug || '').trim().toLowerCase();
-    return Boolean(slugAtual && pLoja === slugAtual);
+    const slugCanonico = loja ? obterSlugCanonicoLoja(loja).toLowerCase() : '';
+    return Boolean(
+      (slugAtual && pLoja === slugAtual) || (slugCanonico && pLoja === slugCanonico)
+    );
   };
 
   const atualizarPedidosPropriosLocal = (lista: PedidoDelivery[]) => {

@@ -32,13 +32,14 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import type {
-  ConfiguracaoDelivery,
-  ItemEstoque,
-  PedidoDelivery,
-  PromocaoBannerDelivery,
-  Supermercado,
-  TaxaBairro,
+import {
+  obterSlugCanonicoLoja,
+  type ConfiguracaoDelivery,
+  type ItemEstoque,
+  type PedidoDelivery,
+  type PromocaoBannerDelivery,
+  type Supermercado,
+  type TaxaBairro,
 } from '../../types';
 import { ehProdutoEstoqueIlimitado } from '../../utils/relatoriosFinanceiros';
 import { ehUrlImagemExternaTerceiro } from '../../lib/imageCompressor';
@@ -328,7 +329,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleCompartilharCardapio = async () => {
-    const slug = loja?.slug || loja?.id || lojaScopeId || '';
+    const slug = obterSlugCanonicoLoja(loja, lojaScopeId);
     const url = slug
       ? `${window.location.origin}/?loja=${encodeURIComponent(slug)}`
       : window.location.href;

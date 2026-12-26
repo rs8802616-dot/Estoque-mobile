@@ -513,7 +513,11 @@ function sanitizarLojaParaPainel(lojaDoc) {
   return {
     id,
     nome: String(lojaDoc.nome || 'Supermercado'),
-    slug: String(lojaDoc.slug || normalizarSlugLojaServer(lojaDoc.nome || id)),
+    slug: String(
+      lojaDoc.nome && String(lojaDoc.nome).trim()
+        ? normalizarSlugLojaServer(lojaDoc.nome)
+        : lojaDoc.slug || normalizarSlugLojaServer(id)
+    ),
     cnpj: String(lojaDoc.cnpj || ''),
     senha: '',
     senhaAdmin: '',

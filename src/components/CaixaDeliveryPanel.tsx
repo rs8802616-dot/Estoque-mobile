@@ -30,7 +30,14 @@ import {
   ExternalLink,
   Copy,
 } from 'lucide-react';
-import { ConfiguracaoDelivery, ItemEstoque, PedidoDelivery, StatusPedidoDelivery, Supermercado } from '../types';
+import {
+  ConfiguracaoDelivery,
+  ItemEstoque,
+  PedidoDelivery,
+  StatusPedidoDelivery,
+  Supermercado,
+  obterSlugCanonicoLoja,
+} from '../types';
 import { formatarNumeroPedido, formatCurrency } from '../utils/formatters';
 import { pararAlertaNovoPedidoDelivery, tocarAlertaNovoPedidoDelivery } from '../lib/soundUtils';
 import { PixIcon } from './PixIcon';
@@ -227,7 +234,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
   // Copiar link do cardápio digital
   const handleCopyDeliveryLink = () => {
-    const slug = loja?.slug || loja?.id || 'loja_matriz_01';
+    const slug = encodeURIComponent(obterSlugCanonicoLoja(loja, 'loja_matriz_01'));
     let url = `${window.location.origin}/?loja=${slug}`;
     if (loja?.marca) url += `&marca=${encodeURIComponent(loja.marca)}`;
     if (loja?.nome) url += `&nome=${encodeURIComponent(loja.nome)}`;
@@ -305,7 +312,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
   const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, _token: string): string => {
     // Link limpo exibindo apenas loja e número formatado (#0001); garante isolamento entre lojas quando ambas iniciam em 0001
-    const lojaSlugLink = encodeURIComponent(String(loja?.slug || loja?.id || pedido.lojaId || '').trim());
+    const lojaSlugLink = encodeURIComponent(obterSlugCanonicoLoja(loja, pedido.lojaId));
     const numFmt = formatarNumeroPedido(pedido.numeroPedido);
     return lojaSlugLink
       ? `${window.location.origin}/p/${lojaSlugLink}/${numFmt}`

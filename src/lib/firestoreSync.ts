@@ -35,6 +35,7 @@ import {
   Orcamento,
   PedidoDelivery,
   ConfiguracaoDelivery,
+  obterSlugCanonicoLoja,
 } from '../types';
 import {
   atualizarCodigosOcultosCardapio,
@@ -50,7 +51,7 @@ export function extrairDadosPublicosLoja(loja: Supermercado): Partial<Supermerca
   return {
     id: loja.id,
     nome: loja.nome,
-    slug: loja.slug,
+    slug: obterSlugCanonicoLoja(loja),
     telefone: loja.telefone,
     cidade: loja.cidade,
     endereco: loja.endereco,

@@ -10,6 +10,8 @@ import {
   TaxaBairro,
   PromocaoBannerDelivery,
   obterLinksExclusivosLoja,
+  obterSlugCanonicoLoja,
+  tokenPertenceAoNomeAtualLoja,
 } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import { promocaoBannerEstaVigente } from '../utils/promocoesBannerUtils';
@@ -88,6 +90,8 @@ interface GestaoDeliveryModalProps {
   onAbrirCardapioCliente: () => void;
   onAbrirPromocoes?: () => void;
   onAbrirNfcePedido?: (pedido: PedidoDelivery) => void;
+  onRegenerarTokensLoja?: (idLoja: string) => Promise<void> | void;
+  podeRegenerarTokens?: boolean;
   estoque: ItemEstoque[];
   lojaAtual: Supermercado | null;
 }
@@ -211,6 +215,8 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   onAbrirCardapioCliente,
   onAbrirPromocoes,
   onAbrirNfcePedido,
+  onRegenerarTokensLoja,
+  podeRegenerarTokens = false,
   estoque,
   lojaAtual,
 }) => {
@@ -599,9 +605,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
 
   const construirLinkMotoboyCompleto = (pedido: PedidoDelivery, _token: string): string => {
     // Link limpo exibindo apenas loja e número formatado (#0001); garante isolamento entre lojas quando ambas iniciam em 0001
-    const lojaSlugLink = encodeURIComponent(
-      String(lojaAtual?.slug || lojaAtual?.id || pedido.lojaId || '').trim()
-    );
+    const lojaSlugLink = encodeURIComponent(obterSlugCanonicoLoja(lojaAtual, pedido.lojaId));
     const numFmt = formatarNumeroPedido(pedido.numeroPedido);
     return lojaSlugLink
       ? `${window.location.origin}/p/${lojaSlugLink}/${numFmt}`
@@ -3079,6 +3083,23 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                                   value={item.url}
                                   className="w-full bg-white/95 border border-slate-200/80 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-700 select-all focus:outline-none"
                                 />
+                                {item.id === 'admin' &&
+                                  podeRegenerarTokens &&
+                                  onRegenerarTokensLoja &&
+                                  !tokenPertenceAoNomeAtualLoja(lojaAtual) && (
+                                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                      <span className="text-[11px] font-bold text-amber-800 leading-snug">
+                                        ⚠️ Este token ainda contém o nome antigo da loja. Atualize para gerar o link com o nome atual.
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => void onRegenerarTokensLoja(lojaAtual.id)}
+                                        className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer shrink-0 border-0"
+                                      >
+                                        Atualizar Token (Remover nome antigo)
+                                      </button>
+                                    </div>
+                                  )}
                               </div>
                             ))}
                           </div>

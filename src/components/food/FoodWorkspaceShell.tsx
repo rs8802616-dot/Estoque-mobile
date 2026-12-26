@@ -34,6 +34,7 @@ import {
   Printer,
   QrCode,
   Receipt,
+  RefreshCw,
   Search,
   Settings,
   Share2,
@@ -67,7 +68,11 @@ import type {
   Supermercado,
   Venda,
 } from '../../types';
-import { obterLinksExclusivosLoja } from '../../types';
+import {
+  obterLinksExclusivosLoja,
+  obterSlugCanonicoLoja,
+  tokenPertenceAoNomeAtualLoja,
+} from '../../types';
 import { FoodKdsMesasSection } from './FoodKdsMesasSection';
 import { FoodTicketPrintModal } from './FoodTicketPrintModal';
 import { FoodIngredientesPanel } from './FoodIngredientesPanel';
@@ -162,6 +167,7 @@ export interface FoodWorkspaceShellProps {
   onAbrirCentralPagamentos?: () => void;
   onAbrirDefinicoes?: () => void;
   onAbrirPromocoes?: () => void;
+  onRegenerarTokensLoja?: (idLoja: string) => Promise<void> | void;
   onSair: () => void;
 }
 
@@ -213,6 +219,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   onAbrirCentralPagamentos,
   onAbrirDefinicoes,
   onAbrirPromocoes,
+  onRegenerarTokensLoja,
   onSair,
 }) => {
   const [moduloAtivo, setModuloAtivo] = useState<'mesas' | 'cozinha' | 'caixa' | 'admin'>(() => {
@@ -452,9 +459,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   };
 
   const construirLinkMotoboyLimpo = (ped: PedidoDelivery): string => {
-    const lojaSlugLink = encodeURIComponent(
-      String(loja?.slug || loja?.id || ped.lojaId || '').trim()
-    );
+    const lojaSlugLink = encodeURIComponent(obterSlugCanonicoLoja(loja, ped.lojaId));
     const numFmt = formatarNumeroPedido(ped.numeroPedido);
     return lojaSlugLink
       ? `${window.location.origin}/p/${lojaSlugLink}/${numFmt}`
@@ -892,9 +897,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   }, [mesasConfigEfetivo, comandasAbertas]);
 
   const copiarLinkCardapio = () => {
-    const slug = loja?.slug || loja?.id || '';
-    const url = slug
-      ? `${window.location.origin}/?loja=${encodeURIComponent(slug)}`
+    const url = loja
+      ? obterLinksExclusivosLoja(loja, window.location.origin).cardapio
       : window.location.origin;
     navigator.clipboard?.writeText(url).catch(() => {});
     setLinkCardapioCopiado(true);
@@ -4877,6 +4881,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               typeof window !== 'undefined' ? window.location.origin : ''
                             )
                           : null;
+                        const podeAtualizarToken = Boolean(
+                          loja &&
+                            onRegenerarTokensLoja &&
+                            (perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja')
+                        );
+                        const tokenDesatualizado = Boolean(
+                          loja && !tokenPertenceAoNomeAtualLoja(loja)
+                        );
                         return [
                           {
                             label: 'Cardápio Público do Cliente',
@@ -4897,6 +4909,21 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             <div className="text-[10px] font-mono text-stone-600 bg-white border border-stone-200 rounded-lg px-2 py-1 truncate">
                               {lnk.url}
                             </div>
+                            {lnk.key === 'equipe_unico' && podeAtualizarToken && tokenDesatualizado && (
+                              <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 space-y-1.5">
+                                <p className="text-[10px] font-bold text-amber-800 m-0 leading-snug">
+                                  ⚠️ Este token ainda contém o nome antigo da loja. Atualize para gerar o link com o nome atual.
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => loja && onRegenerarTokensLoja && void onRegenerarTokensLoja(loja.id)}
+                                  className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 border-0"
+                                >
+                                  <RefreshCw className="w-3 h-3" />
+                                  <span>Atualizar Token com Nome Atual</span>
+                                </button>
+                              </div>
+                            )}
                             <button
                               type="button"
                               onClick={async () => {

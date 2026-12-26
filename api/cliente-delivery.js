@@ -216,6 +216,15 @@ async function consultarColecaoPorCampoAdmin(projectId, accessToken, colecao, ca
   return docs;
 }
 
+async function listarColecaoFirestoreAdmin(projectId, accessToken, colecao, pageSize = 200) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${encodeURIComponent(colecao)}?pageSize=${pageSize}`;
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+  if (resp.status === 404) return [];
+  if (!resp.ok) throw new Error(`Firestore LIST ${resp.status}`);
+  const data = await resp.json();
+  return Array.isArray(data?.documents) ? data.documents.map(extrairDocFirestore).filter(Boolean) : [];
+}
+
 async function resolverLojaCanonico(projectId, accessToken, lojaIdOuSlug) {
   return resolverDocumentoLojaPorSlugOuId({
     slugOuId: lojaIdOuSlug,
@@ -234,6 +243,8 @@ async function resolverLojaCanonico(projectId, accessToken, lojaIdOuSlug) {
         slug,
         10
       ).catch(() => []),
+    listarTodas: () =>
+      listarColecaoFirestoreAdmin(projectId, accessToken, 'supermercados', 200).catch(() => []),
   });
 }
 

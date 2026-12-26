@@ -102,6 +102,8 @@ import {
   obterLinksExclusivosLoja,
   obterLinkPortalMaster,
   normalizarSlugLoja,
+  obterSlugCanonicoLoja,
+  tokenPertenceAoNomeAtualLoja,
   ConfigFiscalLoja,
   NfceRegistro,
   ComandaLocal,
@@ -793,12 +795,16 @@ export default function App() {
           setNomeSupermercadoAtivo(res.loja.nome);
           safeLocalStorageSet('supermercadoAtualId', res.loja.id);
           safeLocalStorageSet('supermercadoNome', res.loja.nome);
+          const slugRota = obterSlugCanonicoLoja(res.loja);
           if (tokenParaValidar) {
             safeLocalStorageSet(`painel_token_sessao_${res.loja.id.trim().toLowerCase()}`, tokenParaValidar);
+            if (slugRota && slugRota !== res.loja.id.trim().toLowerCase()) {
+              safeLocalStorageSet(`painel_token_sessao_${slugRota}`, tokenParaValidar);
+            }
           }
           safeLocalStorageSet(
             'ultimo_acesso_autorizado_v1',
-            `?loja=${encodeURIComponent(res.loja.id)}&painel=${encodeURIComponent(painelParamAtivo || res.papelPermitido || 'admin')}`
+            `?loja=${encodeURIComponent(slugRota)}&painel=${encodeURIComponent(painelParamAtivo || res.papelPermitido || 'admin')}`
           );
           setListaSupermercados((prev) => {
             const idx = prev.findIndex((l) => l.id === res.loja!.id);
@@ -4221,7 +4227,22 @@ export default function App() {
 
     const limCaixasNum = Math.max(0, Number(regLojaLimiteCaixas) || 0);
     const limSupNum = Math.max(0, Number(regLojaLimiteSupervisores) || 0);
-    const slugCalculado = lojaExistente?.slug || normalizarSlugLoja(nome);
+    const slugCalculado = normalizarSlugLoja(nome);
+    const devePerguntarNovoToken = Boolean(
+      lojaExistente &&
+        lojaExistente.token_admin &&
+        !tokenPertenceAoNomeAtualLoja({
+          id: idLoja,
+          nome,
+          slug: slugCalculado,
+          token_admin: lojaExistente.token_admin,
+        })
+    );
+    const rotacionarTokenAoSalvar = devePerguntarNovoToken
+      ? confirm(
+          `O token atual do Link Oficial da Equipe ainda contém um nome antigo da loja.\n\nDeseja atualizar agora o token para usar "${nome}"?\n\n⚠️ Se confirmar, o link anterior da equipe deixará de funcionar imediatamente.`
+        )
+      : false;
 
     const dadosLoja: Supermercado = garantirTokensLoja(
       {
@@ -4260,7 +4281,7 @@ export default function App() {
         acrescimoHorario: lojaExistente?.acrescimoHorario,
         configFiscal: lojaExistente?.configFiscal,
       },
-      !lojaExistente
+      !lojaExistente || rotacionarTokenAoSalvar
     );
 
     const resSave = await salvarSupermercadoComoMaster(dadosLoja);
@@ -4389,7 +4410,7 @@ export default function App() {
     setTimeout(() => setLinkCopiadoFeedback(null), 2200);
   };
 
-  const regenerarTokensExclusivosLoja = (idLoja: string) => {
+  const regenerarTokensExclusivosLoja = async (idLoja: string) => {
     const loja = listaSupermercados.find((l) => l.id === idLoja);
     if (!loja) return;
     if (
@@ -4400,18 +4421,75 @@ export default function App() {
       return;
     }
 
-    const lojaComNovosTokens = garantirTokensLoja(loja, true);
+    const slugAtualizado = obterSlugCanonicoLoja(loja);
+    const lojaComNovosTokens = garantirTokensLoja({ ...loja, slug: slugAtualizado }, true);
+    const resSave =
+      perfilAtivo === 'dona_app'
+        ? await salvarSupermercadoComoMaster(lojaComNovosTokens)
+        : await salvarSupermercadoFirestore(lojaComNovosTokens);
+
+    if (!resSave.ok) {
+      const msgErro =
+        resSave.erro ||
+        `Não foi possível salvar o novo token da loja "${loja.nome}" no servidor.`;
+      setMsgRegLoja(
+        <span style={{ color: '#dc2626', fontWeight: 700 }}>
+          ❌ {msgErro}
+        </span>
+      );
+      setTimeout(() => setMsgRegLoja(''), 8000);
+      if (perfilAtivo !== 'dona_app') {
+        alert(`Não foi possível atualizar o token: ${msgErro}`);
+      }
+      return;
+    }
+
     const novaLista = listaSupermercados.map((l) => (l.id === idLoja ? lojaComNovosTokens : l));
     setListaSupermercados(novaLista);
     localStorage.setItem('lista_supermercados_app', JSON.stringify(novaLista));
     localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(lojaComNovosTokens));
-    salvarSupermercadoFirestore(lojaComNovosTokens);
+
+    try {
+      const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
+      if (cfgSalva && slugAtualizado && slugAtualizado !== idLoja) {
+        const cfgObj = JSON.parse(cfgSalva);
+        safeLocalStorageSet(`config_delivery_${slugAtualizado}`, JSON.stringify(cfgObj));
+        await salvarConfigDeliveryFirestore(slugAtualizado, cfgObj, { espelharLoja: false });
+      }
+    } catch {}
+
+    try {
+      if (lojaComNovosTokens.token_admin) {
+        const chavesSessao = Array.from(
+          new Set(
+            [
+              idLoja.trim().toLowerCase(),
+              slugAtualizado.trim().toLowerCase(),
+              String(loja.slug || '').trim().toLowerCase(),
+            ].filter(Boolean)
+          )
+        );
+        for (const ch of chavesSessao) {
+          const storageKey = `painel_token_sessao_${ch}`;
+          if (sessionStorage.getItem(storageKey) || localStorage.getItem(storageKey)) {
+            sessionStorage.setItem(storageKey, lojaComNovosTokens.token_admin);
+            safeLocalStorageSet(storageKey, lojaComNovosTokens.token_admin);
+          }
+        }
+      }
+    } catch {}
+
     setMsgRegLoja(
       <span style={{ color: '#059669', fontWeight: 700 }}>
-        🔐 Novos tokens exclusivos gerados com sucesso para "{loja.nome}"!
+        🔐 Novo token e link atualizados com sucesso para "{loja.nome}"!
       </span>
     );
     setTimeout(() => setMsgRegLoja(''), 4000);
+    if (perfilAtivo !== 'dona_app') {
+      alert(
+        `Novo token e link gerados com sucesso para "${loja.nome}"!\n\nCopie e compartilhe o novo Link Oficial da Equipe.`
+      );
+    }
   };
 
   const revogarBloqueiosTentativasLogin = async () => {
@@ -5315,9 +5393,14 @@ export default function App() {
     if (sessao.tipo === 'dona_app') {
       safeLocalStorageSet('ultimo_acesso_autorizado_v1', '?portal=master');
     } else if (sessao.lojaId) {
+      const lojaSessaoObj = listaSupermercados.find((l) => l.id === sessao.lojaId);
+      const slugSessao = obterSlugCanonicoLoja(
+        lojaSessaoObj || { id: sessao.lojaId, nome: sessao.lojaNome || '' },
+        sessao.lojaId
+      );
       safeLocalStorageSet(
         'ultimo_acesso_autorizado_v1',
-        `?loja=${encodeURIComponent(sessao.lojaId)}&painel=${encodeURIComponent(painelParamAtivo || 'admin')}`
+        `?loja=${encodeURIComponent(slugSessao)}&painel=${encodeURIComponent(painelParamAtivo || 'admin')}`
       );
     }
 
@@ -12102,6 +12185,7 @@ export default function App() {
               (l) =>
                 l.id === p.lojaId &&
                 (String(l.slug || '').toLowerCase() === motoboyLojaRefParam.toLowerCase() ||
+                  normalizarSlugLoja(l.nome) === motoboyLojaRefParam.toLowerCase() ||
                   String(l.id || '').toLowerCase() === motoboyLojaRefParam.toLowerCase())
             ))
       );
@@ -12779,8 +12863,8 @@ export default function App() {
                         const linksLoja = lojaAtualObj
                           ? obterLinksExclusivosLoja(lojaAtualObj, window.location.origin)
                           : null;
-                        const slug = lojaAtualObj?.slug || lojaAtualObj?.id || supermercadoAtual || 'loja_matriz_01';
-                        const url = linksLoja?.cardapio || `${window.location.origin}/?loja=${normalizarSlugLoja(slug)}`;
+                        const slug = obterSlugCanonicoLoja(lojaAtualObj, supermercadoAtual || 'loja_matriz_01');
+                        const url = linksLoja?.cardapio || `${window.location.origin}/?loja=${encodeURIComponent(slug)}`;
                         navigator.clipboard.writeText(url);
                         setLinkCardapioCopiadoMenu(true);
                         setTimeout(() => setLinkCardapioCopiadoMenu(false), 2500);
@@ -13730,8 +13814,8 @@ export default function App() {
                     const linksLoja = lojaAtualObj
                       ? obterLinksExclusivosLoja(lojaAtualObj, window.location.origin)
                       : null;
-                    const slug = lojaAtualObj?.slug || lojaAtualObj?.id || supermercadoAtual || 'loja_matriz_01';
-                    const url = linksLoja?.cardapio || `${window.location.origin}/?loja=${normalizarSlugLoja(slug)}`;
+                    const slug = obterSlugCanonicoLoja(lojaAtualObj, supermercadoAtual || 'loja_matriz_01');
+                    const url = linksLoja?.cardapio || `${window.location.origin}/?loja=${encodeURIComponent(slug)}`;
                     navigator.clipboard.writeText(url);
                     setLinkCardapioCopiadoMenu(true);
                     setTimeout(() => setLinkCardapioCopiadoMenu(false), 2500);
@@ -14461,6 +14545,11 @@ export default function App() {
           onAbrirCentralPagamentos={() => setModalCentralPagamentosVisivel(true)}
           onAbrirDefinicoes={() => abrirModalConfigEstoque()}
           onAbrirPromocoes={() => setModalPromocoesDeliveryVisivel(true)}
+          onRegenerarTokensLoja={
+            perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja'
+              ? regenerarTokensExclusivosLoja
+              : undefined
+          }
           onSair={handleLogout}
         />
       ) : (
@@ -18645,27 +18734,37 @@ export default function App() {
                                   </button>
                                 )}
 
-                                <button
-                                  type="button"
-                                  onClick={() => regenerarTokensExclusivosLoja(loja.id)}
-                                  style={{
-                                    background: '#ffffff',
-                                    color: '#64748b',
-                                    border: '1px solid #e2e8f0',
-                                    padding: '5px 8px',
-                                    borderRadius: '7px',
-                                    fontSize: '0.71rem',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                  }}
-                                  title={`Slug: ${loja.slug || loja.id} — Gerar novo token de acesso`}
-                                >
-                                  <RefreshCw size={12} />
-                                  <span>Novo Token</span>
-                                </button>
+                                {(() => {
+                                  const tokenDesatualizadoCard = !tokenPertenceAoNomeAtualLoja(loja);
+                                  const slugAtualCard = obterSlugCanonicoLoja(loja);
+                                  return (
+                                    <button
+                                      type="button"
+                                      onClick={() => void regenerarTokensExclusivosLoja(loja.id)}
+                                      style={{
+                                        background: tokenDesatualizadoCard ? '#fffbeb' : '#ffffff',
+                                        color: tokenDesatualizadoCard ? '#b45309' : '#64748b',
+                                        border: `1px solid ${tokenDesatualizadoCard ? '#f59e0b' : '#e2e8f0'}`,
+                                        padding: '5px 8px',
+                                        borderRadius: '7px',
+                                        fontSize: '0.71rem',
+                                        fontWeight: tokenDesatualizadoCard ? 700 : 600,
+                                        cursor: 'pointer',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                      }}
+                                      title={
+                                        tokenDesatualizadoCard
+                                          ? `Token antigo detectado! Slug atual: ${slugAtualCard} — Clique para gerar novo token com o nome atual`
+                                          : `Slug: ${slugAtualCard} — Gerar novo token de acesso`
+                                      }
+                                    >
+                                      <RefreshCw size={12} />
+                                      <span>{tokenDesatualizadoCard ? 'Atualizar Token' : 'Novo Token'}</span>
+                                    </button>
+                                  );
+                                })()}
                               </div>
 
                               {/* Grupo de Ações Administrativas */}
@@ -19464,13 +19563,16 @@ export default function App() {
           {lojaAtualObj && (() => {
             const linksEquipeModal = obterLinksExclusivosLoja(lojaAtualObj, window.location.origin);
             const copiado = linkCopiadoFeedback === 'op_admin_unico';
+            const tokenComNomeAntigo = !tokenPertenceAoNomeAtualLoja(lojaAtualObj);
+            const podeAtualizarToken =
+              perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja';
             return (
               <div
                 style={{
                   background: '#ffffff',
                   borderRadius: '12px',
                   padding: '10px 14px',
-                  border: '1px solid #e2e8f0',
+                  border: tokenComNomeAntigo && podeAtualizarToken ? '1px solid #f59e0b' : '1px solid #e2e8f0',
                   marginBottom: '14px',
                   boxShadow: '0 1px 2px rgba(15, 23, 42, 0.03)',
                   display: 'flex',
@@ -19506,6 +19608,11 @@ export default function App() {
                           Link único para toda a equipe (Admin, Garçom, Cozinha e Caixa): cada funcionário entra com seu CPF/Login e Senha.
                         </span>
                       )}
+                      {tokenComNomeAntigo && podeAtualizarToken && (
+                        <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#b45309' }}>
+                          ⚠️ Este token ainda contém o nome antigo da loja. Clique em "Atualizar Token" para gerar o link com o nome atual.
+                        </span>
+                      )}
                     </div>
                     <div
                       style={{
@@ -19529,27 +19636,52 @@ export default function App() {
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => copiarLinkComFeedback('op_admin_unico', linksEquipeModal.admin)}
-                  style={{
-                    background: copiado ? '#16a34a' : '#0284c7',
-                    color: '#ffffff',
-                    border: `1px solid ${copiado ? '#15803d' : '#0369a1'}`,
-                    borderRadius: '8px',
-                    padding: '7px 14px',
-                    fontSize: '0.78rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                  }}
-                >
-                  {copiado ? <Check size={14} /> : <Copy size={14} />}
-                  <span>{copiado ? 'Link Copiado!' : 'Copiar Link da Loja'}</span>
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  {tokenComNomeAntigo && podeAtualizarToken && (
+                    <button
+                      type="button"
+                      onClick={() => void regenerarTokensExclusivosLoja(lojaAtualObj.id)}
+                      style={{
+                        background: '#f59e0b',
+                        color: '#ffffff',
+                        border: '1px solid #d97706',
+                        borderRadius: '8px',
+                        padding: '7px 14px',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                      }}
+                    >
+                      <RefreshCw size={14} />
+                      <span>Atualizar Token</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => copiarLinkComFeedback('op_admin_unico', linksEquipeModal.admin)}
+                    style={{
+                      background: copiado ? '#16a34a' : '#0284c7',
+                      color: '#ffffff',
+                      border: `1px solid ${copiado ? '#15803d' : '#0369a1'}`,
+                      borderRadius: '8px',
+                      padding: '7px 14px',
+                      fontSize: '0.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    {copiado ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiado ? 'Link Copiado!' : 'Copiar Link da Loja'}</span>
+                  </button>
+                </div>
               </div>
             );
           })()}
@@ -22210,6 +22342,8 @@ export default function App() {
             `Aceite o Pedido #${pedido.numeroPedido} primeiro para gerar a venda e emitir a NFC-e com baixa de estoque.`
           );
         }}
+        onRegenerarTokensLoja={regenerarTokensExclusivosLoja}
+        podeRegenerarTokens={perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja'}
         estoque={estoque}
         lojaAtual={listaSupermercados.find((l) => l.id === supermercadoAtual) || null}
       />

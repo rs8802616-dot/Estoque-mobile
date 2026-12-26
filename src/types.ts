@@ -1027,16 +1027,54 @@ export function normalizarSlugLoja(nomeOuId: string): string {
   return limpo || 'loja-centro';
 }
 
-export function garantirTokensLoja(loja: Supermercado, forcarNovoRandom = false): Supermercado {
-  const slugBase = loja.slug ? normalizarSlugLoja(loja.slug) : normalizarSlugLoja(loja.nome || loja.id);
+export function obterSlugCanonicoLoja(
+  loja: Pick<Supermercado, 'id' | 'nome' | 'slug'> | null | undefined,
+  fallbackId?: string
+): string {
+  if (loja?.nome?.trim()) {
+    return normalizarSlugLoja(loja.nome.trim());
+  }
+  if (loja?.slug?.trim()) {
+    return normalizarSlugLoja(loja.slug.trim());
+  }
+  if (loja?.id?.trim()) {
+    return normalizarSlugLoja(loja.id.trim());
+  }
+  if (fallbackId?.trim()) {
+    return normalizarSlugLoja(fallbackId.trim());
+  }
+  return 'loja-centro';
+}
+
+export function obterPrefixoIdentificadorLoja(
+  loja: Pick<Supermercado, 'id' | 'nome' | 'slug'>
+): string {
+  const slugBase = obterSlugCanonicoLoja(loja);
   const partes = slugBase.split('-').filter((p) => p && p !== 'loja' && p !== 'supermercado');
-  const identificadorCurto = (partes[0] || slugBase.split('-')[0] || 'centro').slice(0, 10);
+  return (partes[0] || slugBase.split('-')[0] || 'centro').slice(0, 10);
+}
+
+export function tokenPertenceAoNomeAtualLoja(
+  loja: Pick<Supermercado, 'id' | 'nome' | 'slug' | 'token_admin'> | null | undefined
+): boolean {
+  if (!loja?.token_admin || typeof loja.token_admin !== 'string') return false;
+  const prefixoEsperado = `adm_${obterPrefixoIdentificadorLoja(loja)}_`;
+  return loja.token_admin.trim().startsWith(prefixoEsperado);
+}
+
+export function garantirTokensLoja(loja: Supermercado, forcarNovoRandom = false): Supermercado {
+  const slugCanonico = obterSlugCanonicoLoja(loja);
+  const identificadorCurto = obterPrefixoIdentificadorLoja(loja);
 
   const gerarSufixo = () => gerarTokenAleatorioSeguro(10);
 
   return {
     ...loja,
-    slug: loja.slug || slugBase,
+    slug: forcarNovoRandom
+      ? slugCanonico
+      : loja.slug
+        ? normalizarSlugLoja(loja.slug)
+        : slugCanonico,
     token_admin:
       !forcarNovoRandom && loja.token_admin
         ? loja.token_admin
@@ -1062,10 +1100,7 @@ export function obterLinksExclusivosLoja(lojaInput: Supermercado, originOverride
     originOverride ||
     (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://seusite.com/');
   const base = origin.endsWith('/') ? origin.slice(0, -1) : origin;
-  const slugBase = loja.nome?.trim()
-    ? normalizarSlugLoja(loja.nome)
-    : loja.slug || loja.id;
-  const slug = encodeURIComponent(slugBase);
+  const slug = encodeURIComponent(obterSlugCanonicoLoja(loja));
 
   return {
     cardapio: `${base}/?loja=${slug}`,
