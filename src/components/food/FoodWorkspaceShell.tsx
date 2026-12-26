@@ -98,6 +98,7 @@ function formatarBRL(valor: number): string {
 export interface FoodWorkspaceShellProps {
   loja: Supermercado | null;
   perfilAtivo: string | null;
+  cargoOperador?: string;
   nomeOperador: string;
   listaLojasMaster?: Supermercado[];
   onTrocarLojaMaster?: (lojaId: string) => void;
@@ -164,6 +165,7 @@ export interface FoodWorkspaceShellProps {
 export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   loja,
   perfilAtivo,
+  cargoOperador,
   nomeOperador,
   listaLojasMaster = [],
   onTrocarLojaMaster,
@@ -209,7 +211,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   onAbrirPromocoes,
   onSair,
 }) => {
-  const [moduloAtivo, setModuloAtivo] = useState<'mesas' | 'cozinha' | 'caixa' | 'admin'>('caixa');
+  const [moduloAtivo, setModuloAtivo] = useState<'mesas' | 'cozinha' | 'caixa' | 'admin'>(() => {
+    if (cargoOperador === 'Garçom') return 'mesas';
+    if (cargoOperador === 'Cozinha (KDS)') return 'cozinha';
+    return 'caixa';
+  });
   const [subAbaCaixa, setSubAbaCaixa] = useState<'comandas' | 'balcao' | 'producao'>('comandas');
   const [subAbaAdmin, setSubAbaAdmin] = useState<
     'graficos' | 'metricas' | 'cardapio' | 'insumos' | 'opcoes' | 'mesas' | 'cancelamentos' | 'aparencia'

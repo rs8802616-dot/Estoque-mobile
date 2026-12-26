@@ -13670,6 +13670,11 @@ export default function App() {
         <FoodWorkspaceShell
           loja={lojaAtualObj || null}
           perfilAtivo={perfilAtivo}
+          cargoOperador={
+            perfilAtivo === 'dona_app'
+              ? 'Administrador'
+              : listaOperadores.find((o) => o.id === operadorAtivoId)?.cargo || 'Operador de Caixa'
+          }
           nomeOperador={
             perfilAtivo === 'dona_app'
               ? 'Dono (Admin Master)'
@@ -19367,7 +19372,55 @@ export default function App() {
                   titulo: string;
                   icone: React.ReactNode;
                   itens: { key: keyof PermissoesOperador; title: string; desc: string; isExtension?: boolean }[];
-                }[] = [
+                }[] = ehLojaFoodService
+                  ? [
+                      {
+                        id: 'pdv_caixa',
+                        titulo: 'Salão, Mesas & Caixa',
+                        icone: <Wallet size={14} />,
+                        itens: [
+                          { key: 'vender', title: 'Lançar Pedidos (Mesas / Balcão)', desc: 'Abrir mesas e enviar pedidos para a cozinha' },
+                          { key: 'gestao_caixa', title: 'Gestão de Caixa / Turno', desc: 'Abrir, fechar caixa, sangrias e recebimentos' },
+                          { key: 'dar_desconto', title: 'Aplicar Desconto', desc: 'Conceder desconto na comanda ou pedido' },
+                          { key: 'alterar_preco', title: 'Alterar Preço Unitário', desc: 'Mudar valor do item na hora da venda' },
+                          { key: 'estornar_venda', title: 'Estornar / Cancelar Item', desc: 'Cancelar itens da comanda ou estornar venda' },
+                          { key: 'reimprimir_cupom', title: 'Imprimir Pré-Conta / Comanda', desc: 'Imprimir pré-conta da mesa e comanda cozinha' },
+                        ],
+                      },
+                      {
+                        id: 'estoque_catalogo',
+                        titulo: 'Cardápio & Insumos',
+                        icone: <Package size={14} />,
+                        itens: [
+                          { key: 'cadastrar_produtos', title: 'Cardápio & Insumos', desc: 'Cadastrar itens, tamanhos, bordas e insumos' },
+                          { key: 'excluir_produtos', title: 'Excluir Itens do Cardápio', desc: 'Remover produtos e insumos do sistema' },
+                          { key: 'baixa_estoque', title: 'Ajuste de Insumos / Perdas', desc: 'Repor ou dar baixa em ingredientes' },
+                        ],
+                      },
+                      {
+                        id: 'delivery_clientes',
+                        titulo: 'Delivery, KDS & Fiado',
+                        icone: <Bike size={14} />,
+                        itens: [
+                          { key: 'gerenciar_delivery', title: 'Delivery & Cozinha (KDS)', desc: 'Aceitar pedidos, gerenciar KDS e motoboy', isExtension: true },
+                          { key: 'gerenciar_devedores', title: 'Clientes & Fiado', desc: 'Vendas a prazo e cobranças na caderneta' },
+                        ],
+                      },
+                      {
+                        id: 'relatorios_gestao',
+                        titulo: 'Relatórios & Administração',
+                        icone: <BarChart3 size={14} />,
+                        itens: [
+                          { key: 'ver_relatorios', title: 'Faturamento & Métricas', desc: 'Histórico, cancelamentos e rankings' },
+                          { key: 'ver_graficos', title: 'Gráficos (BI)', desc: 'Curva de vendas, horários de pico e ticket' },
+                          { key: 'inteligencia_estoque', title: 'Auditoria & Giro de Insumos', desc: 'Análise de consumo de ingredientes' },
+                          { key: 'exportar_relatorios', title: 'Exportar Excel / PDF', desc: 'Baixar planilhas de vendas' },
+                          { key: 'gerenciar_equipe', title: 'Gerenciar Equipe & Acessos', desc: 'Criar e editar garçons, cozinha e caixa' },
+                          { key: 'ver_manual_usuario', title: 'Manual do Aplicativo', desc: 'Consultar guia de uso' },
+                        ],
+                      },
+                    ]
+                  : [
                   {
                     id: 'pdv_caixa',
                     titulo: 'Frente de Caixa & Vendas',
