@@ -235,3 +235,65 @@ test('regressao estatica: bairro em branco, sem mensagem persistente e sem pill 
     );
   }
 });
+
+test('regressao melhorias UI: sem raios, sem botao de exemplo, checkout aberto, mapa interativo e paleta completa', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '..');
+  const srcRoot = path.join(repoRoot, 'src');
+
+  const listarArquivos = (dir: string): string[] => {
+    const saida: string[] = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) saida.push(...listarArquivos(full));
+      else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) saida.push(full);
+    }
+    return saida;
+  };
+
+  for (const arq of listarArquivos(srcRoot)) {
+    const texto = fs.readFileSync(arq, 'utf8');
+    assert.doesNotMatch(texto, /⚡/, `${path.relative(repoRoot, arq)} ainda contem emoji de raio`);
+    assert.doesNotMatch(texto, /<Zap\b/, `${path.relative(repoRoot, arq)} ainda usa icone <Zap>`);
+  }
+
+  const catalogoAdmin = fs.readFileSync(
+    path.join(srcRoot, 'components', 'FoodCatalogoAdminPanel.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(catalogoAdmin, /Carregar Cardápio \+ Rotas/);
+  assert.doesNotMatch(catalogoAdmin, /onImportarCardapioCompleto/);
+
+  const cardapioView = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
+    'utf8'
+  );
+  assert.match(cardapioView, /useState\(true\)/);
+  assert.match(cardapioView, /const \[mostrarItensCheckout, setMostrarItensCheckout\] = useState\(true\)/);
+  assert.match(cardapioView, /Abrir no Google Maps \/ Rotas/);
+  assert.match(cardapioView, /<MapaPinVisual/);
+
+  const mapaPin = fs.readFileSync(
+    path.join(srcRoot, 'components', 'MapaPinVisual.tsx'),
+    'utf8'
+  );
+  assert.match(mapaPin, /interativo\?:\s*boolean/);
+  assert.match(mapaPin, /onSelecionarPosicao\?:\s*\(latitude:\s*number,\s*longitude:\s*number\)\s*=>\s*void/);
+
+  const shell = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
+    'utf8'
+  );
+  assert.match(shell, /<MapaPinVisual/);
+  assert.match(shell, /interativo/);
+  assert.match(shell, /Paleta Livre \(Escolher Qualquer Cor\)/);
+  assert.match(shell, /totalModulosPermitidos <= 1/);
+  assert.doesNotMatch(shell, /PRODUTOS_EXEMPLO_ALPHALANCHES/);
+
+  const mesasSection = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodKdsMesasSection.tsx'),
+    'utf8'
+  );
+  assert.match(mesasSection, /hidden sm:block sticky top-\[56px\]/);
+  assert.match(mesasSection, /overflow-x-auto flex-nowrap sm:flex-wrap/);
+  assert.match(mesasSection, /hidden sm:block px-2 py-1\.5 rounded-lg/);
+});

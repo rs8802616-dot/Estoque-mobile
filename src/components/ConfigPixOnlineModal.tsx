@@ -4,13 +4,13 @@ import {
   Check,
   Copy,
   KeyRound,
+  QrCode,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Trash2,
   Webhook,
   X,
-  Zap,
 } from 'lucide-react';
 import { Supermercado } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -206,7 +206,7 @@ export const ConfigPixOnlineModal: React.FC<ConfigPixOnlineModalProps> = ({
         <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-emerald-50 via-white to-sky-50 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs shrink-0">
-              <Zap className="w-5 h-5" />
+              <QrCode className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">

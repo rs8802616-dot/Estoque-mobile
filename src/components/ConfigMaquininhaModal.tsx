@@ -12,7 +12,6 @@ import {
   Trash2,
   Wifi,
   X,
-  Zap,
 } from 'lucide-react';
 import { Supermercado } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -437,7 +436,7 @@ export const ConfigMaquininhaModal: React.FC<ConfigMaquininhaModalProps> = ({
               >
                 <div className="flex items-center justify-between gap-1">
                   <span className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-sky-600" />
+                    <CreditCard className="w-3.5 h-3.5 text-sky-600" />
                     <span>Mercado Pago Point (Modo PDV)</span>
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-black">
@@ -663,7 +662,7 @@ export const ConfigMaquininhaModal: React.FC<ConfigMaquininhaModalProps> = ({
                   onClick={() => void handleTestarConexao()}
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                 >
-                  <Zap className="w-3.5 h-3.5" />
+                  <Wifi className="w-3.5 h-3.5" />
                   <span>{testando ? 'Testando...' : 'Testar Conexão Stone'}</span>
                 </button>
               </div>

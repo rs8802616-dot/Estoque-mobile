@@ -353,7 +353,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
     return (
       <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
         {/* Header edge-to-edge full-width */}
-        <header className="sticky top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
+        <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
           <div className="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 shrink-0">
               <div className="p-2 bg-red-600 text-white rounded-xl shadow-xs flex items-center justify-center">
@@ -854,7 +854,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             {toastGarcom}
           </div>
         )}
-        <header className="sticky top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
+        <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
           <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
@@ -1287,7 +1287,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
     const cmd = mesaAtivaObj.comandaAtiva;
     return (
       <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
-        <header className="sticky top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
+        <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
           <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
             <button
               type="button"
@@ -1766,8 +1766,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
 
   return (
     <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
-      {/* Header edge-to-edge full-width */}
-      <header className="sticky top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
+      {/* Header edge-to-edge full-width (oculto em celular para liberar espaço ao mapa de mesas) */}
+      <header className="hidden sm:block sticky top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
         <div className="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="p-2 bg-red-600 text-white rounded-xl shadow-xs flex items-center justify-center">
@@ -1809,15 +1809,15 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         </div>
       </header>
 
-      <div className="max-w-[1920px] mx-auto w-full p-4 sm:p-6 space-y-4 flex-1">
+      <div className="max-w-[1920px] mx-auto w-full p-2.5 sm:p-6 space-y-2.5 sm:space-y-4 flex-1">
         {/* Refined Filter Bar */}
-        <div className="flex flex-col gap-3 bg-white p-3.5 border border-stone-200 rounded-xl shadow-xs">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 w-full lg:w-auto">
+        <div className="flex flex-col gap-2 sm:gap-3 bg-white p-2 sm:p-3.5 border border-stone-200 rounded-xl shadow-xs">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3">
+            <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap sm:flex-wrap no-scrollbar w-full lg:w-auto pb-0.5 sm:pb-0">
               <button
                 type="button"
                 onClick={() => setFiltroMesas('todas')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold rounded-lg border transition cursor-pointer ${
                   filtroMesas === 'todas'
                     ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
                     : 'bg-stone-100 text-stone-700 border-stone-200 hover:bg-stone-200/70'
@@ -1828,7 +1828,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setFiltroMesas('livre')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   filtroMesas === 'livre'
                     ? 'bg-emerald-700 text-white border-emerald-800 shadow-xs'
                     : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100/70'
@@ -1840,7 +1840,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setFiltroMesas('ocupada')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   filtroMesas === 'ocupada'
                     ? 'bg-red-700 text-white border-red-800 shadow-xs'
                     : 'bg-red-50 text-red-800 border-red-200 hover:bg-red-100/70'
@@ -1852,7 +1852,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setFiltroMesas('fechar')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   filtroMesas === 'fechar'
                     ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
                     : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100/70'
@@ -1864,7 +1864,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <button
                 type="button"
                 onClick={() => setFiltroMesas('reservada')}
-                className={`px-3 py-1.5 text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`whitespace-nowrap shrink-0 px-2.5 py-1 text-[11px] sm:px-3 sm:py-1.5 sm:text-xs font-bold rounded-lg border transition flex items-center justify-center gap-1.5 cursor-pointer ${
                   filtroMesas === 'reservada'
                     ? 'bg-sky-700 text-white border-sky-800 shadow-xs'
                     : 'bg-sky-50 text-sky-800 border-sky-200 hover:bg-sky-100/70'
@@ -1875,22 +1875,22 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative flex-1 min-w-[180px] sm:min-w-[220px]">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap">
+              <div className="relative flex-1 min-w-0 sm:min-w-[220px]">
                 <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="search"
                   value={buscaMesa}
                   onChange={(e) => setBuscaMesa(e.target.value)}
                   placeholder="Buscar mesa, cliente ou garçom..."
-                  className="w-full pl-9 pr-3 py-2 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-hidden focus:bg-white focus:border-red-500 text-stone-900"
+                  className="w-full pl-9 pr-3 py-1.5 sm:py-2 text-xs bg-stone-50 border border-stone-200 rounded-lg focus:outline-hidden focus:bg-white focus:border-red-500 text-stone-900"
                 />
               </div>
-              <div className="inline-flex bg-stone-100 p-0.5 rounded-lg text-[11px]">
+              <div className="inline-flex bg-stone-100 p-0.5 rounded-lg text-[10px] sm:text-[11px] shrink-0">
                 <button
                   type="button"
                   onClick={() => setViewModeMesas('detalhado')}
-                  className={`px-2.5 py-1.5 rounded-md font-bold cursor-pointer ${
+                  className={`px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md font-bold cursor-pointer ${
                     viewModeMesas === 'detalhado' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-500'
                   }`}
                 >
@@ -1899,7 +1899,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => setViewModeMesas('compacto')}
-                  className={`px-2.5 py-1.5 rounded-md font-bold cursor-pointer ${
+                  className={`px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-md font-bold cursor-pointer ${
                     viewModeMesas === 'compacto' ? 'bg-white text-stone-900 shadow-xs' : 'text-stone-500'
                   }`}
                 >
@@ -1909,7 +1909,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <select
                 value={colsDensity}
                 onChange={(e) => setColsDensity(e.target.value as any)}
-                className="px-2 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-[11px] font-bold text-stone-700"
+                className="hidden sm:block px-2 py-1.5 rounded-lg border border-stone-200 bg-stone-50 text-[11px] font-bold text-stone-700"
               >
                 <option value="auto">Cols: Auto</option>
                 <option value="3">Cols: 3</option>

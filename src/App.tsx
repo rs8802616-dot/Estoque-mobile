@@ -29,7 +29,6 @@ import {
   BellRing,
   BookOpen,
   FileCheck2,
-  Zap,
   LogOut,
   X,
   Database,
@@ -3729,7 +3728,7 @@ export default function App() {
       `💵 DINHEIRO NA GAVETA (Fundo R$ ${sessaoCaixaAtiva.valorInicialSuprimento.toFixed(2)} + Vendas R$ ${vendasDinheiroSessao.toFixed(2)}):\n` +
       `  • Esperado: R$ ${dinheiroEsperado.toFixed(2)}\n` +
       `  • Informado: R$ ${(dinheiroInformado || 0).toFixed(2)} (${statusDiffDinheiro})\n\n` +
-      `⚡ VENDAS NO PIX:\n` +
+      `• VENDAS NO PIX:\n` +
       `  • Esperado: R$ ${pixEsperado.toFixed(2)}\n` +
       `  • Informado: R$ ${(pixInformado || 0).toFixed(2)} (${statusDiffPix})\n\n` +
       `💳 VENDAS NO CARTÃO:\n` +
@@ -6131,7 +6130,7 @@ export default function App() {
         tocarBeepCaixa();
         setMsgCad(
           <span style={{ color: '#0369a1', fontWeight: 700 }}>
-            ⚡ Código {codLimpo} confirmado no produto em edição.
+            Código {codLimpo} confirmado no produto em edição.
           </span>
         );
         return;
@@ -6156,7 +6155,7 @@ export default function App() {
       tocarBeepCaixa();
       setMsgCad(
         <span style={{ color: '#0369a1', fontWeight: 700 }}>
-          ⚡ Código {codLimpo} capturado pelo leitor! Buscando produto...
+          Código {codLimpo} capturado pelo leitor! Buscando produto...
         </span>
       );
       window.setTimeout(() => {
@@ -6211,7 +6210,7 @@ export default function App() {
       setColunaDeliveryFixaVisivel(true);
       setAbaPainelLateral('caixa');
       tocarBeepCaixa();
-      const msg = `⚡ Leitor USB: +${qtdBalanca} un/kg ${resBalanca.itemEncontrado.nome} (R$ ${resBalanca.precoTotal?.toFixed(2)}) no caixa!`;
+      const msg = `Leitor USB: +${qtdBalanca} un/kg ${resBalanca.itemEncontrado.nome} (R$ ${resBalanca.precoTotal?.toFixed(2)}) no caixa!`;
       setUltimoItemBipadoToast(msg);
       setTimeout(() => setUltimoItemBipadoToast(''), 3500);
       return;
@@ -6238,7 +6237,7 @@ export default function App() {
       setColunaDeliveryFixaVisivel(true);
       setAbaPainelLateral('caixa');
       tocarBeepCaixa();
-      const msg = `⚡ Leitor USB: +1 ${achou.nome} (R$ ${Number(achou.preco_venda || 0).toFixed(2)}) no caixa!`;
+      const msg = `Leitor USB: +1 ${achou.nome} (R$ ${Number(achou.preco_venda || 0).toFixed(2)}) no caixa!`;
       setUltimoItemBipadoToast(msg);
       setTimeout(() => setUltimoItemBipadoToast(''), 3500);
     } else {
@@ -6929,7 +6928,7 @@ export default function App() {
       }
 
       alert(
-        `⚡ Leitura Local Concluída!\n\n` +
+        `Leitura Local Concluída!\n\n` +
           `Lote: ${loteEncontrado || 'Não identificado (pode digitar manualmente)'}\n` +
           `Validade: ${validadeEncontrada ? formatarData(validadeEncontrada) : 'Não identificada'}\n\n` +
           `🔒 Imagem descartada imediatamente!`
@@ -14253,11 +14252,11 @@ export default function App() {
                 const res = await sincronizarFilaOfflinePrioritaria();
                 setFilaOfflineStats(obterEstatisticasFilaOffline());
                 setVendasPendentesCount(obterEstatisticasFilaOffline().total);
-                alert(`⚡ Sincronização Concluída!\n\n${res.sincronizados} registros prioritários gravados no Firestore.`);
+                alert(`Sincronização Concluída!\n\n${res.sincronizados} registros prioritários gravados no Firestore.`);
               }}
             >
               <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <Zap size={16} style={{ color: '#d97706' }} />
+                <RefreshCw size={16} style={{ color: '#d97706' }} />
                 <span>Sincronizar Fila ({vendasPendentesCount})</span>
               </span>
             </div>
@@ -17204,7 +17203,7 @@ export default function App() {
           {destinoLeitor === 'carrinho' ? (
             <div>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                <span style={{ fontSize: '1.2rem' }}>⚡</span>
+                <ScanBarcode size={18} style={{ color: '#38bdf8' }} />
                 <h3 style={{ color: '#38bdf8', fontSize: '1.1rem', fontWeight: 800, margin: 0 }}>
                   Bipador Contínuo de Vendas (PDV)
                 </h3>
@@ -17380,7 +17379,7 @@ export default function App() {
                     marginTop: '4px',
                   }}
                 >
-                  ⚡ Usar Leitor Local Alternativo
+                  Usar Leitor Local Alternativo
                 </button>
               </div>
             )}
@@ -21093,7 +21092,7 @@ export default function App() {
                                 }}
                                 title="Gera um código curto fácil de digitar no caixa (ex: COP-01, LOU-01)"
                               >
-                                ⚡ Gerar Código Curto
+                                Gerar Código Curto
                               </button>
                               <button
                                 type="button"
@@ -21669,7 +21668,7 @@ export default function App() {
                             }}
                           >
                             <span>
-                              ⚡ <b>Otimizada:</b> ~{calcularTamanhoImagemKB(fotoTemp)} KB
+                              <b>Otimizada:</b> ~{calcularTamanhoImagemKB(fotoTemp)} KB
                             </span>
                             <button
                               type="button"
@@ -22565,7 +22564,7 @@ export default function App() {
                   }}
                   className="mt-2 w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Zap size={14} />
+                  <QrCode size={14} />
                   <span>Configurar PIX Automático (Banco + Webhook desta Loja)</span>
                 </button>
               </div>

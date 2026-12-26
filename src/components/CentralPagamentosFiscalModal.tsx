@@ -8,7 +8,6 @@ import {
   Receipt,
   Wallet,
   X,
-  Zap,
 } from 'lucide-react';
 import { Supermercado } from '../types';
 import { ConfigDisplayPix } from '../lib/displayPixClient';
@@ -108,7 +107,7 @@ export const CentralPagamentosFiscalModal: React.FC<CentralPagamentosFiscalModal
         ? `Ativo • ${descreverProvedorPixOnline(configPixOnline?.provedor)}`
         : 'Não configurado',
       iconBg: 'bg-teal-50 text-teal-600 border-teal-200',
-      icon: <Zap className="w-5 h-5" />,
+      icon: <QrCode className="w-5 h-5" />,
       onClick: onAbrirPixOnline,
     },
     {

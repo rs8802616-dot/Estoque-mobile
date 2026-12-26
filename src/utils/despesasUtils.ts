@@ -16,7 +16,7 @@ export const CATEGORIAS_DESPESA: {
 }[] = [
   { id: 'fornecedor_mercadoria', rotulo: 'Fornecedor / Mercadoria', icone: '📦' },
   { id: 'aluguel', rotulo: 'Aluguel / Ponto', icone: '🏪' },
-  { id: 'energia_agua_internet', rotulo: 'Energia, Água e Internet', icone: '⚡' },
+  { id: 'energia_agua_internet', rotulo: 'Energia, Água e Internet', icone: '💡' },
   { id: 'salarios_equipe', rotulo: 'Salários / Diárias / Equipe', icone: '👥' },
   { id: 'impostos_taxas', rotulo: 'Impostos / Contabilidade', icone: '🧾' },
   { id: 'manutencao_equipamentos', rotulo: 'Manutenção / Equipamentos', icone: '🛠️' },

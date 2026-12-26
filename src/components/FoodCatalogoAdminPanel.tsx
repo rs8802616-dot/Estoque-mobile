@@ -150,8 +150,6 @@ export interface FoodCatalogoAdminPanelProps {
   onAbrirModalExterno?: () => void;
   onSalvarProdutoFood: (item: ItemEstoque, editandoCodigo?: string) => Promise<void> | void;
   onExcluirProdutoFood: (item: ItemEstoque) => Promise<void> | void;
-  onImportarCardapioCompleto?: () => Promise<void> | void;
-  importandoCardapio?: boolean;
 }
 
 export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
@@ -166,8 +164,6 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   onAbrirModalExterno,
   onSalvarProdutoFood,
   onExcluirProdutoFood,
-  onImportarCardapioCompleto,
-  importandoCardapio = false,
 }) => {
   const [modalInternoAberto, setModalInternoAberto] = useState(false);
   const modalAberto = modalAbertoExterno !== undefined ? modalAbertoExterno : modalInternoAberto;
@@ -652,16 +648,6 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {onImportarCardapioCompleto && (
-            <button
-              type="button"
-              disabled={importandoCardapio}
-              onClick={() => void onImportarCardapioCompleto()}
-              className="px-3.5 py-2.5 bg-amber-500 hover:bg-amber-600 text-stone-950 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-xs transition cursor-pointer disabled:opacity-60"
-            >
-              <span>{importandoCardapio ? '⏳ Carregando Cardápio...' : '🍕🍔🍧 Carregar Cardápio + Rotas'}</span>
-            </button>
-          )}
           <button
             type="button"
             onClick={iniciarNovoProduto}
@@ -746,24 +732,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   <td colSpan={10} className="p-8 text-center text-stone-500 space-y-3">
                     <div>
                       Nenhum produto cadastrado no cardápio desta loja. Clique em{' '}
-                      <strong className="text-red-700">+ Novo Produto</strong> para começar ou carregue o cardápio pronto com Pizzas, Hambúrgueres, Açaí, Bebidas e Rotas.
+                      <strong className="text-red-700">+ Novo Produto</strong> para começar.
                     </div>
-                    {onImportarCardapioCompleto && (
-                      <div>
-                        <button
-                          type="button"
-                          disabled={importandoCardapio}
-                          onClick={() => void onImportarCardapioCompleto()}
-                          className="px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-stone-950 rounded-xl text-xs font-black inline-flex items-center gap-1.5 shadow-sm transition cursor-pointer disabled:opacity-60"
-                        >
-                          <span>
-                            {importandoCardapio
-                              ? '⏳ Carregando Cardápio Completo...'
-                              : '🍕🍔🍧 Carregar Cardápio Completo (Pizzas, Lanches, Açaí & Rotas)'}
-                          </span>
-                        </button>
-                      </div>
-                    )}
                   </td>
                 </tr>
               ) : (

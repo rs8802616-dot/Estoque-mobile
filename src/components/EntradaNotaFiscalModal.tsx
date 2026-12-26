@@ -1396,7 +1396,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
                     cursor: xmlTextoColado.trim() ? 'pointer' : 'not-allowed',
                   }}
                 >
-                  ⚡ Processar XML Colado
+                  Processar XML Colado
                 </button>
               </div>
             )}

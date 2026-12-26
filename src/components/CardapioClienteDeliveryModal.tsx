@@ -3493,7 +3493,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     <PixIcon className="w-5 h-5 shrink-0 text-emerald-700" />
                     <div className="min-w-0">
                       <div className="text-[11px] font-black text-emerald-800">
-                        ⚡ PIX Automático com Confirmação Instantânea ({pixOnlineDelivery.provedorNome})
+                        PIX Automático com Confirmação Instantânea ({pixOnlineDelivery.provedorNome})
                       </div>
                       <div className="text-[11px] text-emerald-800/90 leading-snug mt-0.5">
                         Ao confirmar o pedido, o QR Code oficial será gerado na tela seguinte e reconhecido
@@ -3649,7 +3649,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 ) : pixOnlineDelivery.ativo ? (
                   <div className="bg-white border-2 border-emerald-300 p-4 rounded-2xl text-center space-y-3 shadow-xs">
                     <div className="text-xs font-black text-emerald-800 uppercase tracking-wide">
-                      ⚡ Pague via PIX Automático ({pixOnlineDelivery.provedorNome || 'Banco da Loja'})
+                      Pague via PIX Automático ({pixOnlineDelivery.provedorNome || 'Banco da Loja'})
                     </div>
                     {carregandoCobrancaDeliveryPix && !cobrancaDeliveryPix && (
                       <div className="py-4 text-xs text-stone-600 font-semibold flex items-center justify-center gap-2">

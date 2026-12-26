@@ -7,7 +7,7 @@ interface PixIconProps {
 }
 
 /**
- * Ícone vetorial geométrico limpo para PIX (substitui o emoji de raio ⚡).
+ * Ícone vetorial geométrico limpo para PIX.
  */
 export const PixIcon: React.FC<PixIconProps> = ({
   className = 'w-4 h-4 shrink-0',

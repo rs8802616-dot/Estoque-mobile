@@ -12,7 +12,6 @@ import {
   Usb,
   Wifi,
   X,
-  Zap,
 } from 'lucide-react';
 import { Supermercado } from '../types';
 import { gerarPayloadPix } from '../utils/pixUtils';
@@ -617,7 +616,7 @@ export const ConfigDisplayPixModal: React.FC<ConfigDisplayPixModalProps> = ({
                 }`}
               >
                 <div className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-sky-600" />
+                  <QrCode className="w-3.5 h-3.5 text-sky-600" />
                   <span>Mercado Pago Automático</span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-1 leading-snug">

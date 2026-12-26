@@ -199,7 +199,7 @@ export const ConsultaProdutosModal: React.FC<ConsultaProdutosModalProps> = ({
                 Catálogo Oficial de Produtos ({totalEmCache ? totalEmCache.toLocaleString('pt-BR') : '13.357'} Produtos & EANs)
               </h2>
               <p style={{ margin: 0, fontSize: '0.76rem', opacity: 0.95 }}>
-                ⚡ <b>Acervo 100% Offline Integrado:</b> 0 Requisições gastas • Produtos já existentes saem da lista
+                <b>Acervo 100% Offline Integrado:</b> 0 Requisições gastas • Produtos já existentes saem da lista
               </p>
             </div>
           </div>
@@ -667,7 +667,7 @@ export const ConsultaProdutosModal: React.FC<ConsultaProdutosModalProps> = ({
                   }}
                   title="Todos os produtos desta busca ficam salvos na memória do seu dispositivo: você pode fechar, cadastrar e voltar ou trocar de página sem gastar nenhuma requisição!"
                 >
-                  ⚡ {veioDoCache ? 'Memória Local (0 requisições)' : `Lote salvo na memória (${totalEmCache || resultados.length} itens)`}
+                  {veioDoCache ? 'Memória Local (0 requisições)' : `Lote salvo na memória (${totalEmCache || resultados.length} itens)`}
                 </span>
               </>
             )}

@@ -5,6 +5,9 @@ interface MapaPinVisualProps {
   longitude: number;
   zoom?: number;
   alturaClass?: string;
+  interativo?: boolean;
+  onSelecionarPosicao?: (latitude: number, longitude: number) => void;
+  onAlterarZoom?: (novoZoom: number) => void;
 }
 
 export const MapaPinVisual: React.FC<MapaPinVisualProps> = ({
@@ -12,6 +15,9 @@ export const MapaPinVisual: React.FC<MapaPinVisualProps> = ({
   longitude,
   zoom = 16,
   alturaClass = 'h-40',
+  interativo = false,
+  onSelecionarPosicao,
+  onAlterarZoom,
 }) => {
   const n = Math.pow(2, zoom);
   const xFloat = ((longitude + 180) / 360) * n;
@@ -40,14 +46,8 @@ export const MapaPinVisual: React.FC<MapaPinVisualProps> = ({
     }
   }
 
-  return (
-    <a
-      href={`https://www.google.com/maps?q=${latitude},${longitude}`}
-      target="_blank"
-      rel="noopener noreferrer"
-      title="Abrir localização exata no Google Maps"
-      className={`block relative w-full ${alturaClass} overflow-hidden bg-slate-100 select-none`}
-    >
+  const conteudoMapa = (
+    <>
       <div
         style={{
           position: 'absolute',
@@ -88,6 +88,100 @@ export const MapaPinVisual: React.FC<MapaPinVisualProps> = ({
       >
         <div style={{ fontSize: '28px', lineHeight: 1 }}>📍</div>
       </div>
+    </>
+  );
+
+  if (interativo) {
+    const handleClickMapa = (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onSelecionarPosicao) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const dxPx = e.clientX - (rect.left + rect.width / 2);
+      const dyPx = e.clientY - (rect.top + rect.height / 2);
+      const newX = xFloat + dxPx / 256;
+      const newY = Math.max(0, Math.min(n, yFloat + dyPx / 256));
+      let newLng = (newX / n) * 360 - 180;
+      newLng = Math.max(-180, Math.min(180, newLng));
+      const newLatRaw =
+        (Math.atan(Math.sinh(Math.PI * (1 - (2 * newY) / n))) * 180) / Math.PI;
+      const newLat = Math.max(-85, Math.min(85, newLatRaw));
+      onSelecionarPosicao(Number(newLat.toFixed(6)), Number(newLng.toFixed(6)));
+    };
+
+    return (
+      <div
+        onClick={handleClickMapa}
+        role="button"
+        tabIndex={0}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelecionarPosicao?.(Number(latitude.toFixed(6)), Number(longitude.toFixed(6)));
+          }
+        }}
+        title="Toque no mapa para marcar a localização exata da loja"
+        className={`block relative w-full ${alturaClass} overflow-hidden bg-slate-100 select-none cursor-crosshair`}
+      >
+        {conteudoMapa}
+
+        {onAlterarZoom && (
+          <div
+            className="absolute right-2 top-2 flex flex-col gap-1 z-10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAlterarZoom(Math.min(18, zoom + 1));
+              }}
+              className="w-7 h-7 rounded-lg bg-white/95 hover:bg-white text-slate-900 border border-slate-300 shadow text-sm font-black flex items-center justify-center cursor-pointer"
+              title="Aproximar zoom"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onAlterarZoom(Math.max(3, zoom - 1));
+              }}
+              className="w-7 h-7 rounded-lg bg-white/95 hover:bg-white text-slate-900 border border-slate-300 shadow text-sm font-black flex items-center justify-center cursor-pointer"
+              title="Afastar zoom"
+            >
+              −
+            </button>
+          </div>
+        )}
+
+        <div
+          style={{
+            position: 'absolute',
+            left: '6px',
+            bottom: '6px',
+            background: 'rgba(15,23,42,0.85)',
+            color: '#ffffff',
+            fontSize: '10px',
+            fontWeight: 700,
+            padding: '3px 8px',
+            borderRadius: '6px',
+            pointerEvents: 'none',
+          }}
+        >
+          Toque no mapa para marcar o ponto exato
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <a
+      href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Abrir localização exata no Google Maps"
+      className={`block relative w-full ${alturaClass} overflow-hidden bg-slate-100 select-none`}
+    >
+      {conteudoMapa}
 
       <div
         style={{

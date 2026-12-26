@@ -22,10 +22,12 @@ import {
   Link2,
   Lock,
   LogOut,
+  MapPin,
   Menu,
   MessageCircle,
   Minus,
   MinusCircle,
+  Navigation,
   Package,
   Percent,
   Phone,
@@ -93,11 +95,8 @@ import {
   atualizarPagamentoPedidoServidor,
   registrarTokenMotoboyServidor,
 } from '../../lib/authClient';
-import {
-  PRODUTOS_EXEMPLO_ALPHALANCHES,
-  ROTAS_EXEMPLO_ALPHALANCHES,
-} from '../../data/cardapioExemploAlphaLanches';
 import { comprimirImagemParaArmazenamento } from '../../lib/imageCompressor';
+import { MapaPinVisual } from '../MapaPinVisual';
 import { PixIcon } from '../PixIcon';
 
 function formatarBRL(valor: number): string {
@@ -276,6 +275,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const podeVerCozinha = podeFood('acessar_cozinha_kds');
   const podeVerCaixa = podeFood('acessar_caixa_food');
   const podeVerAdmin = podeFood('acessar_admin_food');
+  const totalModulosPermitidos = [podeVerMesas, podeVerCozinha, podeVerCaixa, podeVerAdmin].filter(Boolean).length;
+  const isModoGarcomSimples = podeVerMesas && !podeVerAdmin && !podeVerCaixa && !podeVerCozinha;
 
   useEffect(() => {
     const permitidos: ('mesas' | 'cozinha' | 'caixa' | 'admin')[] = [];
@@ -323,12 +324,46 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [horarioFechamentoDraft, setHorarioFechamentoDraft] = useState(
     configDelivery.horarioFechamento || '23:59'
   );
-  const [enderecoLojaDraft, setEnderecoLojaDraft] = useState({
+  const [diasFuncionamentoDraft, setDiasFuncionamentoDraft] = useState(
+    configDelivery.diasFuncionamentoTexto || ''
+  );
+  const [instagramLojaDraft, setInstagramLojaDraft] = useState(
+    configDelivery.instagramLoja || ''
+  );
+  const [descricaoSobreLojaDraft, setDescricaoSobreLojaDraft] = useState(
+    configDelivery.descricaoSobreLoja || ''
+  );
+  const [enderecoLojaDraft, setEnderecoLojaDraft] = useState<{
+    rua: string;
+    numero: string;
+    bairro: string;
+    cidade: string;
+    cep: string;
+    latitude: number | null;
+    longitude: number | null;
+  }>({
     rua: configDelivery.enderecoLoja?.rua || '',
     numero: configDelivery.enderecoLoja?.numero || '',
     bairro: configDelivery.enderecoLoja?.bairro || '',
     cidade: configDelivery.enderecoLoja?.cidade || loja?.cidade || '',
+    cep: configDelivery.enderecoLoja?.cep || '',
+    latitude:
+      typeof configDelivery.enderecoLoja?.latitude === 'number' &&
+      Number.isFinite(configDelivery.enderecoLoja.latitude)
+        ? configDelivery.enderecoLoja.latitude
+        : null,
+    longitude:
+      typeof configDelivery.enderecoLoja?.longitude === 'number' &&
+      Number.isFinite(configDelivery.enderecoLoja.longitude)
+        ? configDelivery.enderecoLoja.longitude
+        : null,
   });
+  const [mapaSeletorLojaAberto, setMapaSeletorLojaAberto] = useState(false);
+  const [zoomMapaLoja, setZoomMapaLoja] = useState(16);
+  const [linkMapaLojaInput, setLinkMapaLojaInput] = useState('');
+  const [buscandoGpsLoja, setBuscandoGpsLoja] = useState(false);
+  const [buscandoEnderecoMapa, setBuscandoEnderecoMapa] = useState(false);
+  const [erroMapaLoja, setErroMapaLoja] = useState<string | null>(null);
   const [chavePixDraft, setChavePixDraft] = useState(configDelivery.chavePix || '');
   const [telefoneContatoDraft, setTelefoneContatoDraft] = useState(
     configDelivery.telefoneContatoLoja || ''
@@ -388,11 +423,25 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     );
     setHorarioAberturaDraft(configDelivery.horarioAbertura || '08:00');
     setHorarioFechamentoDraft(configDelivery.horarioFechamento || '23:59');
+    setDiasFuncionamentoDraft(configDelivery.diasFuncionamentoTexto || '');
+    setInstagramLojaDraft(configDelivery.instagramLoja || '');
+    setDescricaoSobreLojaDraft(configDelivery.descricaoSobreLoja || '');
     setEnderecoLojaDraft({
       rua: configDelivery.enderecoLoja?.rua || '',
       numero: configDelivery.enderecoLoja?.numero || '',
       bairro: configDelivery.enderecoLoja?.bairro || '',
       cidade: configDelivery.enderecoLoja?.cidade || loja?.cidade || '',
+      cep: configDelivery.enderecoLoja?.cep || '',
+      latitude:
+        typeof configDelivery.enderecoLoja?.latitude === 'number' &&
+        Number.isFinite(configDelivery.enderecoLoja.latitude)
+          ? configDelivery.enderecoLoja.latitude
+          : null,
+      longitude:
+        typeof configDelivery.enderecoLoja?.longitude === 'number' &&
+        Number.isFinite(configDelivery.enderecoLoja.longitude)
+          ? configDelivery.enderecoLoja.longitude
+          : null,
     });
     setChavePixDraft(configDelivery.chavePix || '');
     setTelefoneContatoDraft(configDelivery.telefoneContatoLoja || '');
@@ -427,11 +476,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       taxasBairro: taxasBairroDraft,
       horarioAbertura: horarioAberturaDraft || '08:00',
       horarioFechamento: horarioFechamentoDraft || '23:59',
+      diasFuncionamentoTexto: diasFuncionamentoDraft.trim(),
+      instagramLoja: instagramLojaDraft.trim(),
+      descricaoSobreLoja: descricaoSobreLojaDraft.trim(),
       enderecoLoja: {
         rua: enderecoLojaDraft.rua.trim(),
         numero: enderecoLojaDraft.numero.trim(),
         bairro: enderecoLojaDraft.bairro.trim(),
         cidade: enderecoLojaDraft.cidade.trim(),
+        cep: enderecoLojaDraft.cep.trim(),
+        latitude: enderecoLojaDraft.latitude ?? null,
+        longitude: enderecoLojaDraft.longitude ?? null,
       },
       chavePix: chavePixDraft.trim(),
       telefoneContatoLoja: telefoneContatoDraft.trim(),
@@ -468,7 +523,6 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [erroLinkMotoboy, setErroLinkMotoboy] = useState<string | null>(null);
   const [copiouLinkModalMotoboy, setCopiouLinkModalMotoboy] = useState(false);
   const [entregadorSelMotoboyId, setEntregadorSelMotoboyId] = useState('');
-  const [importandoCardapioModelo, setImportandoCardapioModelo] = useState(false);
 
   // Impressão térmica isolada (comanda cozinha / conferência conta)
   const [ticketPrintState, setTicketPrintState] = useState<{
@@ -1246,19 +1300,23 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   return (
     <div className="food-workspace-root min-h-screen w-full bg-[#FAF7F2] text-stone-900 flex flex-col">
       {/* NAVBAR SUPERIOR PRINCIPAL — EDGE-TO-EDGE (1:1 Navbar.tsx) */}
-      <header className="sticky top-0 z-40 w-full bg-stone-900 text-stone-100 border-b border-stone-800 shadow-sm min-h-[56px]">
-        <div className="w-full max-w-[1920px] mx-auto px-3 sm:px-6 py-2 flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+      <header className="sticky top-0 z-40 w-full bg-stone-900 text-stone-100 border-b border-stone-800 shadow-sm min-h-[48px] sm:min-h-[56px]">
+        <div
+          className={`w-full max-w-[1920px] mx-auto px-2.5 sm:px-6 py-1.5 sm:py-2 flex ${
+            totalModulosPermitidos <= 1 ? 'flex-nowrap' : 'flex-wrap sm:flex-nowrap'
+          } items-center justify-between gap-1.5 sm:gap-3`}
+        >
           {/* Esquerda: Botão Menu Completo (☰) + Marca */}
-          <div className="flex items-center gap-2.5 shrink-0 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 sm:flex-initial">
             {onAbrirMenuLateral && (
               <button
                 type="button"
                 onClick={onAbrirMenuLateral}
-                className="relative w-9 h-9 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-100 flex items-center justify-center shrink-0 cursor-pointer transition"
+                className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-100 flex items-center justify-center shrink-0 cursor-pointer transition"
                 title="Abrir Menu Lateral Completo (Despesas, Fiado, Estoque, XML, Definições...)"
                 aria-label="Abrir Menu Lateral"
               >
-                <Menu className="w-5 h-5" />
+                <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
                 {totalNotificacoes > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center">
                     {totalNotificacoes > 99 ? '99+' : totalNotificacoes}
@@ -1267,14 +1325,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </button>
             )}
 
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-amber-500 to-yellow-600 flex items-center justify-center shadow-sm text-stone-950 font-bold shrink-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-gradient-to-tr from-amber-500 to-yellow-600 flex items-center justify-center shadow-sm text-stone-950 font-bold text-sm sm:text-base shrink-0">
               {perfilAtivo === 'dona_app' ? '👑' : '🍕'}
             </div>
             <div className="min-w-0">
-              <div className="text-base sm:text-lg font-extrabold tracking-tight leading-none text-white uppercase truncate">
+              <div className="text-sm sm:text-lg font-extrabold tracking-tight leading-none text-white uppercase truncate">
                 {loja?.marca || loja?.nome || 'ALPHA HUB'}
               </div>
-              <div className="text-[10px] uppercase tracking-wider text-amber-400 mt-0.5 font-bold truncate">
+              <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-amber-400 mt-0.5 font-bold truncate">
                 {perfilAtivo === 'dona_app'
                   ? '👑 Dono da Plataforma (SaaS)'
                   : `Operador: ${nomeOperador}`}
@@ -1283,7 +1341,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
           </div>
 
           {/* Centro: Módulos 01 a 04 */}
-          <nav className="flex items-center gap-1 sm:gap-1.5 flex-wrap py-0.5">
+          <nav
+            className={`${
+              totalModulosPermitidos <= 1 ? 'hidden sm:flex' : 'flex'
+            } items-center gap-1 sm:gap-1.5 flex-wrap py-0.5`}
+          >
             {podeVerMesas && (
             <button
               type="button"
@@ -1348,14 +1410,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
           </nav>
 
           {/* Direita: Delivery, Copiar Link, Notificações, Lojas, Sair */}
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={onAbrirCardapioCliente}
-              className="px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+              className={`px-2 sm:px-3 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-white items-center gap-1.5 cursor-pointer ${
+                isModoGarcomSimples ? 'hidden sm:inline-flex' : 'inline-flex'
+              }`}
+              title="Abrir Cardápio Digital / Delivery"
             >
               <Bike className="w-3.5 h-3.5 text-amber-400" />
-              <span>Delivery</span>
+              <span className="hidden sm:inline">Delivery</span>
             </button>
 
             {loja && (
@@ -1371,7 +1436,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   setLinkCardapioCopiadoTop(true);
                   setTimeout(() => setLinkCardapioCopiadoTop(false), 2500);
                 }}
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-semibold items-center gap-1.5 cursor-pointer transition ${
+                  isModoGarcomSimples ? 'hidden sm:inline-flex' : 'inline-flex'
+                } ${
                   linkCardapioCopiadoTop
                     ? 'bg-emerald-700 border-emerald-500 text-white'
                     : 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-stone-200'
@@ -1393,7 +1460,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <button
                 type="button"
                 onClick={onAbrirNotificacoes}
-                className="relative p-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 cursor-pointer"
+                className="relative p-1.5 sm:p-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 cursor-pointer"
                 title={`Notificações & Alertas (${totalNotificacoes})`}
               >
                 <Bell className="w-4 h-4" />
@@ -1433,7 +1500,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             <button
               type="button"
               onClick={onSair}
-              className="p-2 rounded-lg bg-red-950/70 hover:bg-red-900 border border-red-800 text-red-300 cursor-pointer"
+              className="p-1.5 sm:p-2 rounded-lg bg-red-950/70 hover:bg-red-900 border border-red-800 text-red-300 cursor-pointer"
               title="Sair / Trocar usuário"
             >
               <LogOut className="w-4 h-4" />
@@ -4455,43 +4522,6 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   adicionaisLoja={adicionaisGlobais}
                   onSalvarProdutoFood={onSalvarProdutoFood}
                   onExcluirProdutoFood={onExcluirProdutoFood}
-                  importandoCardapio={importandoCardapioModelo}
-                  onImportarCardapioCompleto={async () => {
-                    if (importandoCardapioModelo) return;
-                    setImportandoCardapioModelo(true);
-                    try {
-                      const codigosExistentes = new Set(
-                        estoque.map((p) => String(p.codigo || '').trim().toUpperCase()).filter(Boolean)
-                      );
-                      const faltantes = PRODUTOS_EXEMPLO_ALPHALANCHES.filter(
-                        (item) => !codigosExistentes.has(String(item.codigo || '').trim().toUpperCase())
-                      );
-                      for (const item of faltantes) {
-                        await onSalvarProdutoFood(item);
-                      }
-
-                      const rotasAtuais = Array.isArray(configDelivery.taxasBairro)
-                        ? configDelivery.taxasBairro
-                        : [];
-                      const nomesRotasAtuais = new Set(
-                        rotasAtuais.map((r) => String(r.nome || '').trim().toLowerCase()).filter(Boolean)
-                      );
-                      const rotasNovas = ROTAS_EXEMPLO_ALPHALANCHES.filter(
-                        (r) => !nomesRotasAtuais.has(r.nome.trim().toLowerCase())
-                      );
-                      if (rotasNovas.length > 0) {
-                        onSalvarConfigDelivery({
-                          ...configDelivery,
-                          taxasBairro: [...rotasAtuais, ...rotasNovas],
-                        });
-                      }
-                      alert(
-                        `✅ Cardápio carregado!\n• ${faltantes.length} produto(s) adicionados (Pizzas, Hambúrgueres, Açaí, Porções e Bebidas)\n• ${rotasNovas.length} rota(s) de entrega configuradas.`
-                      );
-                    } finally {
-                      setImportandoCardapioModelo(false);
-                    }
-                  }}
                 />
               )}
 
@@ -4829,7 +4859,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     {([
                       { id: 'aparencia', label: '🎨 Aparência & Capa' },
                       { id: 'taxas', label: '🛵 Taxas & Bairros' },
-                      { id: 'horarios', label: '🕒 Horários & Endereço' },
+                      { id: 'horarios', label: '🕒 Horários & Localização' },
                       { id: 'pagamentos', label: '💳 Pagamentos & Operação' },
                       { id: 'links', label: '🔗 Links & Promoções' },
                     ] as const).map((tab) => (
@@ -4982,30 +5012,85 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             )}
                           </div>
 
-                          <div className="pt-2 border-t border-stone-100 space-y-2">
+                          <div className="pt-2 border-t border-stone-100 space-y-2.5">
                             <div className="text-[11px] font-bold text-stone-600">
                               Cor de Fundo da Capa / Símbolo &amp; Banner:
                             </div>
                             <div className="flex items-center gap-2 flex-wrap">
-                              {['#D9231B', '#EA580C', '#16A34A', '#2563EB', '#7C3AED', '#18181B'].map((cor) => (
+                              {[
+                                '#D9231B',
+                                '#B91C1C',
+                                '#E11D48',
+                                '#EC4899',
+                                '#EA580C',
+                                '#F97316',
+                                '#D97706',
+                                '#EAB308',
+                                '#16A34A',
+                                '#15803D',
+                                '#0D9488',
+                                '#0284C7',
+                                '#2563EB',
+                                '#4F46E5',
+                                '#7C3AED',
+                                '#581C87',
+                                '#78350F',
+                                '#18181B',
+                              ].map((cor) => (
                                 <button
                                   key={cor}
                                   type="button"
                                   onClick={() => setCorCapaDraft(cor)}
                                   className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
-                                    corCapaDraft === cor ? 'border-stone-950 scale-110' : 'border-white shadow'
+                                    String(corCapaDraft || '').toUpperCase() === cor.toUpperCase()
+                                      ? 'border-stone-950 ring-2 ring-amber-400 scale-110'
+                                      : 'border-white shadow hover:scale-105'
                                   }`}
                                   style={{ backgroundColor: cor }}
                                   title={cor}
+                                  aria-label={`Selecionar cor ${cor}`}
                                 />
                               ))}
-                              <input
-                                type="color"
-                                value={corCapaDraft || '#D9231B'}
-                                onChange={(e) => setCorCapaDraft(e.target.value)}
-                                className="w-8 h-8 rounded-lg border border-stone-200 cursor-pointer p-0.5 bg-white"
-                                title="Escolher outra cor"
-                              />
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-300 cursor-pointer text-[11px] font-bold text-stone-800 transition">
+                                <input
+                                  type="color"
+                                  value={
+                                    /^#[0-9a-fA-F]{6}$/.test(String(corCapaDraft || ''))
+                                      ? corCapaDraft
+                                      : '#D9231B'
+                                  }
+                                  onChange={(e) => setCorCapaDraft(e.target.value.toUpperCase())}
+                                  className="w-6 h-6 rounded-md border border-stone-300 cursor-pointer p-0 bg-transparent"
+                                  title="Abrir paleta livre de cores"
+                                />
+                                <span>🎨 Paleta Livre (Escolher Qualquer Cor)</span>
+                              </label>
+                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200">
+                                <span
+                                  className="w-4 h-4 rounded-full border border-stone-300 shrink-0"
+                                  style={{
+                                    backgroundColor: /^#[0-9a-fA-F]{6}$/.test(
+                                      String(corCapaDraft || '')
+                                    )
+                                      ? corCapaDraft
+                                      : '#D9231B',
+                                  }}
+                                />
+                                <input
+                                  type="text"
+                                  maxLength={7}
+                                  value={corCapaDraft || '#D9231B'}
+                                  onChange={(e) => {
+                                    const v = e.target.value.trim().toUpperCase();
+                                    setCorCapaDraft(v.startsWith('#') ? v : `#${v.replace(/[^0-9A-F]/g, '').slice(0, 6)}`);
+                                  }}
+                                  placeholder="#D9231B"
+                                  className="w-[74px] text-[11px] font-mono font-bold text-stone-800 focus:outline-hidden uppercase"
+                                  aria-label="Código HEX da cor"
+                                />
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -5225,63 +5310,113 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     </div>
                   )}
 
-                  {/* ABA 3: HORÁRIOS & ENDEREÇO */}
+                  {/* ABA 3: HORÁRIOS & LOCALIZAÇÃO */}
                   {abaConfigDeliveryFood === 'horarios' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                        <h4 className="text-xs font-black uppercase text-stone-900 m-0">
-                          Horário de Funcionamento
-                        </h4>
-                        <div className="grid grid-cols-2 gap-3">
-                          <div>
-                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Abertura</label>
-                            <input
-                              type="time"
-                              value={horarioAberturaDraft}
-                              onChange={(e) => setHorarioAberturaDraft(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
-                            />
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="space-y-4">
+                        <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                          <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                            Horário de Funcionamento
+                          </h4>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-bold text-stone-700 mb-1">Abertura</label>
+                              <input
+                                type="time"
+                                value={horarioAberturaDraft}
+                                onChange={(e) => setHorarioAberturaDraft(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-stone-700 mb-1">Fechamento</label>
+                              <input
+                                type="time"
+                                value={horarioFechamentoDraft}
+                                onChange={(e) => setHorarioFechamentoDraft(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                              />
+                            </div>
                           </div>
                           <div>
-                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Fechamento</label>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                              Dias de Funcionamento
+                            </label>
                             <input
-                              type="time"
-                              value={horarioFechamentoDraft}
-                              onChange={(e) => setHorarioFechamentoDraft(e.target.value)}
-                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                              type="text"
+                              value={diasFuncionamentoDraft}
+                              onChange={(e) => setDiasFuncionamentoDraft(e.target.value)}
+                              placeholder="Ex: Todos os dias • Seg a Dom"
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
                             />
+                          </div>
+                          <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                salvarTodasConfigsDeliveryFood({
+                                  ativo: true,
+                                  aberturaForcadaAte: Date.now() + 2 * 3600000,
+                                })
+                              }
+                              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                            >
+                              <Clock className="w-3.5 h-3.5" />
+                              <span>Abrir Agora (2h)</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                salvarTodasConfigsDeliveryFood({
+                                  aberturaForcadaAte: 0,
+                                })
+                              }
+                              className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer border border-stone-200"
+                            >
+                              Voltar ao Automático
+                            </button>
                           </div>
                         </div>
-                        <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              salvarTodasConfigsDeliveryFood({
-                                ativo: true,
-                                aberturaForcadaAte: Date.now() + 2 * 3600000,
-                              })
-                            }
-                            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                          >
-                            ⚡ Abrir Agora (2h)
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              salvarTodasConfigsDeliveryFood({
-                                aberturaForcadaAte: 0,
-                              })
-                            }
-                            className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer border border-stone-200"
-                          >
-                            Voltar ao Automático
-                          </button>
+
+                        <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                          <div>
+                            <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                              Sobre a Loja &amp; Instagram
+                            </h4>
+                            <p className="text-[11px] text-stone-500 m-0 mt-0.5">
+                              Essas informações aparecem no botão &quot;Mais informações&quot; do cardápio do cliente.
+                            </p>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                              Instagram da Loja
+                            </label>
+                            <input
+                              type="text"
+                              value={instagramLojaDraft}
+                              onChange={(e) => setInstagramLojaDraft(e.target.value)}
+                              placeholder="@nomedaloja"
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">
+                              Sobre a Loja
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={descricaoSobreLojaDraft}
+                              onChange={(e) => setDescricaoSobreLojaDraft(e.target.value)}
+                              placeholder="Ex: Hambúrgueres artesanais, pizzas no forno a lenha e açaí cremoso."
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900 focus:outline-hidden focus:border-amber-500"
+                            />
+                          </div>
                         </div>
                       </div>
 
                       <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
                         <h4 className="text-xs font-black uppercase text-stone-900 m-0">
-                          Endereço de Retirada da Loja
+                          Endereço &amp; Localização no Mapa
                         </h4>
                         <div className="grid grid-cols-3 gap-2">
                           <div className="col-span-2">
@@ -5303,7 +5438,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             />
                           </div>
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-3 gap-2">
                           <div>
                             <label className="block text-[11px] font-bold text-stone-700 mb-1">Bairro</label>
                             <input
@@ -5322,6 +5457,245 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
                             />
                           </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">CEP</label>
+                            <input
+                              type="text"
+                              value={enderecoLojaDraft.cep}
+                              onChange={(e) => setEnderecoLojaDraft((p) => ({ ...p, cep: e.target.value }))}
+                              placeholder="00000-000"
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Bloco Localização no Mapa */}
+                        <div className="pt-3 border-t border-stone-100 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="text-[11px] font-black uppercase text-stone-800 inline-flex items-center gap-1.5">
+                              <MapPin className="w-3.5 h-3.5 text-red-600" />
+                              <span>Localização no Mapa</span>
+                            </span>
+                            {typeof enderecoLojaDraft.latitude === 'number' &&
+                              typeof enderecoLojaDraft.longitude === 'number' && (
+                                <span className="text-[10px] font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                                  {enderecoLojaDraft.latitude.toFixed(5)}, {enderecoLojaDraft.longitude.toFixed(5)}
+                                </span>
+                              )}
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              disabled={buscandoGpsLoja}
+                              onClick={() => {
+                                setErroMapaLoja(null);
+                                if (!navigator.geolocation) {
+                                  setErroMapaLoja('Geolocalização não suportada neste dispositivo.');
+                                  return;
+                                }
+                                setBuscandoGpsLoja(true);
+                                navigator.geolocation.getCurrentPosition(
+                                  (pos) => {
+                                    setBuscandoGpsLoja(false);
+                                    setEnderecoLojaDraft((p) => ({
+                                      ...p,
+                                      latitude: Number(pos.coords.latitude.toFixed(6)),
+                                      longitude: Number(pos.coords.longitude.toFixed(6)),
+                                    }));
+                                    setZoomMapaLoja(17);
+                                    setMapaSeletorLojaAberto(true);
+                                  },
+                                  () => {
+                                    setBuscandoGpsLoja(false);
+                                    setErroMapaLoja('Não foi possível obter o GPS. Permita o acesso à localização ou cole o link do Google Maps.');
+                                  },
+                                  { enableHighAccuracy: true, timeout: 12000 }
+                                );
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 disabled:opacity-60"
+                            >
+                              <Navigation className="w-3.5 h-3.5" />
+                              <span>{buscandoGpsLoja ? 'Obtendo GPS...' : 'Usar Meu GPS Atual'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={buscandoEnderecoMapa}
+                              onClick={async () => {
+                                setErroMapaLoja(null);
+                                const partes = [
+                                  enderecoLojaDraft.rua.trim(),
+                                  enderecoLojaDraft.numero.trim(),
+                                  enderecoLojaDraft.bairro.trim(),
+                                  enderecoLojaDraft.cidade.trim(),
+                                  'Brasil',
+                                ].filter(Boolean);
+                                if (partes.length < 2) {
+                                  setErroMapaLoja('Preencha ao menos a Rua e a Cidade para localizar no mapa.');
+                                  return;
+                                }
+                                setBuscandoEnderecoMapa(true);
+                                try {
+                                  const resp = await fetch(
+                                    `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(partes.join(', '))}`
+                                  );
+                                  const dados = await resp.json();
+                                  if (Array.isArray(dados) && dados[0]?.lat && dados[0]?.lon) {
+                                    setEnderecoLojaDraft((p) => ({
+                                      ...p,
+                                      latitude: Number(Number(dados[0].lat).toFixed(6)),
+                                      longitude: Number(Number(dados[0].lon).toFixed(6)),
+                                    }));
+                                    setZoomMapaLoja(16);
+                                    setMapaSeletorLojaAberto(true);
+                                  } else {
+                                    setErroMapaLoja('Endereço não encontrado automaticamente. Abra o mapa ou cole o link do Google Maps.');
+                                  }
+                                } catch {
+                                  setErroMapaLoja('Erro ao consultar endereço no mapa. Tente colar o link do Google Maps.');
+                                } finally {
+                                  setBuscandoEnderecoMapa(false);
+                                }
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-200 text-[11px] font-bold cursor-pointer inline-flex items-center gap-1 disabled:opacity-60"
+                            >
+                              <Search className="w-3.5 h-3.5" />
+                              <span>{buscandoEnderecoMapa ? 'Buscando...' : 'Localizar Endereço no Mapa'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErroMapaLoja(null);
+                                const temCoords =
+                                  typeof enderecoLojaDraft.latitude === 'number' &&
+                                  typeof enderecoLojaDraft.longitude === 'number';
+                                if (!mapaSeletorLojaAberto && !temCoords) {
+                                  setZoomMapaLoja(4);
+                                }
+                                setMapaSeletorLojaAberto((v) => !v);
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                              <span>{mapaSeletorLojaAberto ? 'Fechar Mapa' : 'Abrir Mapa / Ajustar Pino'}</span>
+                            </button>
+                          </div>
+
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={linkMapaLojaInput}
+                              onChange={(e) => setLinkMapaLojaInput(e.target.value)}
+                              placeholder="Colar link do Google Maps ou coordenadas (lat, lng)"
+                              className="flex-1 min-w-0 px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 text-[11px] text-stone-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErroMapaLoja(null);
+                                const texto = linkMapaLojaInput.trim();
+                                const match =
+                                  texto.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) ||
+                                  texto.match(/[?&](?:q|ll|query)=(-?\d+\.\d+),(-?\d+\.\d+)/) ||
+                                  texto.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+                                if (!match) {
+                                  setErroMapaLoja('Cole um link do Google Maps com coordenadas ou no formato -15.79, -47.88.');
+                                  return;
+                                }
+                                const lat = Number(match[1]);
+                                const lng = Number(match[2]);
+                                if (
+                                  !Number.isFinite(lat) ||
+                                  !Number.isFinite(lng) ||
+                                  lat < -90 ||
+                                  lat > 90 ||
+                                  lng < -180 ||
+                                  lng > 180
+                                ) {
+                                  setErroMapaLoja('Coordenadas inválidas.');
+                                  return;
+                                }
+                                setEnderecoLojaDraft((p) => ({
+                                  ...p,
+                                  latitude: Number(lat.toFixed(6)),
+                                  longitude: Number(lng.toFixed(6)),
+                                }));
+                                setZoomMapaLoja(17);
+                                setMapaSeletorLojaAberto(true);
+                                setLinkMapaLojaInput('');
+                              }}
+                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                            >
+                              Aplicar
+                            </button>
+                          </div>
+
+                          {erroMapaLoja && (
+                            <p className="text-[11px] text-red-600 font-semibold m-0">{erroMapaLoja}</p>
+                          )}
+
+                          {(mapaSeletorLojaAberto ||
+                            (typeof enderecoLojaDraft.latitude === 'number' &&
+                              typeof enderecoLojaDraft.longitude === 'number')) && (
+                            <div className="space-y-1.5">
+                              <div className="rounded-xl overflow-hidden border border-stone-300 bg-stone-100">
+                                <MapaPinVisual
+                                  interativo
+                                  latitude={
+                                    typeof enderecoLojaDraft.latitude === 'number'
+                                      ? enderecoLojaDraft.latitude
+                                      : -15.793889
+                                  }
+                                  longitude={
+                                    typeof enderecoLojaDraft.longitude === 'number'
+                                      ? enderecoLojaDraft.longitude
+                                      : -47.882778
+                                  }
+                                  zoom={zoomMapaLoja}
+                                  onAlterarZoom={setZoomMapaLoja}
+                                  onSelecionarPosicao={(lat, lng) => {
+                                    setEnderecoLojaDraft((p) => ({
+                                      ...p,
+                                      latitude: lat,
+                                      longitude: lng,
+                                    }));
+                                    if (zoomMapaLoja < 10) setZoomMapaLoja(12);
+                                  }}
+                                  alturaClass="h-56"
+                                />
+                              </div>
+
+                              {typeof enderecoLojaDraft.latitude === 'number' &&
+                                typeof enderecoLojaDraft.longitude === 'number' && (
+                                  <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                                    <a
+                                      href={`https://www.google.com/maps/search/?api=1&query=${enderecoLojaDraft.latitude},${enderecoLojaDraft.longitude}`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="font-bold text-sky-700 hover:underline inline-flex items-center gap-1"
+                                    >
+                                      <span>Testar no Google Maps</span>
+                                      <ExternalLink className="w-3 h-3" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEnderecoLojaDraft((p) => ({
+                                          ...p,
+                                          latitude: null,
+                                          longitude: null,
+                                        }))
+                                      }
+                                      className="font-bold text-rose-600 hover:underline cursor-pointer"
+                                    >
+                                      Remover Pino
+                                    </button>
+                                  </div>
+                                )}
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -5374,7 +5748,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             onClick={onAbrirCentralPagamentos}
                             className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
                           >
-                            ⚡ Configurar PIX Online / Maquininha
+                            Configurar PIX Online / Maquininha
                           </button>
                         )}
                       </div>

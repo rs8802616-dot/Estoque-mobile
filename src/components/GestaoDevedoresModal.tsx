@@ -2741,7 +2741,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
                       )}
                     </div>
                     <div style={{ background: '#047857', color: '#ffffff', padding: '4px 8px', fontSize: '0.72rem', textAlign: 'center', fontWeight: 600 }}>
-                      ⚡ Leitor ativo: aponte para os produtos sucessivamente para somar à lista!
+                      Leitor ativo: aponte para os produtos sucessivamente para somar à lista!
                     </div>
                   </div>
                 )}

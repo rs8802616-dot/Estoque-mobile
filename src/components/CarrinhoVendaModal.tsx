@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { QrCode } from 'lucide-react';
 import { correspondeBusca } from '../utils/buscaUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
@@ -890,7 +891,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                  <span style={{ color: '#34d399', fontSize: '0.85rem' }}>⚡</span>
+                  <QrCode className="w-4 h-4" style={{ color: '#34d399' }} />
                   <span style={{ fontWeight: 800, color: '#38bdf8' }}>Bipador de Vendas</span>
                 </div>
 
@@ -2029,7 +2030,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                               cursor: gerandoMp ? 'wait' : 'pointer',
                             }}
                           >
-                            {gerandoMp ? 'Gerando PIX Mercado Pago...' : '⚡ Enviar QR PIX Automático p/ Display CYD'}
+                            {gerandoMp ? 'Gerando PIX Mercado Pago...' : 'Enviar QR PIX Automático p/ Display CYD'}
                           </button>
                         )
                       ) : (

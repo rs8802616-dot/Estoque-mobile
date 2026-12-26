@@ -805,6 +805,9 @@ export interface ConfiguracaoDelivery {
   aceitaDinheiro?: boolean;
   horarioAbertura?: string;
   horarioFechamento?: string;
+  diasFuncionamentoTexto?: string;
+  instagramLoja?: string;
+  descricaoSobreLoja?: string;
   aberturaForcadaAte?: number;
   mensagemBoasVindas?: string;
   chavePix?: string; // Chave PIX da loja para pagamento
@@ -839,6 +842,8 @@ export interface ConfiguracaoDelivery {
     bairro: string;
     cidade: string;
     cep?: string;
+    latitude?: number | null;
+    longitude?: number | null;
   };
   taxasBairro?: TaxaBairro[];
   entregadores?: EntregadorDelivery[];

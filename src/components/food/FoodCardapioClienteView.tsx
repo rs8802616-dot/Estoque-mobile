@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Banknote,
   Bell,
   Bike,
   Check,
@@ -8,14 +9,18 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  CreditCard,
+  ExternalLink,
   FileText,
   Heart,
   Home,
   KeyRound,
   MapPin,
   Menu,
+  MessageCircle,
   Minus,
   Moon,
+  Phone,
   Plus,
   QrCode,
   RefreshCw,
@@ -325,7 +330,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [tentativaFoto, setTentativaFoto] = useState<Record<string, number>>({});
   const [linkCompartilhadoFeedback, setLinkCompartilhadoFeedback] = useState(false);
   const [buscaAbertaTopo, setBuscaAbertaTopo] = useState(false);
-  const [mostrarItensCheckout, setMostrarItensCheckout] = useState(false);
+  const [mostrarItensCheckout, setMostrarItensCheckout] = useState(true);
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
@@ -558,8 +563,41 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const enderecoLojaTexto = configDelivery.enderecoLoja?.rua
     ? `${configDelivery.enderecoLoja.rua}, ${configDelivery.enderecoLoja.numero || 'S/N'}${
         configDelivery.enderecoLoja.bairro ? ` - ${configDelivery.enderecoLoja.bairro}` : ''
-      }${configDelivery.enderecoLoja.cidade ? `, ${configDelivery.enderecoLoja.cidade}` : ''}`
+      }${configDelivery.enderecoLoja.cidade ? `, ${configDelivery.enderecoLoja.cidade}` : ''}${
+        configDelivery.enderecoLoja.cep ? ` • CEP ${configDelivery.enderecoLoja.cep}` : ''
+      }`
     : loja?.endereco || 'Atendimento Delivery e Balcão';
+  const latLoja =
+    typeof configDelivery.enderecoLoja?.latitude === 'number' &&
+    Number.isFinite(configDelivery.enderecoLoja.latitude)
+      ? configDelivery.enderecoLoja.latitude
+      : null;
+  const lngLoja =
+    typeof configDelivery.enderecoLoja?.longitude === 'number' &&
+    Number.isFinite(configDelivery.enderecoLoja.longitude)
+      ? configDelivery.enderecoLoja.longitude
+      : null;
+  const temCoordenadasLoja = latLoja !== null && lngLoja !== null;
+  const temEnderecoRealLoja = Boolean(
+    temCoordenadasLoja ||
+      configDelivery.enderecoLoja?.rua?.trim() ||
+      configDelivery.enderecoLoja?.cidade?.trim() ||
+      loja?.endereco?.trim()
+  );
+  const urlMapaLoja = temCoordenadasLoja
+    ? `https://www.google.com/maps/search/?api=1&query=${latLoja},${lngLoja}`
+    : temEnderecoRealLoja
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(enderecoLojaTexto)}`
+    : '';
+  const instagramHandleLoja = String(configDelivery.instagramLoja || '')
+    .trim()
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, '')
+    .replace(/^@+/, '')
+    .replace(/\/.*$/, '');
+  const whatsDigitsLoja = telefoneLojaContato.replace(/\D/g, '');
+  const sobreLojaTexto = String(
+    configDelivery.descricaoSobreLoja || configDelivery.mensagemBoasVindas || ''
+  ).trim();
 
   const renderCardProduto = (prod: ItemEstoque, variante: 'inicio' | 'cardapio' | 'favorito') => {
     const { prodEfetivo, isPromo, tempoRestante } = resolverProdutoEfetivo(prod);
@@ -1973,75 +2011,253 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
       {/* 5. MODAL INFORMAÇÕES DO ESTABELECIMENTO */}
       {showStoreInfoDrawer && (
         <div
-          className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          className="absolute inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowStoreInfoDrawer(false);
           }}
         >
-          <div className={`w-full max-w-sm rounded-3xl p-5 space-y-4 shadow-2xl border ${bgModalCard}`}>
-            <div className={`flex items-center justify-between pb-2 border-b ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-[#FF8A00] text-white flex items-center justify-center text-base shrink-0">
-                  {emojiLoja}
+          <div className={`w-full max-w-md max-h-[90vh] rounded-3xl overflow-hidden shadow-2xl border flex flex-col ${bgModalCard}`}>
+            {/* Cabeçalho */}
+            <div className={`flex items-center justify-between gap-2 px-5 py-4 border-b shrink-0 ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
+              <div className="flex items-center gap-3 min-w-0">
+                <div
+                  className="w-11 h-11 rounded-2xl text-white flex items-center justify-center text-lg shrink-0 overflow-hidden shadow-xs border border-black/10"
+                  style={{ backgroundColor: corCapaEfetiva }}
+                >
+                  {logoUrlEfetiva ? (
+                    <img
+                      src={logoUrlEfetiva}
+                      alt={loja?.marca || loja?.nome || 'Loja'}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <span>{emojiLoja}</span>
+                  )}
                 </div>
                 <div className="min-w-0">
                   <h3 className={`text-sm font-black uppercase truncate m-0 ${textTitle}`}>
                     {loja?.marca || loja?.nome || 'Loja'}
                   </h3>
-                  <p className={`text-[10px] font-bold uppercase m-0 truncate ${textSub}`}>
-                    {loja?.marca ? loja.nome : 'Cardápio Digital'}
-                  </p>
+                  <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        statusLoja.aberta
+                          ? 'bg-emerald-500/15 text-emerald-600'
+                          : 'bg-red-500/15 text-red-500'
+                      }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${statusLoja.aberta ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                      {statusLoja.aberta ? 'Aberto agora' : 'Fechado'}
+                    </span>
+                    <span className={`text-[10px] font-semibold truncate ${textSub}`}>
+                      {loja?.marca ? loja.nome : 'Cardápio Digital'}
+                    </span>
+                  </div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setShowStoreInfoDrawer(false)}
-                className={`p-1.5 rounded-xl cursor-pointer ${iconHover}`}
+                className={`p-1.5 rounded-xl cursor-pointer shrink-0 ${iconHover}`}
+                aria-label="Fechar informações"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-2.5 text-xs">
-              <div className={`p-3 rounded-2xl border space-y-1 ${bgMutedBox}`}>
-                <span className="font-bold block">📍 Endereço:</span>
-                <p className={`m-0 ${textSub}`}>{enderecoLojaTexto}</p>
-              </div>
-              <div className={`p-3 rounded-2xl border space-y-1 ${bgMutedBox}`}>
-                <span className="font-bold block">⏰ Horário de Funcionamento:</span>
-                <p className={`m-0 ${textSub}`}>{statusLoja.horarioFormatado}</p>
-                <span className={`inline-block font-bold ${statusLoja.aberta ? 'text-emerald-500' : 'text-red-500'}`}>
-                  {statusLoja.aberta ? '● Aberto agora' : '● Fechado no momento'}
-                </span>
-              </div>
-              <div className={`p-3 rounded-2xl border space-y-1 ${bgMutedBox}`}>
-                <span className="font-bold block">🛵 Tempo &amp; Taxa de Entrega:</span>
-                <p className={`m-0 ${textSub}`}>
-                  {loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`} • Taxa:{' '}
-                  {taxaEntregaCalculada > 0 ? formatBRL(taxaEntregaCalculada) : 'Grátis'}
-                </p>
-              </div>
-              {telefoneLojaContato && (
+            {/* Corpo Rolável */}
+            <div className="p-4 sm:p-5 overflow-y-auto space-y-3 text-xs flex-1">
+              {sobreLojaTexto && (
                 <div className={`p-3 rounded-2xl border space-y-1 ${bgMutedBox}`}>
-                  <span className="font-bold block">📞 Contato / WhatsApp:</span>
+                  <span className={`font-bold flex items-center gap-1.5 ${textTitle}`}>
+                    <Store className="w-3.5 h-3.5 text-[#FF8A00]" />
+                    <span>Sobre a Loja</span>
+                  </span>
+                  <p className={`m-0 leading-relaxed ${textSub}`}>{sobreLojaTexto}</p>
+                </div>
+              )}
+
+              {/* Endereço & Localização no Mapa */}
+              <div className={`p-3 rounded-2xl border space-y-2 ${bgMutedBox}`}>
+                <span className={`font-bold flex items-center gap-1.5 ${textTitle}`}>
+                  <MapPin className="w-3.5 h-3.5 text-[#FF8A00]" />
+                  <span>Endereço &amp; Localização</span>
+                </span>
+                <p className={`m-0 leading-snug ${textSub}`}>{enderecoLojaTexto}</p>
+                {temCoordenadasLoja && latLoja !== null && lngLoja !== null && (
+                  <div className="rounded-xl overflow-hidden border border-stone-300/60 bg-white">
+                    <MapaPinVisual
+                      latitude={latLoja}
+                      longitude={lngLoja}
+                      alturaClass="h-36"
+                    />
+                  </div>
+                )}
+                {urlMapaLoja && (
                   <a
-                    href={`tel:${telefoneLojaContato.replace(/\D/g, '')}`}
-                    className="text-[#FF8A00] font-bold hover:underline"
+                    href={urlMapaLoja}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 no-underline"
                   >
-                    {telefoneLojaContato}
+                    <MapPin className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Abrir no Google Maps / Rotas</span>
+                    <ExternalLink className="w-3 h-3 opacity-80" />
                   </a>
+                )}
+              </div>
+
+              {/* Horário de Funcionamento */}
+              <div className={`p-3 rounded-2xl border space-y-1 ${bgMutedBox}`}>
+                <span className={`font-bold flex items-center gap-1.5 ${textTitle}`}>
+                  <Clock className="w-3.5 h-3.5 text-[#FF8A00]" />
+                  <span>Horário de Funcionamento</span>
+                </span>
+                {configDelivery.diasFuncionamentoTexto?.trim() && (
+                  <p className={`m-0 font-semibold ${textTitle}`}>
+                    {configDelivery.diasFuncionamentoTexto.trim()}
+                  </p>
+                )}
+                <p className={`m-0 ${textSub}`}>{statusLoja.horarioFormatado}</p>
+              </div>
+
+              {/* Entrega & Taxas */}
+              <div className={`p-3 rounded-2xl border space-y-2 ${bgMutedBox}`}>
+                <span className={`font-bold flex items-center gap-1.5 ${textTitle}`}>
+                  <Bike className="w-3.5 h-3.5 text-[#FF8A00]" />
+                  <span>Entrega &amp; Taxas</span>
+                </span>
+                <div className={`space-y-0.5 ${textSub}`}>
+                  <p className="m-0">
+                    Tempo estimado:{' '}
+                    <strong className={textTitle}>
+                      {loja?.tempo_estimado_entrega ||
+                        `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}
+                    </strong>
+                  </p>
+                  {Number(configDelivery.valorMinimoPedido || 0) > 0 && (
+                    <p className="m-0">
+                      Pedido mínimo:{' '}
+                      <strong className={textTitle}>
+                        {formatBRL(Number(configDelivery.valorMinimoPedido || 0))}
+                      </strong>
+                    </p>
+                  )}
+                  {listaBairros.length === 0 && (
+                    <p className="m-0">
+                      Taxa de entrega:{' '}
+                      <strong className={textTitle}>
+                        {taxaEntregaCalculada > 0 ? formatBRL(taxaEntregaCalculada) : 'Grátis'}
+                      </strong>
+                    </p>
+                  )}
+                </div>
+                {listaBairros.length > 0 && (
+                  <div className={`pt-1.5 border-t max-h-28 overflow-y-auto space-y-1 pr-1 ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
+                    {listaBairros.map((b) => (
+                      <div key={b.id} className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className={`truncate ${textSub}`}>
+                          {b.nome || b.bairro}
+                          {b.tempoEstimado ? ` • ${b.tempoEstimado}` : ''}
+                        </span>
+                        <span className={`font-mono font-bold shrink-0 ${textTitle}`}>
+                          {Number(b.taxa ?? b.valor ?? 0) > 0
+                            ? formatBRL(Number(b.taxa ?? b.valor ?? 0))
+                            : 'Grátis'}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Formas de Pagamento */}
+              <div className={`p-3 rounded-2xl border space-y-2 ${bgMutedBox}`}>
+                <span className={`font-bold flex items-center gap-1.5 ${textTitle}`}>
+                  <CreditCard className="w-3.5 h-3.5 text-[#FF8A00]" />
+                  <span>Formas de Pagamento Aceitas</span>
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {configDelivery.aceitaPix !== false && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 border border-emerald-500/30 text-[11px] font-bold">
+                      <QrCode className="w-3 h-3" />
+                      <span>PIX</span>
+                    </span>
+                  )}
+                  {configDelivery.aceitaDinheiro !== false && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 border border-amber-500/30 text-[11px] font-bold">
+                      <Banknote className="w-3 h-3" />
+                      <span>Dinheiro</span>
+                    </span>
+                  )}
+                  {configDelivery.aceitaCartaoEntrega !== false && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-700 border border-sky-500/30 text-[11px] font-bold">
+                      <CreditCard className="w-3 h-3" />
+                      <span>Cartão (Débito/Crédito)</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Contato & Redes Sociais */}
+              {(telefoneLojaContato || instagramHandleLoja) && (
+                <div className={`p-3 rounded-2xl border space-y-2 ${bgMutedBox}`}>
+                  <span className={`font-bold flex items-center gap-1.5 ${textTitle}`}>
+                    <Phone className="w-3.5 h-3.5 text-[#FF8A00]" />
+                    <span>Contato &amp; Redes</span>
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {whatsDigitsLoja && (
+                      <a
+                        href={`https://wa.me/${whatsDigitsLoja.startsWith('55') ? whatsDigitsLoja : `55${whatsDigitsLoja}`}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 no-underline"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+                    {telefoneLojaContato && (
+                      <a
+                        href={`tel:${whatsDigitsLoja}`}
+                        className={`py-2 px-3 rounded-xl border font-bold text-[11px] inline-flex items-center justify-center gap-1.5 no-underline ${
+                          isDarkMode
+                            ? 'border-stone-700 text-stone-200 hover:bg-stone-800'
+                            : 'border-stone-300 text-stone-800 hover:bg-stone-200/70'
+                        }`}
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>{telefoneLojaContato}</span>
+                      </a>
+                    )}
+                    {instagramHandleLoja && (
+                      <a
+                        href={`https://instagram.com/${instagramHandleLoja}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-pink-600 via-rose-500 to-amber-500 text-white font-bold text-[11px] inline-flex items-center justify-center gap-1.5 no-underline"
+                      >
+                        <span>@{instagramHandleLoja}</span>
+                        <ExternalLink className="w-3 h-3 opacity-90" />
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="space-y-2">
+            {/* Rodapé */}
+            <div className={`px-4 sm:px-5 py-3 border-t space-y-2 shrink-0 ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
               <button
                 type="button"
                 onClick={() => {
                   setShowStoreInfoDrawer(false);
                   onAbrirPrivacidadeLgpd();
                 }}
-                className="w-full py-2 rounded-xl border border-stone-300/40 text-xs font-bold cursor-pointer hover:underline"
+                className={`w-full py-2 rounded-xl border text-xs font-bold cursor-pointer hover:underline ${
+                  isDarkMode ? 'border-stone-700 text-stone-300' : 'border-stone-300 text-stone-700'
+                }`}
               >
                 Termos de Uso &amp; LGPD
               </button>
@@ -2100,8 +2316,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 </div>
               ) : (
                 <>
-                  {/* Resumo de Itens Compacto / Colapsável */}
-                  <div className={`rounded-xl border p-2.5 space-y-2 ${isDarkMode ? 'bg-stone-800/40 border-stone-800' : 'bg-stone-50 border-stone-200'}`}>
+                  {/* Resumo de Itens (Sempre visível ao abrir checkout para remover/ajustar em 1 toque) */}
+                  <div className={`rounded-xl border p-2 space-y-1.5 ${isDarkMode ? 'bg-stone-800/40 border-stone-800' : 'bg-stone-50 border-stone-200'}`}>
                     <div className="flex items-center justify-between gap-2">
                       <button
                         type="button"
@@ -2114,7 +2330,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           <span className="font-mono text-[#FF8A00]">{formatBRL(subtotalCarrinho)}</span>
                         </span>
                         <span className={`text-[10px] font-bold shrink-0 ${textSub}`}>
-                          {mostrarItensCheckout ? '▴ Ocultar' : '▾ Editar'}
+                          {mostrarItensCheckout ? '▴ Recolher' : '▾ Mostrar itens'}
                         </span>
                       </button>
                       <button
@@ -2126,21 +2342,21 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       </button>
                     </div>
                     {mostrarItensCheckout && (
-                      <div className={`pt-1.5 border-t space-y-1.5 ${isDarkMode ? 'border-stone-700' : 'border-stone-200'}`}>
+                      <div className={`pt-1.5 border-t space-y-1 max-h-36 overflow-y-auto pr-0.5 ${isDarkMode ? 'border-stone-700' : 'border-stone-200'}`}>
                         {itensCarrinho.map(({ item, qtd }) => {
                           const chave = obterChaveItemCarrinho(item);
                           return (
                             <div
                               key={chave}
-                              className={`flex items-center justify-between gap-2 py-1 border-b border-dashed last:border-0 ${
+                              className={`flex items-center justify-between gap-1.5 py-1 border-b border-dashed last:border-0 ${
                                 isDarkMode ? 'border-stone-700' : 'border-stone-200'
                               }`}
                             >
-                              <div className="min-w-0 flex-1">
-                                <div className={`font-bold text-[11px] truncate ${textTitle}`}>
+                              <div className="min-w-0 flex-1 flex items-center gap-1.5">
+                                <span className={`font-bold text-[11px] truncate ${textTitle}`}>
                                   {qtd}x {item.nome}
-                                </div>
-                                <span className="font-mono font-bold text-[10px] text-[#FF8A00]">
+                                </span>
+                                <span className="font-mono font-bold text-[10px] text-[#FF8A00] shrink-0">
                                   {formatBRL((Number(item.preco_venda) || 0) * qtd)}
                                 </span>
                               </div>
@@ -2149,22 +2365,27 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                   type="button"
                                   onClick={() => onRemoverDoCarrinho(chave)}
                                   className={`w-6 h-6 rounded-lg flex items-center justify-center cursor-pointer border ${bgMutedBox}`}
+                                  title="Diminuir quantidade"
                                 >
                                   <Minus className="w-3 h-3" />
                                 </button>
-                                <span className="w-4 text-center font-mono font-bold">{qtd}</span>
+                                <span className="w-4 text-center font-mono font-bold text-[11px]">{qtd}</span>
                                 <button
                                   type="button"
                                   onClick={() => onAdicionarAoCarrinho(item)}
                                   className="w-6 h-6 rounded-lg bg-[#FF8A00] text-white flex items-center justify-center cursor-pointer"
+                                  title="Aumentar quantidade"
                                 >
                                   <Plus className="w-3 h-3" />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => onRemoverLinhaCarrinho(chave)}
-                                  className="p-1 text-stone-400 hover:text-red-500 cursor-pointer ml-0.5"
+                                  className={`p-1 rounded-lg text-red-500 cursor-pointer ml-0.5 transition ${
+                                    isDarkMode ? 'hover:bg-red-950/60' : 'hover:bg-red-50'
+                                  }`}
                                   title="Remover item"
+                                  aria-label={`Remover ${item.nome}`}
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -2519,7 +2740,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         <PixIcon className="w-4 h-4 shrink-0 text-emerald-500" />
                         <div className="min-w-0 text-[10px]">
                           <div className="font-black text-emerald-600">
-                            ⚡ PIX Automático ({pixOnlineDelivery.provedorNome})
+                            PIX Automático ({pixOnlineDelivery.provedorNome})
                           </div>
                           <div className={textSub}>QR Code gerado após confirmar o pedido.</div>
                         </div>
@@ -2801,7 +3022,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 ) : pixOnlineDelivery.ativo ? (
                   <div className="bg-[#1A1A22] border border-emerald-500/40 p-4 rounded-2xl text-center space-y-3">
                     <div className="text-xs font-black text-emerald-400 uppercase">
-                      ⚡ Pague via PIX Automático
+                      Pague via PIX Automático
                     </div>
                     {carregandoCobrancaDeliveryPix && !cobrancaDeliveryPix && (
                       <div className="text-xs text-stone-400 flex items-center justify-center gap-2 py-3">

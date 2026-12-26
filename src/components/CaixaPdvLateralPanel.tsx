@@ -1600,7 +1600,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
                       cursor: gerandoMp ? 'wait' : 'pointer',
                     }}
                   >
-                    {gerandoMp ? 'Gerando QR PIX Mercado Pago...' : '⚡ Enviar QR PIX Automático p/ Display'}
+                    {gerandoMp ? 'Gerando QR PIX Mercado Pago...' : 'Enviar QR PIX Automático p/ Display'}
                   </button>
                 )}
                 {erroMp && (

@@ -158,7 +158,7 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
         }}
       >
         <span style={{ fontSize: compacto ? '11px' : '12px', fontWeight: 700, color: '#92400e' }}>
-          ⚡ PIX Automático ativo, mas faltam credenciais do banco ({provedorNome}).
+          PIX Automático ativo, mas faltam credenciais do banco ({provedorNome}).
         </span>
         {onAbrirConfigPixOnline && (
           <button
@@ -295,7 +295,7 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
         >
           {gerando
             ? `Gerando PIX no ${provedorNome}...`
-            : `⚡ Gerar QR PIX Automático (${provedorNome}) • R$ ${formatarReais(valor)}`}
+            : `Gerar QR PIX Automático (${provedorNome}) • R$ ${formatarReais(valor)}`}
         </button>
       ) : cobranca.status === 'pago' ? (
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>

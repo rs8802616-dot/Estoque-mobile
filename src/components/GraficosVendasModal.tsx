@@ -3422,7 +3422,7 @@ ${top3 || '- Nenhum produto vendido'}
                 {/* INSIGHT 2: LIQUIDEZ IMEDIATA */}
                 <div style={{ background: '#ffffff', padding: '12px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
                   <div style={{ fontSize: '0.75rem', fontWeight: 800, color: '#111827', marginBottom: '4px' }}>
-                    ⚡ Liquidez Imediata (PIX + Dinheiro)
+                    Liquidez Imediata (PIX + Dinheiro)
                   </div>
                   <div style={{ fontSize: '0.85rem', color: '#111827' }}>
                     <b>R$ {dadosFormasPagamento.insights.valorAVista.toFixed(2).replace('.', ',')}</b> ({dadosFormasPagamento.insights.pctAVista.toFixed(1)}% do total).
