@@ -57,6 +57,8 @@ import {
   UploadCloud,
   Monitor,
   FileText,
+  AlertTriangle,
+  Sparkles,
 } from 'lucide-react';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
@@ -4807,12 +4809,24 @@ export default function App() {
       alertas_whatsapp: status,
       exportar_relatorios: status,
       ver_manual_usuario: status,
+      acessar_mesas: status,
+      acessar_cozinha_kds: status,
+      acessar_caixa_food: status,
+      acessar_admin_food: status,
+      configurar_mesas_food: status,
+      gerenciar_insumos_food: status,
+      gerenciar_promocoes_food: status,
+      gerenciar_aparencia_food: status,
+      gerenciar_despesas_xml: status,
     });
   };
 
   const aplicarPresetPermissoes = (
     preset: 'caixa' | 'repositor' | 'financeiro' | 'supervisor' | 'admin' | 'garcom' | 'cozinha'
   ) => {
+    const ehFoodAtual = ehLojaSegmentoFoodService(
+      listaSupermercados.find((l) => l.id === supermercadoAtual)
+    );
     if (preset === 'garcom') {
       setRegOpCargo('Garçom');
       setRegOpPermissoes({
@@ -4822,6 +4836,7 @@ export default function App() {
         alterar_preco: false,
         estornar_venda: false,
         reimprimir_cupom: true,
+        gerenciar_delivery: false,
         cadastrar_produtos: false,
         excluir_produtos: false,
         baixa_estoque: false,
@@ -4838,6 +4853,15 @@ export default function App() {
         alertas_whatsapp: false,
         exportar_relatorios: false,
         ver_manual_usuario: true,
+        acessar_mesas: true,
+        acessar_cozinha_kds: false,
+        acessar_caixa_food: false,
+        acessar_admin_food: false,
+        configurar_mesas_food: false,
+        gerenciar_insumos_food: false,
+        gerenciar_promocoes_food: false,
+        gerenciar_aparencia_food: false,
+        gerenciar_despesas_xml: false,
       });
     } else if (preset === 'cozinha') {
       setRegOpCargo('Cozinha (KDS)');
@@ -4847,7 +4871,8 @@ export default function App() {
         dar_desconto: false,
         alterar_preco: false,
         estornar_venda: false,
-        reimprimir_cupom: false,
+        reimprimir_cupom: true,
+        gerenciar_delivery: false,
         cadastrar_produtos: false,
         excluir_produtos: false,
         baixa_estoque: false,
@@ -4864,33 +4889,79 @@ export default function App() {
         alertas_whatsapp: false,
         exportar_relatorios: false,
         ver_manual_usuario: true,
+        acessar_mesas: false,
+        acessar_cozinha_kds: true,
+        acessar_caixa_food: false,
+        acessar_admin_food: false,
+        configurar_mesas_food: false,
+        gerenciar_insumos_food: false,
+        gerenciar_promocoes_food: false,
+        gerenciar_aparencia_food: false,
+        gerenciar_despesas_xml: false,
       });
     } else if (preset === 'caixa') {
       setRegOpCargo('Operador de Caixa');
-      setRegOpPermissoes({
-        vender: true,
-        gestao_caixa: true,
-        dar_desconto: false,
-        alterar_preco: false,
-        estornar_venda: false,
-        reimprimir_cupom: true,
-        cadastrar_produtos: false,
-        excluir_produtos: false,
-        baixa_estoque: false,
-        catalogo_global: true,
-        gerenciar_devedores: true,
-        ver_relatorios: false,
-        ver_graficos: false,
-        inteligencia_estoque: false,
-        gerenciar_equipe: false,
-        imprimir_etiquetas: true,
-        configurar_balanca: false,
-        usar_ocr_ia: true,
-        alertas_validade: true,
-        alertas_whatsapp: false,
-        exportar_relatorios: false,
-        ver_manual_usuario: true,
-      });
+      if (ehFoodAtual) {
+        setRegOpPermissoes({
+          vender: true,
+          gestao_caixa: true,
+          dar_desconto: false,
+          alterar_preco: false,
+          estornar_venda: false,
+          reimprimir_cupom: true,
+          gerenciar_delivery: temPermissaoLoja('delivery'),
+          cadastrar_produtos: false,
+          excluir_produtos: false,
+          baixa_estoque: false,
+          catalogo_global: false,
+          gerenciar_devedores: true,
+          ver_relatorios: false,
+          ver_graficos: false,
+          inteligencia_estoque: false,
+          gerenciar_equipe: false,
+          imprimir_etiquetas: false,
+          configurar_balanca: false,
+          usar_ocr_ia: false,
+          alertas_validade: false,
+          alertas_whatsapp: false,
+          exportar_relatorios: false,
+          ver_manual_usuario: true,
+          acessar_mesas: true,
+          acessar_cozinha_kds: true,
+          acessar_caixa_food: true,
+          acessar_admin_food: false,
+          configurar_mesas_food: false,
+          gerenciar_insumos_food: false,
+          gerenciar_promocoes_food: false,
+          gerenciar_aparencia_food: false,
+          gerenciar_despesas_xml: false,
+        });
+      } else {
+        setRegOpPermissoes({
+          vender: true,
+          gestao_caixa: true,
+          dar_desconto: false,
+          alterar_preco: false,
+          estornar_venda: false,
+          reimprimir_cupom: true,
+          cadastrar_produtos: false,
+          excluir_produtos: false,
+          baixa_estoque: false,
+          catalogo_global: true,
+          gerenciar_devedores: true,
+          ver_relatorios: false,
+          ver_graficos: false,
+          inteligencia_estoque: false,
+          gerenciar_equipe: false,
+          imprimir_etiquetas: true,
+          configurar_balanca: false,
+          usar_ocr_ia: true,
+          alertas_validade: true,
+          alertas_whatsapp: false,
+          exportar_relatorios: false,
+          ver_manual_usuario: true,
+        });
+      }
     } else if (preset === 'repositor') {
       setRegOpCargo('Operador de Caixa');
       setRegOpPermissoes({
@@ -4971,7 +5042,10 @@ export default function App() {
       });
     } else {
       setRegOpCargo('Administrador');
-      setRegOpPermissoes(PERMISSOES_ADMIN_PADRAO);
+      setRegOpPermissoes({
+        ...PERMISSOES_ADMIN_PADRAO,
+        gerenciar_delivery: temPermissaoLoja('delivery'),
+      });
     }
   };
 
@@ -9782,6 +9856,9 @@ export default function App() {
       valorPago: 0,
       abertaEm: new Date().toISOString(),
       operadorAbertura: opAtivo?.nome || 'Administrador',
+      garcomNome:
+        opAtivo?.nome ||
+        (perfilAtivo === 'dona_app' ? 'Dono (Admin Master)' : 'Administrador'),
     };
     persistirComandas([nova, ...comandasLocais], nova);
     return nova;
@@ -9823,6 +9900,9 @@ export default function App() {
       valorPago: 0,
       abertaEm: new Date().toISOString(),
       operadorAbertura: opAtivo?.nome || 'Administrador',
+      garcomNome:
+        opAtivo?.nome ||
+        (perfilAtivo === 'dona_app' ? 'Dono (Admin Master)' : 'Administrador'),
     };
     persistirComandas([nova, ...comandasLocais], nova);
     limparCarrinho();
@@ -10211,9 +10291,11 @@ export default function App() {
       return;
     }
 
+    const itensAtivosComanda = comandaQuitada.itens.filter((it) => !it.cancelado);
+
     // Valida disponibilidade de estoque antes de fechar a comanda (exceto se venda sem estoque estiver ativada)
     if (!permitirVendaSemEstoque) {
-      for (const itemCmd of comandaQuitada.itens) {
+      for (const itemCmd of itensAtivosComanda) {
         if (ehProdutoEstoqueIlimitado(itemCmd)) continue;
         const codAlvo = String(itemCmd.codigo || '').trim();
         const lotesCod = estoque.filter((e) => String(e.codigo || '').trim() === codAlvo);
@@ -10236,7 +10318,7 @@ export default function App() {
     const chaveLoteComanda = (e: Pick<ItemEstoque, 'codigo' | 'validade' | 'lote'>) =>
       `${String(e.codigo || '').trim()}_${String(e.validade || '').trim()}_${String(e.lote || '').trim()}`;
 
-    for (const itemCmd of comandaQuitada.itens) {
+    for (const itemCmd of itensAtivosComanda) {
       if (ehProdutoEstoqueIlimitado(itemCmd)) continue;
       const codAlvo = String(itemCmd.codigo || '').trim();
       const qtdRestante = Number(itemCmd.quantidade) || 0;
@@ -10279,7 +10361,7 @@ export default function App() {
     const opAtivo = listaOperadores.find((op) => op.id === operadorAtivoId);
     const nomeOperador = opAtivo ? opAtivo.nome : 'Administrador do Supermercado';
 
-    const itensVendaCmd = comandaQuitada.itens.map((it) => ({
+    const itensVendaCmd = itensAtivosComanda.map((it) => ({
       codigo: it.codigo,
       nome: it.nome,
       quantidade: it.quantidade,
@@ -12323,6 +12405,596 @@ export default function App() {
         </div>
 
         <div className="sidebar-menu">
+          {ehLojaFoodService ? (
+            <>
+              {/* FOOD 1. OPERAÇÃO & FINANCEIRO */}
+              {(temPermissaoOperador('gestao_caixa', 'gestao_caixa') ||
+                temPermissaoOperador('gerenciar_devedores', 'devedores') ||
+                temPermissaoOperador('gerenciar_despesas_xml') ||
+                temPermissaoOperador('cadastrar_produtos', 'estoque') ||
+                temPermissaoOperador('ver_relatorios', 'relatorios')) && (
+                <div
+                  style={{
+                    flexShrink: 0,
+                    border: grupoMenuAberto === 'caixa' ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                    borderRadius: '14px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    boxShadow:
+                      grupoMenuAberto === 'caixa'
+                        ? '0 4px 14px -2px rgba(37, 99, 235, 0.08)'
+                        : '0 1px 2px rgba(15, 23, 42, 0.03)',
+                  }}
+                >
+                  <div
+                    onClick={() => alternarGrupoMenu('caixa')}
+                    style={{
+                      padding: '11px 12px',
+                      background: grupoMenuAberto === 'caixa' ? '#eff6ff' : '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '34px',
+                          height: '34px',
+                          borderRadius: '10px',
+                          background: grupoMenuAberto === 'caixa' ? '#2563eb' : '#eff6ff',
+                          color: grupoMenuAberto === 'caixa' ? '#ffffff' : '#2563eb',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <Wallet size={17} strokeWidth={2.2} />
+                      </div>
+                      <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                        Operação &amp; Financeiro
+                      </span>
+                    </div>
+                    <ChevronDown
+                      size={16}
+                      style={{
+                        color: '#64748b',
+                        transform: grupoMenuAberto === 'caixa' ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform 0.2s ease',
+                      }}
+                    />
+                  </div>
+
+                  {grupoMenuAberto === 'caixa' && (
+                    <div style={{ padding: '8px 10px 10px', background: '#f8fafc', borderTop: '1px solid #dbeafe', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {temPermissaoOperador('gestao_caixa', 'gestao_caixa') && (
+                        <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('caixa', () => setModalCaixaVisivel(true))}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <DollarSign size={15} style={{ color: '#2563eb', flexShrink: 0 }} />
+                            <span>Gestão de Caixa &amp; Turno</span>
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '0.65rem',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: '6px',
+                              whiteSpace: 'nowrap',
+                              background: !sessaoCaixaAtiva || sessaoCaixaAtiva.status === 'fechado' ? '#ffe4e6' : '#d1fae5',
+                              color: !sessaoCaixaAtiva || sessaoCaixaAtiva.status === 'fechado' ? '#be123c' : '#047857',
+                            }}
+                          >
+                            {!sessaoCaixaAtiva || sessaoCaixaAtiva.status === 'fechado' ? 'Fechado' : 'Aberto'}
+                          </span>
+                        </div>
+                      )}
+
+                      {temPermissaoOperador('gerenciar_devedores', 'devedores') && (
+                        <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('devedores', () => setModalDevedoresVisivel(true))}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <CreditCard size={15} style={{ color: '#e11d48', flexShrink: 0 }} />
+                            <span>Devedores / Fiado</span>
+                          </span>
+                          <span style={{ fontSize: '0.66rem', fontWeight: 700, padding: '2px 6px', borderRadius: '6px', background: '#fff1f2', color: '#be123c', whiteSpace: 'nowrap' }}>
+                            {clientesDevedores.filter((c) => c.saldoDevedorTotal > 0).length} ativos
+                          </span>
+                        </div>
+                      )}
+
+                      {(temPermissaoOperador('gerenciar_despesas_xml') || temPermissaoOperador('gestao_caixa', 'gestao_caixa')) && (
+                        <div
+                          className="sidebar-item"
+                          onClick={() =>
+                            abrirTelaPeloMenu('despesas', () => {
+                              setFiltroInicialDespesas('todos');
+                              setModalDespesasVisivel(true);
+                            })
+                          }
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <FileText size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                            <span>Despesas &amp; Boletos</span>
+                          </span>
+                          <span
+                            style={{
+                              fontSize: '0.66rem',
+                              fontWeight: 700,
+                              padding: '2px 6px',
+                              borderRadius: '6px',
+                              whiteSpace: 'nowrap',
+                              background:
+                                alertasDespesasResumo.totalAlertas > 0
+                                  ? alertasDespesasResumo.temUrgente ? '#fef2f2' : '#fffbeb'
+                                  : '#ecfdf5',
+                              color:
+                                alertasDespesasResumo.totalAlertas > 0
+                                  ? alertasDespesasResumo.temUrgente ? '#b91c1c' : '#b45309'
+                                  : '#047857',
+                            }}
+                          >
+                            {alertasDespesasResumo.totalAlertas > 0
+                              ? `${alertasDespesasResumo.totalAlertas} ${alertasDespesasResumo.totalAlertas === 1 ? 'alerta' : 'alertas'}`
+                              : `${despesasLoja.filter((d) => d.status !== 'pago').length} abertos`}
+                          </span>
+                        </div>
+                      )}
+
+                      {(temPermissaoOperador('gerenciar_despesas_xml') || temPermissaoOperador('cadastrar_produtos', 'estoque')) && (
+                        <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('xml', () => setModalEntradaNotaVisivel(true))}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <FileCheck2 size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
+                            <span>Entrada de Nota (XML / NF-e)</span>
+                          </span>
+                        </div>
+                      )}
+
+                      {temPermissaoOperador('ver_relatorios', 'relatorios') && (
+                        <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('historico_vendas', abrirRelatorioVendas)}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Receipt size={15} style={{ color: '#64748b', flexShrink: 0 }} />
+                            <span>Histórico de Vendas &amp; Cupons</span>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* FOOD 2. CARDÁPIO, SALÃO & INSUMOS */}
+              {(temPermissaoOperador('cadastrar_produtos', 'estoque') ||
+                temPermissaoOperador('acessar_admin_food') ||
+                temPermissaoOperador('gerenciar_insumos_food') ||
+                temPermissaoOperador('configurar_mesas_food') ||
+                temPermissaoOperador('gerenciar_promocoes_food') ||
+                temPermissaoOperador('gerenciar_delivery', 'delivery')) && (
+                <div
+                  style={{
+                    flexShrink: 0,
+                    border: grupoMenuAberto === 'food_admin' ? '1.5px solid #fca5a5' : '1px solid #e2e8f0',
+                    borderRadius: '14px',
+                    overflow: 'hidden',
+                    background: '#ffffff',
+                    boxShadow: grupoMenuAberto === 'food_admin' ? '0 4px 12px rgba(185, 28, 28, 0.08)' : 'none',
+                  }}
+                >
+                  <div
+                    onClick={() => alternarGrupoMenu('food_admin')}
+                    style={{
+                      padding: '11px 12px',
+                      background: grupoMenuAberto === 'food_admin' ? '#fef2f2' : '#ffffff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                      userSelect: 'none',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                      <div
+                        style={{
+                          width: '34px',
+                          height: '34px',
+                          borderRadius: '10px',
+                          background: grupoMenuAberto === 'food_admin' ? '#b91c1c' : '#fef2f2',
+                          color: grupoMenuAberto === 'food_admin' ? '#ffffff' : '#b91c1c',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          flexShrink: 0,
+                        }}
+                      >
+                        <UtensilsCrossed size={17} strokeWidth={2.2} />
+                      </div>
+                      <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                        Cardápio, Salão &amp; Insumos
+                      </span>
+                    </div>
+                    <ChevronDown
+                      size={16}
+                      style={{
+                        color: '#64748b',
+                        transform: grupoMenuAberto === 'food_admin' ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform 0.2s ease',
+                      }}
+                    />
+                  </div>
+
+                  {grupoMenuAberto === 'food_admin' && (
+                    <div style={{ padding: '8px 10px 10px', background: '#f8fafc', borderTop: '1px solid #fecaca', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                      {(temPermissaoOperador('cadastrar_produtos', 'estoque') || temPermissaoOperador('acessar_admin_food')) && (
+                        <>
+                          <div
+                            className="sidebar-item"
+                            onClick={() => {
+                              fecharMenu();
+                              window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'cardapio' } }));
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <UtensilsCrossed size={15} style={{ color: '#b91c1c', flexShrink: 0 }} />
+                              <span>Cardápio (Produtos &amp; Pizzas)</span>
+                            </span>
+                          </div>
+                          <div
+                            className="sidebar-item"
+                            onClick={() => {
+                              fecharMenu();
+                              window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'opcoes' } }));
+                            }}
+                          >
+                            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              <Settings size={15} style={{ color: '#475569', flexShrink: 0 }} />
+                              <span>Opções, Tamanhos &amp; Bordas</span>
+                            </span>
+                          </div>
+                        </>
+                      )}
+
+                      {(temPermissaoOperador('gerenciar_insumos_food') || temPermissaoOperador('cadastrar_produtos', 'estoque')) && (
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            fecharMenu();
+                            window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'insumos' } }));
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Package size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+                            <span>Insumos &amp; Ingredientes</span>
+                          </span>
+                        </div>
+                      )}
+
+                      {(temPermissaoOperador('configurar_mesas_food') || temPermissaoOperador('acessar_admin_food')) && (
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            fecharMenu();
+                            window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'mesas' } }));
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Layers size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                            <span>Mesas do Salão</span>
+                          </span>
+                        </div>
+                      )}
+
+                      {(temPermissaoOperador('gerenciar_promocoes_food') || temPermissaoOperador('gerenciar_delivery', 'delivery')) && (
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            fecharMenu();
+                            setModalPromocoesDeliveryVisivel(true);
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Sparkles size={15} style={{ color: '#ea580c', flexShrink: 0 }} />
+                            <span>Promoções &amp; Combos</span>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* FOOD 3. DELIVERY & RELATÓRIOS */}
+              <div
+                style={{
+                  flexShrink: 0,
+                  border: grupoMenuAberto === 'delivery_rel' ? '1px solid #fcd34d' : '1px solid #e2e8f0',
+                  borderRadius: '14px',
+                  overflow: 'hidden',
+                  background: '#ffffff',
+                  boxShadow: grupoMenuAberto === 'delivery_rel' ? '0 4px 14px -2px rgba(245, 158, 11, 0.1)' : 'none',
+                }}
+              >
+                <div
+                  onClick={() => alternarGrupoMenu('delivery_rel')}
+                  style={{
+                    padding: '11px 12px',
+                    background: grupoMenuAberto === 'delivery_rel' ? '#fffbeb' : '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '10px',
+                        background: grupoMenuAberto === 'delivery_rel' ? '#d97706' : '#fffbeb',
+                        color: grupoMenuAberto === 'delivery_rel' ? '#ffffff' : '#d97706',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Bike size={17} strokeWidth={2.2} />
+                    </div>
+                    <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      Delivery &amp; Relatórios
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    {pedidosDelivery.filter((p) => p.status === 'pendente').length > 0 && (
+                      <span style={{ background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)', color: '#ffffff', borderRadius: '9999px', padding: '2px 8px', fontSize: '0.66rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
+                        {pedidosDelivery.filter((p) => p.status === 'pendente').length} NOVO
+                      </span>
+                    )}
+                    <ChevronDown
+                      size={16}
+                      style={{
+                        color: '#64748b',
+                        transform: grupoMenuAberto === 'delivery_rel' ? 'rotate(180deg)' : 'rotate(0deg)',
+                        transition: 'transform 0.2s ease',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {grupoMenuAberto === 'delivery_rel' && (
+                  <div style={{ padding: '8px 10px 10px', background: '#f8fafc', borderTop: '1px solid #fde68a', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('cardapio_cliente', abrirCardapioCliente)}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <ShoppingBag size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+                        <span>Ver Cardápio do Cliente</span>
+                      </span>
+                    </div>
+
+                    <div
+                      className="sidebar-item"
+                      style={linkCardapioCopiadoMenu ? { background: '#ecfdf5', color: '#059669', border: '1px solid #a7f3d0' } : undefined}
+                      onClick={() => {
+                        const linksLoja = lojaAtualObj
+                          ? obterLinksExclusivosLoja(lojaAtualObj, window.location.origin)
+                          : null;
+                        const slug = lojaAtualObj?.slug || lojaAtualObj?.id || supermercadoAtual || 'loja_matriz_01';
+                        const url = linksLoja?.cardapio || `${window.location.origin}/?loja=${normalizarSlugLoja(slug)}`;
+                        navigator.clipboard.writeText(url);
+                        setLinkCardapioCopiadoMenu(true);
+                        setTimeout(() => setLinkCardapioCopiadoMenu(false), 2500);
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        {linkCardapioCopiadoMenu ? (
+                          <Check size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                        ) : (
+                          <Link2 size={15} style={{ color: '#64748b', flexShrink: 0 }} />
+                        )}
+                        <span>{linkCardapioCopiadoMenu ? 'Link Copiado!' : 'Copiar Link do Cardápio'}</span>
+                      </span>
+                    </div>
+
+                    {(temPermissaoOperador('gerenciar_aparencia_food') || temPermissaoOperador('gerenciar_delivery', 'delivery')) && (
+                      <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('delivery', abrirGestaoDelivery)}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Bike size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+                          <span>Configurações de Delivery &amp; Taxas</span>
+                        </span>
+                      </div>
+                    )}
+
+                    {temPermissaoOperador('ver_graficos', 'graficos') && (
+                      <div
+                        className="sidebar-item"
+                        onClick={() => {
+                          fecharMenu();
+                          window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'graficos' } }));
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <BarChart3 size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
+                          <span>Gráficos (BI)</span>
+                        </span>
+                      </div>
+                    )}
+
+                    {temPermissaoOperador('ver_relatorios', 'relatorios') && (
+                      <>
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            fecharMenu();
+                            window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'metricas' } }));
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <TrendingUp size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                            <span>Métricas &amp; Rankings</span>
+                          </span>
+                        </div>
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            fecharMenu();
+                            window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'cancelamentos' } }));
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <AlertTriangle size={15} style={{ color: '#e11d48', flexShrink: 0 }} />
+                            <span>Auditoria de Cancelamentos</span>
+                          </span>
+                        </div>
+                        <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('relatorios', () => abrirCentralRelatorios('faturamento'))}>
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <PieChart size={15} style={{ color: '#7c3aed', flexShrink: 0 }} />
+                            <span>Central de Relatórios (Excel A4)</span>
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* FOOD 4. CONFIGURAÇÕES, EQUIPE & AJUDA */}
+              <div
+                style={{
+                  flexShrink: 0,
+                  border: grupoMenuAberto === 'config' ? '1px solid #cbd5e1' : '1px solid #e2e8f0',
+                  borderRadius: '14px',
+                  overflow: 'hidden',
+                  background: '#ffffff',
+                  boxShadow: grupoMenuAberto === 'config' ? '0 4px 14px -2px rgba(15, 23, 42, 0.06)' : 'none',
+                }}
+              >
+                <div
+                  onClick={() => alternarGrupoMenu('config')}
+                  style={{
+                    padding: '11px 12px',
+                    background: grupoMenuAberto === 'config' ? '#f1f5f9' : '#ffffff',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    cursor: 'pointer',
+                    userSelect: 'none',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                    <div
+                      style={{
+                        width: '34px',
+                        height: '34px',
+                        borderRadius: '10px',
+                        background: grupoMenuAberto === 'config' ? '#334155' : '#f1f5f9',
+                        color: grupoMenuAberto === 'config' ? '#ffffff' : '#475569',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Settings size={17} strokeWidth={2.2} />
+                    </div>
+                    <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                      Configurações, Equipe &amp; Ajuda
+                    </span>
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    style={{
+                      color: '#64748b',
+                      transform: grupoMenuAberto === 'config' ? 'rotate(180deg)' : 'rotate(0deg)',
+                      transition: 'transform 0.2s ease',
+                    }}
+                  />
+                </div>
+
+                {grupoMenuAberto === 'config' && (
+                  <div style={{ padding: '8px 10px 10px', background: '#f8fafc', borderTop: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    {(temPermissaoOperador('gerenciar_aparencia_food') || temPermissaoOperador('acessar_admin_food')) && (
+                      <div
+                        className="sidebar-item"
+                        onClick={() => {
+                          fecharMenu();
+                          window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: 'aparencia' } }));
+                        }}
+                      >
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Sparkles size={15} style={{ color: '#d97706', flexShrink: 0 }} />
+                          <span>Aparência, Logo &amp; Links</span>
+                        </span>
+                      </div>
+                    )}
+
+                    {temPermissaoOperador('gerenciar_equipe', 'usuarios') && (
+                      <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('equipe', abrirModalOperadores)}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Users size={15} style={{ color: '#475569', flexShrink: 0 }} />
+                          <span>Equipe &amp; Permissões</span>
+                        </span>
+                      </div>
+                    )}
+
+                    {(perfilAtivo === 'dona_app' ||
+                      perfilAtivo === 'admin_loja' ||
+                      (perfilAtivo === 'caixa' &&
+                        opAtualLogado?.ativo !== false &&
+                        (opAtualLogado?.cargo === 'Administrador' ||
+                          opAtualLogado?.cargo === 'Supervisor' ||
+                          temPermissaoOperador('gerenciar_equipe')))) && (
+                      <>
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            setMenuAtivo(false);
+                            setModalCentralPagamentosVisivel(true);
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Wallet size={15} style={{ color: '#059669', flexShrink: 0 }} />
+                            <span>Pagamentos &amp; Fiscal (PIX / NFC-e)</span>
+                          </span>
+                        </div>
+                        <div
+                          className="sidebar-item"
+                          onClick={() => {
+                            setMenuAtivo(false);
+                            abrirModalConfigEstoque();
+                          }}
+                        >
+                          <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <Settings size={15} style={{ color: '#ea580c', flexShrink: 0 }} />
+                            <span>Definições &amp; Horário 24h</span>
+                          </span>
+                        </div>
+                      </>
+                    )}
+
+                    {perfilAtivo === 'dona_app' && (
+                      <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('master', abrirModalSupermercado)}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <Building2 size={15} style={{ color: '#475569', flexShrink: 0 }} />
+                          <span>Gerenciar Lojas (Dona)</span>
+                        </span>
+                      </div>
+                    )}
+
+                    {temPermissaoOperador('ver_manual_usuario', 'manual_ajuda') && (
+                      <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('manual', () => setModalManualVisivel(true))}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <BookOpen size={15} style={{ color: '#0284c7', flexShrink: 0 }} />
+                          <span>Tutorial &amp; Manual (Lanches)</span>
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
           {/* 1. CAIXA & VENDAS */}
           {(temPermissaoOperador('gestao_caixa', 'gestao_caixa') ||
             temPermissaoOperador('vender', 'caixa') ||
@@ -12661,122 +13333,6 @@ export default function App() {
                       </span>
                     </div>
                   )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {ehLojaFoodService && (
-            <div
-              style={{
-                borderRadius: '14px',
-                border:
-                  grupoMenuAberto === 'food_admin'
-                    ? '1.5px solid #fca5a5'
-                    : '1px solid #e2e8f0',
-                background: '#ffffff',
-                overflow: 'hidden',
-                boxShadow:
-                  grupoMenuAberto === 'food_admin'
-                    ? '0 4px 12px rgba(185, 28, 28, 0.08)'
-                    : 'none',
-                transition: 'all 0.2s ease',
-              }}
-            >
-              <div
-                onClick={() =>
-                  setGrupoMenuAberto(grupoMenuAberto === 'food_admin' ? null : ('food_admin' as any))
-                }
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '11px 12px',
-                  cursor: 'pointer',
-                  background: grupoMenuAberto === 'food_admin' ? '#fef2f2' : '#ffffff',
-                  transition: 'background 0.2s ease',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                  <div
-                    style={{
-                      width: '32px',
-                      height: '32px',
-                      borderRadius: '9px',
-                      background: grupoMenuAberto === 'food_admin' ? '#b91c1c' : '#fef2f2',
-                      color: grupoMenuAberto === 'food_admin' ? '#ffffff' : '#b91c1c',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      flexShrink: 0,
-                    }}
-                  >
-                    <UtensilsCrossed size={16} strokeWidth={2.2} />
-                  </div>
-                  <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
-                    Painel Lanches (Admin)
-                  </span>
-                </div>
-                <ChevronDown
-                  size={16}
-                  style={{
-                    color: '#64748b',
-                    transform: grupoMenuAberto === 'food_admin' ? 'rotate(180deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.2s ease',
-                  }}
-                />
-              </div>
-
-              {grupoMenuAberto === 'food_admin' && (
-                <div
-                  style={{
-                    padding: '8px 10px 10px 10px',
-                    background: '#f8fafc',
-                    borderTop: '1px solid #fecaca',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '5px',
-                  }}
-                >
-                  {[
-                    { tab: 'graficos', label: '📊 Gráficos (BI)' },
-                    { tab: 'metricas', label: '📈 Métricas de Vendas' },
-                    { tab: 'cardapio', label: '🍕 Cardápio' },
-                    { tab: 'opcoes', label: '⚙️ Opções & Bordas' },
-                    { tab: 'mesas', label: '🪑 Mesas' },
-                    { tab: 'insumos', label: '📦 Insumos & Estoque' },
-                    { tab: 'cancelamentos', label: '🚫 Cancelamentos' },
-                    { tab: 'aparencia', label: '🎨 Aparência & Links' },
-                  ].map((item) => (
-                    <div
-                      key={item.tab}
-                      className="sidebar-item"
-                      onClick={() => {
-                        fecharMenu();
-                        window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: item.tab } }));
-                      }}
-                    >
-                      <span>{item.label}</span>
-                    </div>
-                  ))}
-                  <div
-                    className="sidebar-item"
-                    onClick={() => {
-                      fecharMenu();
-                      setModalPromocoesDeliveryVisivel(true);
-                    }}
-                  >
-                    <span>🔥 Promoções &amp; Combos</span>
-                  </div>
-                  <div
-                    className="sidebar-item"
-                    onClick={() => {
-                      fecharMenu();
-                      abrirModalConfigEstoque();
-                    }}
-                  >
-                    <span>✨ Definições &amp; Horário 24h</span>
-                  </div>
                 </div>
               )}
             </div>
@@ -13535,6 +14091,8 @@ export default function App() {
               </div>
             )}
           </div>
+            </>
+          )}
         </div>
 
         {/* RODAPÉ FIXO DO MENU LATERAL */}
@@ -13670,6 +14228,12 @@ export default function App() {
         <FoodWorkspaceShell
           loja={lojaAtualObj || null}
           perfilAtivo={perfilAtivo}
+          permissoesOperador={
+            opAtualLogado?.permissoes ||
+            (perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja'
+              ? PERMISSOES_ADMIN_PADRAO
+              : PERMISSOES_CAIXA_PADRAO)
+          }
           cargoOperador={
             perfilAtivo === 'dona_app'
               ? 'Administrador'
@@ -18933,9 +19497,16 @@ export default function App() {
                     <Link2 size={16} />
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', minWidth: 0, flex: 1 }}>
-                    <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>
-                      Link Oficial da Equipe ({lojaAtualObj.nome}):
-                    </span>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 800, color: '#0f172a', whiteSpace: 'nowrap' }}>
+                        Link Oficial da Equipe ({lojaAtualObj.nome}):
+                      </span>
+                      {ehLojaFoodService && (
+                        <span style={{ fontSize: '0.7rem', fontWeight: 600, color: '#475569' }}>
+                          Link único para toda a equipe (Admin, Garçom, Cozinha e Caixa): cada funcionário entra com seu CPF/Login e Senha.
+                        </span>
+                      )}
+                    </div>
                     <div
                       style={{
                         flex: '1 1 260px',
@@ -19229,7 +19800,9 @@ export default function App() {
                   }}
                   onClick={salvarOperador}
                 >
-                  {opEditandoId ? 'Salvar Alterações do Operador' : 'Cadastrar Operador de Caixa'}
+                  {opEditandoId
+                    ? ehLojaFoodService ? 'Salvar Alterações do Funcionário' : 'Salvar Alterações do Operador'
+                    : ehLojaFoodService ? 'Cadastrar Funcionário' : 'Cadastrar Operador de Caixa'}
                 </button>
 
                 {opEditandoId && (
@@ -19267,6 +19840,133 @@ export default function App() {
             </form>
 
             {/* ==================== COLUNA 2 (MEIO): ITENS & PERMISSÕES PARA ESCOLHER ==================== */}
+            {(() => {
+              const lojaTemDelivery = temPermissaoLoja('delivery');
+              const categoriasPermissoes: {
+                id: string;
+                titulo: string;
+                icone: React.ReactNode;
+                itens: { key: keyof PermissoesOperador; title: string; desc: string; isExtension?: boolean }[];
+              }[] = ehLojaFoodService
+                ? [
+                    {
+                      id: 'salao_cozinha',
+                      titulo: 'Salão, Mesas & Cozinha (KDS)',
+                      icone: <UtensilsCrossed size={14} />,
+                      itens: [
+                        { key: 'acessar_mesas', title: '01 Mesas / Salão', desc: 'Ver mapa de mesas, reservas e abrir comandas' },
+                        { key: 'vender', title: 'Lançar Pedidos (Mesas / Balcão)', desc: 'Adicionar itens, pizzas e enviar para a cozinha' },
+                        { key: 'acessar_cozinha_kds', title: '02 Cozinha (KDS)', desc: 'Ver fila de preparo, timer e marcar pronto' },
+                        { key: 'estornar_venda', title: 'Cancelar Item / Estornar', desc: 'Cancelar item com motivo ou estornar venda' },
+                        { key: 'reimprimir_cupom', title: 'Imprimir Pré-Conta / Comanda', desc: 'Imprimir pré-conta PIX e comanda da cozinha' },
+                      ],
+                    },
+                    {
+                      id: 'caixa_delivery',
+                      titulo: '03 Caixa, Pagamentos & Delivery',
+                      icone: <Wallet size={14} />,
+                      itens: [
+                        { key: 'acessar_caixa_food', title: 'Acessar 03 Caixa', desc: 'Abrir painel de fechamento e pedido no balcão' },
+                        { key: 'gestao_caixa', title: 'Gestão de Caixa / Turno', desc: 'Abrir, fechar caixa, suprimento e sangria' },
+                        { key: 'dar_desconto', title: 'Aplicar Desconto', desc: 'Conceder desconto na comanda com justificativa' },
+                        { key: 'alterar_preco', title: 'Alterar Preço Unitário', desc: 'Mudar valor do item na hora da venda' },
+                        { key: 'gerenciar_delivery', title: 'Pedidos & Delivery', desc: 'Aceitar pedidos online, taxas e motoboy', isExtension: true },
+                        { key: 'gerenciar_devedores', title: 'Clientes & Fiado', desc: 'Caderneta de fiado, limites e recebimentos' },
+                      ],
+                    },
+                    {
+                      id: 'admin_cardapio',
+                      titulo: '04 Admin: Cardápio, Insumos & Salão',
+                      icone: <Package size={14} />,
+                      itens: [
+                        { key: 'acessar_admin_food', title: 'Acessar 04 Admin', desc: 'Entrar no painel administrativo de Lanches' },
+                        { key: 'cadastrar_produtos', title: 'Cardápio & Opções/Bordas', desc: 'Cadastrar pizzas, lanches, açaí, tamanhos e bordas' },
+                        { key: 'excluir_produtos', title: 'Excluir Itens do Cardápio', desc: 'Remover produtos e opções do cardápio' },
+                        { key: 'gerenciar_insumos_food', title: 'Estoque de Insumos & Ingredientes', desc: 'Controlar, repor em lote e copiar lista de compras' },
+                        { key: 'configurar_mesas_food', title: 'Configurar Mesas & Áreas', desc: 'Criar, editar capacidade e área das mesas' },
+                        { key: 'gerenciar_promocoes_food', title: 'Promoções & Combos', desc: 'Criar banners promocionais e combos com baixa' },
+                      ],
+                    },
+                    {
+                      id: 'config_bi',
+                      titulo: 'Configurações, Financeiro & BI',
+                      icone: <BarChart3 size={14} />,
+                      itens: [
+                        { key: 'gerenciar_aparencia_food', title: 'Aparência, Logo & Links', desc: 'Logo, capa, cor do cardápio e link oficial' },
+                        { key: 'gerenciar_despesas_xml', title: 'Despesas, Boletos & XML', desc: 'Lançar contas a pagar e entrada de nota NF-e' },
+                        { key: 'ver_relatorios', title: 'Métricas, Vendas & Cancelamentos', desc: 'Histórico, rankings e auditoria de cancelamentos' },
+                        { key: 'ver_graficos', title: 'Gráficos (BI)', desc: 'Curva de vendas, horários de pico e ticket médio' },
+                        { key: 'gerenciar_equipe', title: 'Gerenciar Equipe & Acessos', desc: 'Criar e editar garçons, cozinha, caixa e admin' },
+                        { key: 'ver_manual_usuario', title: 'Manual de Lanches', desc: 'Consultar tutorial e guia do módulo Lanches' },
+                      ],
+                    },
+                  ]
+                : [
+                    {
+                      id: 'pdv_caixa',
+                      titulo: 'Frente de Caixa & Vendas',
+                      icone: <Wallet size={14} />,
+                      itens: [
+                        { key: 'vender', title: 'Realizar Vendas', desc: 'Vender no PDV e finalizar compras' },
+                        { key: 'gestao_caixa', title: 'Gestão de Caixa / Turno', desc: 'Abrir, fechar caixa e sangrias' },
+                        { key: 'dar_desconto', title: 'Aplicar Desconto', desc: 'Conceder desconto na venda' },
+                        { key: 'alterar_preco', title: 'Alterar Preço Unitário', desc: 'Mudar valor no carrinho' },
+                        { key: 'estornar_venda', title: 'Estornar / Cancelar Venda', desc: 'Cancelar e devolver ao estoque' },
+                        { key: 'reimprimir_cupom', title: 'Reimprimir Cupom (2ª Via)', desc: 'Segunda via de comprovantes' },
+                      ],
+                    },
+                    {
+                      id: 'estoque_catalogo',
+                      titulo: 'Estoque & Produtos',
+                      icone: <Package size={14} />,
+                      itens: [
+                        { key: 'cadastrar_produtos', title: 'Cadastrar & Editar Produtos', desc: 'Criar itens, preços e lotes' },
+                        { key: 'excluir_produtos', title: 'Excluir Produtos', desc: 'Remover itens do estoque' },
+                        { key: 'baixa_estoque', title: 'Baixa Manual / Descarte', desc: 'Perdas, avarias ou vencidos' },
+                        { key: 'catalogo_global', title: 'Catálogo Global Master', desc: 'Usar base compartilhada' },
+                        { key: 'imprimir_etiquetas', title: 'Imprimir Etiquetas', desc: 'Etiquetas térmicas de gôndola' },
+                        { key: 'configurar_balanca', title: 'Configurar Balança', desc: 'Padrão de leitura EAN-13' },
+                        { key: 'usar_ocr_ia', title: 'Leitor Inteligente (OCR)', desc: 'Ler rótulos pela câmera' },
+                      ],
+                    },
+                    {
+                      id: 'delivery_clientes',
+                      titulo: 'Delivery, Fiado & Alertas',
+                      icone: <Bike size={14} />,
+                      itens: [
+                        { key: 'gerenciar_delivery', title: 'Pedidos & Delivery', desc: 'Aceitar pedidos e motoboy', isExtension: true },
+                        { key: 'gerenciar_devedores', title: 'Clientes & Fiado', desc: 'Vendas a prazo e cobranças' },
+                        { key: 'alertas_validade', title: 'Alertas de Validade', desc: 'Ver produtos a vencer' },
+                        { key: 'alertas_whatsapp', title: 'Disparo WhatsApp / E-mail', desc: 'Enviar resumos de validade' },
+                      ],
+                    },
+                    {
+                      id: 'relatorios_gestao',
+                      titulo: 'Relatórios & Administração',
+                      icone: <BarChart3 size={14} />,
+                      itens: [
+                        { key: 'ver_relatorios', title: 'Faturamento & Vendas', desc: 'Histórico e lucro das vendas' },
+                        { key: 'ver_graficos', title: 'Gráficos & Analytics', desc: 'Indicadores e curva de vendas' },
+                        { key: 'inteligencia_estoque', title: 'Inteligência de Estoque', desc: 'Sugestões e giro parado' },
+                        { key: 'exportar_relatorios', title: 'Exportar CSV / PDF', desc: 'Baixar planilhas de vendas' },
+                        { key: 'gerenciar_equipe', title: 'Gerenciar Equipe & Caixas', desc: 'Criar e editar operadores' },
+                        { key: 'ver_manual_usuario', title: 'Manual do Aplicativo', desc: 'Consultar guia de uso' },
+                      ],
+                    },
+                  ];
+
+              const totalVisiveis = categoriasPermissoes.reduce((acc, c) => acc + c.itens.length, 0);
+              const qtdAtivasVisiveis = categoriasPermissoes.reduce(
+                (acc, c) =>
+                  acc +
+                  c.itens.filter((it) => {
+                    const bloq = it.isExtension && !lojaTemDelivery;
+                    return !bloq && !!regOpPermissoes[it.key];
+                  }).length,
+                0
+              );
+
+              return (
             <div
               style={{
                 flex: '1.55 1 460px',
@@ -19328,7 +20028,7 @@ export default function App() {
                       border: '1px solid #bae6fd',
                     }}
                   >
-                    {Object.values(regOpPermissoes).filter(Boolean).length}/23 ativas
+                    {qtdAtivasVisiveis}/{totalVisiveis} ativas
                   </span>
                   <button
                     type="button"
@@ -19365,117 +20065,7 @@ export default function App() {
                 </div>
               </div>
 
-              {(() => {
-                const lojaTemDelivery = temPermissaoLoja('delivery');
-                const categoriasPermissoes: {
-                  id: string;
-                  titulo: string;
-                  icone: React.ReactNode;
-                  itens: { key: keyof PermissoesOperador; title: string; desc: string; isExtension?: boolean }[];
-                }[] = ehLojaFoodService
-                  ? [
-                      {
-                        id: 'pdv_caixa',
-                        titulo: 'Salão, Mesas & Caixa',
-                        icone: <Wallet size={14} />,
-                        itens: [
-                          { key: 'vender', title: 'Lançar Pedidos (Mesas / Balcão)', desc: 'Abrir mesas e enviar pedidos para a cozinha' },
-                          { key: 'gestao_caixa', title: 'Gestão de Caixa / Turno', desc: 'Abrir, fechar caixa, sangrias e recebimentos' },
-                          { key: 'dar_desconto', title: 'Aplicar Desconto', desc: 'Conceder desconto na comanda ou pedido' },
-                          { key: 'alterar_preco', title: 'Alterar Preço Unitário', desc: 'Mudar valor do item na hora da venda' },
-                          { key: 'estornar_venda', title: 'Estornar / Cancelar Item', desc: 'Cancelar itens da comanda ou estornar venda' },
-                          { key: 'reimprimir_cupom', title: 'Imprimir Pré-Conta / Comanda', desc: 'Imprimir pré-conta da mesa e comanda cozinha' },
-                        ],
-                      },
-                      {
-                        id: 'estoque_catalogo',
-                        titulo: 'Cardápio & Insumos',
-                        icone: <Package size={14} />,
-                        itens: [
-                          { key: 'cadastrar_produtos', title: 'Cardápio & Insumos', desc: 'Cadastrar itens, tamanhos, bordas e insumos' },
-                          { key: 'excluir_produtos', title: 'Excluir Itens do Cardápio', desc: 'Remover produtos e insumos do sistema' },
-                          { key: 'baixa_estoque', title: 'Ajuste de Insumos / Perdas', desc: 'Repor ou dar baixa em ingredientes' },
-                        ],
-                      },
-                      {
-                        id: 'delivery_clientes',
-                        titulo: 'Delivery, KDS & Fiado',
-                        icone: <Bike size={14} />,
-                        itens: [
-                          { key: 'gerenciar_delivery', title: 'Delivery & Cozinha (KDS)', desc: 'Aceitar pedidos, gerenciar KDS e motoboy', isExtension: true },
-                          { key: 'gerenciar_devedores', title: 'Clientes & Fiado', desc: 'Vendas a prazo e cobranças na caderneta' },
-                        ],
-                      },
-                      {
-                        id: 'relatorios_gestao',
-                        titulo: 'Relatórios & Administração',
-                        icone: <BarChart3 size={14} />,
-                        itens: [
-                          { key: 'ver_relatorios', title: 'Faturamento & Métricas', desc: 'Histórico, cancelamentos e rankings' },
-                          { key: 'ver_graficos', title: 'Gráficos (BI)', desc: 'Curva de vendas, horários de pico e ticket' },
-                          { key: 'inteligencia_estoque', title: 'Auditoria & Giro de Insumos', desc: 'Análise de consumo de ingredientes' },
-                          { key: 'exportar_relatorios', title: 'Exportar Excel / PDF', desc: 'Baixar planilhas de vendas' },
-                          { key: 'gerenciar_equipe', title: 'Gerenciar Equipe & Acessos', desc: 'Criar e editar garçons, cozinha e caixa' },
-                          { key: 'ver_manual_usuario', title: 'Manual do Aplicativo', desc: 'Consultar guia de uso' },
-                        ],
-                      },
-                    ]
-                  : [
-                  {
-                    id: 'pdv_caixa',
-                    titulo: 'Frente de Caixa & Vendas',
-                    icone: <Wallet size={14} />,
-                    itens: [
-                      { key: 'vender', title: 'Realizar Vendas', desc: 'Vender no PDV e finalizar compras' },
-                      { key: 'gestao_caixa', title: 'Gestão de Caixa / Turno', desc: 'Abrir, fechar caixa e sangrias' },
-                      { key: 'dar_desconto', title: 'Aplicar Desconto', desc: 'Conceder desconto na venda' },
-                      { key: 'alterar_preco', title: 'Alterar Preço Unitário', desc: 'Mudar valor no carrinho' },
-                      { key: 'estornar_venda', title: 'Estornar / Cancelar Venda', desc: 'Cancelar e devolver ao estoque' },
-                      { key: 'reimprimir_cupom', title: 'Reimprimir Cupom (2ª Via)', desc: 'Segunda via de comprovantes' },
-                    ],
-                  },
-                  {
-                    id: 'estoque_catalogo',
-                    titulo: 'Estoque & Produtos',
-                    icone: <Package size={14} />,
-                    itens: [
-                      { key: 'cadastrar_produtos', title: 'Cadastrar & Editar Produtos', desc: 'Criar itens, preços e lotes' },
-                      { key: 'excluir_produtos', title: 'Excluir Produtos', desc: 'Remover itens do estoque' },
-                      { key: 'baixa_estoque', title: 'Baixa Manual / Descarte', desc: 'Perdas, avarias ou vencidos' },
-                      { key: 'catalogo_global', title: 'Catálogo Global Master', desc: 'Usar base compartilhada' },
-                      { key: 'imprimir_etiquetas', title: 'Imprimir Etiquetas', desc: 'Etiquetas térmicas de gôndola' },
-                      { key: 'configurar_balanca', title: 'Configurar Balança', desc: 'Padrão de leitura EAN-13' },
-                      { key: 'usar_ocr_ia', title: 'Leitor Inteligente (OCR)', desc: 'Ler rótulos pela câmera' },
-                    ],
-                  },
-                  {
-                    id: 'delivery_clientes',
-                    titulo: 'Delivery, Fiado & Alertas',
-                    icone: <Bike size={14} />,
-                    itens: [
-                      { key: 'gerenciar_delivery', title: 'Pedidos & Delivery', desc: 'Aceitar pedidos e motoboy', isExtension: true },
-                      { key: 'gerenciar_devedores', title: 'Clientes & Fiado', desc: 'Vendas a prazo e cobranças' },
-                      { key: 'alertas_validade', title: 'Alertas de Validade', desc: 'Ver produtos a vencer' },
-                      { key: 'alertas_whatsapp', title: 'Disparo WhatsApp / E-mail', desc: 'Enviar resumos de validade' },
-                    ],
-                  },
-                  {
-                    id: 'relatorios_gestao',
-                    titulo: 'Relatórios & Administração',
-                    icone: <BarChart3 size={14} />,
-                    itens: [
-                      { key: 'ver_relatorios', title: 'Faturamento & Vendas', desc: 'Histórico e lucro das vendas' },
-                      { key: 'ver_graficos', title: 'Gráficos & Analytics', desc: 'Indicadores e curva de vendas' },
-                      { key: 'inteligencia_estoque', title: 'Inteligência de Estoque', desc: 'Sugestões e giro parado' },
-                      { key: 'exportar_relatorios', title: 'Exportar CSV / PDF', desc: 'Baixar planilhas de vendas' },
-                      { key: 'gerenciar_equipe', title: 'Gerenciar Equipe & Caixas', desc: 'Criar e editar operadores' },
-                      { key: 'ver_manual_usuario', title: 'Manual do Aplicativo', desc: 'Consultar guia de uso' },
-                    ],
-                  },
-                ];
-
-                return (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(225px, 1fr))', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(225px, 1fr))', gap: '10px' }}>
                     {categoriasPermissoes.map((cat) => {
                       const qtdAtivaCat = cat.itens.filter((it) => {
                         const bloq = it.isExtension && !lojaTemDelivery;
@@ -19575,9 +20165,9 @@ export default function App() {
                       );
                     })}
                   </div>
+            </div>
                 );
               })()}
-            </div>
 
             {/* ==================== COLUNA 3 (DIREITA): FUNCIONÁRIOS & FUNÇÕES CADASTRADAS ==================== */}
             <div
@@ -22982,6 +23572,8 @@ export default function App() {
         perfilAtivo={perfilAtivo}
         permissoesOperador={opAtualLogado?.permissoes || PERMISSOES_CAIXA_PADRAO}
         permissoesLoja={lojaAtualObj?.permissoesLoja || PERMISSOES_LOJA_PADRAO}
+        segmentoLoja={lojaAtualObj?.segmentoLoja}
+        cargoOperador={opAtualLogado?.cargo}
         nomeLoja={nomeSupermercadoAtivo}
         nomeOperador={opAtualLogado?.nome}
       />

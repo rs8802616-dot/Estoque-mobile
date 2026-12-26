@@ -27,7 +27,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { PermissoesLoja, PermissoesOperador, SessaoUsuario } from '../types';
+import { PermissoesLoja, PermissoesOperador, SegmentoLoja, SessaoUsuario } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import { correspondeBusca } from '../utils/buscaUtils';
 
@@ -38,6 +38,8 @@ interface ManualUsuarioModalProps {
   sessao?: SessaoUsuario | null;
   permissoesOperador?: PermissoesOperador;
   permissoesLoja?: PermissoesLoja;
+  segmentoLoja?: SegmentoLoja;
+  cargoOperador?: string;
   nomeLoja?: string;
   nomeOperador?: string;
 }
@@ -62,20 +64,321 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
   sessao,
   permissoesOperador,
   permissoesLoja,
+  segmentoLoja,
+  cargoOperador,
   nomeLoja,
   nomeOperador,
 }) => {
+  const ehFood = segmentoLoja === 'food_service';
   const [termoBusca, setTermoBusca] = useState('');
-  const [topicoSelecionadoId, setTopicoSelecionadoId] = useState<string>('guia_inicial_fluxo');
+  const [topicoSelecionadoId, setTopicoSelecionadoId] = useState<string>(
+    ehFood ? 'food_visao_geral' : 'guia_inicial_fluxo'
+  );
   const conteudoScrollRef = useRef<HTMLDivElement | null>(null);
 
   const tipoUsuario = perfilAtivo || sessao?.tipo || 'caixa';
   const isDono = tipoUsuario === 'dona_app';
   const isAdminLoja = tipoUsuario === 'admin_loja';
 
+  useEffect(() => {
+    if (visivel) {
+      setTopicoSelecionadoId(ehFood ? 'food_visao_geral' : 'guia_inicial_fluxo');
+      setTermoBusca('');
+    }
+  }, [visivel, ehFood]);
+
   const topicos = useMemo<TopicoManual[]>(() => {
     const lista: TopicoManual[] = [];
     let contador = 1;
+
+    if (ehFood) {
+      const podeMesas =
+        isDono ||
+        isAdminLoja ||
+        (permissoesOperador?.acessar_mesas !== undefined
+          ? permissoesOperador.acessar_mesas
+          : cargoOperador === 'Garçom' || permissoesOperador?.vender !== false);
+      const podeKds =
+        isDono ||
+        isAdminLoja ||
+        (permissoesOperador?.acessar_cozinha_kds !== undefined
+          ? permissoesOperador.acessar_cozinha_kds
+          : cargoOperador === 'Cozinha (KDS)' || permissoesOperador?.vender !== false);
+      const podeCaixaFood =
+        isDono ||
+        isAdminLoja ||
+        (permissoesOperador?.acessar_caixa_food !== undefined
+          ? permissoesOperador.acessar_caixa_food
+          : cargoOperador !== 'Garçom' && cargoOperador !== 'Cozinha (KDS)');
+      const podeCardapio =
+        isDono || isAdminLoja || Boolean(permissoesOperador?.cadastrar_produtos);
+      const podeInsumos =
+        isDono ||
+        isAdminLoja ||
+        Boolean(permissoesOperador?.gerenciar_insumos_food || permissoesOperador?.cadastrar_produtos);
+      const podeDeliveryFood =
+        isDono ||
+        isAdminLoja ||
+        Boolean(permissoesOperador?.gerenciar_delivery || permissoesOperador?.gerenciar_aparencia_food);
+      const podeBiEquipe =
+        isDono ||
+        isAdminLoja ||
+        Boolean(
+          permissoesOperador?.ver_graficos ||
+            permissoesOperador?.ver_relatorios ||
+            permissoesOperador?.gerenciar_equipe
+        );
+
+      lista.push({
+        id: 'food_visao_geral',
+        passoNumero: contador++,
+        icone: <Rocket size={16} />,
+        titulo: 'Fluxo Completo do Módulo Lanches',
+        tituloCurto: 'Visão Geral',
+        categoria: 'Primeiros Passos',
+        destaque: 'Mesas → Cozinha (KDS) → Caixa → Cardápio Digital',
+        keywords: 'inicio fluxo lanches pizzaria hamburgueria acai mesas cozinha caixa delivery',
+        conteudo: (
+          <div className="space-y-4 text-sm text-slate-700">
+            <p className="leading-relaxed m-0">
+              O módulo de <strong>Lanches / Pizzaria / Hamburgueria / Açaiteria</strong> organiza toda a operação em 4 telas rápidas no topo:
+            </p>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-red-200 bg-red-50/70 p-4 space-y-1">
+                <div className="font-black text-red-900">01 MESAS — Salão &amp; Garçom</div>
+                <p className="m-0 text-red-950/85 leading-relaxed">
+                  Abra comandas, controle mesas reservadas, lance pedidos em lote com carrinho de revisão e envie direto para a cozinha.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 space-y-1">
+                <div className="font-black text-amber-900">02 COZINHA — Painel KDS ao Vivo</div>
+                <p className="m-0 text-amber-950/85 leading-relaxed">
+                  Fila em tempo real com Mesas, Balcão e Delivery, alerta sonoro, timer automático e ticket térmico de produção sem preços.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-1">
+                <div className="font-black text-emerald-900">03 CAIXA — Fechamento &amp; Balcão</div>
+                <p className="m-0 text-emerald-950/85 leading-relaxed">
+                  Feche contas com divisão (Integral, Por Pessoas ou Por Itens), Taxa 10%, desconto com justificativa, Fiado e Pedido no Balcão com resumo fixo.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-purple-200 bg-purple-50/70 p-4 space-y-1">
+                <div className="font-black text-purple-900">04 ADMIN — Cardápio, Insumos &amp; BI</div>
+                <p className="m-0 text-purple-950/85 leading-relaxed">
+                  Cadastre pizzas (1 ou 2 sabores), lanches, açaí, bordas, tamanhos com fatias, insumos, gráficos de pico e aparência do cardápio digital.
+                </p>
+              </div>
+            </div>
+            <div className="rounded-2xl border border-sky-200 bg-sky-50/80 p-4 text-sky-950">
+              <strong>Acesso rápido:</strong> use o botão <strong>☰</strong> no canto superior esquerdo para acessar <em>Operação &amp; Financeiro</em>, <em>Cardápio &amp; Insumos</em>, <em>Delivery &amp; Relatórios</em> e <em>Configurações &amp; Equipe</em> sem nenhum menu repetido.
+            </div>
+          </div>
+        ),
+      });
+
+      if (podeMesas) {
+        lista.push({
+          id: 'food_mesas_garcom',
+          passoNumero: contador++,
+          icone: <UtensilsCrossed size={16} />,
+          titulo: '01 MESAS — Salão, Reservas e Garçom',
+          tituloCurto: 'Mesas & Garçom',
+          categoria: 'Operação Diária',
+          destaque: 'Mapa compacto/detalhado, reservas e carrinho em lote',
+          keywords: 'mesa reserva garcom comanda carrinho lote transferir cancelar pre conta pix',
+          conteudo: (
+            <div className="space-y-4 text-sm text-slate-700">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
+                  <div className="font-black text-slate-900">Mapa de Mesas &amp; Reservas</div>
+                  <ul className="list-disc pl-5 m-0 space-y-1 leading-relaxed">
+                    <li>Alterne entre <strong>Detalhado</strong> e <strong>Compacto</strong> e ajuste colunas (<code>Auto</code>, <code>3</code> ou <code>4</code>).</li>
+                    <li>Filtre por status (<code>Livre</code>, <code>Ocupada</code>, <code>Fechar</code>, <code>Reservadas</code>) ou por <strong>Área / Localização</strong>.</li>
+                    <li>Reserve mesas livres e, quando o cliente chegar, clique em <strong>Cliente Chegou — Abrir Comanda</strong> ou <strong>Liberar Mesa</strong>.</li>
+                    <li>Os badges <code>🔥 FORNO</code> e <code>🔔 PRONTO!</code> mostram o status da cozinha em cada mesa.</li>
+                  </ul>
+                </div>
+                <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-1.5">
+                  <div className="font-black text-slate-900">Carrinho do Garçom &amp; Comanda</div>
+                  <ul className="list-disc pl-5 m-0 space-y-1 leading-relaxed">
+                    <li>Ao clicar em <strong>+</strong> nos produtos, os itens entram no carrinho de revisão com som de confirmação e controle <code>- qtd +</code>.</li>
+                    <li>Abra <strong>Ver Pedido</strong> para adicionar chips rápidos (<em>Sem gelo</em>, <em>Sem cebola</em>, <em>Para viagem</em>) e <strong>Observação Geral da Cozinha</strong> antes de enviar o lote.</li>
+                    <li>Use <strong>Transferir Mesa</strong> (com confirmação visual), <strong>Pedir Conta</strong> e <strong>Ver Conta</strong> (pré-conta com QR Code PIX na mesa).</li>
+                    <li><strong>Cancelar Item</strong> exige motivo obrigatório, mantém o item riscado para conferência e grava na <em>Auditoria de Cancelamentos</em>.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          ),
+        });
+      }
+
+      if (podeKds) {
+        lista.push({
+          id: 'food_cozinha_kds',
+          passoNumero: contador++,
+          icone: <Sparkles size={16} />,
+          titulo: '02 COZINHA — Painel KDS ao Vivo',
+          tituloCurto: 'Cozinha (KDS)',
+          categoria: 'Operação Diária',
+          destaque: 'Fila unificada com timer, som e ticket sem preços',
+          keywords: 'cozinha kds fila preparo pronto atraso som ticket impressao',
+          conteudo: (
+            <div className="space-y-3 text-sm text-slate-700">
+              <p className="leading-relaxed m-0">
+                O painel <strong>02 COZINHA (KDS)</strong> reúne automaticamente todos os pedidos ativos de <strong>Mesas</strong>, <strong>Retirada/Balcão</strong> e <strong>Delivery</strong>.
+              </p>
+              <ul className="list-disc pl-5 m-0 space-y-1.5 leading-relaxed">
+                <li><strong>Filtros de fila:</strong> <code>Fila Ativa</code>, <code>Novos</code>, <code>Preparando</code> e <code>Prontos</code>.</li>
+                <li><strong>Timer ao vivo:</strong> atualiza automaticamente a cada 15 segundos e destaca pedidos atrasados (<strong>15 min ou mais</strong>) com alerta visual.</li>
+                <li><strong>Alerta sonoro:</strong> ative/desative o ícone de som no topo; ao chegar pedido novo, a cozinha toca um aviso sonoro automático.</li>
+                <li><strong>Customizações visíveis:</strong> sabores, bordas, massas, adicionais e observações aparecem tanto nas comandas de mesa quanto nos cards de Delivery.</li>
+                <li><strong>Ticket térmico da cozinha:</strong> imprime apenas quantidades, itens e observações (<strong>sem valores financeiros</strong>).</li>
+              </ul>
+            </div>
+          ),
+        });
+      }
+
+      if (podeCaixaFood) {
+        lista.push({
+          id: 'food_caixa_balcao',
+          passoNumero: contador++,
+          icone: <Wallet size={16} />,
+          titulo: '03 CAIXA — Fechamento, Divisão, Taxa 10% e Balcão',
+          tituloCurto: 'Caixa & Balcão',
+          categoria: 'Operação Diária',
+          destaque: 'Divisão por itens, taxa de serviço, desconto e resumo fixo',
+          keywords: 'caixa fechamento divisao pessoas itens taxa 10 desconto motivo fiado balcao resumo fixo motoboy',
+          conteudo: (
+            <div className="space-y-4 text-sm text-slate-700">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 space-y-1.5">
+                  <div className="font-black text-emerald-950">Fechamento de Comandas &amp; Mesas</div>
+                  <ul className="list-disc pl-5 m-0 space-y-1 leading-relaxed">
+                    <li>Abra o turno em <strong>Abrir Caixa</strong> e faça suprimento, sangria ou fechamento quando precisar.</li>
+                    <li><strong>Divisão da Conta:</strong> escolha <code>Integral</code>, <code>Pessoas</code> (2x–5x) ou <code>Por Itens</code> (marcando os itens que cada pessoa vai pagar) e identifique o pagador.</li>
+                    <li><strong>Taxa de Serviço (10%):</strong> ative/desative direto no resumo da comanda; o cupom e a pré-conta atualizam automaticamente.</li>
+                    <li><strong>Desconto:</strong> informe valor ou <code>%</code>, preencha o motivo e remova com 1 clique se necessário.</li>
+                    <li>Itens cancelados nunca são cobrados nem baixados do estoque ao fechar a mesa.</li>
+                  </ul>
+                </div>
+                <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-1.5">
+                  <div className="font-black text-amber-950">Pedido no Balcão &amp; Delivery</div>
+                  <ul className="list-disc pl-5 m-0 space-y-1 leading-relaxed">
+                    <li>Na aba <strong>Pedido no Balcão</strong>, a coluna <strong>Resumo do Pedido</strong> permanece fixa na direita enquanto você rola os produtos.</li>
+                    <li>Lance pedidos para <strong>Retirada / Levar</strong> ou direto em uma <strong>Mesa</strong>.</li>
+                    <li>Ao clicar em <strong>Confirmar</strong> em um novo pedido de Delivery, o sistema move para preparo e abre a impressão da comanda automaticamente.</li>
+                    <li>Em <strong>Gestão de Pedidos &amp; Produção</strong>, gere o link exclusivo do motoboy com mapa da entrega.</li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          ),
+        });
+      }
+
+      if (podeCardapio) {
+        lista.push({
+          id: 'food_cardapio_pizzas',
+          passoNumero: contador++,
+          icone: <Tag size={16} />,
+          titulo: '04 ADMIN — Cardápio, Pizzas (2 Sabores), Lanches e Açaí',
+          tituloCurto: 'Cardápio & Pizzas',
+          categoria: 'Gestão do Cardápio',
+          destaque: 'Tamanhos com fatias, limite de sabores e adicionais grátis',
+          keywords: 'cardapio pizza 2 sabores meio a meio broto pequena borda massa hamburguer acai adicionais gratis promocoes combos',
+          badgeNovo: true,
+          conteudo: (
+            <div className="space-y-3 text-sm text-slate-700">
+              <ul className="list-disc pl-5 m-0 space-y-1.5 leading-relaxed">
+                <li><strong>Tamanhos &amp; Fatias:</strong> em <em>Opções &amp; Bordas</em>, configure multiplicador de preço, quantidade de <strong>fatias</strong> e o <strong>Máx. Sabores</strong> de cada tamanho.</li>
+                <li><strong>Pizza pequena / Broto (1 sabor):</strong> tamanhos com <code>maxSabores: 1</code> não oferecem divisão em 2 sabores.</li>
+                <li><strong>Pizza 2 sabores (meio a meio):</strong> tamanhos com <code>maxSabores: 2</code> permitem escolher tanto o <strong>1º sabor</strong> quanto o <strong>2º sabor</strong> dentro do montador, prevalecendo o maior valor.</li>
+                <li><strong>Hambúrgueres &amp; Açaí:</strong> configure adicionais grátis inclusos (ex.: 3 acompanhamentos no açaí ou 0 no hambúrguer) e selecione os adicionais disponíveis.</li>
+                <li><strong>Promoções &amp; Combos:</strong> acesse pelo Menu ☰ → <em>Cardápio, Salão &amp; Insumos → Promoções &amp; Combos</em> para criar banners com prazo, limite de combos e baixa automática nos itens.</li>
+              </ul>
+            </div>
+          ),
+        });
+      }
+
+      if (podeInsumos) {
+        lista.push({
+          id: 'food_insumos',
+          passoNumero: contador++,
+          icone: <Package size={16} />,
+          titulo: 'Estoque de Insumos & Ingredientes',
+          tituloCurto: 'Insumos',
+          categoria: 'Gestão do Cardápio',
+          destaque: 'Alertas críticos, reposição em lote e lista de compras',
+          keywords: 'insumos ingredientes estoque critico reposicao lote custo compras',
+          badgeNovo: true,
+          conteudo: (
+            <div className="space-y-3 text-sm text-slate-700">
+              <p className="leading-relaxed m-0">
+                Em <strong>04 ADMIN → Insumos</strong>, controle matérias-primas e embalagens da cozinha (queijos, carnes, farinhas, molhos, caixas).
+              </p>
+              <ul className="list-disc pl-5 m-0 space-y-1.5 leading-relaxed">
+                <li><strong>Alerta crítico:</strong> ingredientes abaixo do mínimo aparecem destacados no topo com chip de reposição rápida <code>+10</code>.</li>
+                <li><strong>Edição rápida:</strong> clique diretamente na quantidade para digitar um novo valor ou use <code>-5</code>, <code>-1</code>, <code>+1</code>, <code>+5</code> e <code>+10</code>.</li>
+                <li><strong>Reposição em lote:</strong> reponha todos os itens críticos de uma vez (<code>+5</code>, <code>+10</code>, <code>+20</code>, <code>+50</code> ou valor livre).</li>
+                <li><strong>Copiar Lista:</strong> gere a lista de compras formatada pronta para colar no WhatsApp do fornecedor.</li>
+              </ul>
+            </div>
+          ),
+        });
+      }
+
+      if (podeDeliveryFood) {
+        lista.push({
+          id: 'food_delivery_aparencia',
+          passoNumero: contador++,
+          icone: <QrCode size={16} />,
+          titulo: 'Cardápio Digital, Logo, Capa e Horário 24h',
+          tituloCurto: 'Aparência & Delivery',
+          categoria: 'Delivery & Clientes',
+          destaque: 'Link com o nome da loja, capa personalizada e acréscimo 24h',
+          keywords: 'cardapio digital link copiar logo capa cor aparencia delivery taxas bairro horario 24h',
+          badgeNovo: true,
+          conteudo: (
+            <div className="space-y-3 text-sm text-slate-700">
+              <ul className="list-disc pl-5 m-0 space-y-1.5 leading-relaxed">
+                <li><strong>Copiar Link do Cardápio:</strong> use o botão <strong>Copiar Link</strong> no topo direito (ao lado de <em>Delivery</em>) ou em <em>Aparência &amp; Links</em>. O link acompanha exatamente o nome atual da loja.</li>
+                <li><strong>Aparência:</strong> envie a <strong>Logo Circular</strong>, a <strong>Imagem de Capa</strong> e escolha a <strong>Cor Principal</strong> com prévia ao vivo em <em>04 ADMIN → Aparência &amp; Links</em>.</li>
+                <li><strong>Taxas &amp; Horários:</strong> configure horário de funcionamento, taxa fixa ou por bairro e tempo estimado em <em>Configurações de Delivery &amp; Taxas</em>.</li>
+                <li><strong>Acréscimo 24h / Madrugada:</strong> configure percentual automático por horário (todos os itens ou por produto) em <em>Menu ☰ → Configurações → Definições &amp; Horário 24h</em>.</li>
+              </ul>
+            </div>
+          ),
+        });
+      }
+
+      if (podeBiEquipe) {
+        lista.push({
+          id: 'food_bi_equipe',
+          passoNumero: contador++,
+          icone: <BarChart3 size={16} />,
+          titulo: 'Gráficos (BI), Auditoria e Equipe (Link Único)',
+          tituloCurto: 'BI & Equipe',
+          categoria: 'Administração',
+          destaque: 'Horários de pico, cancelamentos e login único da equipe',
+          keywords: 'graficos bi metricas rankings cancelamentos auditoria equipe funcionarios link oficial garcom cozinha caixa',
+          conteudo: (
+            <div className="space-y-3 text-sm text-slate-700">
+              <ul className="list-disc pl-5 m-0 space-y-1.5 leading-relaxed">
+                <li><strong>Gráficos (BI):</strong> analise curva de vendas, top produtos, faturamento por categoria, <strong>horários de pico da cozinha</strong> e formas de pagamento por período (Hoje, 7 Dias, 30 Dias, Ano).</li>
+                <li><strong>Métricas &amp; Cancelamentos:</strong> acompanhe rankings por produto/atendente e a auditoria completa de itens cancelados (data, mesa, motivo, operador e valor).</li>
+                <li><strong>Equipe &amp; Permissões:</strong> cadastre <em>Garçom</em>, <em>Cozinha (KDS)</em>, <em>Operador de Caixa</em>, <em>Supervisor</em> ou <em>Administrador</em> com permissões exclusivas de Lanches (acesso a Mesas, KDS, Caixa, Admin, Insumos, Promoções, Despesas/XML e BI).</li>
+                <li><strong>Link Oficial da Equipe:</strong> toda a equipe (Admin, Garçom, Cozinha e Caixa) entra pelo <strong>mesmo link oficial</strong> usando CPF/Login e Senha — ao entrar, o sistema já abre na aba do cargo (Garçom → Mesas, Cozinha → KDS, Caixa → Caixa).</li>
+              </ul>
+            </div>
+          ),
+        });
+      }
+
+      return lista;
+    }
 
     const temPermissaoVenda =
       isDono ||
@@ -755,7 +1058,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
     });
 
     return lista;
-  }, [isDono, isAdminLoja, permissoesLoja, permissoesOperador]);
+  }, [ehFood, cargoOperador, isDono, isAdminLoja, permissoesLoja, permissoesOperador]);
 
   const topicosFiltrados = useMemo(() => {
     if (!termoBusca.trim()) return topicos;
@@ -819,7 +1122,11 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
               </h2>
               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/20 text-sky-200 border border-sky-400/30">
-                  {isDono ? 'Dona do App (Master)' : isAdminLoja ? 'Gerência da Loja' : 'Operador de Caixa'}
+                  {isDono
+                    ? 'Dona do App (Master)'
+                    : isAdminLoja
+                    ? 'Gerência da Loja'
+                    : cargoOperador || (ehFood ? 'Equipe Lanches' : 'Operador de Caixa')}
                 </span>
                 {nomeOperador && <span className="text-[11px] text-slate-300">{nomeOperador}</span>}
                 {nomeLoja && <span className="text-[11px] text-slate-400">Loja: {nomeLoja}</span>}
@@ -833,7 +1140,11 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
               <input
                 type="search"
                 autoComplete="off"
-                placeholder="Buscar assunto (ex: desconto, nota, fiado)..."
+                placeholder={
+                  ehFood
+                    ? 'Buscar assunto (ex: mesa, pizza, KDS, taxa 10%, insumos)...'
+                    : 'Buscar assunto (ex: desconto, nota, fiado)...'
+                }
                 value={termoBusca}
                 onChange={(e) => setTermoBusca(e.target.value)}
                 className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-800 border border-slate-700 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-sky-400"

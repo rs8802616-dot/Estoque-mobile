@@ -146,6 +146,17 @@ export interface PermissoesOperador {
 
   // Ajuda & Suporte
   ver_manual_usuario: boolean; // 📘 Acessar Manual de Instruções e Tutoriais
+
+  // Permissões granulares — Módulo Lanches (food_service)
+  acessar_mesas?: boolean;
+  acessar_cozinha_kds?: boolean;
+  acessar_caixa_food?: boolean;
+  acessar_admin_food?: boolean;
+  configurar_mesas_food?: boolean;
+  gerenciar_insumos_food?: boolean;
+  gerenciar_promocoes_food?: boolean;
+  gerenciar_aparencia_food?: boolean;
+  gerenciar_despesas_xml?: boolean;
 }
 
 export interface OperadorCaixa {
@@ -660,6 +671,15 @@ export const PERMISSOES_CAIXA_PADRAO: PermissoesOperador = {
   alertas_whatsapp: false,
   exportar_relatorios: false,
   ver_manual_usuario: true,
+  acessar_mesas: true,
+  acessar_cozinha_kds: true,
+  acessar_caixa_food: true,
+  acessar_admin_food: false,
+  configurar_mesas_food: false,
+  gerenciar_insumos_food: false,
+  gerenciar_promocoes_food: false,
+  gerenciar_aparencia_food: false,
+  gerenciar_despesas_xml: false,
 };
 
 export const PERMISSOES_ADMIN_PADRAO: PermissoesOperador = {
@@ -686,6 +706,15 @@ export const PERMISSOES_ADMIN_PADRAO: PermissoesOperador = {
   alertas_whatsapp: true,
   exportar_relatorios: true,
   ver_manual_usuario: true,
+  acessar_mesas: true,
+  acessar_cozinha_kds: true,
+  acessar_caixa_food: true,
+  acessar_admin_food: true,
+  configurar_mesas_food: true,
+  gerenciar_insumos_food: true,
+  gerenciar_promocoes_food: true,
+  gerenciar_aparencia_food: true,
+  gerenciar_despesas_xml: true,
 };
 
 // ==========================================

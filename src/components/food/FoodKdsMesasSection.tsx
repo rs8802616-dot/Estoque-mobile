@@ -87,6 +87,9 @@ export interface FoodKdsMesasSectionProps {
   onImprimirPedidoDelivery?: (pedido: PedidoDelivery) => void;
   onIrParaCaixa?: (comandaId?: string) => void;
   nomeOperador?: string;
+  podeCancelarItem?: boolean;
+  podeIrParaCaixa?: boolean;
+  podeImprimir?: boolean;
   onRegistrarCancelamentoAudit?: (audit: CancelamentoAuditFood) => void;
   onAlternarReservaMesa?: (numeroMesa: number, reservada: boolean, nomeReserva?: string) => void;
   onEnviarLoteParaMesa?: (
@@ -117,6 +120,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   onImprimirPedidoDelivery,
   onIrParaCaixa,
   nomeOperador = 'Atendente',
+  podeCancelarItem = true,
+  podeIrParaCaixa = true,
+  podeImprimir = true,
   onRegistrarCancelamentoAudit,
   onAlternarReservaMesa,
   onEnviarLoteParaMesa,
@@ -582,7 +588,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     </div>
 
                     <div className="p-3 bg-stone-50 border-t border-stone-200 flex items-center gap-2">
-                      {onImprimirPedidoDelivery && (
+                      {podeImprimir && onImprimirPedidoDelivery && (
                         <button
                           type="button"
                           onClick={() => onImprimirPedidoDelivery(ped)}
@@ -711,7 +717,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     </div>
 
                     <div className="p-3 bg-stone-50 border-t border-stone-200 flex items-center gap-2">
-                      {onImprimirComandaMesa && (
+                      {podeImprimir && onImprimirComandaMesa && (
                         <button
                           type="button"
                           onClick={() => onImprimirComandaMesa(cmd)}
@@ -819,7 +825,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         const subtotal = todosItens
           .filter((x) => !x.cancelado)
           .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
-        const desconto = Math.min(subtotal, Math.max(0, Number(cmd.desconto || 0)));
+        const taxaServico = cmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
+        const desconto = Math.min(subtotal + taxaServico, Math.max(0, Number(cmd.desconto || 0)));
         const obsCombinada = obsGeralCarrinho.trim()
           ? cmd.observacaoCozinha
             ? `${cmd.observacaoCozinha} | ${obsGeralCarrinho.trim()}`
@@ -828,7 +835,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         onAtualizarComanda({
           ...cmd,
           itens: todosItens,
-          valorTotal: Number((subtotal - desconto).toFixed(2)),
+          taxaServico: taxaServico > 0 ? taxaServico : undefined,
+          valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
           statusCozinha: 'novo',
           observacaoCozinha: obsCombinada,
         });
@@ -1297,7 +1305,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 #{String(cmd.numeroComanda).padStart(4, '0')}
               </span>
             </div>
-            {(onImprimirContaMesa || onImprimirComandaMesa) ? (
+            {podeImprimir && (onImprimirContaMesa || onImprimirComandaMesa) ? (
               <button
                 type="button"
                 onClick={() =>
@@ -1384,6 +1392,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <ArrowRightLeft className="w-4 h-4" />
               <span>Transferir Mesa</span>
             </button>
+            {podeImprimir && (
             <button
               type="button"
               onClick={() => (onImprimirContaMesa ? onImprimirContaMesa(cmd) : onIrParaCaixa?.(cmd.id))}
@@ -1391,6 +1400,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             >
               🧾 Ver Conta
             </button>
+            )}
+            {podeIrParaCaixa && (
             <button
               type="button"
               onClick={() => onIrParaCaixa?.(cmd.id)}
@@ -1398,6 +1409,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             >
               💲 Caixa / Fechar
             </button>
+            )}
             <button
               type="button"
               onClick={() => onAtualizarComanda({ ...cmd, pedindoConta: !cmd.pedindoConta })}
@@ -1469,7 +1481,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                       >
                         {formatarBRL(it.subtotal)}
                       </span>
-                      {!it.cancelado && (
+                      {!it.cancelado && podeCancelarItem && (
                         <button
                           type="button"
                           onClick={() => {
@@ -1643,7 +1655,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   const subtotal = novosItens
                     .filter((x) => !x.cancelado)
                     .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
-                  const desconto = Math.min(subtotal, Math.max(0, Number(alvoCmd.desconto || 0)));
+                  const taxaServico = alvoCmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
+                  const desconto = Math.min(subtotal + taxaServico, Math.max(0, Number(alvoCmd.desconto || 0)));
                   const notaCancel = `[Cancelado: ${alvoItem.quantidade}x ${alvoItem.nome} — ${motivoFinal} (${nomeOperador})]`;
                   const novaObs = alvoCmd.observacaoCozinha
                     ? `${alvoCmd.observacaoCozinha} | ${notaCancel}`
@@ -1652,7 +1665,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     ...alvoCmd,
                     itens: novosItens,
                     desconto: desconto > 0 ? Number(desconto.toFixed(2)) : undefined,
-                    valorTotal: Number((subtotal - desconto).toFixed(2)),
+                    taxaServico: taxaServico > 0 ? taxaServico : undefined,
+                    valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
                     observacaoCozinha: novaObs,
                   });
                   onRegistrarCancelamentoAudit?.({

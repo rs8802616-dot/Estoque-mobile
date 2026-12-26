@@ -57,9 +57,11 @@ import type {
   FoodMesaConfig,
   FoodSizeOption,
   IngredienteFood,
+  ItemComanda,
   ItemEstoque,
   PagamentoComanda,
   PedidoDelivery,
+  PermissoesOperador,
   SessaoCaixaTurno,
   StatusPedidoDelivery,
   Supermercado,
@@ -98,6 +100,7 @@ function formatarBRL(valor: number): string {
 export interface FoodWorkspaceShellProps {
   loja: Supermercado | null;
   perfilAtivo: string | null;
+  permissoesOperador?: PermissoesOperador;
   cargoOperador?: string;
   nomeOperador: string;
   listaLojasMaster?: Supermercado[];
@@ -165,6 +168,7 @@ export interface FoodWorkspaceShellProps {
 export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   loja,
   perfilAtivo,
+  permissoesOperador,
   cargoOperador,
   nomeOperador,
   listaLojasMaster = [],
@@ -221,6 +225,62 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     'graficos' | 'metricas' | 'cardapio' | 'insumos' | 'opcoes' | 'mesas' | 'cancelamentos' | 'aparencia'
   >('cardapio');
   const [adminSidebarAberta, setAdminSidebarAberta] = useState(true);
+  const podeFood = (acao: keyof PermissoesOperador): boolean => {
+    if (perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') return true;
+    if (!permissoesOperador) {
+      if (acao === 'acessar_mesas') return cargoOperador === 'Garçom';
+      if (acao === 'acessar_cozinha_kds') return cargoOperador === 'Cozinha (KDS)';
+      if (acao === 'acessar_caixa_food') return cargoOperador !== 'Garçom' && cargoOperador !== 'Cozinha (KDS)';
+      return false;
+    }
+    if (acao === 'acessar_mesas') {
+      return permissoesOperador.acessar_mesas !== undefined
+        ? Boolean(permissoesOperador.acessar_mesas)
+        : cargoOperador === 'Garçom' || Boolean(permissoesOperador.vender);
+    }
+    if (acao === 'acessar_cozinha_kds') {
+      return permissoesOperador.acessar_cozinha_kds !== undefined
+        ? Boolean(permissoesOperador.acessar_cozinha_kds)
+        : cargoOperador === 'Cozinha (KDS)' || Boolean(permissoesOperador.vender);
+    }
+    if (acao === 'acessar_caixa_food') {
+      return permissoesOperador.acessar_caixa_food !== undefined
+        ? Boolean(permissoesOperador.acessar_caixa_food)
+        : cargoOperador !== 'Garçom' &&
+            cargoOperador !== 'Cozinha (KDS)' &&
+            Boolean(permissoesOperador.gestao_caixa || permissoesOperador.vender);
+    }
+    if (acao === 'acessar_admin_food') {
+      return permissoesOperador.acessar_admin_food !== undefined
+        ? Boolean(permissoesOperador.acessar_admin_food)
+        : Boolean(
+            permissoesOperador.cadastrar_produtos ||
+              permissoesOperador.ver_relatorios ||
+              permissoesOperador.ver_graficos ||
+              permissoesOperador.gerenciar_equipe
+          );
+    }
+    return Boolean(permissoesOperador[acao]);
+  };
+
+  const podeVerMesas = podeFood('acessar_mesas');
+  const podeVerCozinha = podeFood('acessar_cozinha_kds');
+  const podeVerCaixa = podeFood('acessar_caixa_food');
+  const podeVerAdmin = podeFood('acessar_admin_food');
+
+  useEffect(() => {
+    const permitidos: ('mesas' | 'cozinha' | 'caixa' | 'admin')[] = [];
+    if (podeVerMesas) permitidos.push('mesas');
+    if (podeVerCozinha) permitidos.push('cozinha');
+    if (podeVerCaixa) permitidos.push('caixa');
+    if (podeVerAdmin) permitidos.push('admin');
+    if (permitidos.length > 0 && !permitidos.includes(moduloAtivo)) {
+      if (cargoOperador === 'Garçom' && podeVerMesas) setModuloAtivo('mesas');
+      else if (cargoOperador === 'Cozinha (KDS)' && podeVerCozinha) setModuloAtivo('cozinha');
+      else setModuloAtivo(permitidos[0]);
+    }
+  }, [podeVerMesas, podeVerCozinha, podeVerCaixa, podeVerAdmin, moduloAtivo, cargoOperador]);
+
   const [logoCardapioDraft, setLogoCardapioDraft] = useState(configDelivery.logoCardapioUrl || '');
   const [capaCardapioDraft, setCapaCardapioDraft] = useState(configDelivery.capaCardapioUrl || '');
   const [corCapaDraft, setCorCapaDraft] = useState(configDelivery.corCapaCardapio || '#D9231B');
@@ -881,21 +941,23 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       detalheCustomizacao: res.detalheCustomizacao,
       adicionadoEm: agoraHora,
     };
-    const novosItens = [...cmd.itens, novoItem];
-    const subtotal = novosItens.reduce((acc, it) => acc + it.subtotal, 0);
-    const desconto = Math.min(subtotal, Number(cmd.desconto) || 0);
+    const novosItens: ItemComanda[] = [...cmd.itens, novoItem];
+    const subtotal = novosItens.filter((it) => !it.cancelado).reduce((acc, it) => acc + it.subtotal, 0);
+    const taxaServico = cmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
+    const desconto = Math.min(subtotal + taxaServico, Number(cmd.desconto) || 0);
     onAtualizarComanda({
       ...cmd,
       itens: novosItens,
       statusCozinha: 'novo',
-      valorTotal: Number((subtotal - desconto).toFixed(2)),
+      taxaServico: taxaServico > 0 ? taxaServico : undefined,
+      valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
     });
   };
 
   const adicionarDiretoNaMesa = (prod: ItemEstoque, cmd: ComandaLocal) => {
     const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const precoUnit = obterPrecoEfetivoFood(prod);
-    const novosItens = [
+    const novosItens: ItemComanda[] = [
       ...cmd.itens,
       {
         id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -912,13 +974,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         adicionadoEm: agoraHora,
       },
     ];
-    const subtotal = novosItens.reduce((acc, it) => acc + it.subtotal, 0);
-    const desconto = Math.min(subtotal, Number(cmd.desconto) || 0);
+    const subtotal = novosItens.filter((it) => !it.cancelado).reduce((acc, it) => acc + it.subtotal, 0);
+    const taxaServico = cmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
+    const desconto = Math.min(subtotal + taxaServico, Number(cmd.desconto) || 0);
     onAtualizarComanda({
       ...cmd,
       itens: novosItens,
       statusCozinha: 'novo',
-      valorTotal: Number((subtotal - desconto).toFixed(2)),
+      taxaServico: taxaServico > 0 ? taxaServico : undefined,
+      valorTotal: Number(Math.max(0, subtotal + taxaServico - desconto).toFixed(2)),
     });
   };
 
@@ -1079,6 +1143,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
           {/* Centro: Módulos 01 a 04 */}
           <nav className="flex items-center gap-1 sm:gap-1.5 flex-wrap py-0.5">
+            {podeVerMesas && (
             <button
               type="button"
               onClick={() => setModuloAtivo('mesas')}
@@ -1091,7 +1156,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <span className="text-[10px] font-mono text-red-400 font-bold">01</span>
               <span className="uppercase text-[11px] sm:text-xs">MESAS</span>
             </button>
+            )}
 
+            {podeVerCozinha && (
             <button
               type="button"
               onClick={() => setModuloAtivo('cozinha')}
@@ -1106,7 +1173,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 COZINHA {filaCozinhaCount > 0 ? `(${filaCozinhaCount})` : '(0)'}
               </span>
             </button>
+            )}
 
+            {podeVerCaixa && (
             <button
               type="button"
               onClick={() => setModuloAtivo('caixa')}
@@ -1119,7 +1188,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <span className="text-[10px] font-mono text-emerald-400 font-bold">03</span>
               <span className="uppercase text-[11px] sm:text-xs">CAIXA</span>
             </button>
+            )}
 
+            {podeVerAdmin && (
             <button
               type="button"
               onClick={() => setModuloAtivo('admin')}
@@ -1132,6 +1203,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <span className="text-[10px] font-mono text-purple-400 font-bold">04</span>
               <span className="uppercase text-[11px] sm:text-xs">ADMIN</span>
             </button>
+            )}
           </nav>
 
           {/* Direita: Delivery, Copiar Link, Notificações, Lojas, Sair */}
@@ -1264,6 +1336,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             setSubAbaCaixa('comandas');
           }}
           nomeOperador={nomeOperador}
+          podeCancelarItem={podeFood('estornar_venda')}
+          podeIrParaCaixa={podeVerCaixa}
+          podeImprimir={podeFood('reimprimir_cupom')}
           onRegistrarCancelamentoAudit={(audit) => {
             const listaAtual = configDelivery?.cancelamentosAuditFood || [];
             onSalvarConfigDelivery({
@@ -1322,7 +1397,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   <span>Sistema Online</span>
                 </span>
 
-                {!caixaAberto ? (
+                {podeFood('gestao_caixa') && (
+                !caixaAberto ? (
                   <button
                     type="button"
                     onClick={onAbrirModalCaixa}
@@ -1358,6 +1434,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       <span>Fechar Caixa</span>
                     </button>
                   </>
+                )
                 )}
               </div>
             </div>
@@ -2241,6 +2318,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             </div>
                           </div>
                           <div className="flex items-center gap-1 shrink-0">
+                            {podeFood('reimprimir_cupom') && (
                             <button
                               type="button"
                               onClick={() => abrirPrintComanda(comandaSelecionadaObj, 'conta')}
@@ -2249,6 +2327,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             >
                               <Printer className="w-3.5 h-3.5 text-amber-600" />
                             </button>
+                            )}
+                            {podeFood('dar_desconto') && (
                             <button
                               type="button"
                               onClick={() => {
@@ -2265,6 +2345,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             >
                               <Percent className="w-3.5 h-3.5" />
                             </button>
+                            )}
                             <button
                               type="button"
                               onClick={onAbrirFiscal}
@@ -3704,15 +3785,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             {/* Abas horizontais limpas (Desktop) */}
             <div className="hidden md:flex items-center gap-1.5 pt-2.5 overflow-x-auto no-scrollbar">
               {[
-                { id: 'graficos', label: '📊 Gráficos (BI)' },
-                { id: 'metricas', label: '📈 Métricas' },
-                { id: 'cardapio', label: `🍕 Cardápio (${produtosUnicos.length})` },
-                { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})` },
-                { id: 'opcoes', label: '⚙️ Opções & Bordas' },
-                { id: 'mesas', label: `🪑 Mesas (${qtdMesasTotal})` },
-                { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})` },
-                { id: 'aparencia', label: '🎨 Aparência & Links' },
-              ].map((tab) => (
+                { id: 'graficos', label: '📊 Gráficos (BI)', permitido: podeFood('ver_graficos') },
+                { id: 'metricas', label: '📈 Métricas', permitido: podeFood('ver_relatorios') },
+                { id: 'cardapio', label: `🍕 Cardápio (${produtosUnicos.length})`, permitido: podeFood('cadastrar_produtos') },
+                { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})`, permitido: podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos') },
+                { id: 'opcoes', label: '⚙️ Opções & Bordas', permitido: podeFood('cadastrar_produtos') },
+                { id: 'mesas', label: `🪑 Mesas (${qtdMesasTotal})`, permitido: podeFood('configurar_mesas_food') || podeVerAdmin },
+                { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})`, permitido: podeFood('ver_relatorios') },
+                { id: 'aparencia', label: '🎨 Aparência & Links', permitido: podeFood('gerenciar_aparencia_food') || podeVerAdmin },
+              ].filter((t) => t.permitido).map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
@@ -3751,15 +3832,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 }}
                 className="w-full px-3.5 py-2.5 bg-stone-950 border-2 border-stone-700 text-white text-xs font-bold rounded-xl"
               >
-                <option value="graficos">📊 Gráficos (BI)</option>
-                <option value="metricas">📈 Métricas &amp; Rankings</option>
-                <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>
-                <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>
-                <option value="opcoes">⚙️ Opções &amp; Bordas</option>
-                <option value="mesas">🪑 Mesas ({qtdMesasTotal} mesas)</option>
-                <option value="cancelamentos">🚫 Auditoria de Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>
-                <option value="aparencia">🎨 Aparência &amp; Links Equipe</option>
-                <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>
+                {podeFood('ver_graficos') && <option value="graficos">📊 Gráficos (BI)</option>}
+                {podeFood('ver_relatorios') && <option value="metricas">📈 Métricas &amp; Rankings</option>}
+                {podeFood('cadastrar_produtos') && <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>}
+                {(podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')) && <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>}
+                {podeFood('cadastrar_produtos') && <option value="opcoes">⚙️ Opções &amp; Bordas</option>}
+                {(podeFood('configurar_mesas_food') || podeVerAdmin) && <option value="mesas">🪑 Mesas ({qtdMesasTotal} mesas)</option>}
+                {podeFood('ver_relatorios') && <option value="cancelamentos">🚫 Auditoria de Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>}
+                {(podeFood('gerenciar_aparencia_food') || podeVerAdmin) && <option value="aparencia">🎨 Aparência &amp; Links Equipe</option>}
+                {podeFood('gerenciar_equipe') && <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>}
               </select>
             </div>
           </header>
@@ -4788,7 +4869,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         ● Cloud Firestore Sincronizado
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {(() => {
                         const links = loja
                           ? obterLinksExclusivosLoja(
@@ -4797,14 +4878,25 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             )
                           : null;
                         return [
-                          { label: 'Cardápio do Cliente', key: 'cardapio', url: links?.cardapio || '' },
-                          { label: 'Link Garçom (Mesas)', key: 'garcom', url: links?.garcom || '' },
-                          { label: 'Link Cozinha (KDS)', key: 'cozinha', url: links?.cozinha || '' },
-                          { label: 'Link Caixa / Balcão', key: 'caixa', url: links?.caixa || '' },
+                          {
+                            label: 'Cardápio Público do Cliente',
+                            desc: 'Compartilhe no WhatsApp e Instagram para receber pedidos online.',
+                            key: 'cardapio',
+                            url: links?.cardapio || '',
+                          },
+                          {
+                            label: 'Link Oficial da Equipe (Login único)',
+                            desc: 'Admin, Garçom, Cozinha e Caixa entram todos por este mesmo link com CPF/Login e Senha.',
+                            key: 'equipe_unico',
+                            url: links?.admin || '',
+                          },
                         ].map((lnk) => (
-                          <div key={lnk.key} className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+                          <div key={lnk.key} className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
                             <div className="text-xs font-black text-stone-800">{lnk.label}</div>
-                            <div className="text-[10px] font-mono text-stone-500 truncate">{lnk.url}</div>
+                            <p className="text-[11px] text-stone-500 m-0">{lnk.desc}</p>
+                            <div className="text-[10px] font-mono text-stone-600 bg-white border border-stone-200 rounded-lg px-2 py-1 truncate">
+                              {lnk.url}
+                            </div>
                             <button
                               type="button"
                               onClick={async () => {
