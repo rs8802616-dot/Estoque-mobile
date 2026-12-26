@@ -58,3 +58,47 @@ export function playKitchenBell(): void {
     // silenciar em ambientes sem áudio
   }
 }
+
+export function desbloquearAudioFood(): void {
+  try {
+    getAudioContext();
+  } catch {
+    // silenciar em ambientes sem áudio
+  }
+}
+
+export function playWaiterReadyBell(): void {
+  try {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    const tocar = (inicio: number, freq: number, duracao = 0.34) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, inicio);
+      gain.gain.setValueAtTime(0.22, inicio);
+      gain.gain.exponentialRampToValueAtTime(0.001, inicio + duracao);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(inicio);
+      osc.stop(inicio + duracao + 0.02);
+    };
+    const now = ctx.currentTime;
+    tocar(now, 880);
+    tocar(now + 0.2, 1174.66);
+    tocar(now + 0.4, 1567.98, 0.45);
+  } catch {
+    // silenciar em ambientes sem áudio
+  }
+}
+
+export function vibrarCelularGarcom(): boolean {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      return navigator.vibrate([260, 120, 260, 120, 420]);
+    }
+  } catch {
+    // silenciar em navegadores sem suporte a vibração
+  }
+  return false;
+}

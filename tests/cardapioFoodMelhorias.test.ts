@@ -297,3 +297,39 @@ test('regressao melhorias UI: sem raios, sem botao de exemplo, checkout aberto, 
   assert.match(mesasSection, /overflow-x-auto flex-nowrap sm:flex-wrap/);
   assert.match(mesasSection, /hidden sm:block px-2 py-1\.5 rounded-lg/);
 });
+
+test('regressao garcom: liberar mesa errada e alertas em tempo real com som e vibracao', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '..');
+  const srcRoot = path.join(repoRoot, 'src');
+
+  const audioCode = fs.readFileSync(path.join(srcRoot, 'utils', 'foodAudio.ts'), 'utf8');
+  assert.match(audioCode, /export function desbloquearAudioFood/);
+  assert.match(audioCode, /export function playWaiterReadyBell/);
+  assert.match(audioCode, /export function vibrarCelularGarcom/);
+  assert.match(audioCode, /navigator\.vibrate/);
+
+  const mesasCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodKdsMesasSection.tsx'),
+    'utf8'
+  );
+  assert.match(mesasCode, /onCancelarComanda\?:\s*\(comandaId:\s*string\)\s*=>\s*void/);
+  assert.match(mesasCode, /mesaFocoExterna\?:\s*\{\s*num:\s*number;\s*seq:\s*number\s*\}\s*\|\s*null/);
+  assert.match(mesasCode, /Liberar Mesa/);
+  assert.match(mesasCode, /Sim, Liberar Mesa/);
+
+  const shellCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
+    'utf8'
+  );
+  assert.match(shellCode, /const podeVerAlertasLoja =/);
+  assert.match(shellCode, /!podeVerAlertasLoja \?/);
+  assert.match(shellCode, /setModalAlertasGarcomAberto\(true\)/);
+  assert.match(shellCode, /playWaiterReadyBell\(\)/);
+  assert.match(shellCode, /vibrarCelularGarcom\(\)/);
+  assert.match(shellCode, /comandasAbertas\.filter\(\(c\) => c\.statusCozinha === 'pronto'\)/);
+  assert.match(shellCode, /Pedidos Prontos para Servir/);
+
+  const appCode = fs.readFileSync(path.join(srcRoot, 'App.tsx'), 'utf8');
+  assert.match(appCode, /onCancelarComanda=\{handleCancelarComandaLocal\}/);
+  assert.match(appCode, /visivel=\{modalNotificacoesVisivel && podeVerAlertasLojaApp\}/);
+});

@@ -7,6 +7,7 @@ import {
   Bike,
   Boxes,
   Check,
+  CheckCircle2,
   ChefHat,
   ChevronLeft,
   Clock,
@@ -41,6 +42,7 @@ import {
   Settings,
   Share2,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Tag,
   Trash2,
@@ -48,6 +50,8 @@ import {
   Unlock,
   Users,
   UtensilsCrossed,
+  Volume2,
+  VolumeX,
   Wallet,
   X,
 } from 'lucide-react';
@@ -96,6 +100,11 @@ import {
   registrarTokenMotoboyServidor,
 } from '../../lib/authClient';
 import { comprimirImagemParaArmazenamento } from '../../lib/imageCompressor';
+import {
+  desbloquearAudioFood,
+  playWaiterReadyBell,
+  vibrarCelularGarcom,
+} from '../../utils/foodAudio';
 import { MapaPinVisual } from '../MapaPinVisual';
 import { PixIcon } from '../PixIcon';
 
@@ -122,6 +131,7 @@ export interface FoodWorkspaceShellProps {
   onExcluirProdutoFood: (item: ItemEstoque) => Promise<void> | void;
   onAbrirMesa: (numeroMesa: number, nomeCliente: string) => ComandaLocal;
   onAtualizarComanda: (comanda: ComandaLocal) => void;
+  onCancelarComanda?: (comandaId: string) => void;
   onTransferirMesa?: (comandaId: string, numeroMesaDestino: number) => void;
   onFecharComanda: (
     comandaId: string,
@@ -191,6 +201,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   onExcluirProdutoFood,
   onAbrirMesa,
   onAtualizarComanda,
+  onCancelarComanda,
   onTransferirMesa,
   onFecharComanda,
   onRegistrarPedidoBalcao,
@@ -277,6 +288,55 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const podeVerAdmin = podeFood('acessar_admin_food');
   const totalModulosPermitidos = [podeVerMesas, podeVerCozinha, podeVerCaixa, podeVerAdmin].filter(Boolean).length;
   const isModoGarcomSimples = podeVerMesas && !podeVerAdmin && !podeVerCaixa && !podeVerCozinha;
+  const podeVerAlertasLoja =
+    perfilAtivo === 'dona_app' ||
+    perfilAtivo === 'admin_loja' ||
+    podeVerAdmin ||
+    podeFood('cadastrar_produtos') ||
+    podeFood('ver_relatorios') ||
+    podeFood('gestao_caixa');
+
+  const [somGarcomAtivo, setSomGarcomAtivo] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('food_garcom_alerta_som') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [vibracaoGarcomAtiva, setVibracaoGarcomAtiva] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('food_garcom_alerta_vibracao') !== '0';
+    } catch {
+      return true;
+    }
+  });
+  const [modalAlertasGarcomAberto, setModalAlertasGarcomAberto] = useState(false);
+  const [alertaMesaProntaToast, setAlertaMesaProntaToast] = useState<{
+    comandaId: string;
+    rotuloMesa: string;
+    cliente: string;
+    numeroComanda: number;
+  } | null>(null);
+  const [mesaFocoExterna, setMesaFocoExterna] = useState<{ num: number; seq: number } | null>(null);
+  const prevComandasProntasIdsRef = useRef<Set<string> | null>(null);
+
+  const extrairNumeroMesa = (mesaOuRef?: string): number | null => {
+    const m = String(mesaOuRef || '').match(/(\d+)/);
+    return m ? Number(m[1]) : null;
+  };
+
+  useEffect(() => {
+    if (!podeVerMesas) return;
+    const desbloquear = () => {
+      desbloquearAudioFood();
+    };
+    window.addEventListener('pointerdown', desbloquear, { once: true, passive: true });
+    window.addEventListener('touchstart', desbloquear, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', desbloquear);
+      window.removeEventListener('touchstart', desbloquear);
+    };
+  }, [podeVerMesas]);
 
   useEffect(() => {
     const permitidos: ('mesas' | 'cozinha' | 'caixa' | 'admin')[] = [];
@@ -1003,6 +1063,45 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       (c) => c.itens.length > 0 && c.statusCozinha !== 'pronto' && c.statusCozinha !== 'entregue'
     ).length;
 
+  const comandasProntasServir = useMemo(
+    () => comandasAbertas.filter((c) => c.statusCozinha === 'pronto'),
+    [comandasAbertas]
+  );
+
+  useEffect(() => {
+    const atuaisIds = new Set(comandasProntasServir.map((c) => c.id));
+    if (prevComandasProntasIdsRef.current === null) {
+      prevComandasProntasIdsRef.current = atuaisIds;
+      return;
+    }
+    const novasProntas = comandasProntasServir.filter(
+      (c) => !prevComandasProntasIdsRef.current!.has(c.id)
+    );
+    prevComandasProntasIdsRef.current = atuaisIds;
+
+    if (novasProntas.length > 0 && podeVerMesas && moduloAtivo !== 'cozinha') {
+      if (somGarcomAtivo) playWaiterReadyBell();
+      if (vibracaoGarcomAtiva) vibrarCelularGarcom();
+      const primeira = novasProntas[0];
+      setAlertaMesaProntaToast({
+        comandaId: primeira.id,
+        rotuloMesa: primeira.mesaOuReferencia || `Comanda #${String(primeira.numeroComanda).padStart(4, '0')}`,
+        cliente: primeira.nomeCliente,
+        numeroComanda: primeira.numeroComanda,
+      });
+    }
+  }, [comandasProntasServir, podeVerMesas, moduloAtivo, somGarcomAtivo, vibracaoGarcomAtiva]);
+
+  useEffect(() => {
+    if (!alertaMesaProntaToast) return;
+    const t = window.setTimeout(() => {
+      setAlertaMesaProntaToast((atual) =>
+        atual?.comandaId === alertaMesaProntaToast.comandaId ? null : atual
+      );
+    }, 10000);
+    return () => window.clearTimeout(t);
+  }, [alertaMesaProntaToast]);
+
   const produtosUnicos = useMemo(() => {
     const mapa = new Map<string, ItemEstoque>();
     estoque.forEach((p) => {
@@ -1317,7 +1416,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 aria-label="Abrir Menu Lateral"
               >
                 <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
-                {totalNotificacoes > 0 && (
+                {podeVerAlertasLoja && totalNotificacoes > 0 && (
                   <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center">
                     {totalNotificacoes > 99 ? '99+' : totalNotificacoes}
                   </span>
@@ -1456,20 +1555,69 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </button>
             )}
 
-            {onAbrirNotificacoes && (
+            {!podeVerAlertasLoja ? (
               <button
                 type="button"
-                onClick={onAbrirNotificacoes}
-                className="relative p-1.5 sm:p-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 cursor-pointer"
-                title={`Notificações & Alertas (${totalNotificacoes})`}
+                onClick={() => {
+                  desbloquearAudioFood();
+                  setModalAlertasGarcomAberto(true);
+                }}
+                className={`relative p-1.5 sm:p-2 rounded-lg border cursor-pointer transition ${
+                  comandasProntasServir.length > 0
+                    ? 'bg-emerald-600 hover:bg-emerald-500 border-emerald-400 text-white animate-pulse shadow-sm'
+                    : 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-stone-200'
+                }`}
+                title={
+                  comandasProntasServir.length > 0
+                    ? `${comandasProntasServir.length} pedido(s) pronto(s) para servir!`
+                    : 'Alertas do Garçom (Som e Vibração)'
+                }
+                aria-label="Alertas de pedidos prontos do garçom"
               >
                 <Bell className="w-4 h-4" />
-                {totalNotificacoes > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center">
-                    {totalNotificacoes > 99 ? '99+' : totalNotificacoes}
+                {comandasProntasServir.length > 0 ? (
+                  <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-amber-400 text-stone-950 text-[9px] font-black flex items-center justify-center">
+                    {comandasProntasServir.length > 99 ? '99+' : comandasProntasServir.length}
                   </span>
-                )}
+                ) : !somGarcomAtivo && !vibracaoGarcomAtiva ? (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-stone-500 border border-stone-900"
+                    title="Som e vibração desligados"
+                  />
+                ) : null}
               </button>
+            ) : (
+              <>
+                {podeVerMesas && comandasProntasServir.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      desbloquearAudioFood();
+                      setModalAlertasGarcomAberto(true);
+                    }}
+                    className="px-2 sm:px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 border border-emerald-400 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer animate-pulse shrink-0"
+                    title="Pedidos prontos na cozinha para servir nas mesas"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    <span>Prontos ({comandasProntasServir.length})</span>
+                  </button>
+                )}
+                {onAbrirNotificacoes && (
+                  <button
+                    type="button"
+                    onClick={onAbrirNotificacoes}
+                    className="relative p-1.5 sm:p-2 rounded-lg bg-stone-800 hover:bg-stone-700 border border-stone-700 text-stone-200 cursor-pointer"
+                    title={`Notificações & Alertas (${totalNotificacoes})`}
+                  >
+                    <Bell className="w-4 h-4" />
+                    {totalNotificacoes > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center">
+                        {totalNotificacoes > 99 ? '99+' : totalNotificacoes}
+                      </span>
+                    )}
+                  </button>
+                )}
+              </>
             )}
 
             {perfilAtivo === 'dona_app' && listaLojasMaster.length > 0 && onTrocarLojaMaster && (
@@ -1525,7 +1673,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
           mesasOcupadasCount={mesasOcupadasCount}
           onAbrirMesa={onAbrirMesa}
           onAtualizarComanda={onAtualizarComanda}
+          onCancelarComanda={onCancelarComanda}
           onTransferirMesa={onTransferirMesa}
+          mesaFocoExterna={mesaFocoExterna}
           onAbrirMontadorParaMesa={(prod, cmd) =>
             setCustomizerAlvo({ produto: prod, destino: { tipo: 'mesa', comanda: cmd } })
           }
@@ -6507,6 +6657,246 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 <ExternalLink className="w-4 h-4" />
                 <span>Abrir Tela do Motoboy</span>
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* =========================================================
+          TOAST FLUTUANTE DE PEDIDO PRONTO PARA O GARÇOM
+         ========================================================= */}
+      {alertaMesaProntaToast && (() => {
+        const cmdAlvo = comandasAbertas.find((c) => c.id === alertaMesaProntaToast.comandaId);
+        const numMesa = extrairNumeroMesa(alertaMesaProntaToast.rotuloMesa);
+        return (
+          <div className="fixed top-[54px] sm:top-[64px] left-2 right-2 sm:left-auto sm:right-4 sm:max-w-md z-[100080] bg-emerald-700 text-white border-2 border-emerald-300 rounded-2xl shadow-2xl p-3 flex flex-col gap-2">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-amber-400 text-stone-950 flex items-center justify-center shrink-0 animate-bounce">
+                  <Bell className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-black uppercase tracking-tight leading-tight">
+                    Pedido Pronto! • {alertaMesaProntaToast.rotuloMesa}
+                  </div>
+                  <div className="text-[11px] text-emerald-100 truncate">
+                    #{String(alertaMesaProntaToast.numeroComanda).padStart(4, '0')} • {alertaMesaProntaToast.cliente}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAlertaMesaProntaToast(null)}
+                className="p-1 rounded-lg bg-emerald-800/70 hover:bg-emerald-900 text-emerald-100 cursor-pointer shrink-0"
+                aria-label="Fechar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setModuloAtivo('mesas');
+                  if (numMesa !== null) {
+                    setMesaFocoExterna({ num: numMesa, seq: Date.now() });
+                  }
+                  setAlertaMesaProntaToast(null);
+                }}
+                className="flex-1 py-1.5 px-3 rounded-xl bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-black cursor-pointer"
+              >
+                Abrir Mesa
+              </button>
+              {cmdAlvo && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onAtualizarComanda({ ...cmdAlvo, statusCozinha: 'entregue' });
+                    setAlertaMesaProntaToast(null);
+                  }}
+                  className="flex-1 py-1.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black cursor-pointer inline-flex items-center justify-center gap-1"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Servido</span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* =========================================================
+          MODAL ALERTAS DO GARÇOM — PEDIDOS PRONTOS (SOM & VIBRAÇÃO)
+         ========================================================= */}
+      {modalAlertasGarcomAberto && (
+        <div
+          className="fixed inset-0 z-[100090] flex items-center justify-center p-3 sm:p-4 bg-stone-950/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalAlertasGarcomAberto(false);
+          }}
+        >
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full max-h-[88vh] overflow-hidden border border-stone-200 flex flex-col text-stone-900">
+            <div className="px-5 py-4 bg-emerald-700 text-white flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <Bell className="w-5 h-5 text-amber-300" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-black m-0 leading-tight truncate">
+                    Pedidos Prontos para Servir
+                  </h3>
+                  <p className="text-[11px] text-emerald-100 m-0 truncate">
+                    Aviso sonoro e vibração da cozinha no seu celular
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalAlertasGarcomAberto(false)}
+                className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                aria-label="Fechar alertas do garçom"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Controles Som / Vibração / Testar */}
+            <div className="px-4 py-3 bg-stone-50 border-b border-stone-200 flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const novo = !somGarcomAtivo;
+                  setSomGarcomAtivo(novo);
+                  try {
+                    localStorage.setItem('food_garcom_alerta_som', novo ? '1' : '0');
+                  } catch {}
+                  if (novo) {
+                    desbloquearAudioFood();
+                    playWaiterReadyBell();
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  somGarcomAtivo
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : 'bg-white text-stone-600 border-stone-300'
+                }`}
+              >
+                {somGarcomAtivo ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                <span>{somGarcomAtivo ? 'Som: Ligado' : 'Som: Mudo'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const novo = !vibracaoGarcomAtiva;
+                  setVibracaoGarcomAtiva(novo);
+                  try {
+                    localStorage.setItem('food_garcom_alerta_vibracao', novo ? '1' : '0');
+                  } catch {}
+                  if (novo) vibrarCelularGarcom();
+                }}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  vibracaoGarcomAtiva
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : 'bg-white text-stone-600 border-stone-300'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>{vibracaoGarcomAtiva ? 'Vibração: Ligada' : 'Vibração: Desligada'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  desbloquearAudioFood();
+                  playWaiterReadyBell();
+                  vibrarCelularGarcom();
+                }}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-stone-950 text-xs font-black cursor-pointer ml-auto"
+              >
+                Testar Alerta
+              </button>
+            </div>
+
+            {/* Lista de Comandas Prontas */}
+            <div className="p-4 overflow-y-auto space-y-2.5 flex-1">
+              {comandasProntasServir.length === 0 ? (
+                <div className="py-10 text-center space-y-2">
+                  <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                  <p className="text-sm font-black text-stone-800 m-0">
+                    Nenhum pedido pronto agora
+                  </p>
+                  <p className="text-xs text-stone-500 m-0 max-w-xs mx-auto leading-relaxed">
+                    Assim que a cozinha marcar um pedido como <strong>PRONTO</strong>, seu celular vai tocar e vibrar automaticamente mostrando a mesa para servir.
+                  </p>
+                </div>
+              ) : (
+                comandasProntasServir.map((cmd) => {
+                  const itensAtivos = cmd.itens.filter((i) => !i.cancelado);
+                  const previewItens = itensAtivos
+                    .slice(0, 4)
+                    .map((i) => `${i.quantidade}x ${i.nome}`)
+                    .join(', ');
+                  const rotuloMesa =
+                    cmd.mesaOuReferencia || `Comanda #${String(cmd.numeroComanda).padStart(4, '0')}`;
+                  const numMesa = extrairNumeroMesa(cmd.mesaOuReferencia);
+                  return (
+                    <div
+                      key={cmd.id}
+                      className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-300 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase">
+                              {rotuloMesa}
+                            </span>
+                            <span className="text-[11px] font-mono font-bold text-stone-600">
+                              #{String(cmd.numeroComanda).padStart(4, '0')}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-stone-900 mt-1 truncate">
+                            {cmd.nomeCliente}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-300 text-stone-950 text-[10px] font-black uppercase shrink-0">
+                          Pronto
+                        </span>
+                      </div>
+                      {previewItens && (
+                        <p className="text-[11px] text-stone-700 m-0 leading-snug">
+                          {previewItens}
+                          {itensAtivos.length > 4 ? ` +${itensAtivos.length - 4} item(ns)` : ''}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setModalAlertasGarcomAberto(false);
+                            setModuloAtivo('mesas');
+                            if (numMesa !== null) {
+                              setMesaFocoExterna({ num: numMesa, seq: Date.now() });
+                            }
+                          }}
+                          className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-stone-100 border border-stone-300 text-stone-900 text-xs font-bold cursor-pointer"
+                        >
+                          Abrir Mesa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'entregue' })}
+                          className="flex-1 py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer inline-flex items-center justify-center gap-1"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Servido na Mesa</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
         </div>

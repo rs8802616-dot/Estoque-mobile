@@ -12015,8 +12015,21 @@ export default function App() {
     await handleSalvarDespesasLoja([atualizado]);
   };
 
+  const podeVerAlertasLojaApp =
+    perfilAtivo === 'dona_app' ||
+    perfilAtivo === 'admin_loja' ||
+    (opAtualLogado?.permissoes
+      ? Boolean(
+          opAtualLogado.permissoes.acessar_admin_food ||
+            opAtualLogado.permissoes.cadastrar_produtos ||
+            opAtualLogado.permissoes.ver_relatorios ||
+            opAtualLogado.permissoes.gestao_caixa
+        )
+      : opAtualLogado?.cargo !== 'Garçom' && opAtualLogado?.cargo !== 'Cozinha (KDS)');
+
   // Notifications Modal
   const abrirNotificacoes = (aba: 'estoque_baixo' | 'validade' | 'boletos' | 'resumo' = 'estoque_baixo') => {
+    if (!podeVerAlertasLojaApp) return;
     setAbaNotificacoesInicial(aba);
     setModalNotificacoesVisivel(true);
   };
@@ -14420,6 +14433,7 @@ export default function App() {
             })
           }
           onAtualizarComanda={handleAtualizarComandaLocal}
+          onCancelarComanda={handleCancelarComandaLocal}
           onFecharComanda={(comandaId, formaPgto, opcoesFiscais) => {
             const cmd = comandasLocais.find((c) => c.id === comandaId);
             if (cmd) handleFecharComandaComVenda(cmd, formaPgto, opcoesFiscais);
@@ -22152,7 +22166,7 @@ export default function App() {
 
       {/* CENTRO DE NOTIFICAÇÕES & REPOSIÇÃO DE ESTOQUE MODAL */}
       <CentroNotificacoesModal
-        visivel={modalNotificacoesVisivel}
+        visivel={modalNotificacoesVisivel && podeVerAlertasLojaApp}
         onFechar={() => fecharAbaDefinitivo('notificacoes')}
         estoque={estoque}
         catalogoGlobal={catalogoGlobal}

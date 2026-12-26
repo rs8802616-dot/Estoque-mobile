@@ -78,7 +78,9 @@ export interface FoodKdsMesasSectionProps {
   mesasOcupadasCount?: number;
   onAbrirMesa: (numeroMesa: number, nomeCliente: string) => ComandaLocal;
   onAtualizarComanda: (comanda: ComandaLocal) => void;
+  onCancelarComanda?: (comandaId: string) => void;
   onTransferirMesa?: (comandaId: string, numeroMesaDestino: number) => void;
+  mesaFocoExterna?: { num: number; seq: number } | null;
   onAbrirMontadorParaMesa: (prod: ItemEstoque, comanda: ComandaLocal) => void;
   onAdicionarDiretoNaMesa: (prod: ItemEstoque, comanda: ComandaLocal) => void;
   onAtualizarStatusDelivery: (id: string, novoStatus: StatusPedidoDelivery) => void;
@@ -111,7 +113,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   mesasOcupadasCount,
   onAbrirMesa,
   onAtualizarComanda,
+  onCancelarComanda,
   onTransferirMesa,
+  mesaFocoExterna,
   onAbrirMontadorParaMesa,
   onAdicionarDiretoNaMesa,
   onAtualizarStatusDelivery,
@@ -179,6 +183,15 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   const [itemCancelarModal, setItemCancelarModal] = useState<{ comanda: ComandaLocal; item: ItemComanda } | null>(null);
   const [motivoPresetCancel, setMotivoPresetCancel] = useState<string>(MOTIVOS_CANCELAMENTO[0]);
   const [motivoCancelamentoItem, setMotivoCancelamentoItem] = useState('');
+  const [mesaCancelarModal, setMesaCancelarModal] = useState(false);
+  const [motivoCancelMesaPreset, setMotivoCancelMesaPreset] = useState<string>(MOTIVOS_CANCELAMENTO[0]);
+  const [motivoCancelMesaTexto, setMotivoCancelMesaTexto] = useState('');
+
+  useEffect(() => {
+    if (!mesaFocoExterna) return;
+    setMesaSelecionadaNum(mesaFocoExterna.num);
+    setLancandoPedidoMesa(false);
+  }, [mesaFocoExterna?.seq, mesaFocoExterna?.num]);
 
   useEffect(() => {
     if (modo !== 'cozinha') return;
@@ -1285,6 +1298,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   // Tela de Detalhe da Mesa Ocupada
   if (mesaAtivaObj && mesaAtivaObj.comandaAtiva) {
     const cmd = mesaAtivaObj.comandaAtiva;
+    const itensAtivosMesa = cmd.itens.filter((i) => !i.cancelado);
+    const podeLiberarMesa = itensAtivosMesa.length === 0 || podeCancelarItem;
     return (
       <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
         <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
@@ -1413,7 +1428,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             <button
               type="button"
               onClick={() => onAtualizarComanda({ ...cmd, pedindoConta: !cmd.pedindoConta })}
-              className={`py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black cursor-pointer col-span-2 lg:col-span-4 ${
+              className={`py-3.5 px-4 rounded-xl text-xs sm:text-sm font-black cursor-pointer ${
+                podeLiberarMesa ? 'col-span-1 lg:col-span-2' : 'col-span-2 lg:col-span-4'
+              } ${
                 cmd.pedindoConta
                   ? 'bg-amber-100 border border-amber-400 text-amber-900'
                   : 'bg-amber-500 hover:bg-amber-600 text-stone-950'
@@ -1421,6 +1438,29 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             >
               {cmd.pedindoConta ? '✓ Conta Solicitada' : '🕒 Pedir Conta'}
             </button>
+            {podeLiberarMesa && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMotivoCancelMesaPreset(MOTIVOS_CANCELAMENTO[0]);
+                  setMotivoCancelMesaTexto('');
+                  setMesaCancelarModal(true);
+                }}
+                className="py-3.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer col-span-1 lg:col-span-2"
+                title={
+                  itensAtivosMesa.length === 0
+                    ? 'Liberar esta mesa aberta por engano'
+                    : 'Cancelar comanda e liberar a mesa'
+                }
+              >
+                <Trash2 className="w-4 h-4 shrink-0" />
+                <span>
+                  {itensAtivosMesa.length === 0
+                    ? 'Liberar Mesa'
+                    : 'Cancelar Comanda / Liberar Mesa'}
+                </span>
+              </button>
+            )}
           </div>
 
           {/* FAB Mobile */}
@@ -1435,12 +1475,17 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
 
           <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3">
             <h4 className="text-xs font-black uppercase text-stone-500 m-0">
-              Itens Lançados na Comanda ({cmd.itens.filter((i) => !i.cancelado).length})
+              Itens Lançados na Comanda ({itensAtivosMesa.length})
             </h4>
             {cmd.itens.length === 0 ? (
-              <p className="text-xs text-stone-500 py-8 text-center m-0">
-                Nenhum item lançado ainda. Clique em <strong>+ Novo Pedido</strong> para lançar pizzas, lanches, açaí ou bebidas.
-              </p>
+              <div className="text-xs text-stone-500 py-8 text-center space-y-1.5">
+                <p className="m-0">
+                  Nenhum item lançado ainda. Clique em <strong>+ Novo Pedido</strong> para lançar pizzas, lanches, açaí ou bebidas.
+                </p>
+                <p className="m-0 text-[11px] text-rose-600 font-semibold">
+                  Abriu a mesa errada? Toque em <strong>Liberar Mesa</strong> acima para deixá-la livre novamente.
+                </p>
+              </div>
             ) : (
               <div className="divide-y divide-stone-100">
                 {cmd.itens.map((it) => (
@@ -1603,6 +1648,147 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Liberar Mesa / Cancelar Comanda */}
+        {mesaCancelarModal && (
+          <div
+            className="fixed inset-0 z-[100070] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMesaCancelarModal(false);
+            }}
+          >
+            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 text-stone-900">
+              <div className="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
+                <h3 className="font-bold text-sm m-0 inline-flex items-center gap-2">
+                  <Trash2 className="w-4 h-4" />
+                  <span>
+                    {itensAtivosMesa.length === 0
+                      ? `Liberar ${mesaAtivaObj.rotulo}`
+                      : `Cancelar Comanda da ${mesaAtivaObj.rotulo}`}
+                  </span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setMesaCancelarModal(false)}
+                  className="p-1 rounded-md text-rose-100 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (itensAtivosMesa.length > 0) {
+                    const motivoFinal =
+                      motivoCancelMesaPreset === 'Outro motivo'
+                        ? motivoCancelMesaTexto.trim() || 'Outro motivo'
+                        : motivoCancelMesaPreset;
+                    const agoraStr = new Date().toLocaleString('pt-BR', {
+                      day: '2-digit',
+                      month: '2-digit',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    });
+                    onRegistrarCancelamentoAudit?.({
+                      id: `canc_mesa_${Date.now()}`,
+                      dataHora: agoraStr,
+                      mesaOuPedido: cmd.mesaOuReferencia || `Comanda #${cmd.numeroComanda}`,
+                      nomeItem: `Comanda completa (${itensAtivosMesa.length} ${itensAtivosMesa.length === 1 ? 'item' : 'itens'})`,
+                      valorEstornado: Number(cmd.valorTotal || 0),
+                      motivo: motivoFinal,
+                      operador: nomeOperador,
+                    });
+                  }
+                  if (onCancelarComanda) {
+                    onCancelarComanda(cmd.id);
+                  } else {
+                    onAtualizarComanda({
+                      ...cmd,
+                      status: 'cancelada',
+                      fechadaEm: new Date().toISOString(),
+                    });
+                  }
+                  setMesaCancelarModal(false);
+                  setMotivoCancelMesaTexto('');
+                  setMesaSelecionadaNum(null);
+                }}
+                className="p-5 space-y-4"
+              >
+                {itensAtivosMesa.length === 0 ? (
+                  <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-950 leading-relaxed">
+                    Nenhum item ativo nesta mesa. A comanda{' '}
+                    <strong className="font-mono">#{String(cmd.numeroComanda).padStart(4, '0')}</strong>{' '}
+                    será cancelada e a <strong>{mesaAtivaObj.rotulo}</strong> voltará a ficar{' '}
+                    <strong className="text-emerald-700">LIVRE</strong> imediatamente.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-950">
+                      <div className="font-bold">
+                        Comanda #{String(cmd.numeroComanda).padStart(4, '0')} • {cmd.nomeCliente}
+                      </div>
+                      <div className="font-mono text-rose-700 mt-0.5">
+                        {itensAtivosMesa.length} {itensAtivosMesa.length === 1 ? 'item ativo' : 'itens ativos'} •{' '}
+                        {formatarBRL(Number(cmd.valorTotal || 0))}
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-xs font-bold text-stone-700">
+                        Motivo obrigatório do cancelamento:
+                      </label>
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {MOTIVOS_CANCELAMENTO.map((m) => (
+                          <label
+                            key={m}
+                            className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer ${
+                              motivoCancelMesaPreset === m
+                                ? 'bg-rose-50 border-rose-400 font-bold text-rose-900'
+                                : 'bg-stone-50 border-stone-200 text-stone-700'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="motivoCancelMesa"
+                              checked={motivoCancelMesaPreset === m}
+                              onChange={() => setMotivoCancelMesaPreset(m)}
+                              className="accent-rose-600"
+                            />
+                            <span>{m}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {motivoCancelMesaPreset === 'Outro motivo' && (
+                        <textarea
+                          rows={2}
+                          required
+                          value={motivoCancelMesaTexto}
+                          onChange={(e) => setMotivoCancelMesaTexto(e.target.value)}
+                          placeholder="Descreva o motivo..."
+                          className="w-full mt-2 px-3 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-900 focus:outline-hidden focus:border-rose-500"
+                        />
+                      )}
+                    </div>
+                  </div>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setMesaCancelarModal(false)}
+                    className="flex-1 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer"
+                  >
+                    Voltar
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    {itensAtivosMesa.length === 0 ? 'Sim, Liberar Mesa' : 'Confirmar Cancelamento'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
