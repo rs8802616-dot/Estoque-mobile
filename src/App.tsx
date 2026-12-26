@@ -1590,7 +1590,9 @@ export default function App() {
   const [novaSenhaOpModal, setNovaSenhaOpModal] = useState<string>('');
   const [confirmarSenhaOpModal, setConfirmarSenhaOpModal] = useState<string>('');
   const [erroSenhaOpModal, setErroSenhaOpModal] = useState<string>('');
-  const [regOpCargo, setRegOpCargo] = useState<'Operador de Caixa' | 'Supervisor' | 'Administrador'>('Operador de Caixa');
+  const [regOpCargo, setRegOpCargo] = useState<
+    'Operador de Caixa' | 'Supervisor' | 'Administrador' | 'Garçom' | 'Cozinha (KDS)'
+  >('Operador de Caixa');
   const [regOpPermissoes, setRegOpPermissoes] = useState<PermissoesOperador>(PERMISSOES_CAIXA_PADRAO);
   const [msgRegOp, setMsgRegOp] = useState<React.ReactNode>('');
 
@@ -4808,8 +4810,62 @@ export default function App() {
     });
   };
 
-  const aplicarPresetPermissoes = (preset: 'caixa' | 'repositor' | 'financeiro' | 'supervisor' | 'admin') => {
-    if (preset === 'caixa') {
+  const aplicarPresetPermissoes = (
+    preset: 'caixa' | 'repositor' | 'financeiro' | 'supervisor' | 'admin' | 'garcom' | 'cozinha'
+  ) => {
+    if (preset === 'garcom') {
+      setRegOpCargo('Garçom');
+      setRegOpPermissoes({
+        vender: true,
+        gestao_caixa: false,
+        dar_desconto: false,
+        alterar_preco: false,
+        estornar_venda: false,
+        reimprimir_cupom: true,
+        cadastrar_produtos: false,
+        excluir_produtos: false,
+        baixa_estoque: false,
+        catalogo_global: false,
+        gerenciar_devedores: false,
+        ver_relatorios: false,
+        ver_graficos: false,
+        inteligencia_estoque: false,
+        gerenciar_equipe: false,
+        imprimir_etiquetas: false,
+        configurar_balanca: false,
+        usar_ocr_ia: false,
+        alertas_validade: false,
+        alertas_whatsapp: false,
+        exportar_relatorios: false,
+        ver_manual_usuario: true,
+      });
+    } else if (preset === 'cozinha') {
+      setRegOpCargo('Cozinha (KDS)');
+      setRegOpPermissoes({
+        vender: false,
+        gestao_caixa: false,
+        dar_desconto: false,
+        alterar_preco: false,
+        estornar_venda: false,
+        reimprimir_cupom: false,
+        cadastrar_produtos: false,
+        excluir_produtos: false,
+        baixa_estoque: false,
+        catalogo_global: false,
+        gerenciar_devedores: false,
+        ver_relatorios: false,
+        ver_graficos: false,
+        inteligencia_estoque: false,
+        gerenciar_equipe: false,
+        imprimir_etiquetas: false,
+        configurar_balanca: false,
+        usar_ocr_ia: false,
+        alertas_validade: false,
+        alertas_whatsapp: false,
+        exportar_relatorios: false,
+        ver_manual_usuario: true,
+      });
+    } else if (preset === 'caixa') {
       setRegOpCargo('Operador de Caixa');
       setRegOpPermissoes({
         vender: true,
@@ -4919,7 +4975,17 @@ export default function App() {
     }
   };
 
-  const aplicarPermissoesPorCargo = (cargo: 'Operador de Caixa' | 'Supervisor' | 'Administrador') => {
+  const aplicarPermissoesPorCargo = (
+    cargo: 'Operador de Caixa' | 'Supervisor' | 'Administrador' | 'Garçom' | 'Cozinha (KDS)'
+  ) => {
+    if (cargo === 'Garçom') {
+      aplicarPresetPermissoes('garcom');
+      return;
+    }
+    if (cargo === 'Cozinha (KDS)') {
+      aplicarPresetPermissoes('cozinha');
+      return;
+    }
     setRegOpCargo(cargo);
     if (cargo === 'Operador de Caixa') {
       setRegOpPermissoes(PERMISSOES_CAIXA_PADRAO);
@@ -18642,7 +18708,7 @@ export default function App() {
       <div
         className="tela-relatorio-cheia"
         id="modalOperadores"
-        style={{ display: 'flex', background: '#f8fafc' }}
+        style={{ display: 'flex', background: '#f8fafc', zIndex: 100020 }}
       >
         {/* CABEÇALHO NO PADRÃO DO PDV */}
         <div
@@ -18971,6 +19037,12 @@ export default function App() {
                   value={regOpCargo}
                   onChange={(e) => aplicarPermissoesPorCargo(e.target.value as any)}
                 >
+                  {ehLojaFoodService && (
+                    <>
+                      <option value="Garçom">Garçom / Atendente de Mesas</option>
+                      <option value="Cozinha (KDS)">Cozinha (KDS / Produção)</option>
+                    </>
+                  )}
                   <option value="Operador de Caixa">Operador de Caixa</option>
                   <option value="Supervisor">Supervisor de Loja</option>
                   <option value="Administrador">Administrador Local</option>
@@ -18983,12 +19055,20 @@ export default function App() {
                   Aplicar perfil rápido:
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                  {[
-                    { label: 'Perfil Caixa', preset: 'caixa' as const },
-                    { label: 'Estoquista', preset: 'repositor' as const },
-                    { label: 'Supervisor', preset: 'supervisor' as const },
-                    { label: 'Acesso Total', preset: 'admin' as const },
-                  ].map((p) => (
+                  {(ehLojaFoodService
+                    ? [
+                        { label: 'Garçom (Mesas)', preset: 'garcom' as const },
+                        { label: 'Cozinha (KDS)', preset: 'cozinha' as const },
+                        { label: 'Caixa / Delivery', preset: 'caixa' as const },
+                        { label: 'Gerente / Admin', preset: 'admin' as const },
+                      ]
+                    : [
+                        { label: 'Perfil Caixa', preset: 'caixa' as const },
+                        { label: 'Estoquista', preset: 'repositor' as const },
+                        { label: 'Supervisor', preset: 'supervisor' as const },
+                        { label: 'Acesso Total', preset: 'admin' as const },
+                      ]
+                  ).map((p) => (
                     <button
                       key={p.preset}
                       type="button"

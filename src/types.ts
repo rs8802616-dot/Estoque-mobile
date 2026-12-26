@@ -151,7 +151,7 @@ export interface OperadorCaixa {
   id: string;
   lojaId: string;
   nome: string;
-  cargo: 'Operador de Caixa' | 'Supervisor' | 'Administrador';
+  cargo: 'Operador de Caixa' | 'Supervisor' | 'Administrador' | 'Garçom' | 'Cozinha (KDS)';
   cpfOuUsuario: string;
   pinSenha: string;
   senhaHash?: string;
@@ -751,6 +751,9 @@ export interface ConfiguracaoDelivery {
   massasFoodPadrao?: string[];
   adicionaisFoodPadrao?: FoodExtraOption[];
   mesasFoodConfig?: FoodMesaConfig[];
+  logoCardapioUrl?: string;
+  capaCardapioUrl?: string;
+  corCapaCardapio?: string;
   enderecoLoja?: {
     rua: string;
     numero: string;

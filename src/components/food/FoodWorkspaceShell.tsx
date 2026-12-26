@@ -81,6 +81,7 @@ import {
   PRODUTOS_EXEMPLO_ALPHALANCHES,
   ROTAS_EXEMPLO_ALPHALANCHES,
 } from '../../data/cardapioExemploAlphaLanches';
+import { comprimirImagemParaArmazenamento } from '../../lib/imageCompressor';
 import { PixIcon } from '../PixIcon';
 
 function formatarBRL(valor: number): string {
@@ -203,8 +204,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 }) => {
   const [moduloAtivo, setModuloAtivo] = useState<'mesas' | 'cozinha' | 'caixa' | 'admin'>('caixa');
   const [subAbaCaixa, setSubAbaCaixa] = useState<'comandas' | 'balcao' | 'producao'>('comandas');
-  const [subAbaAdmin, setSubAbaAdmin] = useState<'cardapio' | 'opcoes' | 'mesas'>('cardapio');
+  const [subAbaAdmin, setSubAbaAdmin] = useState<'cardapio' | 'opcoes' | 'mesas' | 'aparencia'>('cardapio');
   const [adminSidebarAberta, setAdminSidebarAberta] = useState(true);
+  const [logoCardapioDraft, setLogoCardapioDraft] = useState(configDelivery.logoCardapioUrl || '');
+  const [capaCardapioDraft, setCapaCardapioDraft] = useState(configDelivery.capaCardapioUrl || '');
+  const [corCapaDraft, setCorCapaDraft] = useState(configDelivery.corCapaCardapio || '#D9231B');
+  const [aparenciaSalvaOk, setAparenciaSalvaOk] = useState(false);
+
+  useEffect(() => {
+    setLogoCardapioDraft(configDelivery.logoCardapioUrl || '');
+    setCapaCardapioDraft(configDelivery.capaCardapioUrl || '');
+    setCorCapaDraft(configDelivery.corCapaCardapio || '#D9231B');
+  }, [configDelivery.logoCardapioUrl, configDelivery.capaCardapioUrl, configDelivery.corCapaCardapio]);
 
   // Estados do Caixa — Conferência & Fechamento
   const [selecionadoCaixa, setSelecionadoCaixa] = useState<
@@ -3489,12 +3500,13 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             <div className="md:hidden pt-2.5 w-full">
               <select
                 value={subAbaAdmin}
-                onChange={(e) => setSubAbaAdmin(e.target.value as 'cardapio' | 'opcoes' | 'mesas')}
+                onChange={(e) => setSubAbaAdmin(e.target.value as 'cardapio' | 'opcoes' | 'mesas' | 'aparencia')}
                 className="w-full px-3.5 py-2.5 bg-stone-950 border-2 border-stone-700 text-white text-xs font-bold rounded-xl"
               >
                 <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>
                 <option value="opcoes">📦 Opções &amp; Bordas</option>
                 <option value="mesas">🪑 Mesas ({qtdMesasTotal} mesas)</option>
+                <option value="aparencia">🎨 Aparência &amp; Logo</option>
               </select>
             </div>
           </header>
@@ -3606,6 +3618,19 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   >
                     {qtdMesasTotal}
                   </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSubAbaAdmin('aparencia')}
+                  className={`w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2.5 text-xs text-left ${
+                    subAbaAdmin === 'aparencia'
+                      ? 'bg-red-700 text-white shadow-xs font-bold'
+                      : 'text-stone-300 hover:text-white hover:bg-white/10 font-semibold'
+                  }`}
+                >
+                  <Sparkles className="w-4 h-4 shrink-0 text-amber-400" />
+                  <span className="truncate">Aparência &amp; Logo</span>
                 </button>
 
                 <button
@@ -4079,6 +4104,199 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             </div>
                           </div>
                         ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {subAbaAdmin === 'aparencia' && (
+                <div className="space-y-4">
+                  <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-black text-stone-900 uppercase m-0">
+                        🎨 Aparência, Logo &amp; Capa do Cardápio
+                      </h3>
+                      <p className="text-xs text-stone-500 m-0 mt-1">
+                        Personalize a foto circular da loja (símbolo), a imagem de capa e a cor principal exibida aos clientes.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSalvarConfigDelivery({
+                          ...configDelivery,
+                          logoCardapioUrl: logoCardapioDraft.trim(),
+                          capaCardapioUrl: capaCardapioDraft.trim(),
+                          corCapaCardapio: corCapaDraft || '#D9231B',
+                        });
+                        setAparenciaSalvaOk(true);
+                        window.setTimeout(() => setAparenciaSalvaOk(false), 2500);
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                    >
+                      {aparenciaSalvaOk ? '✓ Aparência Salva!' : 'Salvar Aparência'}
+                    </button>
+                  </div>
+
+                  {/* Prévia ao vivo do topo do cardápio */}
+                  <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs max-w-xl">
+                    <div
+                      className="relative h-24 w-full overflow-hidden"
+                      style={{ backgroundColor: corCapaDraft || '#D9231B' }}
+                    >
+                      {capaCardapioDraft && (
+                        <>
+                          <img
+                            src={capaCardapioDraft}
+                            alt="Capa"
+                            className="w-full h-full object-cover"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent" />
+                        </>
+                      )}
+                    </div>
+                    <div className="bg-white rounded-t-3xl -mt-6 pt-2 pb-4 px-4 text-center relative">
+                      <div className="flex justify-center -mt-12 mb-2">
+                        <div
+                          className="w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden flex items-center justify-center"
+                          style={{ backgroundColor: corCapaDraft || '#D9231B' }}
+                        >
+                          {logoCardapioDraft ? (
+                            <img
+                              src={logoCardapioDraft}
+                              alt="Logo"
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <span className="text-2xl text-white font-black">🍔</span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-sm font-black uppercase text-stone-900">
+                        {loja?.marca || loja?.nome || 'Minha Loja'}
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">
+                        Prévia do topo no Cardápio do Cliente
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {/* Foto do Símbolo / Logo Circular */}
+                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                      <div className="text-xs font-black uppercase text-stone-800">
+                        1. Foto do Símbolo (Logo Circular)
+                      </div>
+                      <input
+                        type="text"
+                        value={logoCardapioDraft.startsWith('data:') ? '' : logoCardapioDraft}
+                        onChange={(e) => setLogoCardapioDraft(e.target.value)}
+                        placeholder={
+                          logoCardapioDraft.startsWith('data:')
+                            ? 'Imagem anexada do aparelho'
+                            : 'Cole a URL da logo (https://...)'
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                      />
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
+                          📷 Escolher Foto da Logo
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
+                                setLogoCardapioDraft(comp);
+                              } catch {}
+                            }}
+                          />
+                        </label>
+                        {logoCardapioDraft && (
+                          <button
+                            type="button"
+                            onClick={() => setLogoCardapioDraft('')}
+                            className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                          >
+                            Remover
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Imagem de Capa + Cor */}
+                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                      <div className="text-xs font-black uppercase text-stone-800">
+                        2. Imagem de Capa &amp; Cor Principal
+                      </div>
+                      <input
+                        type="text"
+                        value={capaCardapioDraft.startsWith('data:') ? '' : capaCardapioDraft}
+                        onChange={(e) => setCapaCardapioDraft(e.target.value)}
+                        placeholder={
+                          capaCardapioDraft.startsWith('data:')
+                            ? 'Imagem de capa anexada'
+                            : 'URL da imagem de capa (opcional)'
+                        }
+                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                      />
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
+                          🖼️ Escolher Imagem de Capa
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={async (e) => {
+                              const file = e.target.files?.[0];
+                              if (!file) return;
+                              try {
+                                const comp = await comprimirImagemParaArmazenamento(file, 900, 0.78);
+                                setCapaCardapioDraft(comp);
+                              } catch {}
+                            }}
+                          />
+                        </label>
+                        {capaCardapioDraft && (
+                          <button
+                            type="button"
+                            onClick={() => setCapaCardapioDraft('')}
+                            className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                          >
+                            Remover Capa
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-stone-100 space-y-2">
+                        <div className="text-[11px] font-bold text-stone-600">
+                          Cor de Fundo da Capa / Símbolo:
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {['#D9231B', '#EA580C', '#16A34A', '#2563EB', '#7C3AED', '#18181B'].map((cor) => (
+                            <button
+                              key={cor}
+                              type="button"
+                              onClick={() => setCorCapaDraft(cor)}
+                              className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
+                                corCapaDraft === cor ? 'border-stone-950 scale-110' : 'border-white shadow'
+                              }`}
+                              style={{ backgroundColor: cor }}
+                              title={cor}
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={corCapaDraft || '#D9231B'}
+                            onChange={(e) => setCorCapaDraft(e.target.value)}
+                            className="w-8 h-8 rounded-lg border border-stone-200 cursor-pointer p-0.5 bg-white"
+                            title="Escolher outra cor"
+                          />
+                        </div>
                       </div>
                     </div>
                   </div>

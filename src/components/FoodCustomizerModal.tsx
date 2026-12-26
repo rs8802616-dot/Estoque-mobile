@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Minus, Plus, Search, Sparkles, X } from 'lucide-react';
 import type { FoodExtraOption, FoodSizeOption, ItemEstoque } from '../types';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from './FoodCatalogoAdminPanel';
@@ -93,11 +93,24 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   const [observacao, setObservacao] = useState<string>('');
   const [quantidade, setQuantidade] = useState<number>(1);
 
+  const lastInitKeyRef = useRef<string>('');
   useEffect(() => {
-    if (!visivel || !produto) return;
+    if (!visivel || !produto) {
+      lastInitKeyRef.current = '';
+      return;
+    }
+    const initKey = String(produto.codigo || produto.nome || '');
+    if (lastInitKeyRef.current === initKey) {
+      return;
+    }
+    lastInitKeyRef.current = initKey;
     setTamanhoSel(tamanhos[0] || null);
     setMeioAMeio(false);
-    setSegundoSabor(saboresDisponiveis.find((s) => s !== produto.nome) || saboresDisponiveis[0] || '');
+    setSegundoSabor(
+      saboresDisponiveis.find((s) => s.toLowerCase() !== produto.nome.toLowerCase()) ||
+        saboresDisponiveis[0] ||
+        ''
+    );
     setBuscaSegundoSabor('');
     setBordaSel(bordas[0] || null);
     setMassaSel(massasDisponiveis[0] || '');
@@ -119,7 +132,9 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     );
 
   const prodSegundoSabor =
-    meioAMeio && segundoSabor ? encontrarProdutoSabor(segundoSabor) : undefined;
+    ehPizza && (tamanhoSel?.maxSabores || 1) > 1 && meioAMeio && segundoSabor
+      ? encontrarProdutoSabor(segundoSabor)
+      : undefined;
 
   const precoBasePrimeiro = obterPrecoEfetivoFood(produto);
   const basePreco = prodSegundoSabor
@@ -185,7 +200,11 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   };
 
   const podeMeioAMeio = ehPizza && (tamanhoSel?.maxSabores || 1) > 1 && saboresDisponiveis.length > 1;
-  const saboresFiltradosMeio = saboresDisponiveis.filter((sab) => {
+  const outrosSaboresMeio = saboresDisponiveis.filter(
+    (s) => s.toLowerCase() !== produto.nome.toLowerCase()
+  );
+  const baseSaboresMeio = outrosSaboresMeio.length > 0 ? outrosSaboresMeio : saboresDisponiveis;
+  const saboresFiltradosMeio = baseSaboresMeio.filter((sab) => {
     if (!buscaSegundoSabor.trim()) return true;
     return sab.toLowerCase().includes(buscaSegundoSabor.trim().toLowerCase());
   });

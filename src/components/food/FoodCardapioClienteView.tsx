@@ -775,7 +775,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     : categoriasDisponiveis.find((c) => c.chave === categoriaSelecionada)?.label || 'Cardápio';
 
   const ehVitrinePrincipal = abaAtiva === 'inicio' || abaAtiva === 'cardapio';
-  const imagemCapaLoja = heroOffers[0]?.imagemUrl?.trim() || '';
+  const logoUrlEfetiva = configDelivery.logoCardapioUrl?.trim() || loja?.logo_url?.trim() || '';
+  const imagemCapaLoja =
+    configDelivery.capaCardapioUrl?.trim() || heroOffers[0]?.imagemUrl?.trim() || '';
+  const corCapaEfetiva = configDelivery.corCapaCardapio?.trim() || '#D9231B';
 
   return (
     <div className={`relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
@@ -785,15 +788,18 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           <>
             {/* CABEÇALHO DA LOJA (Rola junto ao descer a página e harmoniza 100% com o tema claro/escuro) */}
             <header className={isDarkMode ? 'bg-[#1A1A22] text-white' : 'bg-white text-stone-900'}>
-              {/* Capa superior (usa imagem do banner se houver ou gradiente da marca) */}
-              <div className="relative h-20 sm:h-24 w-full overflow-hidden bg-gradient-to-r from-[#D9231B] via-[#C81E17] to-[#991B1B]">
+              {/* Capa superior (usa imagem configurada, imagem do banner ou cor configurada) */}
+              <div
+                className="relative h-20 sm:h-24 w-full overflow-hidden"
+                style={{ backgroundColor: corCapaEfetiva }}
+              >
                 {imagemCapaLoja && (
                   <>
                     <img
                       src={imagemCapaLoja}
                       alt=""
                       referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover opacity-35"
+                      className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/20 to-transparent" />
                   </>
@@ -809,14 +815,15 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 {/* Logo circular centralizada */}
                 <div className="flex justify-center -mt-12 mb-1.5 pointer-events-none">
                   <div
-                    className={`w-20 h-20 sm:w-22 sm:h-22 rounded-full border-4 shadow-lg overflow-hidden flex items-center justify-center bg-[#D9231B] ${
+                    className={`w-20 h-20 sm:w-22 sm:h-22 rounded-full border-4 shadow-lg overflow-hidden flex items-center justify-center ${
                       isDarkMode ? 'border-[#1A1A22]' : 'border-white'
                     }`}
+                    style={{ backgroundColor: corCapaEfetiva }}
                   >
-                    {loja?.logo_url ? (
+                    {logoUrlEfetiva ? (
                       <img
-                        src={loja.logo_url}
-                        alt={loja.marca || loja.nome || 'Logo'}
+                        src={logoUrlEfetiva}
+                        alt={loja?.marca || loja?.nome || 'Logo'}
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />

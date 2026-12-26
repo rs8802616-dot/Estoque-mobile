@@ -163,6 +163,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [massasSel, setMassasSel] = useState<string[]>(MASSAS_PADRAO);
   const [permitirAdicionais, setPermitirAdicionais] = useState(false);
   const [adicionaisSel, setAdicionaisSel] = useState<string[]>([]);
+  const [maxAdicionaisGratisForm, setMaxAdicionaisGratisForm] = useState('0');
   const [permitirMeioAMeio, setPermitirMeioAMeio] = useState(true);
   const [imprimeCozinha, setImprimeCozinha] = useState(true);
   const [destaqueFood, setDestaqueFood] = useState(false);
@@ -259,6 +260,15 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
 
   const listaAdicionaisBase = ehCategoriaAcai
     ? ADICIONAIS_PADRAO_ACAI
+    : ehCategoriaBurger
+    ? Array.from(
+        new Map(
+          [...(adicionaisLoja || []), ...ADICIONAIS_PADRAO_SALGADO].map((a) => [
+            a.nome.trim().toLowerCase(),
+            a,
+          ])
+        ).values()
+      )
     : adicionaisLoja && adicionaisLoja.length > 0
     ? adicionaisLoja
     : ADICIONAIS_PADRAO_SALGADO;
@@ -278,6 +288,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setMassasSel(listaMassasBase);
     setPermitirAdicionais(false);
     setAdicionaisSel([]);
+    setMaxAdicionaisGratisForm('0');
     setPermitirMeioAMeio(true);
     setImprimeCozinha(true);
     setDestaqueFood(false);
@@ -333,6 +344,16 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     const adics = Array.isArray(item.adicionaisFood) ? item.adicionaisFood : [];
     setPermitirAdicionais(adics.length > 0);
     setAdicionaisSel(adics.map((a) => a.nome));
+    setMaxAdicionaisGratisForm(
+      String(
+        typeof item.maxAdicionaisGratis === 'number'
+          ? item.maxAdicionaisGratis
+          : String(item.categoria || '').toLowerCase().includes('aça') ||
+            String(item.categoria || '').toLowerCase().includes('acai')
+          ? 3
+          : 0
+      )
+    );
 
     setPermitirMeioAMeio(item.tipoFood === 'pizza' && tams.some((t) => (t.maxSabores || 1) > 1));
     setImprimeCozinha(item.tipoCadastro === 'interno' || item.isCustomizavel === true);
@@ -381,20 +402,29 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       setPermitirMeioAMeio(false);
       setPermitirAdicionais(true);
       setAdicionaisSel(ADICIONAIS_PADRAO_ACAI.map((a) => a.nome));
+      setMaxAdicionaisGratisForm('3');
       setImprimeCozinha(true);
       setControlarEstoque(false);
       setNcm('2106.90.90');
     } else if (catLower.includes('hamb') || catLower.includes('lanche')) {
       setPermitirTamanhos(true);
-      setTamanhosSel(['S', 'D', 'C']);
+      setTamanhosSel(TAMANHOS_PADRAO_BURGER.map((t) => t.id));
       setPermitirBordas(false);
       setBordasSel([]);
       setPermitirMassas(false);
       setMassasSel([]);
       setPermitirMeioAMeio(false);
       setPermitirAdicionais(true);
-      const baseSalg = adicionaisLoja && adicionaisLoja.length > 0 ? adicionaisLoja : ADICIONAIS_PADRAO_SALGADO;
-      setAdicionaisSel(baseSalg.slice(0, 4).map((a) => a.nome));
+      const baseSalg = Array.from(
+        new Map(
+          [...(adicionaisLoja || []), ...ADICIONAIS_PADRAO_SALGADO].map((a) => [
+            a.nome.trim().toLowerCase(),
+            a,
+          ])
+        ).values()
+      );
+      setAdicionaisSel(baseSalg.slice(0, 5).map((a) => a.nome));
+      setMaxAdicionaisGratisForm('0');
       setImprimeCozinha(true);
       setControlarEstoque(false);
       setNcm('2106.90.90');
@@ -461,7 +491,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           .filter((t) => tamanhosSel.includes(t.id))
           .map((t) => ({
             ...t,
-            maxSabores: permitirMeioAMeio ? Math.max(t.maxSabores || 1, 2) : 1,
+            maxSabores: permitirMeioAMeio ? Math.max(1, Number(t.maxSabores) || 1) : 1,
           }))
       : [];
 
@@ -513,7 +543,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       bordasFood: bordasSelecionadas,
       massasFood: massasSelecionadas,
       adicionaisFood: adicionaisSelecionados,
-      maxAdicionaisGratis: ehCategoriaAcai ? 3 : 0,
+      maxAdicionaisGratis: Math.max(0, parseInt(maxAdicionaisGratisForm, 10) || 0),
       ncm: ncm.trim() || undefined,
       cest: cest.trim() || undefined,
       codigo_barras: codigoBarras.trim() || undefined,
@@ -1059,7 +1089,14 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                               }
                               className="accent-red-600 w-3.5 h-3.5"
                             />
-                            <span>{sz.nome}</span>
+                            <span>
+                              {sz.nome}
+                              {typeof sz.maxSabores === 'number' && !ehCategoriaAcai && !ehCategoriaBurger && (
+                                <span className="ml-1 text-[10px] text-stone-400">
+                                  ({sz.maxSabores <= 1 ? '1 sabor' : `até ${sz.maxSabores} sabores`})
+                                </span>
+                              )}
+                            </span>
                           </label>
                         );
                       })}
@@ -1164,25 +1201,40 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                     </span>
                   </label>
                   {permitirAdicionais && (
-                    <div className="pl-5 pt-1 grid grid-cols-2 gap-1 border-t border-stone-200/60 mt-1">
-                      {listaAdicionaisBase.map((ad) => {
-                        const checked = adicionaisSel.includes(ad.nome);
-                        return (
-                          <label key={ad.nome} className="flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() =>
-                                setAdicionaisSel((prev) =>
-                                  prev.includes(ad.nome) ? prev.filter((n) => n !== ad.nome) : [...prev, ad.nome]
-                                )
-                              }
-                              className="accent-red-600 w-3.5 h-3.5"
-                            />
-                            <span>{ad.nome}</span>
-                          </label>
-                        );
-                      })}
+                    <div className="pl-5 pt-1.5 border-t border-stone-200/60 mt-1 space-y-2">
+                      <div className="flex items-center justify-between gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-stone-200">
+                        <span className="text-[11px] font-bold text-stone-700">
+                          Qtd. de adicionais grátis inclusos:
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={maxAdicionaisGratisForm}
+                          onChange={(e) => setMaxAdicionaisGratisForm(e.target.value)}
+                          className="w-16 bg-stone-50 border border-stone-300 rounded px-2 py-0.5 text-xs font-bold text-stone-900 text-center outline-none focus:border-red-600"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        {listaAdicionaisBase.map((ad) => {
+                          const checked = adicionaisSel.includes(ad.nome);
+                          return (
+                            <label key={ad.nome} className="flex items-center gap-1.5 text-[11px] text-stone-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setAdicionaisSel((prev) =>
+                                    prev.includes(ad.nome) ? prev.filter((n) => n !== ad.nome) : [...prev, ad.nome]
+                                  )
+                                }
+                                className="accent-red-600 w-3.5 h-3.5"
+                              />
+                              <span>{ad.nome}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
                   )}
                 </div>

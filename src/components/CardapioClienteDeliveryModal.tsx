@@ -4230,14 +4230,14 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       <FoodCustomizerModal
         visivel={Boolean(produtoFoodCustomizandoCardapio)}
         produto={produtoFoodCustomizandoCardapio}
-        saboresCatalogo={produtosDisponiveis
+        saboresCatalogo={estoqueAgrupado
           .filter(
             (it) =>
               it.tipoFood === 'pizza' ||
               String(it.categoria || '').toLowerCase().includes('pizza')
           )
           .map((it) => it.nome)}
-        produtosSaboresCatalogo={produtosDisponiveis}
+        produtosSaboresCatalogo={estoqueAgrupado}
         massasPadrao={configDelivery?.massasFoodPadrao}
         onFechar={() => setProdutoFoodCustomizandoCardapio(null)}
         onConfirmar={handleConfirmarCustomizacaoCardapio}
