@@ -65,6 +65,7 @@ import type {
   Supermercado,
   Venda,
 } from '../../types';
+import { obterLinksExclusivosLoja } from '../../types';
 import { FoodKdsMesasSection } from './FoodKdsMesasSection';
 import { FoodTicketPrintModal } from './FoodTicketPrintModal';
 import { FoodIngredientesPanel } from './FoodIngredientesPanel';
@@ -218,6 +219,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [capaCardapioDraft, setCapaCardapioDraft] = useState(configDelivery.capaCardapioUrl || '');
   const [corCapaDraft, setCorCapaDraft] = useState(configDelivery.corCapaCardapio || '#D9231B');
   const [aparenciaSalvaOk, setAparenciaSalvaOk] = useState(false);
+  const [linkCardapioCopiadoTop, setLinkCardapioCopiadoTop] = useState(false);
+
+  useEffect(() => {
+    const onFoodAdminTab = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      if (!detail?.tab) return;
+      setModuloAtivo('admin');
+      setSubAbaAdmin(detail.tab as any);
+    };
+    window.addEventListener('food-admin-tab', onFoodAdminTab);
+    return () => window.removeEventListener('food-admin-tab', onFoodAdminTab);
+  }, []);
 
   useEffect(() => {
     setLogoCardapioDraft(configDelivery.logoCardapioUrl || '');
@@ -1115,7 +1128,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             </button>
           </nav>
 
-          {/* Direita: Delivery, Notificações, Lojas, Sair */}
+          {/* Direita: Delivery, Copiar Link, Notificações, Lojas, Sair */}
           <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
             <button
               type="button"
@@ -1125,6 +1138,37 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <Bike className="w-3.5 h-3.5 text-amber-400" />
               <span>Delivery</span>
             </button>
+
+            {loja && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const url = obterLinksExclusivosLoja(loja, window.location.origin).cardapio;
+                  try {
+                    await navigator.clipboard.writeText(url);
+                  } catch {
+                    // fallback silencioso
+                  }
+                  setLinkCardapioCopiadoTop(true);
+                  setTimeout(() => setLinkCardapioCopiadoTop(false), 2500);
+                }}
+                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                  linkCardapioCopiadoTop
+                    ? 'bg-emerald-700 border-emerald-500 text-white'
+                    : 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-stone-200'
+                }`}
+                title="Copiar link público do cardápio do cliente"
+              >
+                {linkCardapioCopiadoTop ? (
+                  <Check className="w-3.5 h-3.5 text-emerald-300" />
+                ) : (
+                  <Copy className="w-3.5 h-3.5 text-amber-400" />
+                )}
+                <span className="hidden sm:inline">
+                  {linkCardapioCopiadoTop ? 'Copiado!' : 'Copiar Link'}
+                </span>
+              </button>
+            )}
 
             {onAbrirNotificacoes && (
               <button
@@ -2985,9 +3029,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   )}
                 </div>
 
-                {/* Resumo do Pedido no Balcão (Direita) */}
-                <div className="lg:col-span-5 xl:col-span-4">
-                  <div className="bg-white border border-stone-200 rounded-2xl shadow-xs p-4 space-y-4 sticky top-[76px]">
+                {/* Resumo do Pedido no Balcão (Direita — Fixo ao rolar) */}
+                <div className="lg:col-span-5 xl:col-span-4 lg:self-start lg:sticky lg:top-[76px]">
+                  <div className="bg-white border border-stone-200 rounded-2xl shadow-xs p-4 space-y-4 lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto">
                     <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                       <div className="flex items-center gap-2">
                         <div className="p-2 bg-amber-500/10 text-amber-600 rounded-xl">
@@ -3626,19 +3670,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
          ========================================================= */}
       {moduloAtivo === 'admin' && (
         <div className="flex flex-col flex-1 w-full min-h-[calc(100vh-56px)] bg-[#FAF7F2]">
-          {/* Header edge-to-edge */}
-          <header className="w-full shrink-0 z-20 bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2">
+          {/* Header edge-to-edge sem ícones de menu duplicados */}
+          <header className="w-full shrink-0 z-20 bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 pt-2.5 pb-2">
             <div className="w-full flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setAdminSidebarAberta((prev) => !prev)}
-                  className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-200 hover:text-white border border-stone-700/80 transition cursor-pointer shrink-0 flex items-center justify-center"
-                  title={adminSidebarAberta ? 'Ocultar menu lateral' : 'Mostrar menu lateral'}
-                  aria-label="Alternar menu lateral admin"
-                >
-                  <Menu className="w-4 h-4" />
-                </button>
                 <div className="w-8 h-8 rounded-xl bg-red-700 text-white flex items-center justify-center shadow-xs shrink-0">
                   <TrendingUp className="w-4 h-4" />
                 </div>
@@ -3647,7 +3682,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     Painel do Administrador &amp; Gestão
                   </h1>
                   <p className="text-[11px] text-stone-400 font-medium truncate m-0">
-                    📍 Loja: {loja?.nome || 'Matriz'} • BI • Cardápio • Mesas • Equipe
+                    📍 Loja: {loja?.nome || 'Matriz'} • BI • Cardápio • Insumos • Mesas
                   </p>
                 </div>
               </div>
@@ -3658,6 +3693,42 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 <span>Sistema Online</span>
               </span>
+            </div>
+
+            {/* Abas horizontais limpas (Desktop) */}
+            <div className="hidden md:flex items-center gap-1.5 pt-2.5 overflow-x-auto no-scrollbar">
+              {[
+                { id: 'graficos', label: '📊 Gráficos (BI)' },
+                { id: 'metricas', label: '📈 Métricas' },
+                { id: 'cardapio', label: `🍕 Cardápio (${produtosUnicos.length})` },
+                { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})` },
+                { id: 'opcoes', label: '⚙️ Opções & Bordas' },
+                { id: 'mesas', label: `🪑 Mesas (${qtdMesasTotal})` },
+                { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})` },
+                { id: 'aparencia', label: '🎨 Aparência & Links' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSubAbaAdmin(tab.id as any)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                    subAbaAdmin === tab.id
+                      ? 'bg-red-700 text-white shadow-xs'
+                      : 'bg-stone-800/80 text-stone-300 hover:text-white hover:bg-stone-800'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+              {onAbrirMenuLateral && (
+                <button
+                  type="button"
+                  onClick={onAbrirMenuLateral}
+                  className="ml-auto px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 text-xs font-bold whitespace-nowrap cursor-pointer"
+                >
+                  ⚙️ Mais Módulos (Menu)
+                </button>
+              )}
             </div>
 
             {/* Mobile Tab Selector */}
@@ -3687,15 +3758,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             </div>
           </header>
 
-          {/* Split Full-Height Container: Sidebar fixa à esquerda + Conteúdo */}
-          <div className="flex-1 flex w-full overflow-hidden relative min-h-[calc(100vh-116px)]">
-            <aside
-              className={`hidden md:flex flex-col shrink-0 bg-stone-900 border-r border-stone-800 text-white overflow-y-auto z-10 shadow-xl transition-all duration-200 ${
-                adminSidebarAberta
-                  ? 'w-64 lg:w-72 opacity-100'
-                  : 'w-0 overflow-hidden border-r-0 pointer-events-none opacity-0 p-0'
-              }`}
-            >
+          {/* Conteúdo Principal 100% largo */}
+          <div className="flex-1 flex w-full overflow-hidden relative">
+            <aside className="hidden">
               <div className="p-3 border-b border-stone-800/80 shrink-0 bg-stone-900 sticky top-0 z-10 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <button
@@ -4717,26 +4782,31 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         ● Cloud Firestore Sincronizado
                       </span>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-                      {[
-                        { label: 'Link Garçom (Mesas)', key: 'garcom', token: configDelivery?.tokenGarcomFood || 'garcom' },
-                        { label: 'Link Cozinha (KDS)', key: 'cozinha', token: configDelivery?.tokenCozinhaFood || 'cozinha' },
-                        { label: 'Link Caixa / Balcão', key: 'caixa', token: configDelivery?.tokenCaixaFood || 'caixa' },
-                      ].map((lnk) => {
-                        const base = typeof window !== 'undefined' ? window.location.origin : '';
-                        const url = `${base}/?loja=${encodeURIComponent(loja?.id || '')}&perfil=${lnk.key}&token=${encodeURIComponent(lnk.token)}`;
-                        return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                      {(() => {
+                        const links = loja
+                          ? obterLinksExclusivosLoja(
+                              loja,
+                              typeof window !== 'undefined' ? window.location.origin : ''
+                            )
+                          : null;
+                        return [
+                          { label: 'Cardápio do Cliente', key: 'cardapio', url: links?.cardapio || '' },
+                          { label: 'Link Garçom (Mesas)', key: 'garcom', url: links?.garcom || '' },
+                          { label: 'Link Cozinha (KDS)', key: 'cozinha', url: links?.cozinha || '' },
+                          { label: 'Link Caixa / Balcão', key: 'caixa', url: links?.caixa || '' },
+                        ].map((lnk) => (
                           <div key={lnk.key} className="p-3 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
                             <div className="text-xs font-black text-stone-800">{lnk.label}</div>
-                            <div className="text-[10px] font-mono text-stone-500 truncate">{url}</div>
+                            <div className="text-[10px] font-mono text-stone-500 truncate">{lnk.url}</div>
                             <button
                               type="button"
                               onClick={async () => {
                                 try {
-                                  await navigator.clipboard.writeText(url);
+                                  await navigator.clipboard.writeText(lnk.url);
                                   alert(`Link "${lnk.label}" copiado!`);
                                 } catch {
-                                  alert(url);
+                                  alert(lnk.url);
                                 }
                               }}
                               className="w-full py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-[11px] font-bold text-stone-800 cursor-pointer flex items-center justify-center gap-1"
@@ -4745,8 +4815,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               <span>Copiar Link</span>
                             </button>
                           </div>
-                        );
-                      })}
+                        ));
+                      })()}
                     </div>
                   </div>
                 </div>

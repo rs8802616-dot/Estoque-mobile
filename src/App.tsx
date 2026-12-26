@@ -12666,6 +12666,122 @@ export default function App() {
             </div>
           )}
 
+          {ehLojaFoodService && (
+            <div
+              style={{
+                borderRadius: '14px',
+                border:
+                  grupoMenuAberto === 'food_admin'
+                    ? '1.5px solid #fca5a5'
+                    : '1px solid #e2e8f0',
+                background: '#ffffff',
+                overflow: 'hidden',
+                boxShadow:
+                  grupoMenuAberto === 'food_admin'
+                    ? '0 4px 12px rgba(185, 28, 28, 0.08)'
+                    : 'none',
+                transition: 'all 0.2s ease',
+              }}
+            >
+              <div
+                onClick={() =>
+                  setGrupoMenuAberto(grupoMenuAberto === 'food_admin' ? null : ('food_admin' as any))
+                }
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  padding: '11px 12px',
+                  cursor: 'pointer',
+                  background: grupoMenuAberto === 'food_admin' ? '#fef2f2' : '#ffffff',
+                  transition: 'background 0.2s ease',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                  <div
+                    style={{
+                      width: '32px',
+                      height: '32px',
+                      borderRadius: '9px',
+                      background: grupoMenuAberto === 'food_admin' ? '#b91c1c' : '#fef2f2',
+                      color: grupoMenuAberto === 'food_admin' ? '#ffffff' : '#b91c1c',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      flexShrink: 0,
+                    }}
+                  >
+                    <UtensilsCrossed size={16} strokeWidth={2.2} />
+                  </div>
+                  <span style={{ fontWeight: 700, fontSize: '0.86rem', color: '#0f172a', whiteSpace: 'nowrap' }}>
+                    Painel Lanches (Admin)
+                  </span>
+                </div>
+                <ChevronDown
+                  size={16}
+                  style={{
+                    color: '#64748b',
+                    transform: grupoMenuAberto === 'food_admin' ? 'rotate(180deg)' : 'rotate(0deg)',
+                    transition: 'transform 0.2s ease',
+                  }}
+                />
+              </div>
+
+              {grupoMenuAberto === 'food_admin' && (
+                <div
+                  style={{
+                    padding: '8px 10px 10px 10px',
+                    background: '#f8fafc',
+                    borderTop: '1px solid #fecaca',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '5px',
+                  }}
+                >
+                  {[
+                    { tab: 'graficos', label: '📊 Gráficos (BI)' },
+                    { tab: 'metricas', label: '📈 Métricas de Vendas' },
+                    { tab: 'cardapio', label: '🍕 Cardápio' },
+                    { tab: 'opcoes', label: '⚙️ Opções & Bordas' },
+                    { tab: 'mesas', label: '🪑 Mesas' },
+                    { tab: 'insumos', label: '📦 Insumos & Estoque' },
+                    { tab: 'cancelamentos', label: '🚫 Cancelamentos' },
+                    { tab: 'aparencia', label: '🎨 Aparência & Links' },
+                  ].map((item) => (
+                    <div
+                      key={item.tab}
+                      className="sidebar-item"
+                      onClick={() => {
+                        fecharMenu();
+                        window.dispatchEvent(new CustomEvent('food-admin-tab', { detail: { tab: item.tab } }));
+                      }}
+                    >
+                      <span>{item.label}</span>
+                    </div>
+                  ))}
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      fecharMenu();
+                      setModalPromocoesDeliveryVisivel(true);
+                    }}
+                  >
+                    <span>🔥 Promoções &amp; Combos</span>
+                  </div>
+                  <div
+                    className="sidebar-item"
+                    onClick={() => {
+                      fecharMenu();
+                      abrirModalConfigEstoque();
+                    }}
+                  >
+                    <span>✨ Definições &amp; Horário 24h</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* 2. ESTOQUE & PRODUTOS */}
           {(temPermissaoOperador('cadastrar_produtos', 'estoque') ||
             temPermissaoOperador('ver_relatorios', 'relatorios') ||

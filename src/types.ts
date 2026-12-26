@@ -1033,7 +1033,10 @@ export function obterLinksExclusivosLoja(lojaInput: Supermercado, originOverride
     originOverride ||
     (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://seusite.com/');
   const base = origin.endsWith('/') ? origin.slice(0, -1) : origin;
-  const slug = encodeURIComponent(loja.slug || loja.id);
+  const slugBase = loja.nome?.trim()
+    ? normalizarSlugLoja(loja.nome)
+    : loja.slug || loja.id;
+  const slug = encodeURIComponent(slugBase);
 
   return {
     cardapio: `${base}/?loja=${slug}`,
