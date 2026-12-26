@@ -22,6 +22,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  Share2,
   ShieldCheck,
   ShoppingBag,
   Store,
@@ -320,8 +321,29 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [isBannerHovered, setIsBannerHovered] = useState(false);
   const [perfilSalvoFeedback, setPerfilSalvoFeedback] = useState(false);
   const [tentativaFoto, setTentativaFoto] = useState<Record<string, number>>({});
+  const [linkCompartilhadoFeedback, setLinkCompartilhadoFeedback] = useState(false);
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const buscaInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleCompartilharCardapio = async () => {
+    const slug = loja?.slug || loja?.id || lojaScopeId || '';
+    const url = slug
+      ? `${window.location.origin}/?loja=${encodeURIComponent(slug)}`
+      : window.location.href;
+    const titulo = loja?.marca || loja?.nome || 'Cardápio Digital';
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: titulo, text: `Confira o cardápio de ${titulo}!`, url });
+        return;
+      }
+    } catch {}
+    try {
+      await navigator.clipboard?.writeText(url);
+      setLinkCompartilhadoFeedback(true);
+      window.setTimeout(() => setLinkCompartilhadoFeedback(false), 2200);
+    } catch {}
+  };
 
   // Sincroniza aba "pedidos" quando o pai muda etapa para 'meus_pedidos'
   useEffect(() => {
@@ -753,168 +775,268 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
   return (
     <div className={`relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
-      {/* 1. TOP APP HEADER (1:1 AtendeJá CustomerDeliveryView) */}
-      <header className={`shrink-0 z-30 px-3 sm:px-6 py-3 border-b shadow-xs transition-colors ${bgHeader}`}>
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-3 sm:gap-6">
-          {/* Esquerda: Menu + Marca */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 mr-1">
-            <button
-              type="button"
-              onClick={() => setShowStoreInfoDrawer(true)}
-              className={`p-1.5 sm:p-2 -ml-1 rounded-xl transition cursor-pointer shrink-0 ${iconHover}`}
-              title="Informações do Estabelecimento"
-            >
-              <Menu className="w-5 h-5 sm:w-6 sm:h-6" />
-            </button>
+      {/* 1. CABEÇALHO ESTILO ANOTA AI (Topo Vermelho + Card Escuro Sobreposto + Faixa Amarela + Abas de Categoria) */}
+      <header className="shrink-0 z-30 shadow-md bg-[#222222] text-white">
+        {/* Faixa superior vinho/festa */}
+        <div className="bg-[#70161E] text-amber-200 px-3 sm:px-6 py-1 text-[11px] font-bold flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 truncate">
+            <span>✨</span>
+            <span className="truncate">
+              {loja?.marca || loja?.nome || 'Cardápio Digital'} • Pedido rápido sem taxa de app
+            </span>
+          </div>
+          <span className="hidden sm:inline text-white/80 font-semibold shrink-0">
+            ⏱️ {loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}
+          </span>
+        </div>
 
-            <div className="text-left min-w-0 flex-1">
-              <h1 className={`text-xs sm:text-base font-black tracking-tight uppercase truncate flex items-center gap-1.5 m-0 ${textTitle}`}>
-                <span className="shrink-0">{emojiLoja}</span>
-                <span className="truncate">{loja?.marca || loja?.nome || 'Cardápio Digital'}</span>
-              </h1>
-              <div className={`text-[10px] sm:text-xs flex items-center gap-1 sm:gap-1.5 mt-0.5 whitespace-nowrap overflow-hidden ${textSub}`}>
-                <span className="truncate max-w-[90px] sm:max-w-none font-medium">
-                  {loja?.marca ? loja.nome : substantivoLoja === 'pizzaria' ? 'Pizzaria' : substantivoLoja === 'hamburgueria' ? 'Hamburgueria' : 'Lanches & Delivery'}
-                </span>
-                <span className="opacity-50 shrink-0">•</span>
-                <span className={`font-semibold shrink-0 ${isDarkMode ? 'text-stone-300' : 'text-stone-700'}`}>
-                  {loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}
-                </span>
-              </div>
+        {/* Capa vermelha vibrante */}
+        <div className="h-14 sm:h-16 bg-[#D9231B] w-full" />
+
+        {/* Card escuro arredondado sobreposto */}
+        <div className="bg-[#222222] rounded-t-3xl -mt-7 pt-2 relative">
+          {/* Logo circular centralizada no topo */}
+          <div className="flex justify-center -mt-12 mb-1.5 pointer-events-none">
+            <div className="w-20 h-20 sm:w-22 sm:h-22 rounded-full border-4 border-[#222222] bg-[#D9231B] shadow-lg overflow-hidden flex items-center justify-center">
+              {loja?.logo_url ? (
+                <img
+                  src={loja.logo_url}
+                  alt={loja.marca || loja.nome || 'Logo'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="flex flex-col items-center justify-center text-white text-center px-1 leading-none">
+                  <span className="text-2xl sm:text-3xl">{emojiLoja}</span>
+                  <span className="text-[8px] font-black uppercase tracking-tighter mt-0.5 line-clamp-1">
+                    {(loja?.marca || loja?.nome || 'Lanches').slice(0, 14)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Centro: Abas de Navegação Desktop */}
-          <nav className="hidden md:flex items-center gap-1.5 lg:gap-2">
-            {([
-              { id: 'inicio', label: 'Início' },
-              { id: 'cardapio', label: 'Cardápio' },
-              { id: 'pedidos', label: 'Meus Pedidos', badge: pedidosDoCliente.length },
-              { id: 'favoritos', label: 'Favoritos', badge: favoritos.length },
-            ] as const).map((tab) => {
-              const ativo = abaAtiva === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setBusca('');
-                    setAbaAtiva(tab.id);
-                    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-                  }}
-                  className={`px-4 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition cursor-pointer flex items-center gap-1.5 ${
-                    ativo
-                      ? 'bg-[#FF8A00] text-white shadow-xs'
-                      : isDarkMode
-                      ? 'text-stone-300 hover:text-[#FF8A00]'
-                      : 'text-stone-600 hover:text-[#FF8A00]'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  {'badge' in tab && tab.badge > 0 && (
-                    <span
-                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
-                        ativo ? 'bg-black/20 text-white' : isDarkMode ? 'bg-stone-800 text-stone-200' : 'bg-stone-200 text-stone-700'
-                      }`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </nav>
+          {/* Ícones laterais no topo do card escuro (Esquerda: Pedidos/Perfil/Sacola | Direita: Lupa/Tema/Compartilhar) */}
+          <div className="absolute top-2.5 left-2 sm:left-5 flex items-center gap-0.5 sm:gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setBusca('');
+                setAbaAtiva(abaAtiva === 'pedidos' ? 'inicio' : 'pedidos');
+              }}
+              className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition relative cursor-pointer"
+              title="Meus Pedidos"
+            >
+              <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+              {(pedidoAtivoVitrine || pedidosDoCliente.length > 0) && (
+                <span className="absolute top-1 right-1 px-1 min-w-[14px] h-3.5 bg-[#D9231B] text-white text-[8px] font-black rounded-full flex items-center justify-center">
+                  {pedidoAtivoVitrine ? '!' : pedidosDoCliente.length}
+                </span>
+              )}
+            </button>
 
-          {/* Direita: Ícones + Badge Aberto/Fechado abaixo */}
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <div className="flex items-center gap-1 sm:gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setBusca('');
+                setAbaAtiva(abaAtiva === 'favoritos' ? 'inicio' : 'favoritos');
+              }}
+              className="hidden sm:flex p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition relative cursor-pointer"
+              title="Favoritos"
+            >
+              <Heart className={`w-4 h-4 sm:w-5 sm:h-5 ${abaAtiva === 'favoritos' ? 'text-red-400 fill-red-400' : ''}`} />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBusca('');
+                setAbaAtiva(abaAtiva === 'perfil' ? 'inicio' : 'perfil');
+              }}
+              className="hidden sm:flex p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              title="Meu Perfil"
+            >
+              <User className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setEtapa('carrinho')}
+              className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition relative cursor-pointer"
+              title="Sacola de Compras"
+            >
+              <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+              {totalItensQtd > 0 && (
+                <span className="absolute top-1 right-1 px-1 min-w-[14px] h-3.5 bg-[#FF8A00] text-white text-[8px] font-black rounded-full flex items-center justify-center">
+                  {totalItensQtd}
+                </span>
+              )}
+            </button>
+          </div>
+
+          <div className="absolute top-2.5 right-2 sm:right-5 flex items-center gap-0.5 sm:gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setAbaAtiva('cardapio');
+                scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                window.setTimeout(() => buscaInputRef.current?.focus(), 120);
+              }}
+              className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              title="Buscar produto"
+            >
+              <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleDarkMode}
+              className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+              title={isDarkMode ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
+            >
+              {isDarkMode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleCompartilharCardapio()}
+              className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer relative"
+              title="Compartilhar Cardápio"
+            >
+              <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />
+              {linkCompartilhadoFeedback && (
+                <span className="absolute -bottom-6 right-0 bg-emerald-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shadow">
+                  Link copiado!
+                </span>
+              )}
+            </button>
+
+            {!modoTelaCheia && (
               <button
                 type="button"
-                onClick={toggleDarkMode}
-                className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
-                title={isDarkMode ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
+                onClick={onFechar}
+                className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                title="Fechar Prévia do Cardápio"
               >
-                {isDarkMode ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-indigo-600" />}
+                <X className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
+            )}
+          </div>
 
+          {/* Nome da loja em destaque */}
+          <h1 className="text-base sm:text-lg font-black tracking-wide uppercase text-center text-white px-14 truncate m-0 mb-2.5">
+            {loja?.marca || loja?.nome || 'ALPHA LANCHES'}
+          </h1>
+
+          {/* Faixa amarela de status/horário estilo Anota AI */}
+          <div
+            className={`w-full py-1.5 px-3 text-center text-[11px] sm:text-xs font-bold ${
+              statusLoja.aberta
+                ? 'bg-[#F7B519] text-stone-950'
+                : 'bg-red-600 text-white'
+            }`}
+          >
+            {statusLoja.aberta
+              ? configDelivery.horarioFechamento
+                ? `Loja aberta • Peça até às ${configDelivery.horarioFechamento} • Entrega ${loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}`
+                : `Loja aberta agora • Entrega estimada em ${loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}`
+              : statusLoja.motivo || `Loja fechada no momento • Horário: ${statusLoja.horarioFormatado}`}
+          </div>
+
+          {/* Link Mais informações */}
+          <div className="flex justify-center py-2">
+            <button
+              type="button"
+              onClick={() => setShowStoreInfoDrawer(true)}
+              className="text-xs font-bold text-white/90 hover:text-white hover:underline underline-offset-2 cursor-pointer"
+            >
+              Mais informações
+            </button>
+          </div>
+
+          {/* Barra horizontal de categorias estilo Anota AI (☰ + abas MAIÚSCULAS com sublinhado vermelho) */}
+          <div className="border-t border-white/10 px-2 sm:px-4 flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setShowStoreInfoDrawer(true)}
+              className="p-2.5 text-stone-300 hover:text-white cursor-pointer shrink-0 border-r border-white/10 mr-1"
+              title="Menu da Loja"
+            >
+              <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+
+            <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-1">
               <button
                 type="button"
                 onClick={() => {
-                  if (pedidosDoCliente.length > 0) {
-                    setBusca('');
-                    setAbaAtiva('pedidos');
-                  } else if (totalItensQtd > 0) {
-                    setEtapa('carrinho');
-                  } else {
-                    alert('Nenhuma notificação nova no momento.');
-                  }
+                  setBusca('');
+                  setAbaAtiva('inicio');
+                  scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
-                title="Notificações e Pedidos Ativos"
+                className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
+                  abaAtiva === 'inicio'
+                    ? 'border-[#E52E25] text-[#FF4D43]'
+                    : 'border-transparent text-stone-300 hover:text-white'
+                }`}
               >
-                <Bell className="w-5 h-5" />
-                {(pedidoAtivoVitrine || pedidosDoCliente.length > 0) && (
-                  <span className="absolute top-1 right-1 px-1 min-w-[16px] h-4 bg-red-500 text-white text-[9px] font-black rounded-full flex items-center justify-center">
-                    {pedidoAtivoVitrine ? '!' : pedidosDoCliente.length}
-                  </span>
-                )}
+                INÍCIO
               </button>
+
+              {(promocoesCarrosselVigentes.length > 0 || promocoesBannerVigentes.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusca('');
+                    setCategoriaSelecionada('promocoes');
+                    setAbaAtiva('cardapio');
+                  }}
+                  className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
+                    abaAtiva === 'cardapio' && categoriaSelecionada === 'promocoes'
+                      ? 'border-[#E52E25] text-[#FF4D43]'
+                      : 'border-transparent text-stone-300 hover:text-white'
+                  }`}
+                >
+                  PROMOÇÃO DO DIA
+                </button>
+              )}
 
               <button
                 type="button"
                 onClick={() => {
                   setBusca('');
-                  setAbaAtiva('perfil');
+                  setCategoriaSelecionada('todas');
+                  setAbaAtiva('cardapio');
                 }}
-                className={`hidden md:flex p-2 rounded-xl transition cursor-pointer ${iconHover}`}
-                title="Meu Perfil"
-              >
-                <User className="w-5 h-5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setEtapa('carrinho')}
-                className={`p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
-                title="Sacola de Compras"
-              >
-                <ShoppingBag className="w-5 h-5" />
-                {totalItensQtd > 0 && (
-                  <span className="absolute top-1 right-1 px-1 min-w-[16px] h-4 bg-[#FF8A00] text-white text-[9px] font-black rounded-full flex items-center justify-center">
-                    {totalItensQtd}
-                  </span>
-                )}
-              </button>
-
-              {!modoTelaCheia && (
-                <button
-                  type="button"
-                  onClick={onFechar}
-                  className={`p-2 rounded-xl transition cursor-pointer border ${
-                    isDarkMode ? 'border-stone-700 text-stone-300 hover:bg-stone-800' : 'border-stone-200 text-stone-700 hover:bg-stone-200'
-                  }`}
-                  title="Fechar Prévia do Cardápio"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end pr-0.5">
-              <span
-                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${
-                  statusLoja.aberta
-                    ? 'bg-emerald-500/15 text-emerald-600 border-emerald-500/30'
-                    : 'bg-red-500/15 text-red-600 border-red-500/30'
+                className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
+                  abaAtiva === 'cardapio' && categoriaSelecionada === 'todas'
+                    ? 'border-[#E52E25] text-[#FF4D43]'
+                    : 'border-transparent text-stone-300 hover:text-white'
                 }`}
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${
-                    statusLoja.aberta ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'
-                  }`}
-                />
-                <span>{statusLoja.aberta ? 'Aberto' : 'Fechado'}</span>
-              </span>
+                TODOS
+              </button>
+
+              {categoriasDisponiveis.map((cat) => {
+                const ativo = abaAtiva === 'cardapio' && categoriaSelecionada === cat.chave;
+                return (
+                  <button
+                    key={cat.chave}
+                    type="button"
+                    onClick={() => {
+                      setBusca('');
+                      setCategoriaSelecionada(cat.chave);
+                      setAbaAtiva('cardapio');
+                    }}
+                    className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
+                      ativo
+                        ? 'border-[#E52E25] text-[#FF4D43]'
+                        : 'border-transparent text-stone-300 hover:text-white'
+                    }`}
+                  >
+                    {cat.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -927,6 +1049,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           <div className="relative">
             <Search className="w-5 h-5 text-stone-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
+              ref={buscaInputRef}
               type="search"
               name="food_cardapio_busca"
               autoComplete="off"
