@@ -641,7 +641,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     <div className={somenteModal ? '' : 'space-y-3'}>
       {!somenteModal && (
         <>
-          {/* CABEÇALHO CATÁLOGO & CARDÁPIO DIGITAL (FOTO 1 ATENDEJÁ) */}
+          {/* CABEÇALHO CATÁLOGO & CARDÁPIO DIGITAL */}
       <div className="bg-white rounded-2xl border border-stone-200 px-4 py-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-black text-stone-900 uppercase tracking-tight m-0">
@@ -722,7 +722,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         );
       })()}
 
-      {/* TABELA ESTILO ATENDEJÁ (FOTO 1) */}
+      {/* TABELA DO CATÁLOGO */}
       <div className="bg-white rounded-2xl border border-stone-200 shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
@@ -1007,7 +1007,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         </>
       )}
 
-      {/* MODAL CADASTRAR NOVO PRODUTO EXATAMENTE COMO FOTO 2 DO ATENDEJÁ */}
+      {/* MODAL CADASTRAR NOVO PRODUTO */}
       {modalAberto && (
         <div
           className="fixed inset-0 z-[100050] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
@@ -1436,7 +1436,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   )}
                 </div>
 
-                {/* Dados Fiscais Completos (1:1 AtendeJá) */}
+                {/* Dados Fiscais Completos */}
                 <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-black text-sky-900 uppercase">
@@ -1578,7 +1578,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         </div>
       )}
 
-      {/* MODAL DE PROMOÇÃO RÁPIDA (EXATAMENTE COMO ATENDEJÁ) */}
+      {/* MODAL DE PROMOÇÃO RÁPIDA */}
       {quickPromoProduto && (
         <div
           className="fixed inset-0 z-[100080] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"

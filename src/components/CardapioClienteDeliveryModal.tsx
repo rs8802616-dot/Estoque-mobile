@@ -266,7 +266,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   // Etapa atual: 'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'
   const [etapa, setEtapa] = useState<'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'>('vitrine');
 
-  // Tipo de Pedido: 'delivery' ou 'retirada' (estilo AtendeJá)
+  // Tipo de Pedido: 'delivery' ou 'retirada'
   const [tipoPedido, setTipoPedido] = useState<'delivery' | 'retirada'>('delivery');
 
   // Comprovantes exclusivos deste aparelho para esta loja (id + PIN) — impede qualquer acesso a pedidos de outros clientes ou de outras lojas
@@ -294,7 +294,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   const sincronizandoPedidosRef = useRef(false);
 
-  // Controles de envio, cancelamento (padrão Zé Delivery) e Política/LGPD
+  // Controles de envio, cancelamento e Política/LGPD
   const [enviandoPedido, setEnviandoPedido] = useState(false);
   const [pedidoParaCancelarCliente, setPedidoParaCancelarCliente] = useState<PedidoDelivery | null>(null);
   const [motivoCancelamentoCliente, setMotivoCancelamentoCliente] = useState('');
@@ -1540,7 +1540,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     window.open(url, '_blank', 'noopener,noreferrer');
   };
 
-  // Cancelamento na área do cliente seguindo padrão Zé Delivery:
+  // Cancelamento na área do cliente (permitido enquanto o pedido está pendente):
   // Só permite auto-cancelamento enquanto "pendente" (antes de a loja aceitar). Após aceito, orienta falar com a loja.
   const handleConfirmarCancelamentoCliente = async () => {
     if (!pedidoParaCancelarCliente || cancelandoPedidoCliente) return;
@@ -2026,7 +2026,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           />
         ) : (
         <>
-        {/* HEADER MODERNO ESTILO PDV / ATENDEJÁ */}
+        {/* HEADER MODERNO DO CARDÁPIO */}
         {etapa !== 'checkout' && (
         <div
           className={`${
@@ -2428,7 +2428,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* CATEGORIAS DO CARDÁPIO (PÍLULAS EM LINHA ÚNICA NO ESTILO ATENDEJÁ PARA FOOD SERVICE) */}
+              {/* CATEGORIAS DO CARDÁPIO (PÍLULAS EM LINHA ÚNICA) */}
               {categoriasDisponiveis.length > 0 && (
                 ehFoodService ? (
                   <div className="flex items-center gap-2 overflow-x-auto flex-nowrap whitespace-nowrap pb-1.5 pt-0.5 scrollbar-none">
@@ -3809,7 +3809,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 )}
               </div>
 
-              {/* CARD DE DESTAQUE DO PIN DE ENTREGA (ESTILO ATENDEJÁ) */}
+              {/* CARD DE DESTAQUE DO PIN DE ENTREGA */}
               {pedidoRastreioAtual.status !== 'cancelado' && (
                 <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-4 rounded-3xl text-white shadow-xl space-y-1.5">
                   <div className="flex items-center justify-center gap-1.5 text-xs font-black uppercase tracking-wider text-emerald-100">
@@ -3852,7 +3852,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                 </div>
               </div>
 
-              {/* Regra de Cancelamento padrão Zé Delivery dentro do Rastreio */}
+              {/* Regra de Cancelamento dentro do Rastreio */}
               {pedidoRastreioAtual.status === 'pendente' && (
                 <div className="bg-amber-50 border border-amber-200 p-3.5 rounded-2xl text-left space-y-2.5">
                   <div className="flex items-start gap-2 text-xs text-amber-900">
@@ -4060,7 +4060,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         </>
         )}
 
-        {/* MODAL DE CANCELAMENTO PELO CLIENTE (REGRA PADRÃO ZÉ DELIVERY) */}
+        {/* MODAL DE CANCELAMENTO PELO CLIENTE */}
         {pedidoParaCancelarCliente && (
           <div
             className="fixed inset-0 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"

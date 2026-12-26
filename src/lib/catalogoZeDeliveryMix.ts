@@ -1,4 +1,4 @@
-// Catálogo Oficial de Alta Demanda Zé Delivery & Conveniência
+// Catálogo Oficial de Alta Demanda Delivery & Conveniência
 import { ProdutoCatalogo } from '../types';
 import { salvarProdutoCatalogoFirestore } from './firestoreSync';
 
@@ -10,7 +10,7 @@ export const CATALOGO_ZE_DELIVERY_MIX_OFICIAL: ProdutoCatalogo[] = [
     "categoria": "Energéticos & Não Alcoólicos",
     "unidade_medida": "250ML",
     "ncm": "2202.99.00",
-    "descricao": "Energético Red Bull Energy Drink 250ml — Vitaliza mente e corpo. O energético mais vendido do mundo e campeão absoluto de vendas no Zé Delivery e adegas. Embalagem: Lata 250ml.",
+    "descricao": "Energético Red Bull Energy Drink 250ml — Vitaliza mente e corpo. O energético mais vendido do mundo e campeão absoluto de vendas em adegas e delivery. Embalagem: Lata 250ml.",
     "imagem": "https://firebasestorage.googleapis.com/v0/b/adega-delivery-pdv.firebasestorage.app/o/produtos_catalogo%2F9002490100070.jpg?alt=media&token=c042b870-f7d8-4248-8b47-0d1ec5bf6852",
     "foto": "https://firebasestorage.googleapis.com/v0/b/adega-delivery-pdv.firebasestorage.app/o/produtos_catalogo%2F9002490100070.jpg?alt=media&token=c042b870-f7d8-4248-8b47-0d1ec5bf6852",
     "foto_url": "https://firebasestorage.googleapis.com/v0/b/adega-delivery-pdv.firebasestorage.app/o/produtos_catalogo%2F9002490100070.jpg?alt=media&token=c042b870-f7d8-4248-8b47-0d1ec5bf6852"
@@ -966,7 +966,7 @@ export const CATALOGO_ZE_DELIVERY_MIX_OFICIAL: ProdutoCatalogo[] = [
 ];
 
 /**
- * Garante que todos os produtos essenciais do mix Zé Delivery & Conveniência
+ * Garante que todos os produtos essenciais do mix Delivery & Conveniência
  * estejam presentes e enriquecidos no catálogo global do usuário.
  */
 export function garantirCatalogoZeDeliveryNoBancoGlobal(catalogoAtual: ProdutoCatalogo[]): {
@@ -1023,7 +1023,7 @@ export function garantirCatalogoZeDeliveryNoBancoGlobal(catalogoAtual: ProdutoCa
 }
 
 /**
- * Sincroniza em lote os itens de alta demanda Zé Delivery com o Firestore (coleção 'catalogo_global')
+ * Sincroniza em lote os itens de alta demanda Delivery com o Firestore (coleção 'catalogo_global')
  */
 export async function sincronizarCatalogoZeDeliveryComFirestore(
   catalogoAtual: ProdutoCatalogo[],
@@ -1049,7 +1049,7 @@ export async function sincronizarCatalogoZeDeliveryComFirestore(
         try {
           await salvarProdutoCatalogoFirestore(item);
         } catch (e) {
-          console.warn('Erro ao salvar item Zé Delivery no Firestore:', item.codigo, e);
+          console.warn('Erro ao salvar item Mix Delivery no Firestore:', item.codigo, e);
         }
       })
     );

@@ -376,7 +376,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
     paginaEstoqueSegura * itensPorPaginaEstoque
   );
 
-  // Métricas Exclusivas de Delivery (Estilo Zé Delivery) filtradas pelo período ativo
+  // Métricas Exclusivas de Delivery Online filtradas pelo período ativo
   const metricasDelivery = useMemo(() => {
     const pedidos = (pedidosDelivery || []).filter((p) =>
       estaNoPeriodo(parseDataVenda(p), periodoFiltro)
@@ -810,7 +810,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                       <option value="todos">Todas as Origens</option>
                       <option value="balcao">🍢 Balcão / PDV</option>
                       {deliveryHabilitado && (
-                        <option value="delivery">🛵 Delivery (Zé Delivery)</option>
+                        <option value="delivery">🛵 Delivery Online</option>
                       )}
                     </select>
                   </div>
@@ -894,7 +894,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                                 </span>
                                 {isDelivery && (
                                   <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 border border-sky-200">
-                                    Zé Delivery
+                                    Delivery Online
                                   </span>
                                 )}
                                 <span
@@ -1293,7 +1293,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
           )}
 
           {/* ======================================================== */}
-          {/* ABA 4: INTELIGÊNCIA ZÉ DELIVERY                         */}
+          {/* ABA 4: INTELIGÊNCIA DE DELIVERY ONLINE                    */}
           {/* ======================================================== */}
           {abaAtiva === 'delivery' && (
             <div className="space-y-6">

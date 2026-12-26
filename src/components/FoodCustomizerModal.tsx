@@ -377,7 +377,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
             </div>
           )}
 
-          {/* 2. Escolha 1 ou 2 Sabores estilo Anota AI (Pizza) */}
+          {/* 2. Escolha 1 ou 2 Sabores (Pizza) */}
           {podeMeioAMeio && (
             <div className="pt-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -588,7 +588,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
             </div>
           )}
 
-          {/* 4. Adicionais / Acompanhamentos estilo Anota AI */}
+          {/* 4. Adicionais / Acompanhamentos */}
           {adicionais.length > 0 && (
             <div className="pt-3.5 space-y-2">
               <div className="flex items-center justify-between">

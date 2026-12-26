@@ -608,7 +608,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
   return (
     <div className="bg-[#e6f4ff] border border-[#b8dcff] rounded-[14px] shadow-[0_4px_16px_rgba(0,154,255,0.09)] flex-1 flex flex-col text-slate-900 w-full min-w-0 lg:h-full lg:max-h-full overflow-hidden overscroll-contain">
-      {/* 1. Cabeçalho estilo Anota AI (#009aff) */}
+      {/* 1. Cabeçalho da coluna Delivery (#009aff) */}
       <div
         className={`px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5 shrink-0 ${
           loja?.segmentoLoja === 'food_service'
@@ -682,7 +682,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
         </div>
       </div>
 
-      {/* 2. Barra de Busca e Etapas estilo Gestor de Pedidos Anota AI */}
+      {/* 2. Barra de Busca e Etapas do Gestor de Pedidos */}
       <div className="px-2.5 py-2 bg-[#f0f7ff] border-b border-[#c5e0ff] space-y-2 shrink-0">
         {/* Busca Rápida */}
         <div className="relative w-full">
@@ -718,9 +718,9 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
           )}
         </div>
 
-        {/* Etapas / Abas nas cores clássicas do Anota AI */}
+        {/* Etapas / Abas nas cores de status */}
         <div className="flex items-center gap-1 overflow-x-auto pb-0.5 text-[11px] font-bold scrollbar-none">
-          {/* Ativos — Azul Anota AI */}
+          {/* Ativos — Azul */}
           <button
             type="button"
             onClick={() => setDeliveryFilter('ativos')}
@@ -801,7 +801,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
         </div>
       </div>
 
-      {/* 3. Lista de Cards de Pedidos (Fundo na paleta Anota AI conforme a coluna selecionada) */}
+      {/* 3. Lista de Cards de Pedidos */}
       <div
         className={`${bgColunaAnotaAi} p-2.5 pb-3 flex-1 min-h-0 max-h-[68vh] lg:max-h-none overflow-y-auto overscroll-contain flex flex-col gap-2.5 transition-colors duration-150`}
       >

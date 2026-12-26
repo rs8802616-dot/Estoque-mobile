@@ -1080,7 +1080,7 @@ export default function App() {
         }
       } catch (e) {}
     }
-    // Garante que o catálogo oficial Ambev, Mix Adega, Mix Zé Delivery, Chopp Brahma Express, Bebidas Rissul, Coca-Cola FEMSA e Salgadinhos Cosmos estejam presentes
+    // Garante que o catálogo oficial Ambev, Mix Adega, Mix Delivery, Chopp Brahma Express, Bebidas Rissul, Coca-Cola FEMSA e Salgadinhos Cosmos estejam presentes
     const { catalogoCompleto: comAmbev } = garantirCatalogoAmbevNoBancoGlobal(listaBase);
     const { catalogoCompleto: comAdega } = garantirCatalogoAdegaNoBancoGlobal(comAmbev);
     const { catalogoCompleto: comZe } = garantirCatalogoZeDeliveryNoBancoGlobal(comAdega);
@@ -1914,7 +1914,7 @@ export default function App() {
   });
   const [abaRelatorioInicial, setAbaRelatorioInicial] = useState<'faturamento' | 'vendas' | 'estoque' | 'delivery'>('faturamento');
 
-  // Módulo de Delivery (Estilo Zé Delivery)
+  // Módulo de Delivery Online
   const [modalGestaoDeliveryVisivel, setModalGestaoDeliveryVisivel] = useState<boolean>(() => {
     return telaSalvaInicial === 'modal_gestao_delivery';
   });
@@ -1941,7 +1941,7 @@ export default function App() {
     return telaSalvaInicial === 'modal_cardapio_cliente';
   });
 
-  // Coluna de Delivery integrada no Caixa (Estilo AtendeJá CaixaView)
+  // Coluna de Delivery integrada no Caixa
   const [colunaDeliveryFixaVisivel, setColunaDeliveryFixaVisivel] = useState<boolean>(() => {
     return localStorage.getItem('coluna_delivery_fixa_visivel') !== 'false';
   });
@@ -1949,7 +1949,7 @@ export default function App() {
   const [comandaLateralSelecionadaId, setComandaLateralSelecionadaId] = useState<string | null>(null);
   const [comandaLateralAbertaNaTela, setComandaLateralAbertaNaTela] = useState<boolean>(false);
 
-  // Estados de Montagem Food Service (Hamburgueria / Pizzaria / Açaí — estilo AtendeJá)
+  // Estados de Montagem Food Service (Hamburgueria / Pizzaria / Açaí)
   const [cadTipoFood, setCadTipoFood] = useState<TipoFoodProduto>('simples');
   const [cadDescricaoFood, setCadDescricaoFood] = useState<string>('');
   const [cadTamanhosFoodText, setCadTamanhosFoodText] = useState<string>('');
@@ -7948,7 +7948,7 @@ export default function App() {
       const res = await sincronizarCatalogoZeDeliveryComFirestore(catalogoGlobal);
       setCatalogoGlobal(res.catalogoFinal);
       safeLocalStorageSet('catalogoGlobalFirebase', JSON.stringify(res.catalogoFinal));
-      alert(`🛵 Mix Zé Delivery Sincronizado no Novo Banco!\n\n• Novos produtos gravados: ${res.totalNovos}\n• Produtos enriquecidos: ${res.totalAtualizados}\n• Total no Catálogo Geral: ${res.catalogoFinal.length} produtos.\n\nBanco Conectado: adega-delivery-pdv`);
+      alert(`🛵 Mix Delivery & Conveniência Sincronizado no Novo Banco!\n\n• Novos produtos gravados: ${res.totalNovos}\n• Produtos enriquecidos: ${res.totalAtualizados}\n• Total no Catálogo Geral: ${res.catalogoFinal.length} produtos.\n\nBanco Conectado: adega-delivery-pdv`);
     } catch (err: any) {
       alert(`Aviso ao atualizar catálogo: ${err?.message || err}`);
     }
@@ -15606,7 +15606,7 @@ export default function App() {
         ) : (
           <>
 
-            {/* CONTAINER PRINCIPAL CAIXA PDV & COLUNA DELIVERY (ESTILO ATENDEJÁ) */}
+            {/* CONTAINER PRINCIPAL CAIXA PDV & COLUNA DELIVERY */}
             <div
               className="layout-caixa-delivery-grid"
               style={{
@@ -19193,7 +19193,7 @@ export default function App() {
                   {[
                     { label: 'Ambev', qtd: '173', fn: handleSincronizarAmbev },
                     { label: 'Mix Adega', qtd: 'Essenciais', fn: handleSincronizarMixAdega },
-                    { label: 'Zé Delivery', qtd: '80', fn: handleSincronizarMixZeDelivery },
+                    { label: 'Mix Delivery', qtd: '80', fn: handleSincronizarMixZeDelivery },
                     { label: 'Chopp Brahma', qtd: '41', fn: handleSincronizarChoppBrahma },
                     { label: 'Bebidas Rissul', qtd: '465', fn: handleSincronizarRissulBebidas },
                     { label: 'Coca-Cola FEMSA', qtd: '255', fn: handleSincronizarCocaColaFemsa },
@@ -21350,7 +21350,7 @@ export default function App() {
                             </div>
                           )}
 
-                        {/* OPÇÕES DE MONTAGEM (PIZZA / HAMBÚRGUER / AÇAÍ — ESTILO ATENDEJÁ) */}
+                        {/* OPÇÕES DE MONTAGEM (PIZZA / HAMBÚRGUER / AÇAÍ) */}
                         {ehLojaFoodService && (perfilAtivo !== 'dona_app' || modoCadastroItem === 'estoque') && (
                           <div
                             style={{
@@ -22340,7 +22340,7 @@ export default function App() {
         deliveryHabilitado={deliveryHabilitadoNaLoja}
       />
 
-      {/* MÓDULO DE GESTÃO DE DELIVERY (ESTILO ZÉ DELIVERY - PAINEL LOJISTA) */}
+      {/* MÓDULO DE GESTÃO DE DELIVERY ONLINE - PAINEL LOJISTA */}
       <FoodCustomizerModal
         visivel={Boolean(produtoFoodCustomizando)}
         produto={produtoFoodCustomizando?.produto || null}

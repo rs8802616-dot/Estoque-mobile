@@ -44,9 +44,9 @@ export const OPCOES_SEGMENTO_LOJA: OpcaoSegmentoLoja[] = [
   {
     id: 'food_service',
     icone: '🍔',
-    rotulo: 'Hamburgueria, Pizzaria & Açaí (Estilo AtendeJá)',
+    rotulo: 'Hamburgueria, Pizzaria & Açaí (Lanches)',
     resumo:
-      'Visual exato do AtendeJá, montagem de Pizza (tamanhos/bordas/2 sabores), Hambúrguer e Açaí com adicionais no PDV e no Cardápio Delivery.',
+      'Painel completo de Salão/Mesas, Cozinha (KDS), Balcão e Cardápio Digital com montagem de Pizza (tamanhos/bordas/2 sabores), Hambúrguer e Açaí com adicionais.',
   },
 ];
 

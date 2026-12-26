@@ -214,4 +214,24 @@ test('regressao estatica: bairro em branco, sem mensagem persistente e sem pill 
     modalCode,
     /categoriaSelecionada === 'todos' \|\| categoriaSelecionada === 'todas'/
   );
+  assert.match(viewCode, /h-full max-h-full rounded-none border-0 sm:h-auto/);
+
+  const arquivosSemZeDelivery = [
+    path.join(repoRoot, 'src', 'components', 'CentralRelatoriosModal.tsx'),
+    path.join(repoRoot, 'src', 'App.tsx'),
+    path.join(repoRoot, 'src', 'components', 'CardapioClienteDeliveryModal.tsx'),
+    path.join(repoRoot, 'src', 'components', 'food', 'FoodCardapioClienteView.tsx'),
+    path.join(repoRoot, 'src', 'lib', 'catalogoZeDeliveryMix.ts'),
+    path.join(repoRoot, 'src', 'utils', 'segmentoLojaUtils.ts'),
+    path.join(repoRoot, 'api', 'cliente-delivery.js'),
+    path.join(repoRoot, 'src', 'types.ts'),
+  ];
+  for (const arq of arquivosSemZeDelivery) {
+    const texto = fs.readFileSync(arq, 'utf8');
+    assert.doesNotMatch(
+      texto,
+      /Z[eé]\s+Delivery/i,
+      `${path.basename(arq)} ainda menciona Ze Delivery`
+    );
+  }
 });

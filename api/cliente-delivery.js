@@ -617,7 +617,7 @@ export default async function handler(req, res) {
       });
     }
 
-    // 3. CANCELAMENTO PELO CLIENTE (REGRA PADRÃO ZÉ DELIVERY)
+    // 3. CANCELAMENTO PELO CLIENTE (REGRA PADRÃO DELIVERY ONLINE)
     if (acao === 'cancelar_meu_pedido') {
       const lojaId = sanitizarIdSeguro(body.lojaId);
       const pedidoId = sanitizarIdSeguro(body.pedidoId);
@@ -659,7 +659,7 @@ export default async function handler(req, res) {
         });
       }
 
-      // Regra Zé Delivery: cancelamento direto pelo cliente permitido APENAS enquanto "pendente" (antes do preparo/rota)
+      // Cancelamento direto pelo cliente permitido APENAS enquanto "pendente" (antes do preparo/rota)
       if (doc.status !== 'pendente') {
         const msgStatus =
           doc.status === 'entregue'

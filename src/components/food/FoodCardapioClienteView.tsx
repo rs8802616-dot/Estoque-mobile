@@ -2057,7 +2057,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         </div>
       )}
 
-      {/* 6. MODAL SACOLA & CHECKOUT UNIFICADO (1:1 AtendeJá) */}
+      {/* 6. MODAL SACOLA & CHECKOUT UNIFICADO */}
       {modalSacolaAberto && (
         <div
           className="absolute inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-stone-950/75 backdrop-blur-xs"
@@ -2065,9 +2065,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             if (e.target === e.currentTarget) setEtapa('vitrine');
           }}
         >
-          <div className={`rounded-t-3xl sm:rounded-3xl shadow-2xl border max-w-md w-full overflow-hidden flex flex-col max-h-[94%] ${bgModalCard}`}>
+          <div className={`h-full max-h-full rounded-none border-0 sm:h-auto sm:max-h-[94%] sm:rounded-3xl sm:border shadow-2xl max-w-md w-full overflow-hidden flex flex-col ${bgModalCard}`}>
             {/* Cabeçalho Escuro Compacto */}
-            <div className="px-4 py-2.5 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
+            <div className="px-3.5 py-2 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-sm font-black text-white m-0 truncate">
                   Finalizar Pedido — {loja?.marca || loja?.nome || 'Loja'}
@@ -2085,7 +2085,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
               </button>
             </div>
 
-            <div className="p-3.5 sm:p-4 overflow-y-auto space-y-2.5 flex-1 text-xs">
+            <div className="p-3 sm:p-4 overflow-y-auto space-y-2 flex-1 text-xs">
               {itensCarrinho.length === 0 ? (
                 <div className="py-10 text-center space-y-3">
                   <ShoppingBag className="w-12 h-12 mx-auto text-stone-400" />
@@ -2550,30 +2550,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     className={`w-full px-3 py-1.5 rounded-xl text-xs ${bgInput}`}
                   />
 
-                  {/* Totais */}
-                  <div className={`pt-2 border-t space-y-0.5 text-xs ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
-                    <div className={`flex justify-between ${textSub}`}>
-                      <span>Subtotal:</span>
-                      <span className="font-mono font-bold">{formatBRL(subtotalCarrinho)}</span>
-                    </div>
-                    <div className={`flex justify-between ${textSub}`}>
-                      <span>Taxa de Entrega:</span>
-                      <span className={`font-mono font-bold ${tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId ? 'text-amber-600' : ''}`}>
-                        {tipoPedido === 'retirada'
-                          ? 'Grátis'
-                          : temTaxasPorBairro && !bairroSelecionadoId
-                          ? 'A definir'
-                          : taxaEntregaCalculada <= 0
-                          ? 'Grátis'
-                          : formatBRL(taxaEntregaCalculada)}
-                      </span>
-                    </div>
-                    <div className={`flex justify-between font-black text-base pt-0.5 ${textTitle}`}>
-                      <span>Total Final:</span>
-                      <span className="font-mono text-[#FF8A00]">{formatBRL(valorTotalFinal)}</span>
-                    </div>
-                  </div>
-
                   {/* LGPD compacto */}
                   <div className={`px-2.5 py-1.5 rounded-xl border text-[10px] flex items-center gap-1.5 ${bgMutedBox}`}>
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
@@ -2588,36 +2564,76 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       </button>
                     </span>
                   </div>
-
-                  <button
-                    type="button"
-                    disabled={!statusLoja.aberta || enviandoPedido}
-                    onClick={onFinalizarPedido}
-                    className={`w-full py-3 font-black text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 ${
-                      !statusLoja.aberta || enviandoPedido
-                        ? 'bg-stone-400 text-white cursor-not-allowed'
-                        : 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
-                    }`}
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>
-                      {!statusLoja.aberta
-                        ? `LOJA FECHADA (${statusLoja.horarioFormatado})`
-                        : enviandoPedido
-                        ? 'ENVIANDO PEDIDO...'
-                        : tipoPedido === 'retirada'
-                        ? `ENVIAR PEDIDO DE RETIRADA (${formatBRL(valorTotalFinal)})`
-                        : `ENVIAR PEDIDO DE DELIVERY (${formatBRL(valorTotalFinal)})`}
-                    </span>
-                  </button>
                 </>
               )}
             </div>
+
+            {itensCarrinho.length > 0 && (
+              <div
+                className={`shrink-0 border-t px-3.5 py-2.5 space-y-2 ${
+                  isDarkMode
+                    ? 'bg-[#1A1A22] border-stone-800'
+                    : 'bg-white border-stone-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className={`flex items-center gap-2 min-w-0 truncate ${textSub}`}>
+                    <span>
+                      Sub: <strong className="font-mono">{formatBRL(subtotalCarrinho)}</strong>
+                    </span>
+                    <span>•</span>
+                    <span
+                      className={
+                        tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId
+                          ? 'text-amber-600 font-bold'
+                          : ''
+                      }
+                    >
+                      Taxa:{' '}
+                      <strong className="font-mono">
+                        {tipoPedido === 'retirada'
+                          ? 'Grátis'
+                          : temTaxasPorBairro && !bairroSelecionadoId
+                          ? 'A definir'
+                          : taxaEntregaCalculada <= 0
+                          ? 'Grátis'
+                          : formatBRL(taxaEntregaCalculada)}
+                      </strong>
+                    </span>
+                  </div>
+                  <span className={`font-black text-sm font-mono shrink-0 ${textTitle}`}>
+                    Total: <span className="text-[#FF8A00]">{formatBRL(valorTotalFinal)}</span>
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={!statusLoja.aberta || enviandoPedido}
+                  onClick={onFinalizarPedido}
+                  className={`w-full py-3 font-black text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 ${
+                    !statusLoja.aberta || enviandoPedido
+                      ? 'bg-stone-400 text-white cursor-not-allowed'
+                      : 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
+                  }`}
+                >
+                  <Send className="w-4 h-4" />
+                  <span>
+                    {!statusLoja.aberta
+                      ? `LOJA FECHADA (${statusLoja.horarioFormatado})`
+                      : enviandoPedido
+                      ? 'ENVIANDO PEDIDO...'
+                      : tipoPedido === 'retirada'
+                      ? `ENVIAR PEDIDO DE RETIRADA (${formatBRL(valorTotalFinal)})`
+                      : `ENVIAR PEDIDO DE DELIVERY (${formatBRL(valorTotalFinal)})`}
+                  </span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* 7. MODAL ACOMPANHAR PEDIDO AO VIVO (ESCURO 1:1 AtendeJá) */}
+      {/* 7. MODAL ACOMPANHAR PEDIDO AO VIVO */}
       {etapa === 'rastreio' && pedidoRastreioAtual && (() => {
         const ehRetirada = pedidoRastreioAtual.tipo_pedido === 'retirada';
         const st = pedidoRastreioAtual.status;

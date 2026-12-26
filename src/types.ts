@@ -101,7 +101,7 @@ export interface PermissoesLoja {
   catalogo_global: boolean;   // 🗂️ Acesso ao Catálogo Global de Produtos
   reimprimir_cupom: boolean;  // 🧾 Reemissão de 2ª Via de Cupom
   manual_ajuda: boolean;      // 📘 Manual de Instruções e Tutoriais
-  delivery?: boolean;         // 🛵 Gestão de Pedidos e Delivery (Estilo Zé Delivery)
+  delivery?: boolean;         // 🛵 Gestão de Pedidos e Delivery Online
   editar_foto_produto_codigo_barras?: boolean; // 🖼️ Permitir editar/trocar a foto de produtos com código de barras já cadastrados
   cadastro_livre_sem_codigo_barras?: boolean;  // 🏠 Permitir cadastro livre com código opcional, geração automática e validade opcional (Utilidades do Lar / Variedades)
 }
@@ -719,7 +719,7 @@ export const PERMISSOES_ADMIN_PADRAO: PermissoesOperador = {
 };
 
 // ==========================================
-// ESTRUTURA DO DELIVERY (ESTILO ZÉ DELIVERY)
+// ESTRUTURA DO DELIVERY ONLINE
 // ==========================================
 
 export type CorBannerPromoId =
