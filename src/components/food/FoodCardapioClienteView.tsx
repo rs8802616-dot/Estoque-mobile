@@ -774,101 +774,362 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     ? 'Promoções'
     : categoriasDisponiveis.find((c) => c.chave === categoriaSelecionada)?.label || 'Cardápio';
 
+  const ehVitrinePrincipal = abaAtiva === 'inicio' || abaAtiva === 'cardapio';
+  const imagemCapaLoja = heroOffers[0]?.imagemUrl?.trim() || '';
+
   return (
     <div className={`relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
-      {/* 1. CORPO ROLÁVEL PRINCIPAL (Capa + Card da Loja rolam juntos; Barra de Categorias fica sticky no topo igual ao Anota AI) */}
+      {/* 1. CORPO ROLÁVEL PRINCIPAL */}
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24">
-        {/* CABEÇALHO DA LOJA (Rola junto ao descer a página) */}
-        <header className="bg-[#222222] text-white">
-          {/* Faixa superior vinho/festa */}
-          <div className="bg-[#70161E] text-amber-200 px-3 sm:px-6 py-1 text-[11px] font-bold flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 truncate">
-              <span>✨</span>
-              <span className="truncate">
-                {loja?.marca || loja?.nome || 'Cardápio Digital'} • Pedido rápido sem taxa de app
-              </span>
-            </div>
-            <span className="hidden sm:inline text-white/80 font-semibold shrink-0">
-              ⏱️ {loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}
-            </span>
-          </div>
-
-          {/* Capa vermelha vibrante */}
-          <div className="h-14 sm:h-16 bg-[#D9231B] w-full" />
-
-          {/* Card escuro arredondado sobreposto */}
-          <div className="bg-[#222222] rounded-t-3xl -mt-7 pt-2 relative">
-            {/* Logo circular centralizada no topo */}
-            <div className="flex justify-center -mt-12 mb-1.5 pointer-events-none">
-              <div className="w-20 h-20 sm:w-22 sm:h-22 rounded-full border-4 border-[#222222] bg-[#D9231B] shadow-lg overflow-hidden flex items-center justify-center">
-                {loja?.logo_url ? (
-                  <img
-                    src={loja.logo_url}
-                    alt={loja.marca || loja.nome || 'Logo'}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="flex flex-col items-center justify-center text-white text-center px-1 leading-none">
-                    <span className="text-2xl sm:text-3xl">{emojiLoja}</span>
-                    <span className="text-[8px] font-black uppercase tracking-tighter mt-0.5 line-clamp-1">
-                      {(loja?.marca || loja?.nome || 'Lanches').slice(0, 14)}
-                    </span>
-                  </div>
+        {ehVitrinePrincipal ? (
+          <>
+            {/* CABEÇALHO DA LOJA (Rola junto ao descer a página e harmoniza 100% com o tema claro/escuro) */}
+            <header className={isDarkMode ? 'bg-[#1A1A22] text-white' : 'bg-white text-stone-900'}>
+              {/* Capa superior (usa imagem do banner se houver ou gradiente da marca) */}
+              <div className="relative h-20 sm:h-24 w-full overflow-hidden bg-gradient-to-r from-[#D9231B] via-[#C81E17] to-[#991B1B]">
+                {imagemCapaLoja && (
+                  <>
+                    <img
+                      src={imagemCapaLoja}
+                      alt=""
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover opacity-35"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/20 to-transparent" />
+                  </>
                 )}
               </div>
-            </div>
 
-            {/* Ícones laterais no topo do card escuro */}
-            <div className="absolute top-2.5 left-2 sm:left-5 flex items-center gap-0.5 sm:gap-1.5">
+              {/* Card arredondado sobreposto harmonizado com o tema */}
+              <div
+                className={`rounded-t-3xl -mt-7 pt-2 relative transition-colors ${
+                  isDarkMode ? 'bg-[#1A1A22] text-white' : 'bg-white text-stone-900'
+                }`}
+              >
+                {/* Logo circular centralizada */}
+                <div className="flex justify-center -mt-12 mb-1.5 pointer-events-none">
+                  <div
+                    className={`w-20 h-20 sm:w-22 sm:h-22 rounded-full border-4 shadow-lg overflow-hidden flex items-center justify-center bg-[#D9231B] ${
+                      isDarkMode ? 'border-[#1A1A22]' : 'border-white'
+                    }`}
+                  >
+                    {loja?.logo_url ? (
+                      <img
+                        src={loja.logo_url}
+                        alt={loja.marca || loja.nome || 'Logo'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="flex flex-col items-center justify-center text-white text-center px-1 leading-none">
+                        <span className="text-2xl sm:text-3xl">{emojiLoja}</span>
+                        <span className="text-[8px] font-black uppercase tracking-tighter mt-0.5 line-clamp-1">
+                          {(loja?.marca || loja?.nome || 'Lanches').slice(0, 14)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Ícones laterais no topo do card */}
+                <div className="absolute top-2.5 left-2 sm:left-5 flex items-center gap-0.5 sm:gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBusca('');
+                      setAbaAtiva('pedidos');
+                    }}
+                    className={`p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
+                    title="Meus Pedidos"
+                  >
+                    <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+                    {(pedidoAtivoVitrine || pedidosDoCliente.length > 0) && (
+                      <span className="absolute top-1 right-1 px-1 min-w-[14px] h-3.5 bg-[#D9231B] text-white text-[8px] font-black rounded-full flex items-center justify-center">
+                        {pedidoAtivoVitrine ? '!' : pedidosDoCliente.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBusca('');
+                      setAbaAtiva('favoritos');
+                    }}
+                    className={`hidden sm:flex p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
+                    title="Favoritos"
+                  >
+                    <Heart className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBusca('');
+                      setAbaAtiva('perfil');
+                    }}
+                    className={`hidden sm:flex p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                    title="Meu Perfil"
+                  >
+                    <User className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEtapa('carrinho')}
+                    className={`p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
+                    title="Sacola de Compras"
+                  >
+                    <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+                    {totalItensQtd > 0 && (
+                      <span className="absolute top-1 right-1 px-1 min-w-[14px] h-3.5 bg-[#FF8A00] text-white text-[8px] font-black rounded-full flex items-center justify-center">
+                        {totalItensQtd}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <div className="absolute top-2.5 right-2 sm:right-5 flex items-center gap-0.5 sm:gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuscaAbertaTopo(true);
+                      setAbaAtiva('cardapio');
+                      window.setTimeout(() => buscaInputRef.current?.focus(), 100);
+                    }}
+                    className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                    title="Buscar produto"
+                  >
+                    <Search className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleDarkMode}
+                    className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                    title={isDarkMode ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
+                  >
+                    {isDarkMode ? (
+                      <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" />
+                    ) : (
+                      <Moon className="w-4 h-4 sm:w-5 sm:h-5 text-indigo-600" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCompartilharCardapio()}
+                    className={`p-2 rounded-xl transition cursor-pointer relative ${iconHover}`}
+                    title="Compartilhar Cardápio"
+                  >
+                    <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                    {linkCompartilhadoFeedback && (
+                      <span className="absolute -bottom-6 right-0 bg-emerald-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shadow">
+                        Link copiado!
+                      </span>
+                    )}
+                  </button>
+
+                  {!modoTelaCheia && (
+                    <button
+                      type="button"
+                      onClick={onFechar}
+                      className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                      title="Fechar Prévia do Cardápio"
+                    >
+                      <X className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Nome da loja */}
+                <h1 className={`text-base sm:text-lg font-black tracking-wide uppercase text-center px-20 truncate m-0 mb-2 ${textTitle}`}>
+                  {loja?.marca || loja?.nome || 'ALPHA LANCHES'}
+                </h1>
+
+                {/* Faixa amarela de status/horário */}
+                <div
+                  className={`w-full py-1.5 px-3 text-center text-[11px] sm:text-xs font-bold ${
+                    statusLoja.aberta
+                      ? 'bg-[#F7B519] text-stone-950'
+                      : 'bg-red-600 text-white'
+                  }`}
+                >
+                  {statusLoja.aberta
+                    ? configDelivery.horarioFechamento
+                      ? `Loja aberta • Peça até às ${configDelivery.horarioFechamento} • Entrega ${loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}`
+                      : `Loja aberta agora • Entrega estimada em ${loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}`
+                    : statusLoja.motivo || `Loja fechada no momento • Horário: ${statusLoja.horarioFormatado}`}
+                </div>
+
+                {/* Link Mais informações */}
+                <div className="flex justify-center py-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowStoreInfoDrawer(true)}
+                    className={`text-xs font-bold hover:underline underline-offset-2 cursor-pointer ${
+                      isDarkMode ? 'text-stone-300 hover:text-white' : 'text-stone-600 hover:text-stone-900'
+                    }`}
+                  >
+                    Mais informações
+                  </button>
+                </div>
+              </div>
+            </header>
+
+            {/* BARRA STICKY DE CATEGORIAS COM PÍLULAS ARREDONDADAS + ÍCONES (Igual à 3ª foto e harmonizada ao tema) */}
+            <div
+              className={`sticky top-0 z-30 border-y px-2 sm:px-4 py-2 flex items-center gap-2 shadow-xs backdrop-blur-md transition-colors ${
+                isDarkMode
+                  ? 'bg-[#16161D]/95 border-stone-800 text-white'
+                  : 'bg-white/95 border-stone-200 text-stone-900'
+              }`}
+            >
               <button
                 type="button"
-                onClick={() => {
-                  setBusca('');
-                  setAbaAtiva(abaAtiva === 'pedidos' ? 'inicio' : 'pedidos');
-                }}
-                className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition relative cursor-pointer"
-                title="Meus Pedidos"
+                onClick={() => setShowStoreInfoDrawer(true)}
+                className={`p-2 rounded-xl cursor-pointer shrink-0 transition ${iconHover}`}
+                title="Menu e Informações da Loja"
               >
-                <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
-                {(pedidoAtivoVitrine || pedidosDoCliente.length > 0) && (
-                  <span className="absolute top-1 right-1 px-1 min-w-[14px] h-3.5 bg-[#D9231B] text-white text-[8px] font-black rounded-full flex items-center justify-center">
-                    {pedidoAtivoVitrine ? '!' : pedidosDoCliente.length}
-                  </span>
+                <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+              </button>
+
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusca('');
+                    setBuscaAbertaTopo(false);
+                    setAbaAtiva('inicio');
+                    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
+                    abaAtiva === 'inicio'
+                      ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                      : isDarkMode
+                      ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
+                      : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
+                  }`}
+                >
+                  🏠 Início
+                </button>
+
+                {(promocoesCarrosselVigentes.length > 0 || promocoesBannerVigentes.length > 0) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBusca('');
+                      setCategoriaSelecionada('promocoes');
+                      setAbaAtiva('cardapio');
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
+                      abaAtiva === 'cardapio' && categoriaSelecionada === 'promocoes'
+                        ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                        : isDarkMode
+                        ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
+                        : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
+                    }`}
+                  >
+                    🔥 Promoções
+                  </button>
                 )}
-              </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBusca('');
+                    setCategoriaSelecionada('todas');
+                    setAbaAtiva('cardapio');
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
+                    abaAtiva === 'cardapio' && categoriaSelecionada === 'todas'
+                      ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                      : isDarkMode
+                      ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
+                      : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
+                  }`}
+                >
+                  Todos
+                </button>
+
+                {categoriasComIcone.map((cat) => {
+                  const ativo = abaAtiva === 'cardapio' && categoriaSelecionada === cat.chave;
+                  return (
+                    <button
+                      key={cat.chave}
+                      type="button"
+                      onClick={() => {
+                        setBusca('');
+                        setCategoriaSelecionada(cat.chave);
+                        setAbaAtiva('cardapio');
+                      }}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border flex items-center gap-1.5 ${
+                        ativo
+                          ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                          : isDarkMode
+                          ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
+                          : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
+                      }`}
+                    >
+                      <span className="text-sm leading-none">{cat.icon}</span>
+                      <span>{cat.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
 
               <button
                 type="button"
                 onClick={() => {
-                  setBusca('');
-                  setAbaAtiva(abaAtiva === 'favoritos' ? 'inicio' : 'favoritos');
+                  setBuscaAbertaTopo((v) => !v);
+                  setAbaAtiva('cardapio');
+                  window.setTimeout(() => buscaInputRef.current?.focus(), 100);
                 }}
-                className="hidden sm:flex p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition relative cursor-pointer"
-                title="Favoritos"
+                className={`p-2 rounded-xl cursor-pointer shrink-0 transition ${iconHover}`}
+                title="Buscar no cardápio"
               >
-                <Heart className={`w-4 h-4 sm:w-5 sm:h-5 ${abaAtiva === 'favoritos' ? 'text-red-400 fill-red-400' : ''}`} />
+                <Search className="w-4 h-4" />
               </button>
-
+            </div>
+          </>
+        ) : (
+          /* Cabeçalho compacto nas telas secundárias (Pedidos, Favoritos, Perfil) — SEM capa da loja */
+          <div
+            className={`sticky top-0 z-30 border-b px-3 sm:px-6 py-3 flex items-center justify-between gap-3 ${bgHeader}`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  setBusca('');
-                  setAbaAtiva(abaAtiva === 'perfil' ? 'inicio' : 'perfil');
-                }}
-                className="hidden sm:flex p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
-                title="Meu Perfil"
+                onClick={() => setAbaAtiva('inicio')}
+                className={`p-1.5 rounded-xl transition cursor-pointer ${iconHover}`}
+                title="Voltar ao Cardápio"
               >
-                <User className="w-4 h-4 sm:w-5 sm:h-5" />
+                <ArrowLeft className="w-5 h-5" />
               </button>
-
+              <span className={`text-sm font-black truncate ${textTitle}`}>
+                {abaAtiva === 'pedidos'
+                  ? 'Meus Pedidos'
+                  : abaAtiva === 'favoritos'
+                  ? 'Favoritos'
+                  : 'Meu Perfil'}
+              </span>
+            </div>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleDarkMode}
+                className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                title={isDarkMode ? 'Tema Claro' : 'Tema Escuro'}
+              >
+                {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-600" />}
+              </button>
               <button
                 type="button"
                 onClick={() => setEtapa('carrinho')}
-                className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition relative cursor-pointer"
-                title="Sacola de Compras"
+                className={`p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
+                title="Sacola"
               >
-                <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+                <ShoppingBag className="w-4 h-4" />
                 {totalItensQtd > 0 && (
                   <span className="absolute top-1 right-1 px-1 min-w-[14px] h-3.5 bg-[#FF8A00] text-white text-[8px] font-black rounded-full flex items-center justify-center">
                     {totalItensQtd}
@@ -876,188 +1137,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 )}
               </button>
             </div>
-
-            <div className="absolute top-2.5 right-2 sm:right-5 flex items-center gap-0.5 sm:gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setBuscaAbertaTopo(true);
-                  setAbaAtiva('cardapio');
-                  window.setTimeout(() => buscaInputRef.current?.focus(), 100);
-                }}
-                className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
-                title="Buscar produto"
-              >
-                <Search className="w-4 h-4 sm:w-5 sm:h-5" />
-              </button>
-
-              <button
-                type="button"
-                onClick={toggleDarkMode}
-                className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
-                title={isDarkMode ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
-              >
-                {isDarkMode ? <Sun className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400" /> : <Moon className="w-4 h-4 sm:w-5 sm:h-5" />}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCompartilharCardapio()}
-                className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer relative"
-                title="Compartilhar Cardápio"
-              >
-                <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />
-                {linkCompartilhadoFeedback && (
-                  <span className="absolute -bottom-6 right-0 bg-emerald-600 text-white text-[9px] font-black px-2 py-0.5 rounded-full whitespace-nowrap shadow">
-                    Link copiado!
-                  </span>
-                )}
-              </button>
-
-              {!modoTelaCheia && (
-                <button
-                  type="button"
-                  onClick={onFechar}
-                  className="p-2 rounded-xl text-stone-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
-                  title="Fechar Prévia do Cardápio"
-                >
-                  <X className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-              )}
-            </div>
-
-            {/* Nome da loja em destaque */}
-            <h1 className="text-base sm:text-lg font-black tracking-wide uppercase text-center text-white px-20 truncate m-0 mb-2">
-              {loja?.marca || loja?.nome || 'ALPHA LANCHES'}
-            </h1>
-
-            {/* Faixa amarela de status/horário estilo Anota AI */}
-            <div
-              className={`w-full py-1.5 px-3 text-center text-[11px] sm:text-xs font-bold ${
-                statusLoja.aberta
-                  ? 'bg-[#F7B519] text-stone-950'
-                  : 'bg-red-600 text-white'
-              }`}
-            >
-              {statusLoja.aberta
-                ? configDelivery.horarioFechamento
-                  ? `Loja aberta • Peça até às ${configDelivery.horarioFechamento} • Entrega ${loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}`
-                  : `Loja aberta agora • Entrega estimada em ${loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}`
-                : statusLoja.motivo || `Loja fechada no momento • Horário: ${statusLoja.horarioFormatado}`}
-            </div>
-
-            {/* Link Mais informações */}
-            <div className="flex justify-center py-2">
-              <button
-                type="button"
-                onClick={() => setShowStoreInfoDrawer(true)}
-                className="text-xs font-bold text-white/90 hover:text-white hover:underline underline-offset-2 cursor-pointer"
-              >
-                Mais informações
-              </button>
-            </div>
           </div>
-        </header>
-
-        {/* BARRA DE CATEGORIAS STICKY NO TOPO (Fica fixa ao rolar igual ao Anota AI) */}
-        <div className="sticky top-0 z-30 bg-[#222222] text-white border-y border-white/10 shadow-md px-2 sm:px-4 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setShowStoreInfoDrawer(true)}
-            className="p-2.5 text-stone-300 hover:text-white cursor-pointer shrink-0 border-r border-white/10 mr-1"
-            title="Menu da Loja"
-          >
-            <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
-          </button>
-
-          <div className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0">
-            <button
-              type="button"
-              onClick={() => {
-                setBusca('');
-                setBuscaAbertaTopo(false);
-                setAbaAtiva('inicio');
-                scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
-                abaAtiva === 'inicio'
-                  ? 'border-[#E52E25] text-[#FF4D43]'
-                  : 'border-transparent text-stone-300 hover:text-white'
-              }`}
-            >
-              INÍCIO
-            </button>
-
-            {(promocoesCarrosselVigentes.length > 0 || promocoesBannerVigentes.length > 0) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setBusca('');
-                  setCategoriaSelecionada('promocoes');
-                  setAbaAtiva('cardapio');
-                }}
-                className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
-                  abaAtiva === 'cardapio' && categoriaSelecionada === 'promocoes'
-                    ? 'border-[#E52E25] text-[#FF4D43]'
-                    : 'border-transparent text-stone-300 hover:text-white'
-                }`}
-              >
-                PROMOÇÃO DO DIA
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => {
-                setBusca('');
-                setCategoriaSelecionada('todas');
-                setAbaAtiva('cardapio');
-              }}
-              className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
-                abaAtiva === 'cardapio' && categoriaSelecionada === 'todas'
-                  ? 'border-[#E52E25] text-[#FF4D43]'
-                  : 'border-transparent text-stone-300 hover:text-white'
-              }`}
-            >
-              TODOS
-            </button>
-
-            {categoriasDisponiveis.map((cat) => {
-              const ativo = abaAtiva === 'cardapio' && categoriaSelecionada === cat.chave;
-              return (
-                <button
-                  key={cat.chave}
-                  type="button"
-                  onClick={() => {
-                    setBusca('');
-                    setCategoriaSelecionada(cat.chave);
-                    setAbaAtiva('cardapio');
-                  }}
-                  className={`px-3 py-2.5 text-[11px] sm:text-xs font-black uppercase tracking-wide whitespace-nowrap border-b-2 transition cursor-pointer shrink-0 ${
-                    ativo
-                      ? 'border-[#E52E25] text-[#FF4D43]'
-                      : 'border-transparent text-stone-300 hover:text-white'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setBuscaAbertaTopo((v) => !v);
-              setAbaAtiva('cardapio');
-              window.setTimeout(() => buscaInputRef.current?.focus(), 100);
-            }}
-            className="p-2 text-stone-300 hover:text-white cursor-pointer shrink-0 border-l border-white/10 ml-1"
-            title="Buscar no cardápio"
-          >
-            <Search className="w-4 h-4" />
-          </button>
-        </div>
+        )}
 
         <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 space-y-5">
           {/* Barra de Pesquisa Pill (exibida ao clicar na lupa, na aba Cardápio, ou quando há texto) */}
