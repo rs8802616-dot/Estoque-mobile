@@ -208,4 +208,10 @@ test('regressao estatica: bairro em branco, sem mensagem persistente e sem pill 
   assert.doesNotMatch(modalCode, /localStorage\.getItem\('delivery_bairro_selecionado'\)/);
   assert.doesNotMatch(viewCode, /Seus dados de entrega já estão salvos/);
   assert.doesNotMatch(viewCode, /list\.push\(\{\s*chave:\s*'promocoes'/);
+  assert.doesNotMatch(viewCode, /setCategoriaSelecionada\('todas'\)/);
+  assert.doesNotMatch(viewCode, /🏠 Início/);
+  assert.match(
+    modalCode,
+    /categoriaSelecionada === 'todos' \|\| categoriaSelecionada === 'todas'/
+  );
 });

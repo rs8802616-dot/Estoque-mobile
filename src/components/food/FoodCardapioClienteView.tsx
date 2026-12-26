@@ -738,7 +738,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
   const tituloCatalogo = busca.trim()
     ? `Resultados para "${busca}"`
-    : categoriaSelecionada === 'todos'
+    : categoriaSelecionada === 'todos' || categoriaSelecionada === 'todas'
     ? substantivoLoja === 'hamburgueria'
       ? 'Todos os Lanches'
       : substantivoLoja === 'pizzaria'
@@ -1010,18 +1010,21 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   onClick={() => {
                     setBusca('');
                     setBuscaAbertaTopo(false);
+                    setCategoriaSelecionada('todos');
                     setAbaAtiva('inicio');
                     scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
-                    abaAtiva === 'inicio'
+                    abaAtiva === 'inicio' ||
+                    (abaAtiva === 'cardapio' &&
+                      (categoriaSelecionada === 'todos' || categoriaSelecionada === 'todas'))
                       ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
                       : isDarkMode
                       ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
                       : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
                   }`}
                 >
-                  🏠 Início
+                  Todos
                 </button>
 
                 {(promocoesCarrosselVigentes.length > 0 || promocoesBannerVigentes.length > 0) && (
@@ -1043,24 +1046,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     🔥 Promoções
                   </button>
                 )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBusca('');
-                    setCategoriaSelecionada('todas');
-                    setAbaAtiva('cardapio');
-                  }}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
-                    abaAtiva === 'cardapio' && categoriaSelecionada === 'todas'
-                      ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
-                      : isDarkMode
-                      ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
-                      : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
-                  }`}
-                >
-                  Todos
-                </button>
 
                 {categoriasComIcone.map((cat) => {
                   const ativo = abaAtiva === 'cardapio' && categoriaSelecionada === cat.chave;
@@ -1097,7 +1082,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                onClick={() => setAbaAtiva('inicio')}
+                onClick={() => {
+                  setCategoriaSelecionada('todos');
+                  setAbaAtiva('inicio');
+                }}
                 className={`p-1.5 rounded-xl transition cursor-pointer ${iconHover}`}
                 title="Voltar ao Cardápio"
               >
@@ -1627,7 +1615,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <p className="text-xs m-0">Seus pedidos ficarão salvos aqui para acompanhar em tempo real.</p>
                   <button
                     type="button"
-                    onClick={() => setAbaAtiva('cardapio')}
+                    onClick={() => {
+                      setCategoriaSelecionada('todos');
+                      setAbaAtiva('cardapio');
+                    }}
                     className="px-4 py-2.5 rounded-xl bg-[#FF8A00] hover:bg-[#E07A00] text-white font-bold text-xs shadow-md cursor-pointer inline-flex items-center gap-1.5"
                   >
                     <UtensilsCrossed className="w-4 h-4" />
@@ -1954,6 +1945,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
               type="button"
               onClick={() => {
                 setBusca('');
+                if (item.id === 'inicio') {
+                  setCategoriaSelecionada('todos');
+                }
                 setAbaAtiva(item.id);
                 scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
               }}

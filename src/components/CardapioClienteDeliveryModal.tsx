@@ -1017,6 +1017,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         }
       }
 
+      if (!categoriaSelecionada || categoriaSelecionada === 'todos' || categoriaSelecionada === 'todas') {
+        return true;
+      }
+
       if (categoriaSelecionada === 'promocoes') {
         return (
           isPromocaoFoodAtiva(p) ||
