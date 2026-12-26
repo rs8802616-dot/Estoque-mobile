@@ -127,6 +127,10 @@ import {
   resumirPresencaLojas,
   formatarTempoDesdeSinal,
 } from './utils/presencaLojasUtils';
+import {
+  calcularRankingMaisPedidosReais,
+  mesmoRankingMaisPedidos,
+} from './utils/maisPedidosUtils';
 import { ConfiguracaoFiscalModal } from './components/ConfiguracaoFiscalModal';
 import { ComandasModal, ComandasPanel } from './components/ComandasModal';
 import { OrcamentosModal, type DadosNovoOrcamento } from './components/OrcamentosModal';
@@ -2101,6 +2105,39 @@ export default function App() {
   useEffect(() => {
     configDeliveryRef.current = configDelivery;
   }, [configDelivery]);
+
+  const rankingMaisPedidosSyncRef = useRef<string>('');
+  useEffect(() => {
+    if (
+      isModoCliente ||
+      !supermercadoAtual ||
+      (perfilAtivo !== 'dona_app' && perfilAtivo !== 'admin_loja')
+    ) {
+      return;
+    }
+    const rankingReal = calcularRankingMaisPedidosReais({
+      vendas,
+      pedidosDelivery,
+      limite: 15,
+    });
+    if (mesmoRankingMaisPedidos(configDeliveryRef.current.rankingMaisPedidos, rankingReal)) {
+      return;
+    }
+    const assinatura = `${supermercadoAtual}:${JSON.stringify(rankingReal)}`;
+    if (rankingMaisPedidosSyncRef.current === assinatura) return;
+    const timer = window.setTimeout(() => {
+      rankingMaisPedidosSyncRef.current = assinatura;
+      const storeId = supermercadoAtual;
+      const novaCfg: ConfiguracaoDelivery = {
+        ...configDeliveryRef.current,
+        rankingMaisPedidos: rankingReal,
+      };
+      setConfigDelivery(novaCfg);
+      safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfg));
+      void salvarConfigDeliveryFirestore(storeId, novaCfg);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isModoCliente, perfilAtivo, supermercadoAtual, vendas, pedidosDelivery]);
 
   const invalidarSessaoLocalParaLogin = (motivo?: string) => {
     try {
@@ -12881,10 +12918,20 @@ export default function App() {
                     </div>
 
                     {(temPermissaoOperador('gerenciar_aparencia_food') || temPermissaoOperador('gerenciar_delivery', 'delivery')) && (
-                      <div className="sidebar-item" onClick={() => abrirTelaPeloMenu('delivery', abrirGestaoDelivery)}>
+                      <div
+                        className="sidebar-item"
+                        onClick={() => {
+                          fecharMenu();
+                          window.dispatchEvent(
+                            new CustomEvent('food-admin-tab', {
+                              detail: { tab: 'aparencia', subtab: 'taxas' },
+                            })
+                          );
+                        }}
+                      >
                         <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                           <Bike size={15} style={{ color: '#d97706', flexShrink: 0 }} />
-                          <span>Configurações de Delivery &amp; Taxas</span>
+                          <span>Cardápio &amp; Delivery (Configurações)</span>
                         </span>
                       </div>
                     )}

@@ -67,6 +67,7 @@ export interface ItemEstoque {
   maxAdicionaisGratis?: number;
   emPromocaoFood?: boolean;
   precoPromocionalFood?: number;
+  promocaoFoodInicio?: string;
   promocaoFoodAte?: string;
   destaqueFood?: boolean;
   ativoFood?: boolean;
@@ -824,6 +825,11 @@ export interface ConfiguracaoDelivery {
   corCapaCardapio?: string;
   ingredientesFood?: IngredienteFood[];
   cancelamentosAuditFood?: CancelamentoAuditFood[];
+  rankingMaisPedidos?: Array<{
+    codigo: string;
+    nome: string;
+    quantidade: number;
+  }>;
   tokenGarcomFood?: string;
   tokenCozinhaFood?: string;
   tokenCaixaFood?: string;

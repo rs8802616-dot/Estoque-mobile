@@ -268,38 +268,33 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
         if (e.target === e.currentTarget) onFechar();
       }}
     >
-      <div className="bg-white w-full sm:max-w-lg max-h-[92vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
-        {/* Header estilo Anota AI com Foto do Produto */}
-        <div className="bg-stone-900 text-white px-4 sm:px-5 pt-3 pb-4 shrink-0 border-b border-stone-800">
-          <div className="w-10 h-1 bg-white/30 rounded-full mx-auto mb-2.5 sm:hidden" />
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-3 min-w-0 flex-1">
+      <div className="bg-white w-full sm:max-w-lg max-h-[94vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+        {/* Header compacto estilo app de delivery */}
+        <div className="bg-stone-900 text-white px-3.5 sm:px-4 py-2.5 shrink-0 border-b border-stone-800">
+          <div className="w-9 h-1 bg-white/25 rounded-full mx-auto mb-1.5 sm:hidden" />
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               {produto.foto && (
                 <img
                   src={produto.foto}
                   alt={produto.nome}
                   referrerPolicy="no-referrer"
-                  className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shrink-0 border border-white/15 bg-stone-800"
+                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover shrink-0 border border-white/15 bg-stone-800"
                 />
               )}
               <div className="min-w-0 flex-1">
-                <div className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-red-400">
-                  <Sparkles className="w-3 h-3" />
-                  <span>{ehPizza ? 'Monte sua Pizza' : 'Personalize seu Pedido'}</span>
+                <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-red-400 leading-none">
+                  <Sparkles className="w-2.5 h-2.5" />
+                  <span>{ehPizza ? 'Monte sua Pizza' : 'Personalize'}</span>
                 </div>
-                <h3 className="text-base sm:text-lg font-black leading-tight m-0 mt-0.5 flex items-center gap-2 flex-wrap">
+                <h3 className="text-sm sm:text-base font-black leading-tight m-0 mt-0.5 flex items-center gap-1.5 min-w-0">
                   <span className="truncate">{produto.nome}</span>
                   {promoAtiva && (
-                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[10px] font-black uppercase shrink-0">
-                      Promoção
+                    <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[9px] font-black uppercase shrink-0 leading-none">
+                      Promo
                     </span>
                   )}
                 </h3>
-                {produto.descricaoFood && (
-                  <p className="text-xs text-stone-300 m-0 mt-1 line-clamp-2 leading-relaxed">
-                    {produto.descricaoFood}
-                  </p>
-                )}
               </div>
             </div>
             <button
@@ -314,7 +309,12 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
         </div>
 
         {/* Corpo com scroll */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 divide-y divide-stone-100">
+        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 divide-y divide-stone-100">
+          {produto.descricaoFood && (
+            <p className="text-[11px] text-stone-500 m-0 pb-2 leading-snug">
+              {produto.descricaoFood}
+            </p>
+          )}
           {/* 1. Tamanhos */}
           {tamanhos.length > 0 && (
             <div className="space-y-2.5">

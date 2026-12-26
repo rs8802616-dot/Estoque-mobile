@@ -48,6 +48,7 @@ import {
   calcularCombosDisponiveis,
   obterRestantePromocao,
 } from '../../utils/promocoesBannerUtils';
+import { obterTop3MaisPedidosCardapio } from '../../utils/maisPedidosUtils';
 import { formatarNumeroPedido } from '../../utils/formatters';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from '../FoodCatalogoAdminPanel';
 import { MapaPinVisual } from '../MapaPinVisual';
@@ -324,6 +325,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [tentativaFoto, setTentativaFoto] = useState<Record<string, number>>({});
   const [linkCompartilhadoFeedback, setLinkCompartilhadoFeedback] = useState(false);
   const [buscaAbertaTopo, setBuscaAbertaTopo] = useState(false);
+  const [mostrarItensCheckout, setMostrarItensCheckout] = useState(false);
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
@@ -420,57 +422,28 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
   const ofertaHeroAtual = heroOffers.length > 0 ? heroOffers[bannerIndex % heroOffers.length] : null;
 
-  // Categorias com ícone emoji + Promoções se existir oferta ativa
-  const temAlgumaPromo = heroOffers.length > 0 || promocoesCarrosselVigentes.length > 0;
+  // Categorias com ícone emoji (pill "Promoções" fica fixa logo após "Início", sem duplicar)
   const categoriasComIcone = useMemo(() => {
-    const list = categoriasDisponiveis.map((cat) => ({
-      ...cat,
-      icon: iconeCategoriaFood(cat.label),
-    }));
-    if (temAlgumaPromo && !list.some((c) => c.chave === 'promocoes')) {
-      list.push({ chave: 'promocoes', label: 'Promoções', icon: '🔥' });
-    }
-    return list;
-  }, [categoriasDisponiveis, temAlgumaPromo]);
+    return categoriasDisponiveis
+      .filter((cat) => cat.chave !== 'promocoes')
+      .map((cat) => ({
+        ...cat,
+        icon: iconeCategoriaFood(cat.label),
+      }));
+  }, [categoriasDisponiveis]);
 
-  // Top 3 Mais pedidos calculados com base nas saídas reais de pedidosExistentes
+  // Top 3 Mais pedidos 100% reais (vendas + delivery sincronizados em configDelivery.rankingMaisPedidos)
   const topSellingProducts = useMemo(() => {
     const ativos = estoqueAgrupado.filter((p) => {
       const isIlim = ehProdutoEstoqueIlimitado(p);
       return isIlim || Number(p.quantidade || 0) > 0;
     });
-    if (ativos.length === 0) return [];
-    const salesMap = new Map<string, number>();
-    pedidosExistentes.forEach((ord) => {
-      if (ord.status === 'cancelado') return;
-      (ord.itens || []).forEach((it) => {
-        const cod = String(it.codigo || '').trim();
-        const qtd = Math.max(0, Number(it.quantidade) || 0);
-        if (cod) salesMap.set(cod, (salesMap.get(cod) || 0) + qtd);
-        const nomeBase = String(it.nome || '').toLowerCase();
-        ativos.forEach((prod) => {
-          const pNome = String(prod.nome || '').toLowerCase();
-          if (pNome && nomeBase.includes(pNome) && String(prod.codigo || '').trim() !== cod) {
-            const pCod = String(prod.codigo || '').trim();
-            salesMap.set(pCod, (salesMap.get(pCod) || 0) + qtd);
-          }
-        });
-      });
+    return obterTop3MaisPedidosCardapio({
+      estoqueAtivo: ativos,
+      rankingSalvo: configDelivery.rankingMaisPedidos,
+      pedidosExistentes,
     });
-    return [...ativos]
-      .sort((a, b) => {
-        const sA = salesMap.get(String(a.codigo || '').trim()) || 0;
-        const sB = salesMap.get(String(b.codigo || '').trim()) || 0;
-        if (sB !== sA) return sB - sA;
-        if (a.destaqueFood && !b.destaqueFood) return -1;
-        if (!a.destaqueFood && b.destaqueFood) return 1;
-        const pA = isPromocaoFoodAtiva(a) ? 1 : 0;
-        const pB = isPromocaoFoodAtiva(b) ? 1 : 0;
-        if (pB !== pA) return pB - pA;
-        return 0;
-      })
-      .slice(0, 3);
-  }, [estoqueAgrupado, pedidosExistentes]);
+  }, [estoqueAgrupado, configDelivery.rankingMaisPedidos, pedidosExistentes]);
 
   const produtosFavoritos = useMemo(
     () => estoqueAgrupado.filter((p) => favoritos.includes(String(p.codigo || '').trim())),
@@ -1011,18 +984,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     Mais informações
                   </button>
                 </div>
-
-                {nomeCliente.trim() && (
-                  <div
-                    className={`mb-2 px-3 py-2 rounded-xl text-[11px] font-semibold text-center border ${
-                      isDarkMode
-                        ? 'bg-emerald-950/50 border-emerald-800/60 text-emerald-300'
-                        : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    }`}
-                  >
-                    👋 Olá, <strong>{nomeCliente.trim()}</strong>! Seus dados de entrega já estão salvos para agilizar seu pedido.
-                  </div>
-                )}
               </div>
             </header>
 
@@ -1264,7 +1225,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           {/* ======================================================== */}
           {abaAtiva === 'inicio' && !busca.trim() && (
             <div className="space-y-6">
-              {/* 1. Hero Banner Roxo de Ofertas */}
+              {/* 1. Hero Banner Editorial de Promoções (harmonizado com a cor da loja) */}
               {ofertaHeroAtual && (() => {
                 const codVinc = String(ofertaHeroAtual.codigoProdutoVinculado || '').trim();
                 const prodVinc = codVinc
@@ -1286,19 +1247,27 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     : restanteLimite;
                 const precoPromo = Number(ofertaHeroAtual.precoPromocional || 0);
                 const precoOrig = Number(ofertaHeroAtual.precoOriginal || prodVinc?.preco_venda || 0);
+                const descontoPct =
+                  precoOrig > precoPromo && precoOrig > 0
+                    ? Math.round((1 - precoPromo / precoOrig) * 100)
+                    : 0;
                 const tempoRest = formatarTempoRestantePromo(ofertaHeroAtual.dataFim);
 
                 return (
                   <div
                     onMouseEnter={() => setIsBannerHovered(true)}
                     onMouseLeave={() => setIsBannerHovered(false)}
-                    className="relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg bg-gradient-to-r from-[#4A044E] via-[#58085C] to-[#2E0233] text-white p-3 sm:p-6 lg:p-8 border border-purple-900/40 flex flex-row items-center justify-between gap-2 sm:gap-6"
+                    className="relative max-w-4xl mx-auto rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch min-h-[152px] sm:min-h-[196px]"
+                    style={{
+                      background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corCapaEfetiva} 165%)`,
+                      border: `1px solid ${corCapaEfetiva}55`,
+                    }}
                   >
                     {heroOffers.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : heroOffers.length - 1))}
-                        className="absolute left-1.5 sm:left-2.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center font-bold text-xs sm:text-sm z-20 cursor-pointer shadow-md"
+                        className="absolute left-2 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/55 hover:bg-black/85 text-white flex items-center justify-center font-bold text-xs sm:text-sm z-20 cursor-pointer shadow"
                         title="Oferta anterior"
                       >
                         ‹
@@ -1308,57 +1277,54 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev + 1) % heroOffers.length)}
-                        className="absolute right-1.5 sm:right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-black/50 hover:bg-black/80 text-white flex items-center justify-center font-bold text-xs sm:text-sm z-20 cursor-pointer shadow-md"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/55 hover:bg-black/85 text-white flex items-center justify-center font-bold text-xs sm:text-sm z-20 cursor-pointer shadow"
                         title="Próxima oferta"
                       >
                         ›
                       </button>
                     )}
 
-                    <div className="space-y-1 sm:space-y-2 z-10 flex-1 min-w-0 pl-7 sm:pl-9 pr-1">
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                        <span className="inline-flex items-center gap-1 px-2 sm:px-3 py-0.5 rounded-full bg-white/20 text-white font-black text-[9px] sm:text-[10px] uppercase tracking-wider shrink-0">
-                          {ofertaHeroAtual.selo || (substantivoLoja === 'hamburgueria' ? 'BURGER ARTESANAL' : 'OFERTA ESPECIAL')}
-                        </span>
-                        <span className="text-[10px] sm:text-[11px] font-bold text-white/70 font-mono shrink-0">
-                          {(bannerIndex % heroOffers.length) + 1}/{heroOffers.length}
-                        </span>
-                      </div>
-
-                      <h2 className="text-sm sm:text-2xl md:text-3xl font-black tracking-tight uppercase leading-tight text-white line-clamp-2 m-0">
-                        {ofertaHeroAtual.titulo}
-                      </h2>
-
-                      {(ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood) && (
-                        <p className="text-[10px] sm:text-xs text-pink-200/90 font-medium uppercase line-clamp-1 sm:line-clamp-2 m-0">
-                          {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood}
-                        </p>
-                      )}
-
-                      <div className="pt-0.5 space-y-0.5">
-                        <div className="flex flex-wrap items-baseline gap-1.5 sm:gap-2">
-                          <span className="text-base sm:text-2xl md:text-3xl font-black font-mono text-[#FF8A00]">
-                            {formatBRL(precoPromo)}
+                    <div className="relative z-10 flex-1 min-w-0 p-4 sm:p-6 flex flex-col justify-between gap-2">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-xs text-white font-black text-[9px] sm:text-[10px] uppercase tracking-wider shrink-0">
+                            {ofertaHeroAtual.selo || (substantivoLoja === 'hamburgueria' ? 'Oferta do Dia' : 'Oferta Especial')}
                           </span>
-                          {precoOrig > precoPromo && (
-                            <>
-                              <span className="text-[10px] sm:text-xs line-through text-white/60 font-mono">
-                                {formatBRL(precoOrig)}
-                              </span>
-                              <span className="px-1.5 py-0.5 rounded bg-amber-500 text-stone-950 font-black text-[8px] sm:text-[9px] uppercase tracking-wider shrink-0">
-                                OFERTA
-                              </span>
-                            </>
+                          {descontoPct > 0 && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 font-black text-[9px] sm:text-[10px] uppercase shrink-0">
+                              -{descontoPct}% OFF
+                            </span>
+                          )}
+                          {tempoRest && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/35 text-amber-200 font-bold text-[9px] sm:text-[10px] shrink-0">
+                              ⏱️ {tempoRest}
+                            </span>
                           )}
                         </div>
-                        {tempoRest && (
-                          <div className="text-[9px] sm:text-[11px] text-amber-300 font-bold">
-                            ⏱️ {tempoRest} restantes
-                          </div>
+
+                        <h2 className="text-base sm:text-2xl font-black tracking-tight leading-tight text-white line-clamp-1 sm:line-clamp-2 m-0">
+                          {ofertaHeroAtual.titulo}
+                        </h2>
+
+                        {(ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood) && (
+                          <p className="text-[11px] sm:text-xs text-stone-300 font-medium line-clamp-1 sm:line-clamp-2 m-0 leading-snug">
+                            {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood}
+                          </p>
                         )}
                       </div>
 
-                      <div className="pt-1 sm:pt-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <div className="flex items-baseline gap-2">
+                          <span className="text-lg sm:text-2xl md:text-3xl font-black font-mono text-white leading-none">
+                            {formatBRL(precoPromo)}
+                          </span>
+                          {precoOrig > precoPromo && (
+                            <span className="text-[11px] sm:text-xs line-through text-white/55 font-mono">
+                              {formatBRL(precoOrig)}
+                            </span>
+                          )}
+                        </div>
+
                         <button
                           type="button"
                           onClick={() => {
@@ -1392,26 +1358,29 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                               setBusca(ofertaHeroAtual.titulo);
                             }
                           }}
-                          className="px-3 sm:px-5 py-1.5 sm:py-2.5 rounded-lg sm:rounded-xl bg-[#1A1A1E] hover:bg-black text-white font-black text-[10px] sm:text-xs uppercase tracking-wider transition shadow-md cursor-pointer inline-flex items-center gap-1"
+                          className="px-3.5 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-white font-black text-[11px] sm:text-xs tracking-wide transition shadow-md hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-1 border-0"
+                          style={{ backgroundColor: corCapaEfetiva }}
                         >
-                          <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'ESGOTADO' : 'VER MAIS'}</span>
+                          <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'Esgotado' : 'Pedir agora'}</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
 
                     {fotoBanner && (
-                      <div className="w-20 h-20 sm:w-36 sm:h-36 md:w-48 md:h-48 rounded-xl sm:rounded-2xl overflow-hidden shadow-md shrink-0 border border-white/20 bg-stone-900 mr-7 sm:mr-9">
+                      <div className="relative w-28 sm:w-52 md:w-64 shrink-0 overflow-hidden bg-stone-900">
                         <img
                           src={fotoBanner}
                           alt={ofertaHeroAtual.titulo}
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
+                        <div className="absolute inset-0 bg-gradient-to-r from-[#17161E] via-[#17161E]/25 to-transparent pointer-events-none" />
                       </div>
                     )}
 
                     {heroOffers.length > 1 && (
-                      <div className="absolute bottom-1.5 sm:bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+                      <div className="absolute bottom-2 left-4 sm:left-6 flex items-center gap-1.5 z-20">
                         {heroOffers.map((of, idx) => (
                           <button
                             key={of.id}
@@ -1419,9 +1388,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                             onClick={() => setBannerIndex(idx)}
                             className={`transition-all rounded-full cursor-pointer ${
                               idx === bannerIndex % heroOffers.length
-                                ? 'w-4 sm:w-5 h-1 sm:h-1.5 bg-[#FF8A00]'
-                                : 'w-1 sm:w-1.5 h-1 sm:h-1.5 bg-white/40 hover:bg-white/70'
+                                ? 'w-5 h-1.5 bg-amber-400'
+                                : 'w-1.5 h-1.5 bg-white/40 hover:bg-white/75'
                             }`}
+                            title={`Ver oferta ${idx + 1}`}
                           />
                         ))}
                       </div>
@@ -1430,7 +1400,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 );
               })()}
 
-              {/* 2. Seção "Mais pedidos" (Top 3) */}
+              {/* 2. Seção "Mais pedidos" (Top 3 100% Real) */}
               {topSellingProducts.length > 0 && (
                 <div className="space-y-3 pt-1">
                   <div className="flex items-center justify-between pb-1">
@@ -1439,7 +1409,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         Mais pedidos
                       </h3>
                       <span className="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 border border-amber-500/25">
-                        Top 3
+                        Top {topSellingProducts.length}
                       </span>
                     </div>
                     <button
@@ -1457,7 +1427,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 sm:gap-4 max-w-full sm:max-w-3xl">
-                    {topSellingProducts.map((prod, idx) => {
+                    {topSellingProducts.map(({ produto: prod, totalPedidos }, idx) => {
                       const { prodEfetivo, isPromo } = resolverProdutoEfetivo(prod);
                       const srcFoto = obterSrcFoto(prod);
                       const ehPizza = prod.tipoFood === 'pizza' || String(prod.categoria || '').toLowerCase().includes('pizza');
@@ -1509,15 +1479,20 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                 <span className="shrink-0 text-xs">🔥</span>
                               ) : null}
                             </h4>
-                            <div className="mt-0.5 flex items-baseline gap-1">
-                              <span className="text-[#FF8A00] font-black text-xs sm:text-sm font-mono">
-                                {formatBRL(prodEfetivo.preco_venda)}
-                              </span>
-                              {isPromo && (
-                                <span className="text-[9px] line-through text-stone-400 font-mono hidden sm:inline">
-                                  {formatBRL(prod.preco_venda)}
+                            <div className="mt-0.5 flex items-center justify-between gap-1 flex-wrap">
+                              <div className="flex items-baseline gap-1">
+                                <span className="text-[#FF8A00] font-black text-xs sm:text-sm font-mono">
+                                  {formatBRL(prodEfetivo.preco_venda)}
                                 </span>
-                              )}
+                                {isPromo && (
+                                  <span className="text-[9px] line-through text-stone-400 font-mono hidden sm:inline">
+                                    {formatBRL(prod.preco_venda)}
+                                  </span>
+                                )}
+                              </div>
+                              <span className={`text-[9px] font-semibold ${textSub}`}>
+                                {totalPedidos} {totalPedidos === 1 ? 'pedido' : 'pedidos'}
+                              </span>
                             </div>
                           </div>
                         </div>
@@ -2096,15 +2071,15 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             if (e.target === e.currentTarget) setEtapa('vitrine');
           }}
         >
-          <div className={`rounded-t-3xl sm:rounded-3xl shadow-2xl border max-w-md w-full overflow-hidden flex flex-col max-h-[92%] ${bgModalCard}`}>
-            {/* Cabeçalho Escuro */}
-            <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
+          <div className={`rounded-t-3xl sm:rounded-3xl shadow-2xl border max-w-md w-full overflow-hidden flex flex-col max-h-[94%] ${bgModalCard}`}>
+            {/* Cabeçalho Escuro Compacto */}
+            <div className="px-4 py-2.5 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-white m-0 truncate">
+                <h3 className="text-sm font-black text-white m-0 truncate">
                   Finalizar Pedido — {loja?.marca || loja?.nome || 'Loja'}
                 </h3>
-                <p className="text-xs text-stone-400 m-0">
-                  Revise seus itens e preencha os dados para envio
+                <p className="text-[10px] text-stone-400 m-0">
+                  Revise seus dados e confirme o pedido
                 </p>
               </div>
               <button
@@ -2116,9 +2091,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
               </button>
             </div>
 
-            <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+            <div className="p-3.5 sm:p-4 overflow-y-auto space-y-2.5 flex-1 text-xs">
               {itensCarrinho.length === 0 ? (
-                <div className="py-12 text-center space-y-3">
+                <div className="py-10 text-center space-y-3">
                   <ShoppingBag className="w-12 h-12 mx-auto text-stone-400" />
                   <p className={`font-bold text-sm m-0 ${textTitle}`}>Sua sacola está vazia.</p>
                   <button
@@ -2131,193 +2106,216 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 </div>
               ) : (
                 <>
-                  {/* Itens */}
-                  <div className={`space-y-2 pb-3 border-b ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
-                    <div className="flex items-center justify-between">
-                      <h4 className={`text-xs font-bold uppercase tracking-wider m-0 ${textSub}`}>
-                        Itens Escolhidos ({totalItensQtd})
-                      </h4>
+                  {/* Resumo de Itens Compacto / Colapsável */}
+                  <div className={`rounded-xl border p-2.5 space-y-2 ${isDarkMode ? 'bg-stone-800/40 border-stone-800' : 'bg-stone-50 border-stone-200'}`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMostrarItensCheckout((v) => !v)}
+                        className={`text-left flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer font-bold text-xs ${textTitle}`}
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5 text-[#FF8A00] shrink-0" />
+                        <span className="truncate">
+                          {totalItensQtd} {totalItensQtd === 1 ? 'item' : 'itens'} •{' '}
+                          <span className="font-mono text-[#FF8A00]">{formatBRL(subtotalCarrinho)}</span>
+                        </span>
+                        <span className={`text-[10px] font-bold shrink-0 ${textSub}`}>
+                          {mostrarItensCheckout ? '▴ Ocultar' : '▾ Editar'}
+                        </span>
+                      </button>
                       <button
                         type="button"
                         onClick={() => setEtapa('vitrine')}
-                        className="text-[11px] font-bold text-[#FF8A00] hover:underline cursor-pointer"
+                        className="text-[11px] font-bold text-[#FF8A00] hover:underline cursor-pointer shrink-0"
                       >
-                        + Adicionar mais
+                        + Itens
                       </button>
                     </div>
-                    {itensCarrinho.map(({ item, qtd }) => {
-                      const chave = obterChaveItemCarrinho(item);
-                      return (
-                        <div
-                          key={chave}
-                          className={`flex items-center justify-between gap-2 py-2 border-b border-dashed last:border-0 ${
-                            isDarkMode ? 'border-stone-800' : 'border-stone-200'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className={`font-bold truncate ${textTitle}`}>
-                              {qtd}x {item.nome}
+                    {mostrarItensCheckout && (
+                      <div className={`pt-1.5 border-t space-y-1.5 ${isDarkMode ? 'border-stone-700' : 'border-stone-200'}`}>
+                        {itensCarrinho.map(({ item, qtd }) => {
+                          const chave = obterChaveItemCarrinho(item);
+                          return (
+                            <div
+                              key={chave}
+                              className={`flex items-center justify-between gap-2 py-1 border-b border-dashed last:border-0 ${
+                                isDarkMode ? 'border-stone-700' : 'border-stone-200'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className={`font-bold text-[11px] truncate ${textTitle}`}>
+                                  {qtd}x {item.nome}
+                                </div>
+                                <span className="font-mono font-bold text-[10px] text-[#FF8A00]">
+                                  {formatBRL((Number(item.preco_venda) || 0) * qtd)}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoverDoCarrinho(chave)}
+                                  className={`w-6 h-6 rounded-lg flex items-center justify-center cursor-pointer border ${bgMutedBox}`}
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <span className="w-4 text-center font-mono font-bold">{qtd}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => onAdicionarAoCarrinho(item)}
+                                  className="w-6 h-6 rounded-lg bg-[#FF8A00] text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoverLinhaCarrinho(chave)}
+                                  className="p-1 text-stone-400 hover:text-red-500 cursor-pointer ml-0.5"
+                                  title="Remover item"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </div>
-                            <span className="font-mono font-bold text-[#FF8A00]">
-                              {formatBRL((Number(item.preco_venda) || 0) * qtd)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => onRemoverDoCarrinho(chave)}
-                              className={`w-6 h-6 rounded-lg flex items-center justify-center cursor-pointer border ${bgMutedBox}`}
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="w-4 text-center font-mono font-bold">{qtd}</span>
-                            <button
-                              type="button"
-                              onClick={() => onAdicionarAoCarrinho(item)}
-                              className="w-6 h-6 rounded-lg bg-[#FF8A00] text-white flex items-center justify-center cursor-pointer"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onRemoverLinhaCarrinho(chave)}
-                              className="p-1 text-stone-400 hover:text-red-500 cursor-pointer ml-1"
-                              title="Remover item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
 
-                  {/* Modalidade: Delivery vs Retirada */}
-                  <div className="space-y-2">
-                    <h4 className={`text-xs font-bold uppercase tracking-wider m-0 ${textSub}`}>
-                      Como deseja receber o pedido?
-                    </h4>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setTipoPedido('delivery')}
-                        className={`py-2.5 px-2.5 rounded-xl border text-center font-bold text-xs transition flex flex-col items-center justify-center cursor-pointer ${
-                          tipoPedido === 'delivery'
-                            ? isDarkMode
-                              ? 'border-red-500 bg-red-950/50 text-red-200 ring-1 ring-red-500/30'
-                              : 'border-red-600 bg-red-50 text-red-900 ring-1 ring-red-500/30'
-                            : isDarkMode
-                            ? 'border-stone-700 bg-stone-800/60 text-stone-300'
-                            : 'border-stone-200 bg-stone-50 text-stone-700'
+                  {/* Modalidade: Delivery vs Retirada (Compacto) */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTipoPedido('delivery')}
+                      className={`py-1.5 px-2.5 rounded-xl border text-center font-bold text-xs transition flex flex-col items-center justify-center cursor-pointer ${
+                        tipoPedido === 'delivery'
+                          ? isDarkMode
+                            ? 'border-red-500 bg-red-950/50 text-red-200 ring-1 ring-red-500/30'
+                            : 'border-red-600 bg-red-50 text-red-900 ring-1 ring-red-500/30'
+                          : isDarkMode
+                          ? 'border-stone-700 bg-stone-800/60 text-stone-300'
+                          : 'border-stone-200 bg-stone-50 text-stone-700'
+                      }`}
+                    >
+                      <span className="leading-tight">Entrega</span>
+                      <span
+                        className={`text-[10px] font-semibold mt-0.5 ${
+                          temTaxasPorBairro && !bairroSelecionadoId ? 'text-amber-600' : textSub
                         }`}
                       >
-                        <span className="leading-tight">Entrega em Domicílio</span>
-                        <span className={`text-[10px] font-normal mt-0.5 ${textSub}`}>
-                          Taxa: {taxaEntregaCalculada > 0 ? formatBRL(taxaEntregaCalculada) : 'Grátis'}
-                        </span>
-                      </button>
+                        {temTaxasPorBairro && !bairroSelecionadoId
+                          ? 'Selecione o bairro'
+                          : taxaEntregaCalculada > 0
+                          ? `Taxa: ${formatBRL(taxaEntregaCalculada)}`
+                          : 'Grátis'}
+                      </span>
+                    </button>
 
-                      <button
-                        type="button"
-                        onClick={() => setTipoPedido('retirada')}
-                        className={`py-2.5 px-2.5 rounded-xl border text-center font-bold text-xs transition flex flex-col items-center justify-center cursor-pointer ${
-                          tipoPedido === 'retirada'
-                            ? isDarkMode
-                              ? 'border-red-500 bg-red-950/50 text-red-200 ring-1 ring-red-500/30'
-                              : 'border-red-600 bg-red-50 text-red-900 ring-1 ring-red-500/30'
-                            : isDarkMode
-                            ? 'border-stone-700 bg-stone-800/60 text-stone-300'
-                            : 'border-stone-200 bg-stone-50 text-stone-700'
-                        }`}
-                      >
-                        <span className="leading-tight">Buscar no Local</span>
-                        <span className="text-[10px] font-semibold text-emerald-500 mt-0.5">
-                          Sem taxa de entrega
-                        </span>
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setTipoPedido('retirada')}
+                      className={`py-1.5 px-2.5 rounded-xl border text-center font-bold text-xs transition flex flex-col items-center justify-center cursor-pointer ${
+                        tipoPedido === 'retirada'
+                          ? isDarkMode
+                            ? 'border-red-500 bg-red-950/50 text-red-200 ring-1 ring-red-500/30'
+                            : 'border-red-600 bg-red-50 text-red-900 ring-1 ring-red-500/30'
+                          : isDarkMode
+                          ? 'border-stone-700 bg-stone-800/60 text-stone-300'
+                          : 'border-stone-200 bg-stone-50 text-stone-700'
+                      }`}
+                    >
+                      <span className="leading-tight">Retirar no Local</span>
+                      <span className="text-[10px] font-semibold text-emerald-500 mt-0.5">
+                        Sem taxa
+                      </span>
+                    </button>
                   </div>
 
                   {tipoPedido === 'retirada' && (
-                    <div className={`p-3 rounded-2xl border-2 text-xs space-y-1 ${isDarkMode ? 'bg-amber-950/40 border-amber-700/60 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
+                    <div className={`p-2.5 rounded-xl border text-[11px] space-y-0.5 ${isDarkMode ? 'bg-amber-950/40 border-amber-700/60 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
                       <p className="font-bold m-0 flex items-center gap-1">
                         <Store className="w-3.5 h-3.5" />
-                        <span>Local de Retirada: {loja?.nome || 'Balcão'}</span>
+                        <span>Retirada: {loja?.nome || 'Balcão'}</span>
                       </p>
-                      <p className="text-[11px] m-0 opacity-90">{enderecoLojaTexto}</p>
+                      <p className="text-[10px] m-0 opacity-90">{enderecoLojaTexto}</p>
                     </div>
                   )}
 
-                  {/* Dados Cliente */}
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className="block font-bold mb-1">
-                        Seu Nome Completo: <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        value={nomeCliente}
-                        onChange={(e) => setNomeCliente(e.target.value)}
-                        placeholder="Ex: Ana Maria Silva"
-                        className={`w-full px-3.5 py-2.5 rounded-xl ${bgInput}`}
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold mb-1">
-                        Telefone / WhatsApp: <span className="text-red-500">*</span>
-                      </label>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        value={telefoneCliente}
-                        onChange={(e) => setTelefoneCliente(mascaraTelefone(e.target.value))}
-                        placeholder="(DD) 99999-9999"
-                        maxLength={15}
-                        className={`w-full px-3.5 py-2.5 rounded-xl font-mono ${bgInput}`}
-                      />
+                  {/* Dados Cliente Compactos */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold mb-0.5">
+                          Nome Completo <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={nomeCliente}
+                          onChange={(e) => setNomeCliente(e.target.value)}
+                          placeholder="Seu nome"
+                          className={`w-full px-3 py-2 rounded-xl text-xs ${bgInput}`}
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold mb-0.5">
+                          WhatsApp <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          value={telefoneCliente}
+                          onChange={(e) => setTelefoneCliente(mascaraTelefone(e.target.value))}
+                          placeholder="(DD) 99999-9999"
+                          maxLength={15}
+                          className={`w-full px-3 py-2 rounded-xl text-xs font-mono ${bgInput}`}
+                        />
+                      </div>
                     </div>
 
                     {tipoPedido === 'delivery' && (
                       <>
-                        <div className="grid grid-cols-3 gap-2">
-                          <div className="col-span-2">
-                            <label className="block font-bold mb-1">
-                              Rua / Avenida: <span className="text-red-500">*</span>
+                        <div className="grid grid-cols-4 gap-2">
+                          <div className="col-span-3">
+                            <label className="block text-[11px] font-bold mb-0.5">
+                              Rua / Avenida <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="text"
                               value={endereco.logradouro}
                               onChange={(e) => setEndereco((prev) => ({ ...prev, logradouro: e.target.value }))}
                               placeholder="Ex: Rua das Flores"
-                              className={`w-full px-3 py-2 rounded-xl ${bgInput}`}
+                              className={`w-full px-3 py-2 rounded-xl text-xs ${bgInput}`}
                             />
                           </div>
                           <div>
-                            <label className="block font-bold mb-1">
-                              Nº: <span className="text-red-500">*</span>
+                            <label className="block text-[11px] font-bold mb-0.5">
+                              Nº <span className="text-red-500">*</span>
                             </label>
                             <input
                               type="text"
                               value={endereco.numero}
                               onChange={(e) => setEndereco((prev) => ({ ...prev, numero: e.target.value }))}
                               placeholder="123"
-                              className={`w-full px-3 py-2 rounded-xl ${bgInput}`}
+                              className={`w-full px-2.5 py-2 rounded-xl text-xs ${bgInput}`}
                             />
                           </div>
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
                           <div>
-                            <label className="block font-bold mb-1">
-                              {temTaxasPorBairro ? 'Bairro / Taxa:' : 'Bairro:'} <span className="text-red-500">*</span>
+                            <label className="block text-[11px] font-bold mb-0.5">
+                              {temTaxasPorBairro ? 'Bairro / Taxa' : 'Bairro'} <span className="text-red-500">*</span>
                             </label>
                             {temTaxasPorBairro ? (
                               <>
                                 <select
                                   value={bairroSelecionadoId}
                                   onChange={(e) => onAlterarBairro(e.target.value)}
-                                  className={`w-full px-3 py-2 rounded-xl font-semibold ${bgInput}`}
+                                  className={`w-full px-2.5 py-2 rounded-xl text-xs font-semibold ${bgInput} ${
+                                    !bairroSelecionadoId ? 'ring-1 ring-amber-400 border-amber-400' : ''
+                                  }`}
                                 >
+                                  <option value="">Selecione seu bairro...</option>
                                   {listaBairros.map((b) => (
                                     <option key={b.id} value={b.id}>
                                       {b.nome || b.bairro} ({formatBRL(Number(b.taxa ?? b.valor ?? 0))})
@@ -2332,7 +2330,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                     value={endereco.bairro}
                                     onChange={(e) => setEndereco((prev) => ({ ...prev, bairro: e.target.value }))}
                                     placeholder="Nome do bairro"
-                                    className={`mt-1.5 w-full px-3 py-2 rounded-xl ${bgInput}`}
+                                    className={`mt-1.5 w-full px-3 py-1.5 rounded-xl text-xs ${bgInput}`}
                                   />
                                 )}
                               </>
@@ -2342,124 +2340,105 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                 value={endereco.bairro}
                                 onChange={(e) => setEndereco((prev) => ({ ...prev, bairro: e.target.value }))}
                                 placeholder="Ex: Centro"
-                                className={`w-full px-3 py-2 rounded-xl ${bgInput}`}
+                                className={`w-full px-3 py-2 rounded-xl text-xs ${bgInput}`}
                               />
                             )}
                           </div>
                           <div>
-                            <label className="block font-bold mb-1">Complemento:</label>
+                            <label className="block text-[11px] font-bold mb-0.5">Complemento</label>
                             <input
                               type="text"
                               value={endereco.complemento}
                               onChange={(e) => setEndereco((prev) => ({ ...prev, complemento: e.target.value }))}
                               placeholder="Apto, Bloco..."
-                              className={`w-full px-3 py-2 rounded-xl ${bgInput}`}
+                              className={`w-full px-3 py-2 rounded-xl text-xs ${bgInput}`}
                             />
                           </div>
                         </div>
 
-                        <div>
-                          <label className="block font-bold mb-1">Ponto de Referência:</label>
+                        <div className="flex flex-col gap-1.5">
                           <input
                             type="text"
                             value={endereco.referencia}
                             onChange={(e) => setEndereco((prev) => ({ ...prev, referencia: e.target.value }))}
-                            placeholder="Próximo à padaria..."
-                            className={`w-full px-3 py-2 rounded-xl ${bgInput}`}
+                            placeholder="Ponto de referência (opcional)"
+                            className={`w-full px-3 py-1.5 rounded-xl text-xs ${bgInput}`}
                           />
-                        </div>
 
-                        {/* Bloco GPS + Mapa */}
-                        <div className={`p-3 rounded-2xl border space-y-2 ${isDarkMode ? 'bg-amber-950/30 border-amber-500/30' : 'bg-amber-50 border-amber-300'}`}>
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <span className="font-bold flex items-center gap-1.5">
-                              <MapPin className="w-4 h-4 text-[#FF8A00]" />
-                              <span>Localização no Mapa (Opcional)</span>
-                            </span>
-                            {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' ? (
-                              <div className="flex items-center gap-1">
+                          {/* Faixa GPS compacta */}
+                          <div className={`px-2.5 py-1.5 rounded-xl border space-y-1.5 ${isDarkMode ? 'bg-amber-950/25 border-amber-500/30' : 'bg-amber-50/80 border-amber-200'}`}>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold flex items-center gap-1 min-w-0 truncate">
+                                <MapPin className="w-3.5 h-3.5 text-[#FF8A00] shrink-0" />
+                                <span className="truncate">
+                                  {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number'
+                                    ? `GPS anexado${endereco.precisao ? ` (±${endereco.precisao}m)` : ''}`
+                                    : 'Localização no Mapa (opcional)'}
+                                </span>
+                              </span>
+                              {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' ? (
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={onCapturarGps}
+                                    disabled={capturandoGps}
+                                    className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
+                                  >
+                                    {capturandoGps ? '...' : 'Atualizar'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEndereco((prev) => ({
+                                        ...prev,
+                                        latitude: undefined,
+                                        longitude: undefined,
+                                        precisao: undefined,
+                                      }))
+                                    }
+                                    className="px-2 py-1 rounded-lg bg-white text-stone-700 border border-stone-300 text-[10px] font-bold cursor-pointer"
+                                  >
+                                    Remover
+                                  </button>
+                                </div>
+                              ) : (
                                 <button
                                   type="button"
                                   onClick={onCapturarGps}
                                   disabled={capturandoGps}
-                                  className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-[#FF8A00] hover:bg-[#E07A00] text-white text-[10px] font-bold cursor-pointer shrink-0"
                                 >
-                                  {capturandoGps ? 'Atualizando...' : 'Atualizar'}
+                                  {capturandoGps ? 'Obtendo...' : 'Usar GPS'}
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEndereco((prev) => ({
-                                      ...prev,
-                                      latitude: undefined,
-                                      longitude: undefined,
-                                      precisao: undefined,
-                                    }))
-                                  }
-                                  className="px-2 py-1 rounded-lg bg-white text-stone-700 border border-stone-300 text-[10px] font-bold cursor-pointer"
-                                >
-                                  Remover
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={onCapturarGps}
-                                disabled={capturandoGps}
-                                className="px-3 py-1.5 rounded-xl bg-[#FF8A00] hover:bg-[#E07A00] text-white text-[11px] font-bold cursor-pointer"
-                              >
-                                {capturandoGps ? 'Obtendo GPS...' : '📍 Usar Minha Localização'}
-                              </button>
-                            )}
-                          </div>
-                          {erroGps && <p className="text-[11px] text-red-500 font-semibold m-0">⚠️ {erroGps}</p>}
-                          {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' && (
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-emerald-600">
-                                <span>
-                                  ✅ GPS anexado{endereco.precisao ? ` (±${endereco.precisao}m)` : ''}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    const link = `https://www.google.com/maps?q=${endereco.latitude},${endereco.longitude}`;
-                                    if (navigator.share) {
-                                      navigator.share({ title: 'Minha localização', url: link }).catch(() => {});
-                                    } else {
-                                      navigator.clipboard?.writeText(link).catch(() => {});
-                                      alert(`Link do mapa copiado:\n${link}`);
-                                    }
-                                  }}
-                                  className="underline text-sky-600 cursor-pointer"
-                                >
-                                  Compartilhar
-                                </button>
-                              </div>
+                              )}
+                            </div>
+                            {erroGps && <p className="text-[10px] text-red-500 font-semibold m-0">⚠️ {erroGps}</p>}
+                            {typeof endereco.latitude === 'number' && typeof endereco.longitude === 'number' && (
                               <div className="rounded-xl overflow-hidden border border-emerald-300 bg-white">
                                 <MapaPinVisual
                                   latitude={endereco.latitude}
                                   longitude={endereco.longitude}
-                                  alturaClass="h-32"
+                                  alturaClass="h-28"
                                 />
                               </div>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
                       </>
                     )}
                   </div>
 
-                  {/* Formas de Pagamento (2x2) */}
-                  <div className="space-y-2">
-                    <label className="block font-bold">
-                      Forma de Pagamento: <span className="text-red-500">*</span>
+                  {/* Formas de Pagamento Compactas */}
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold">
+                      Forma de Pagamento <span className="text-red-500">*</span>
                     </label>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                       {configDelivery.aceitaPix !== false && (
                         <button
                           type="button"
                           onClick={() => setFormaPagamento('pix')}
-                          className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          className={`py-2 px-2 rounded-xl border-2 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                             formaPagamento === 'pix'
                               ? isDarkMode
                                 ? 'border-emerald-500 bg-emerald-950/50 text-emerald-200'
@@ -2469,7 +2448,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                               : 'border-stone-300 bg-white text-stone-700'
                           }`}
                         >
-                          <QrCode className="w-4 h-4 text-emerald-500" />
+                          <QrCode className="w-3.5 h-3.5 text-emerald-500" />
                           <span>PIX</span>
                         </button>
                       )}
@@ -2477,7 +2456,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         <button
                           type="button"
                           onClick={() => setFormaPagamento('dinheiro')}
-                          className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                          className={`py-2 px-2 rounded-xl border-2 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                             formaPagamento === 'dinheiro'
                               ? isDarkMode
                                 ? 'border-amber-500 bg-amber-950/50 text-amber-200'
@@ -2496,7 +2475,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           <button
                             type="button"
                             onClick={() => setFormaPagamento('cartao_debito')}
-                            className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            className={`py-2 px-2 rounded-xl border-2 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                               formaPagamento === 'cartao_debito'
                                 ? isDarkMode
                                   ? 'border-blue-500 bg-blue-950/50 text-blue-200'
@@ -2512,7 +2491,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           <button
                             type="button"
                             onClick={() => setFormaPagamento('cartao_credito')}
-                            className={`p-2.5 rounded-xl border-2 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
+                            className={`py-2 px-2 rounded-xl border-2 text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer ${
                               formaPagamento === 'cartao_credito'
                                 ? isDarkMode
                                   ? 'border-indigo-500 bg-indigo-950/50 text-indigo-200'
@@ -2531,87 +2510,87 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
                     {formaPagamento === 'dinheiro' && (
                       <div>
-                        <label className="block font-bold mb-1">Troco para quanto? (opcional)</label>
                         <input
                           type="number"
                           value={trocoPara}
                           onChange={(e) => setTrocoPara(e.target.value)}
-                          placeholder="Ex: 50 ou 100"
-                          className={`w-full px-3.5 py-2 rounded-xl font-mono font-bold ${bgInput}`}
+                          placeholder="Troco para quanto? (ex: 50)"
+                          className={`w-full px-3 py-1.5 rounded-xl font-mono font-bold text-xs ${bgInput}`}
                         />
                       </div>
                     )}
 
                     {formaPagamento === 'pix' && pixOnlineDelivery.ativo ? (
-                      <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2.5">
-                        <PixIcon className="w-5 h-5 shrink-0 text-emerald-500" />
-                        <div className="min-w-0 text-[11px]">
+                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2">
+                        <PixIcon className="w-4 h-4 shrink-0 text-emerald-500" />
+                        <div className="min-w-0 text-[10px]">
                           <div className="font-black text-emerald-600">
                             ⚡ PIX Automático ({pixOnlineDelivery.provedorNome})
                           </div>
-                          <div className={textSub}>
-                            QR Code gerado automaticamente após confirmar o pedido.
-                          </div>
+                          <div className={textSub}>QR Code gerado após confirmar o pedido.</div>
                         </div>
                       </div>
                     ) : formaPagamento === 'pix' && configDelivery.chavePix ? (
-                      <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
+                      <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-2">
                         <div className="min-w-0">
-                          <div className="text-[10px] font-black uppercase text-emerald-600">Chave PIX da Loja</div>
-                          <span className="font-mono font-bold truncate block">{configDelivery.chavePix}</span>
+                          <div className="text-[9px] font-black uppercase text-emerald-600">Chave PIX da Loja</div>
+                          <span className="font-mono font-bold text-[11px] truncate block">{configDelivery.chavePix}</span>
                         </div>
                         <button
                           type="button"
                           onClick={() => onCopiarPix(configDelivery.chavePix || '')}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+                          className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] flex items-center gap-1 cursor-pointer shrink-0"
                         >
-                          {pixCopiado ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {pixCopiado ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                           <span>{pixCopiado ? 'Copiado!' : 'Copiar'}</span>
                         </button>
                       </div>
                     ) : null}
                   </div>
 
-                  <div>
-                    <label className="block font-bold mb-1">Observações do Pedido (opcional):</label>
-                    <input
-                      type="text"
-                      value={observacaoGeral}
-                      onChange={(e) => setObservacaoGeral(e.target.value)}
-                      placeholder="Ex: Sem cebola, tocar campainha..."
-                      className={`w-full px-3.5 py-2 rounded-xl ${bgInput}`}
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    value={observacaoGeral}
+                    onChange={(e) => setObservacaoGeral(e.target.value)}
+                    placeholder="Observações do pedido (opcional)"
+                    className={`w-full px-3 py-1.5 rounded-xl text-xs ${bgInput}`}
+                  />
 
                   {/* Totais */}
-                  <div className={`pt-3 border-t space-y-1 text-xs ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
+                  <div className={`pt-2 border-t space-y-0.5 text-xs ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
                     <div className={`flex justify-between ${textSub}`}>
                       <span>Subtotal:</span>
                       <span className="font-mono font-bold">{formatBRL(subtotalCarrinho)}</span>
                     </div>
                     <div className={`flex justify-between ${textSub}`}>
                       <span>Taxa de Entrega:</span>
-                      <span className="font-mono font-bold">
-                        {tipoPedido === 'retirada' || taxaEntregaCalculada <= 0 ? 'Grátis' : formatBRL(taxaEntregaCalculada)}
+                      <span className={`font-mono font-bold ${tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId ? 'text-amber-600' : ''}`}>
+                        {tipoPedido === 'retirada'
+                          ? 'Grátis'
+                          : temTaxasPorBairro && !bairroSelecionadoId
+                          ? 'A definir'
+                          : taxaEntregaCalculada <= 0
+                          ? 'Grátis'
+                          : formatBRL(taxaEntregaCalculada)}
                       </span>
                     </div>
-                    <div className={`flex justify-between font-black text-base pt-1 ${textTitle}`}>
+                    <div className={`flex justify-between font-black text-base pt-0.5 ${textTitle}`}>
                       <span>Total Final:</span>
                       <span className="font-mono text-[#FF8A00]">{formatBRL(valorTotalFinal)}</span>
                     </div>
                   </div>
 
-                  {/* LGPD */}
-                  <div className={`p-3 rounded-xl border text-[11px] flex items-start gap-2 ${bgMutedBox}`}>
-                    <ShieldCheck className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                  {/* LGPD compacto */}
+                  <div className={`px-2.5 py-1.5 rounded-xl border text-[10px] flex items-center gap-1.5 ${bgMutedBox}`}>
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
                     <span>
-                      <strong>Privacidade &amp; LGPD:</strong> seus dados são usados apenas para este pedido.{' '}
+                      Dados usados só para este pedido.{' '}
                       <button
                         type="button"
                         onClick={onAbrirPrivacidadeLgpd}
                         className="underline font-bold cursor-pointer"
                       >
-                        Ver política / excluir dados
+                        Privacidade / Excluir
                       </button>
                     </span>
                   </div>
@@ -2620,7 +2599,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     type="button"
                     disabled={!statusLoja.aberta || enviandoPedido}
                     onClick={onFinalizarPedido}
-                    className={`w-full py-3.5 font-black text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 ${
+                    className={`w-full py-3 font-black text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 ${
                       !statusLoja.aberta || enviandoPedido
                         ? 'bg-stone-400 text-white cursor-not-allowed'
                         : 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'

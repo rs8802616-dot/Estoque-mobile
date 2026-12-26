@@ -531,6 +531,47 @@ export default async function handler(req, res) {
         pedidoParaGravar
       );
 
+      // Atualiza ranking real de "Mais Pedidos" em config_delivery (best-effort, apenas updateMask em rankingMaisPedidos)
+      try {
+        const cfgPath = `config_delivery/${encodeURIComponent(lojaId)}`;
+        const cfgAtual = await lerDocFirestoreAdmin(projectId, accessToken, cfgPath).catch(() => null);
+        const mapaRank = new Map();
+        const registrarRank = (codigo, nome, qtd) => {
+          const nQtd = Number(qtd) || 0;
+          if (!Number.isFinite(nQtd) || nQtd <= 0) return;
+          const codLimpo = String(codigo || '').trim();
+          const nomeLimpo = String(nome || '').split('(')[0].trim();
+          const chave = codLimpo ? `cod:${codLimpo.toLowerCase()}` : nomeLimpo ? `nome:${nomeLimpo.toLowerCase()}` : '';
+          if (!chave) return;
+          const prev = mapaRank.get(chave);
+          if (prev) {
+            prev.quantidade = Number((prev.quantidade + nQtd).toFixed(3));
+            if (!prev.codigo && codLimpo) prev.codigo = codLimpo;
+            if (!prev.nome && nomeLimpo) prev.nome = nomeLimpo;
+          } else {
+            mapaRank.set(chave, {
+              codigo: codLimpo,
+              nome: nomeLimpo || codLimpo || 'Produto',
+              quantidade: Number(nQtd.toFixed(3)),
+            });
+          }
+        };
+        if (cfgAtual && Array.isArray(cfgAtual.rankingMaisPedidos)) {
+          for (const r of cfgAtual.rankingMaisPedidos) {
+            registrarRank(r?.codigo, r?.nome, r?.quantidade);
+          }
+        }
+        for (const it of pedidoParaGravar.itens) {
+          registrarRank(it.codigo, it.nome, it.quantidade);
+        }
+        const rankingAtualizado = Array.from(mapaRank.values())
+          .sort((a, b) => b.quantidade - a.quantidade || a.nome.localeCompare(b.nome, 'pt-BR'))
+          .slice(0, 15);
+        await gravarDocFirestoreAdmin(projectId, accessToken, cfgPath, {
+          rankingMaisPedidos: rankingAtualizado,
+        });
+      } catch {}
+
       return res.status(200).json({
         configurado: true,
         sucesso: true,

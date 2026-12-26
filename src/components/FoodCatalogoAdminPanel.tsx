@@ -4,13 +4,47 @@ import type { FoodExtraOption, FoodSizeOption, ItemEstoque, TipoFoodProduto } fr
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 
-export function isPromocaoFoodAtiva(item: ItemEstoque): boolean {
+function paraInputDatetimeLocal(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatarDataHoraCurtaPtBr(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function isPromocaoFoodAgendada(item: ItemEstoque, agoraMs = Date.now()): boolean {
   if (!item.emPromocaoFood) return false;
   const precoPromo = Number(item.precoPromocionalFood || 0);
   if (!Number.isFinite(precoPromo) || precoPromo <= 0) return false;
+  if (!item.promocaoFoodInicio) return false;
+  const inicioMs = new Date(item.promocaoFoodInicio).getTime();
+  if (!Number.isFinite(inicioMs) || inicioMs <= agoraMs) return false;
+  if (item.promocaoFoodAte) {
+    const expMs = new Date(item.promocaoFoodAte).getTime();
+    if (Number.isFinite(expMs) && expMs <= inicioMs) return false;
+  }
+  return true;
+}
+
+export function isPromocaoFoodAtiva(item: ItemEstoque, agoraMs = Date.now()): boolean {
+  if (!item.emPromocaoFood) return false;
+  const precoPromo = Number(item.precoPromocionalFood || 0);
+  if (!Number.isFinite(precoPromo) || precoPromo <= 0) return false;
+  if (item.promocaoFoodInicio) {
+    const inicioMs = new Date(item.promocaoFoodInicio).getTime();
+    if (Number.isFinite(inicioMs) && agoraMs < inicioMs) return false;
+  }
   if (!item.promocaoFoodAte) return true;
   const exp = new Date(item.promocaoFoodAte).getTime();
-  return Number.isFinite(exp) ? exp > Date.now() : true;
+  return Number.isFinite(exp) ? exp > agoraMs : true;
 }
 
 export function obterPrecoEfetivoFood(item: ItemEstoque): number {
@@ -183,18 +217,33 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   // Estado do Modal de Promoção Rápida
   const [quickPromoProduto, setQuickPromoProduto] = useState<ItemEstoque | null>(null);
   const [quickPromoPreco, setQuickPromoPreco] = useState('');
-  const [quickPromoTipo, setQuickPromoTipo] = useState<'horas' | 'dias' | 'indeterminada'>('horas');
+  const [quickPromoTipo, setQuickPromoTipo] = useState<'horas' | 'dias' | 'periodo' | 'indeterminada'>('horas');
   const [quickPromoValor, setQuickPromoValor] = useState('4');
+  const [quickPromoInicio, setQuickPromoInicio] = useState('');
+  const [quickPromoFim, setQuickPromoFim] = useState('');
   const [salvandoPromo, setSalvandoPromo] = useState(false);
 
   const abrirPromoRapida = (item: ItemEstoque) => {
     setQuickPromoProduto(item);
     const ativo = isPromocaoFoodAtiva(item);
-    const sugerido = ativo
+    const agendada = isPromocaoFoodAgendada(item);
+    const sugerido = ativo || agendada
       ? Number(item.precoPromocionalFood || 0)
       : Math.max(0.01, Number(((Number(item.preco_venda || 0)) * 0.85).toFixed(2)));
     setQuickPromoPreco(sugerido > 0 ? sugerido.toFixed(2).replace('.', ',') : '');
-    setQuickPromoTipo(item.promocaoFoodAte ? 'horas' : ativo ? 'indeterminada' : 'horas');
+    const agoraIso = new Date().toISOString();
+    const amanhaIso = new Date(Date.now() + 24 * 3600000).toISOString();
+    setQuickPromoInicio(paraInputDatetimeLocal(item.promocaoFoodInicio || agoraIso));
+    setQuickPromoFim(paraInputDatetimeLocal(item.promocaoFoodAte || amanhaIso));
+    if (item.promocaoFoodInicio) {
+      setQuickPromoTipo('periodo');
+    } else if (item.promocaoFoodAte) {
+      setQuickPromoTipo('horas');
+    } else if (ativo) {
+      setQuickPromoTipo('indeterminada');
+    } else {
+      setQuickPromoTipo('horas');
+    }
     setQuickPromoValor('4');
   };
 
@@ -204,6 +253,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         ...item,
         emPromocaoFood: false,
         precoPromocionalFood: 0,
+        promocaoFoodInicio: '',
         promocaoFoodAte: '',
       },
       item.codigo
@@ -218,6 +268,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       alert('Informe um preço promocional válido.');
       return;
     }
+    let promocaoFoodInicio = '';
     let promocaoFoodAte = '';
     if (quickPromoTipo === 'horas') {
       const h = Math.max(1, Number(quickPromoValor) || 1);
@@ -225,6 +276,29 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     } else if (quickPromoTipo === 'dias') {
       const d = Math.max(1, Number(quickPromoValor) || 1);
       promocaoFoodAte = new Date(Date.now() + d * 86400000).toISOString();
+    } else if (quickPromoTipo === 'periodo') {
+      if (!quickPromoFim) {
+        alert('Informe a data e hora de fim da promoção.');
+        return;
+      }
+      const fimMs = new Date(quickPromoFim).getTime();
+      if (!Number.isFinite(fimMs) || fimMs <= Date.now()) {
+        alert('A data/hora de fim da promoção deve ser no futuro.');
+        return;
+      }
+      if (quickPromoInicio) {
+        const inicioMs = new Date(quickPromoInicio).getTime();
+        if (!Number.isFinite(inicioMs)) {
+          alert('Informe uma data/hora de início válida.');
+          return;
+        }
+        if (fimMs <= inicioMs) {
+          alert('A data/hora de fim deve ser maior que a data/hora de início.');
+          return;
+        }
+        promocaoFoodInicio = new Date(inicioMs).toISOString();
+      }
+      promocaoFoodAte = new Date(fimMs).toISOString();
     }
     setSalvandoPromo(true);
     try {
@@ -233,6 +307,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           ...quickPromoProduto,
           emPromocaoFood: true,
           precoPromocionalFood: Number(precoNum.toFixed(2)),
+          promocaoFoodInicio,
           promocaoFoodAte,
         },
         quickPromoProduto.codigo
@@ -531,6 +606,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       ativoFood: editandoItem ? editandoItem.ativoFood !== false : true,
       emPromocaoFood: ativarPromoForm,
       precoPromocionalFood: ativarPromoForm ? Number(precoPromoNum.toFixed(2)) : 0,
+      promocaoFoodInicio: ativarPromoForm ? editandoItem?.promocaoFoodInicio || '' : '',
       promocaoFoodAte: ativarPromoForm ? editandoItem?.promocaoFoodAte || '' : '',
       isCustomizavel:
         tamanhosSelecionados.length > 0 ||
@@ -767,6 +843,31 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                                 title="Encerrar promoção agora"
                               >
                                 (encerrar)
+                              </button>
+                            </div>
+                          </div>
+                        ) : isPromocaoFoodAgendada(p) ? (
+                          <div className="space-y-1">
+                            <button
+                              type="button"
+                              onClick={() => abrirPromoRapida(p)}
+                              className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white shadow-xs flex items-center gap-1 cursor-pointer transition"
+                              title="Editar ou cancelar promoção agendada"
+                            >
+                              <Calendar className="w-3 h-3 text-indigo-200" />
+                              <span>Agendada · {formatarBRL(Number(p.precoPromocionalFood || 0))}</span>
+                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-[10px] text-indigo-600 font-mono font-semibold">
+                                Inicia {formatarDataHoraCurtaPtBr(p.promocaoFoodInicio)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => encerrarPromoRapida(p)}
+                                className="text-[9px] text-red-500 hover:underline font-bold cursor-pointer"
+                                title="Cancelar agendamento"
+                              >
+                                (cancelar)
                               </button>
                             </div>
                           </div>
@@ -1561,20 +1662,20 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   ⏱️ Tempo de Duração da Promoção:
                 </label>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setQuickPromoTipo('horas');
                       if (quickPromoTipo !== 'horas') setQuickPromoValor('4');
                     }}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
                       quickPromoTipo === 'horas'
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                     }`}
                   >
-                    <Clock className="w-3.5 h-3.5" />
+                    <Clock className="w-3.5 h-3.5 shrink-0" />
                     <span>Por Horas</span>
                   </button>
                   <button
@@ -1583,19 +1684,39 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                       setQuickPromoTipo('dias');
                       if (quickPromoTipo !== 'dias') setQuickPromoValor('1');
                     }}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
                       quickPromoTipo === 'dias'
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
                     }`}
                   >
-                    <Calendar className="w-3.5 h-3.5" />
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
                     <span>Por Dias</span>
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setQuickPromoTipo('periodo');
+                      if (!quickPromoInicio) {
+                        setQuickPromoInicio(paraInputDatetimeLocal(new Date().toISOString()));
+                      }
+                      if (!quickPromoFim) {
+                        setQuickPromoFim(paraInputDatetimeLocal(new Date(Date.now() + 24 * 3600000).toISOString()));
+                      }
+                    }}
+                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                      quickPromoTipo === 'periodo'
+                        ? 'bg-amber-500 text-white shadow-xs'
+                        : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5 shrink-0" />
+                    <span>Início e Fim</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setQuickPromoTipo('indeterminada')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
+                    className={`py-2 px-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 cursor-pointer ${
                       quickPromoTipo === 'indeterminada'
                         ? 'bg-amber-500 text-white shadow-xs'
                         : 'bg-stone-100 text-stone-600 hover:bg-stone-200'
@@ -1666,6 +1787,39 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                         </button>
                       ))}
                     </div>
+                  </div>
+                )}
+
+                {quickPromoTipo === 'periodo' && (
+                  <div className="p-3 bg-amber-50/70 rounded-2xl border border-amber-200/80 space-y-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                          Início da Promoção
+                        </label>
+                        <input
+                          type="datetime-local"
+                          value={quickPromoInicio}
+                          onChange={(e) => setQuickPromoInicio(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl bg-white border border-amber-300 text-xs font-semibold text-stone-900 focus:outline-hidden focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-amber-900 mb-1">
+                          Fim da Promoção *
+                        </label>
+                        <input
+                          type="datetime-local"
+                          required
+                          value={quickPromoFim}
+                          onChange={(e) => setQuickPromoFim(e.target.value)}
+                          className="w-full px-2.5 py-2 rounded-xl bg-white border border-amber-300 text-xs font-semibold text-stone-900 focus:outline-hidden focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[10px] text-amber-800/90 m-0 leading-snug">
+                      Se escolher uma data/hora futura no início, a promoção fica agendada e entra no cardápio automaticamente no horário definido.
+                    </p>
                   </div>
                 )}
 

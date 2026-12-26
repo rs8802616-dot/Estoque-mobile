@@ -517,6 +517,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         codigoProdutoVinculado: cod,
         imagemUrl: p.foto,
         exibicao: 'carrossel',
+        dataInicio: p.promocaoFoodInicio || undefined,
         dataFim: p.promocaoFoodAte || undefined,
       });
     });
@@ -564,9 +565,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     return BAIRROS_PADRAO;
   }, [temTaxasPorBairro, rotasConfiguradas]);
 
-  // Bairro Selecionado (ID ou Nome) — isolado por loja
+  // Bairro Selecionado (ID ou Nome) — isolado por loja e em branco na 1ª visita
   const [bairroSelecionadoId, setBairroSelecionadoId] = useState<string>(() => {
-    return localStorage.getItem(chaveBairroCliente) || localStorage.getItem('delivery_bairro_selecionado') || '';
+    try {
+      return localStorage.getItem(chaveBairroCliente) || '';
+    } catch {
+      return '';
+    }
   });
 
   // Endereço de entrega do cliente com persistência isolada por loja
@@ -582,7 +587,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     precisao?: number;
   }>(() => {
     try {
-      const salvo = localStorage.getItem(chaveEnderecoCliente) || localStorage.getItem('delivery_cliente_endereco');
+      const salvo = localStorage.getItem(chaveEnderecoCliente);
       if (salvo) {
         const parsed = JSON.parse(salvo);
         if (parsed && typeof parsed === 'object') {
@@ -644,7 +649,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   // Dados do cliente (isolados por loja — nunca preenche com pedido de outro cliente)
   const [nomeCliente, setNomeCliente] = useState(() => {
     try {
-      return localStorage.getItem(chaveNomeCliente) || localStorage.getItem('delivery_cliente_nome') || '';
+      return localStorage.getItem(chaveNomeCliente) || '';
     } catch {
       return '';
     }
@@ -652,7 +657,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   const [telefoneCliente, setTelefoneCliente] = useState(() => {
     try {
-      return localStorage.getItem(chaveTelefoneCliente) || localStorage.getItem('delivery_cliente_telefone') || '';
+      return localStorage.getItem(chaveTelefoneCliente) || '';
     } catch {
       return '';
     }
@@ -674,16 +679,22 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     if (!temTaxasPorBairro) {
       return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 5.0) || 0;
     }
-    const porId = listaBairros.find((b) => b.id === bairroSelecionadoId);
+    const porId = bairroSelecionadoId
+      ? listaBairros.find((b) => b.id === bairroSelecionadoId)
+      : undefined;
     if (porId) return Number(porId.taxa ?? porId.valor) || 0;
-    const porNome = listaBairros.find(
-      (b) => (b.nome || b.bairro || '').trim().toLowerCase() === (endereco.bairro || '').trim().toLowerCase()
-    );
-    if (porNome) return Number(porNome.taxa ?? porNome.valor) || 0;
-    return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 6.0) || 0;
+    const bairroTexto = (endereco.bairro || '').trim().toLowerCase();
+    if (bairroTexto) {
+      const porNome = listaBairros.find(
+        (b) => (b.nome || b.bairro || '').trim().toLowerCase() === bairroTexto
+      );
+      if (porNome) return Number(porNome.taxa ?? porNome.valor) || 0;
+    }
+    // Sem bairro selecionado na 1ª visita: não assume taxa aleatória
+    return 0;
   }, [tipoPedido, temTaxasPorBairro, listaBairros, bairroSelecionadoId, endereco.bairro, configDelivery, loja]);
 
-  // Se o endereço já tiver bairro salvo, sincroniza o dropdown com o ID correto sem sobrescrever "Outro Bairro"
+  // Se o endereço já tiver bairro salvo, sincroniza o dropdown com o ID correto sem pré-selecionar o 1º bairro automaticamente
   useEffect(() => {
     if (!temTaxasPorBairro) return;
     const selecionadoObj = listaBairros.find((b) => b.id === bairroSelecionadoId);
@@ -701,19 +712,29 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       if (match && match.id && match.id !== bairroSelecionadoId) {
         setBairroSelecionadoId(match.id);
       }
-    } else if (!bairroSelecionadoId && listaBairros.length > 0) {
-      const primeiroBairro = listaBairros[0];
-      setBairroSelecionadoId(primeiroBairro.id || 'b1');
-      const nomePrimeiro = primeiroBairro.nome || primeiroBairro.bairro || '';
-      if (nomePrimeiro && !nomePrimeiro.toLowerCase().includes('outro')) {
-        setEndereco((prev: any) => (prev.bairro ? prev : { ...prev, bairro: nomePrimeiro }));
-      }
     }
   }, [temTaxasPorBairro, endereco.bairro, listaBairros, bairroSelecionadoId]);
 
   // Altera o bairro selecionado e atualiza o endereço com segurança
   const handleAlterarBairro = (novoId: string) => {
     setBairroSelecionadoId(novoId);
+    if (!novoId) {
+      try {
+        localStorage.removeItem(chaveBairroCliente);
+      } catch {}
+      setEndereco((prev: any) => {
+        const atualizado = { ...prev, bairro: '' };
+        try {
+          if (atualizado.logradouro || atualizado.numero || atualizado.complemento || atualizado.referencia) {
+            localStorage.setItem(chaveEnderecoCliente, JSON.stringify(atualizado));
+          } else {
+            localStorage.removeItem(chaveEnderecoCliente);
+          }
+        } catch {}
+        return atualizado;
+      });
+      return;
+    }
     try {
       localStorage.setItem(chaveBairroCliente, novoId);
     } catch {}
@@ -738,40 +759,48 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     }
   };
 
-  // AUTO-SALVAMENTO EM TEMPO REAL (isolado por loja)
+  // AUTO-SALVAMENTO EM TEMPO REAL (isolado por loja; limpa chave quando campo fica vazio)
   useEffect(() => {
-    if (nomeCliente && nomeCliente.trim()) {
-      try {
+    try {
+      if (nomeCliente && nomeCliente.trim()) {
         localStorage.setItem(chaveNomeCliente, nomeCliente);
-      } catch {}
-    }
+      } else {
+        localStorage.removeItem(chaveNomeCliente);
+      }
+    } catch {}
   }, [nomeCliente, chaveNomeCliente]);
 
   useEffect(() => {
-    if (telefoneCliente && telefoneCliente.trim()) {
-      try {
+    try {
+      if (telefoneCliente && telefoneCliente.trim()) {
         localStorage.setItem(chaveTelefoneCliente, telefoneCliente);
-      } catch {}
-    }
+      } else {
+        localStorage.removeItem(chaveTelefoneCliente);
+      }
+    } catch {}
   }, [telefoneCliente, chaveTelefoneCliente]);
 
   useEffect(() => {
-    if (
-      endereco &&
-      (endereco.logradouro || endereco.numero || endereco.bairro || endereco.complemento || endereco.referencia)
-    ) {
-      try {
+    try {
+      if (
+        endereco &&
+        (endereco.logradouro || endereco.numero || endereco.bairro || endereco.complemento || endereco.referencia)
+      ) {
         localStorage.setItem(chaveEnderecoCliente, JSON.stringify(endereco));
-      } catch {}
-    }
+      } else {
+        localStorage.removeItem(chaveEnderecoCliente);
+      }
+    } catch {}
   }, [endereco, chaveEnderecoCliente]);
 
   useEffect(() => {
-    if (bairroSelecionadoId) {
-      try {
+    try {
+      if (bairroSelecionadoId) {
         localStorage.setItem(chaveBairroCliente, bairroSelecionadoId);
-      } catch {}
-    }
+      } else {
+        localStorage.removeItem(chaveBairroCliente);
+      }
+    } catch {}
   }, [bairroSelecionadoId, chaveBairroCliente]);
 
   // Restaura dados APENAS de pedidos pertencentes ao próprio aparelho (comprovante id + PIN)
@@ -1251,6 +1280,10 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       alert('Por favor, informe seu nome e WhatsApp para contato.');
       return;
     }
+    if (tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId) {
+      alert('Por favor, selecione o seu bairro para calcular a taxa de entrega.');
+      return;
+    }
     if (tipoPedido === 'delivery' && (!endereco.logradouro.trim() || !endereco.numero.trim() || !endereco.bairro.trim())) {
       alert('Por favor, preencha o endereço completo de entrega (Rua, Número e Bairro).');
       return;
@@ -1625,6 +1658,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
       setNomeCliente('');
       setTelefoneCliente('');
+      setBairroSelecionadoId('');
       setEndereco({
         logradouro: '',
         numero: '',
@@ -3166,15 +3200,21 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="text-stone-600 block mb-1 font-bold">
-                          {temTaxasPorBairro ? 'Região de Entrega' : 'Região / Bairro'} (Taxa R$ {taxaEntregaCalculada.toFixed(2)}):
+                          {temTaxasPorBairro ? 'Região de Entrega' : 'Região / Bairro'}{' '}
+                          {temTaxasPorBairro && !bairroSelecionadoId
+                            ? '(Selecione o bairro):'
+                            : `(Taxa R$ ${taxaEntregaCalculada.toFixed(2)}):`}
                         </label>
                         {temTaxasPorBairro ? (
                           <>
                             <select
                               value={bairroSelecionadoId}
                               onChange={(e) => handleAlterarBairro(e.target.value)}
-                              className="w-full bg-stone-50 border border-stone-200 rounded-xl p-2.5 text-stone-900 font-bold focus:outline-none focus:border-emerald-500"
+                              className={`w-full bg-stone-50 border rounded-xl p-2.5 text-stone-900 font-bold focus:outline-none focus:border-emerald-500 ${
+                                !bairroSelecionadoId ? 'border-amber-400' : 'border-stone-200'
+                              }`}
                             >
+                              <option value="">Selecione seu bairro...</option>
                               {listaBairros.map((b) => (
                                 <option key={b.id} value={b.id}>
                                   {b.nome || b.bairro} (R$ {Number(b.taxa ?? b.valor ?? 0).toFixed(2)})

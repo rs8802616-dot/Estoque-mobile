@@ -1,0 +1,211 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  isPromocaoFoodAgendada,
+  isPromocaoFoodAtiva,
+} from '../src/components/FoodCatalogoAdminPanel';
+import {
+  calcularRankingMaisPedidosReais,
+  mesmoRankingMaisPedidos,
+  obterTop3MaisPedidosCardapio,
+} from '../src/utils/maisPedidosUtils';
+import type { ItemEstoque, PedidoDelivery, Venda } from '../src/types';
+
+function makeItem(codigo: string, nome: string, extra: Partial<ItemEstoque> = {}): ItemEstoque {
+  return {
+    codigo,
+    nome,
+    quantidade: 10,
+    lote: 'UNICO',
+    validade: '2099-12-31',
+    preco_venda: 30,
+    ...extra,
+  };
+}
+
+test('isPromocaoFoodAtiva e isPromocaoFoodAgendada respeitam janela inicio e fim', () => {
+  const agora = new Date('2026-12-26T18:00:00.000Z').getTime();
+  const base = makeItem('LAN-01', 'Burger', {
+    emPromocaoFood: true,
+    precoPromocionalFood: 22.9,
+  });
+
+  // Inicio no futuro -> agendada, ainda nao ativa
+  const agendada = {
+    ...base,
+    promocaoFoodInicio: '2026-12-26T20:00:00.000Z',
+    promocaoFoodAte: '2026-12-27T02:00:00.000Z',
+  };
+  assert.equal(isPromocaoFoodAtiva(agendada, agora), false);
+  assert.equal(isPromocaoFoodAgendada(agendada, agora), true);
+
+  // Dentro da janela -> ativa, nao agendada
+  const ativa = {
+    ...base,
+    promocaoFoodInicio: '2026-12-26T17:00:00.000Z',
+    promocaoFoodAte: '2026-12-26T22:00:00.000Z',
+  };
+  assert.equal(isPromocaoFoodAtiva(ativa, agora), true);
+  assert.equal(isPromocaoFoodAgendada(ativa, agora), false);
+
+  // Apos o fim -> nem ativa nem agendada
+  const expirada = {
+    ...base,
+    promocaoFoodInicio: '2026-12-26T10:00:00.000Z',
+    promocaoFoodAte: '2026-12-26T17:59:59.000Z',
+  };
+  assert.equal(isPromocaoFoodAtiva(expirada, agora), false);
+  assert.equal(isPromocaoFoodAgendada(expirada, agora), false);
+});
+
+test('calcularRankingMaisPedidosReais soma vendas e delivery sem duplicar nem contar cancelados/estornados', () => {
+  const vendas: Venda[] = [
+    {
+      id: 'ven_ped_1',
+      lojaId: 'loja_1',
+      pedidoDeliveryId: 'ped_1',
+      data: '2026-12-26',
+      hora: '18:00',
+      timestamp: 1,
+      operadorId: 'op_1',
+      formaPagamento: 'pix',
+      status: 'concluida',
+      valorTotal: 60,
+      itens: [
+        { codigo: 'LAN-01', nome: 'Burger Duplo (Bacon)', quantidade: 2, preco_unitario: 30, subtotal: 60 },
+      ],
+    },
+    {
+      id: 'ven_estornada',
+      lojaId: 'loja_1',
+      status: 'estornada',
+      data: '2026-12-26',
+      hora: '18:10',
+      timestamp: 2,
+      operadorId: 'op_1',
+      formaPagamento: 'pix',
+      valorTotal: 90,
+      itens: [
+        { codigo: 'PIZ-01', nome: 'Pizza Calabresa', quantidade: 3, preco_unitario: 30, subtotal: 90 },
+      ],
+    },
+  ];
+
+  const pedidosDelivery: PedidoDelivery[] = [
+    {
+      id: 'ped_1', // ja contado em ven_ped_1!
+      numeroPedido: 1,
+      lojaId: 'loja_1',
+      data: '2026-12-26',
+      hora: '18:00',
+      timestamp: 1,
+      cliente: { nome: 'A', telefone: '11999999999', maior18AnosConfirmado: true },
+      enderecoEntrega: { logradouro: 'R', numero: '1', bairro: 'Centro', cidade: 'SP' },
+      subtotal: 60,
+      taxaEntrega: 0,
+      valorTotal: 60,
+      formaPagamento: 'pix',
+      status: 'entregue',
+      codigoEntregaPin: '123456',
+      itens: [
+        { codigo: 'LAN-01', nome: 'Burger Duplo', quantidade: 2, preco_unitario: 30, preco_custo: 10, subtotal: 60 },
+      ],
+    },
+    {
+      id: 'ped_2',
+      numeroPedido: 2,
+      lojaId: 'loja_1',
+      data: '2026-12-26',
+      hora: '18:20',
+      timestamp: 2,
+      cliente: { nome: 'B', telefone: '11988888888', maior18AnosConfirmado: true },
+      enderecoEntrega: { logradouro: 'R', numero: '2', bairro: 'Centro', cidade: 'SP' },
+      subtotal: 50,
+      taxaEntrega: 5,
+      valorTotal: 55,
+      formaPagamento: 'pix',
+      status: 'em_separacao',
+      codigoEntregaPin: '234567',
+      itens: [
+        { codigo: 'ACA-01', nome: 'Acai 500ml', quantidade: 1, preco_unitario: 20, preco_custo: 8, subtotal: 20 },
+        { codigo: 'LAN-01', nome: 'Burger Duplo', quantidade: 1, preco_unitario: 30, preco_custo: 10, subtotal: 30 },
+      ],
+    },
+    {
+      id: 'ped_cancelado',
+      numeroPedido: 3,
+      lojaId: 'loja_1',
+      data: '2026-12-26',
+      hora: '18:25',
+      timestamp: 3,
+      cliente: { nome: 'C', telefone: '11977777777', maior18AnosConfirmado: true },
+      enderecoEntrega: { logradouro: 'R', numero: '3', bairro: 'Centro', cidade: 'SP' },
+      subtotal: 100,
+      taxaEntrega: 0,
+      valorTotal: 100,
+      formaPagamento: 'pix',
+      status: 'cancelado',
+      codigoEntregaPin: '345678',
+      itens: [
+        { codigo: 'PIZ-01', nome: 'Pizza Calabresa', quantidade: 5, preco_unitario: 20, preco_custo: 8, subtotal: 100 },
+      ],
+    },
+  ];
+
+  const rank = calcularRankingMaisPedidosReais({ vendas, pedidosDelivery });
+  assert.equal(rank.length, 2);
+  assert.deepEqual(rank[0], { codigo: 'LAN-01', nome: 'Burger Duplo', quantidade: 3 });
+  assert.deepEqual(rank[1], { codigo: 'ACA-01', nome: 'Acai 500ml', quantidade: 1 });
+  assert.equal(mesmoRankingMaisPedidos(rank, [...rank]), true);
+  assert.equal(mesmoRankingMaisPedidos(rank, [rank[0]]), false);
+});
+
+test('obterTop3MaisPedidosCardapio nunca retorna fakes sem pedidos reais', () => {
+  const estoque = [
+    makeItem('LAN-01', 'Burger', { destaqueFood: true }),
+    makeItem('PIZ-01', 'Pizza', { emPromocaoFood: true, precoPromocionalFood: 20 }),
+    makeItem('ACA-01', 'Acai'),
+    makeItem('BEB-01', 'Refri'),
+  ];
+
+  assert.deepEqual(
+    obterTop3MaisPedidosCardapio({ estoqueAtivo: estoque, rankingSalvo: [], pedidosExistentes: [] }),
+    []
+  );
+
+  const top = obterTop3MaisPedidosCardapio({
+    estoqueAtivo: estoque,
+    rankingSalvo: [
+      { codigo: 'ACA-01', nome: 'Acai', quantidade: 5 },
+      { codigo: 'BEB-01', nome: 'Refri', quantidade: 2 },
+    ],
+    pedidosExistentes: [],
+  });
+  assert.equal(top.length, 2);
+  assert.equal(top[0].produto.codigo, 'ACA-01');
+  assert.equal(top[0].totalPedidos, 5);
+  assert.equal(top[1].produto.codigo, 'BEB-01');
+  assert.equal(top[1].totalPedidos, 2);
+});
+
+test('regressao estatica: bairro em branco, sem mensagem persistente e sem pill duplicada de promocoes', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '..');
+  const modalCode = fs.readFileSync(
+    path.join(repoRoot, 'src', 'components', 'CardapioClienteDeliveryModal.tsx'),
+    'utf8'
+  );
+  const viewCode = fs.readFileSync(
+    path.join(repoRoot, 'src', 'components', 'food', 'FoodCardapioClienteView.tsx'),
+    'utf8'
+  );
+
+  assert.doesNotMatch(modalCode, /const primeiroBairro = listaBairros\[0\]/);
+  assert.match(modalCode, /<option value="">Selecione seu bairro\.\.\.<\/option>/);
+  assert.match(viewCode, /<option value="">Selecione seu bairro\.\.\.<\/option>/);
+  assert.doesNotMatch(modalCode, /localStorage\.getItem\('delivery_cliente_nome'\)/);
+  assert.doesNotMatch(modalCode, /localStorage\.getItem\('delivery_bairro_selecionado'\)/);
+  assert.doesNotMatch(viewCode, /Seus dados de entrega já estão salvos/);
+  assert.doesNotMatch(viewCode, /list\.push\(\{\s*chave:\s*'promocoes'/);
+});

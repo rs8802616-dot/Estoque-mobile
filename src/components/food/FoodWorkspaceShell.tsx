@@ -66,6 +66,7 @@ import type {
   SessaoCaixaTurno,
   StatusPedidoDelivery,
   Supermercado,
+  TaxaBairro,
   Venda,
 } from '../../types';
 import {
@@ -73,6 +74,7 @@ import {
   obterSlugCanonicoLoja,
   tokenPertenceAoNomeAtualLoja,
 } from '../../types';
+import { mascaraTelefone } from '../../lib/mascaras';
 import { FoodKdsMesasSection } from './FoodKdsMesasSection';
 import { FoodTicketPrintModal } from './FoodTicketPrintModal';
 import { FoodIngredientesPanel } from './FoodIngredientesPanel';
@@ -288,18 +290,83 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     }
   }, [podeVerMesas, podeVerCozinha, podeVerCaixa, podeVerAdmin, moduloAtivo, cargoOperador]);
 
+  const [abaConfigDeliveryFood, setAbaConfigDeliveryFood] = useState<
+    'aparencia' | 'taxas' | 'horarios' | 'pagamentos' | 'links'
+  >('aparencia');
   const [logoCardapioDraft, setLogoCardapioDraft] = useState(configDelivery.logoCardapioUrl || '');
   const [capaCardapioDraft, setCapaCardapioDraft] = useState(configDelivery.capaCardapioUrl || '');
   const [corCapaDraft, setCorCapaDraft] = useState(configDelivery.corCapaCardapio || '#D9231B');
+  const [mensagemBoasVindasDraft, setMensagemBoasVindasDraft] = useState(
+    configDelivery.mensagemBoasVindas || ''
+  );
+  const [deliveryAtivoDraft, setDeliveryAtivoDraft] = useState(configDelivery.ativo !== false);
+  const [taxaFixaDraft, setTaxaFixaDraft] = useState(String(configDelivery.taxaEntregaFixa ?? 0));
+  const [valorMinimoDraft, setValorMinimoDraft] = useState(
+    String(configDelivery.valorMinimoPedido ?? 0)
+  );
+  const [tempoMinDraft, setTempoMinDraft] = useState(
+    String(configDelivery.tempoMinimoMinutos ?? 25)
+  );
+  const [tempoMaxDraft, setTempoMaxDraft] = useState(
+    String(configDelivery.tempoMaximoMinutos ?? 45)
+  );
+  const [raioKmDraft, setRaioKmDraft] = useState(String(configDelivery.raioMaximoKm ?? 7));
+  const [taxasBairroDraft, setTaxasBairroDraft] = useState<TaxaBairro[]>(
+    () => (Array.isArray(configDelivery.taxasBairro) ? configDelivery.taxasBairro : [])
+  );
+  const [novoBairroNome, setNovoBairroNome] = useState('');
+  const [novoBairroTaxa, setNovoBairroTaxa] = useState('');
+  const [novoBairroTempo, setNovoBairroTempo] = useState('');
+  const [horarioAberturaDraft, setHorarioAberturaDraft] = useState(
+    configDelivery.horarioAbertura || '08:00'
+  );
+  const [horarioFechamentoDraft, setHorarioFechamentoDraft] = useState(
+    configDelivery.horarioFechamento || '23:59'
+  );
+  const [enderecoLojaDraft, setEnderecoLojaDraft] = useState({
+    rua: configDelivery.enderecoLoja?.rua || '',
+    numero: configDelivery.enderecoLoja?.numero || '',
+    bairro: configDelivery.enderecoLoja?.bairro || '',
+    cidade: configDelivery.enderecoLoja?.cidade || loja?.cidade || '',
+  });
+  const [chavePixDraft, setChavePixDraft] = useState(configDelivery.chavePix || '');
+  const [telefoneContatoDraft, setTelefoneContatoDraft] = useState(
+    configDelivery.telefoneContatoLoja || ''
+  );
+  const [aceitaPixDraft, setAceitaPixDraft] = useState(configDelivery.aceitaPix !== false);
+  const [aceitaDinheiroDraft, setAceitaDinheiroDraft] = useState(
+    configDelivery.aceitaDinheiro !== false
+  );
+  const [aceitaCartaoDraft, setAceitaCartaoDraft] = useState(
+    configDelivery.aceitaCartaoEntrega !== false
+  );
+  const [aceitarAutoDraft, setAceitarAutoDraft] = useState(Boolean(configDelivery.aceitarAutomatico));
+  const [imprimirAutoDraft, setImprimirAutoDraft] = useState(
+    Boolean(configDelivery.imprimirAutomatico)
+  );
+  const [larguraImpDraft, setLarguraImpDraft] = useState<'80mm' | '58mm'>(
+    configDelivery.larguraImpressao === '58mm' ? '58mm' : '80mm'
+  );
+  const [repeticoesAlertaDraft, setRepeticoesAlertaDraft] = useState(
+    String(configDelivery.repeticoesAlerta ?? 3)
+  );
   const [aparenciaSalvaOk, setAparenciaSalvaOk] = useState(false);
   const [linkCardapioCopiadoTop, setLinkCardapioCopiadoTop] = useState(false);
 
   useEffect(() => {
     const onFoodAdminTab = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ tab?: string }>).detail;
+      const detail = (ev as CustomEvent<{ tab?: string; subtab?: string }>).detail;
       if (!detail?.tab) return;
       setModuloAtivo('admin');
       setSubAbaAdmin(detail.tab as any);
+      if (
+        detail.subtab &&
+        ['aparencia', 'taxas', 'horarios', 'pagamentos', 'links'].includes(detail.subtab)
+      ) {
+        setAbaConfigDeliveryFood(
+          detail.subtab as 'aparencia' | 'taxas' | 'horarios' | 'pagamentos' | 'links'
+        );
+      }
     };
     window.addEventListener('food-admin-tab', onFoodAdminTab);
     return () => window.removeEventListener('food-admin-tab', onFoodAdminTab);
@@ -309,7 +376,77 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     setLogoCardapioDraft(configDelivery.logoCardapioUrl || '');
     setCapaCardapioDraft(configDelivery.capaCardapioUrl || '');
     setCorCapaDraft(configDelivery.corCapaCardapio || '#D9231B');
-  }, [configDelivery.logoCardapioUrl, configDelivery.capaCardapioUrl, configDelivery.corCapaCardapio]);
+    setMensagemBoasVindasDraft(configDelivery.mensagemBoasVindas || '');
+    setDeliveryAtivoDraft(configDelivery.ativo !== false);
+    setTaxaFixaDraft(String(configDelivery.taxaEntregaFixa ?? 0));
+    setValorMinimoDraft(String(configDelivery.valorMinimoPedido ?? 0));
+    setTempoMinDraft(String(configDelivery.tempoMinimoMinutos ?? 25));
+    setTempoMaxDraft(String(configDelivery.tempoMaximoMinutos ?? 45));
+    setRaioKmDraft(String(configDelivery.raioMaximoKm ?? 7));
+    setTaxasBairroDraft(
+      Array.isArray(configDelivery.taxasBairro) ? configDelivery.taxasBairro : []
+    );
+    setHorarioAberturaDraft(configDelivery.horarioAbertura || '08:00');
+    setHorarioFechamentoDraft(configDelivery.horarioFechamento || '23:59');
+    setEnderecoLojaDraft({
+      rua: configDelivery.enderecoLoja?.rua || '',
+      numero: configDelivery.enderecoLoja?.numero || '',
+      bairro: configDelivery.enderecoLoja?.bairro || '',
+      cidade: configDelivery.enderecoLoja?.cidade || loja?.cidade || '',
+    });
+    setChavePixDraft(configDelivery.chavePix || '');
+    setTelefoneContatoDraft(configDelivery.telefoneContatoLoja || '');
+    setAceitaPixDraft(configDelivery.aceitaPix !== false);
+    setAceitaDinheiroDraft(configDelivery.aceitaDinheiro !== false);
+    setAceitaCartaoDraft(configDelivery.aceitaCartaoEntrega !== false);
+    setAceitarAutoDraft(Boolean(configDelivery.aceitarAutomatico));
+    setImprimirAutoDraft(Boolean(configDelivery.imprimirAutomatico));
+    setLarguraImpDraft(configDelivery.larguraImpressao === '58mm' ? '58mm' : '80mm');
+    setRepeticoesAlertaDraft(String(configDelivery.repeticoesAlerta ?? 3));
+  }, [configDelivery, loja?.cidade]);
+
+  const salvarTodasConfigsDeliveryFood = (overrides?: Partial<ConfiguracaoDelivery>) => {
+    const parseNum = (val: string, fallback: number) => {
+      const n = Number(String(val || '').replace(',', '.'));
+      return Number.isFinite(n) && n >= 0 ? n : fallback;
+    };
+    const tempoMin = Math.max(1, Math.round(parseNum(tempoMinDraft, 25)));
+    const tempoMax = Math.max(tempoMin, Math.round(parseNum(tempoMaxDraft, 45)));
+    onSalvarConfigDelivery({
+      ...configDelivery,
+      ativo: deliveryAtivoDraft,
+      logoCardapioUrl: logoCardapioDraft.trim(),
+      capaCardapioUrl: capaCardapioDraft.trim(),
+      corCapaCardapio: corCapaDraft || '#D9231B',
+      mensagemBoasVindas: mensagemBoasVindasDraft.trim(),
+      taxaEntregaFixa: Number(parseNum(taxaFixaDraft, 0).toFixed(2)),
+      valorMinimoPedido: Number(parseNum(valorMinimoDraft, 0).toFixed(2)),
+      tempoMinimoMinutos: tempoMin,
+      tempoMaximoMinutos: tempoMax,
+      raioMaximoKm: Number(parseNum(raioKmDraft, 7).toFixed(1)),
+      taxasBairro: taxasBairroDraft,
+      horarioAbertura: horarioAberturaDraft || '08:00',
+      horarioFechamento: horarioFechamentoDraft || '23:59',
+      enderecoLoja: {
+        rua: enderecoLojaDraft.rua.trim(),
+        numero: enderecoLojaDraft.numero.trim(),
+        bairro: enderecoLojaDraft.bairro.trim(),
+        cidade: enderecoLojaDraft.cidade.trim(),
+      },
+      chavePix: chavePixDraft.trim(),
+      telefoneContatoLoja: telefoneContatoDraft.trim(),
+      aceitaPix: aceitaPixDraft,
+      aceitaDinheiro: aceitaDinheiroDraft,
+      aceitaCartaoEntrega: aceitaCartaoDraft,
+      aceitarAutomatico: aceitarAutoDraft,
+      imprimirAutomatico: imprimirAutoDraft,
+      larguraImpressao: larguraImpDraft,
+      repeticoesAlerta: Math.max(1, Math.round(parseNum(repeticoesAlertaDraft, 3))),
+      ...(overrides || {}),
+    });
+    setAparenciaSalvaOk(true);
+    window.setTimeout(() => setAparenciaSalvaOk(false), 2500);
+  };
 
   // Estados do Caixa — Conferência & Fechamento
   const [selecionadoCaixa, setSelecionadoCaixa] = useState<
@@ -4005,8 +4142,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       : 'text-stone-300 hover:text-white hover:bg-white/10 font-semibold'
                   }`}
                 >
-                  <Sparkles className="w-4 h-4 shrink-0 text-amber-400" />
-                  <span className="truncate">Aparência &amp; Logo</span>
+                  <Settings className="w-4 h-4 shrink-0 text-amber-400" />
+                  <span className="truncate">Cardápio &amp; Delivery</span>
                 </button>
 
                 <button
@@ -4021,15 +4158,6 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 <div className="pt-2 pb-1">
                   <hr className="border-stone-800" />
                 </div>
-
-                <button
-                  type="button"
-                  onClick={onAbrirConfigDeliveryModal}
-                  className="w-full px-3.5 py-2.5 rounded-xl transition cursor-pointer flex items-center gap-2.5 text-xs font-semibold text-stone-300 hover:text-white hover:bg-white/10 text-left"
-                >
-                  <Settings className="w-4 h-4 shrink-0" />
-                  <span className="truncate">Configurações &amp; Taxas</span>
-                </button>
 
                 <button
                   type="button"
@@ -4668,282 +4796,753 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
               {subAbaAdmin === 'aparencia' && (
                 <div className="space-y-4">
-                  <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                  {/* Cabeçalho unificado Cardápio & Delivery */}
+                  <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <h3 className="text-sm font-black text-stone-900 uppercase m-0">
-                        🎨 Aparência, Logo &amp; Capa do Cardápio
+                        ⚙️ Central do Cardápio &amp; Delivery
                       </h3>
                       <p className="text-xs text-stone-500 m-0 mt-1">
-                        Personalize a foto circular da loja (símbolo), a imagem de capa e a cor principal exibida aos clientes.
+                        Tudo do cardápio digital em um só lugar: aparência, taxas por bairro, horários, pagamentos, links e promoções.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSalvarConfigDelivery({
-                          ...configDelivery,
-                          logoCardapioUrl: logoCardapioDraft.trim(),
-                          capaCardapioUrl: capaCardapioDraft.trim(),
-                          corCapaCardapio: corCapaDraft || '#D9231B',
-                        });
-                        setAparenciaSalvaOk(true);
-                        window.setTimeout(() => setAparenciaSalvaOk(false), 2500);
-                      }}
-                      className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs"
-                    >
-                      {aparenciaSalvaOk ? '✓ Aparência Salva!' : 'Salvar Aparência'}
-                    </button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={onAbrirConfigDeliveryModal}
+                        className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-[11px] font-bold cursor-pointer border border-stone-200"
+                      >
+                        Abrir Gestão Clássica
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => salvarTodasConfigsDeliveryFood()}
+                        className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer shadow-xs"
+                      >
+                        {aparenciaSalvaOk ? '✓ Configurações Salvas!' : 'Salvar Configurações'}
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Prévia ao vivo do topo do cardápio */}
-                  <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs max-w-xl">
-                    <div
-                      className="relative h-24 w-full overflow-hidden"
-                      style={{ backgroundColor: corCapaDraft || '#D9231B' }}
-                    >
-                      {capaCardapioDraft && (
-                        <>
-                          <img
-                            src={capaCardapioDraft}
-                            alt="Capa"
-                            className="w-full h-full object-cover"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent" />
-                        </>
-                      )}
-                    </div>
-                    <div className="bg-white rounded-t-3xl -mt-6 pt-2 pb-4 px-4 text-center relative">
-                      <div className="flex justify-center -mt-12 mb-2">
+                  {/* Abas internas do hub unificado */}
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                    {([
+                      { id: 'aparencia', label: '🎨 Aparência & Capa' },
+                      { id: 'taxas', label: '🛵 Taxas & Bairros' },
+                      { id: 'horarios', label: '🕒 Horários & Endereço' },
+                      { id: 'pagamentos', label: '💳 Pagamentos & Operação' },
+                      { id: 'links', label: '🔗 Links & Promoções' },
+                    ] as const).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setAbaConfigDeliveryFood(tab.id)}
+                        className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer border transition shrink-0 ${
+                          abaConfigDeliveryFood === tab.id
+                            ? 'bg-stone-900 text-white border-stone-900 shadow-xs'
+                            : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* ABA 1: APARÊNCIA & CAPA */}
+                  {abaConfigDeliveryFood === 'aparencia' && (
+                    <div className="space-y-4">
+                      {/* Prévia ao vivo do topo do cardápio */}
+                      <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs max-w-xl">
                         <div
-                          className="w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden flex items-center justify-center"
+                          className="relative h-24 w-full overflow-hidden"
                           style={{ backgroundColor: corCapaDraft || '#D9231B' }}
                         >
-                          {logoCardapioDraft ? (
-                            <img
-                              src={logoCardapioDraft}
-                              alt="Logo"
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <span className="text-2xl text-white font-black">🍔</span>
+                          {capaCardapioDraft && (
+                            <>
+                              <img
+                                src={capaCardapioDraft}
+                                alt="Capa"
+                                className="w-full h-full object-cover"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent" />
+                            </>
                           )}
                         </div>
-                      </div>
-                      <div className="text-sm font-black uppercase text-stone-900">
-                        {loja?.marca || loja?.nome || 'Minha Loja'}
-                      </div>
-                      <div className="text-[11px] text-stone-500 mt-0.5">
-                        Prévia do topo no Cardápio do Cliente
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Foto do Símbolo / Logo Circular */}
-                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                      <div className="text-xs font-black uppercase text-stone-800">
-                        1. Foto do Símbolo (Logo Circular)
-                      </div>
-                      <input
-                        type="text"
-                        value={logoCardapioDraft.startsWith('data:') ? '' : logoCardapioDraft}
-                        onChange={(e) => setLogoCardapioDraft(e.target.value)}
-                        placeholder={
-                          logoCardapioDraft.startsWith('data:')
-                            ? 'Imagem anexada do aparelho'
-                            : 'Cole a URL da logo (https://...)'
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
-                      />
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
-                          📷 Escolher Foto da Logo
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              try {
-                                const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
-                                setLogoCardapioDraft(comp);
-                              } catch {}
-                            }}
-                          />
-                        </label>
-                        {logoCardapioDraft && (
-                          <button
-                            type="button"
-                            onClick={() => setLogoCardapioDraft('')}
-                            className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                          >
-                            Remover
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Imagem de Capa + Cor */}
-                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                      <div className="text-xs font-black uppercase text-stone-800">
-                        2. Imagem de Capa &amp; Cor Principal
-                      </div>
-                      <input
-                        type="text"
-                        value={capaCardapioDraft.startsWith('data:') ? '' : capaCardapioDraft}
-                        onChange={(e) => setCapaCardapioDraft(e.target.value)}
-                        placeholder={
-                          capaCardapioDraft.startsWith('data:')
-                            ? 'Imagem de capa anexada'
-                            : 'URL da imagem de capa (opcional)'
-                        }
-                        className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
-                      />
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
-                          🖼️ Escolher Imagem de Capa
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files?.[0];
-                              if (!file) return;
-                              try {
-                                const comp = await comprimirImagemParaArmazenamento(file, 900, 0.78);
-                                setCapaCardapioDraft(comp);
-                              } catch {}
-                            }}
-                          />
-                        </label>
-                        {capaCardapioDraft && (
-                          <button
-                            type="button"
-                            onClick={() => setCapaCardapioDraft('')}
-                            className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                          >
-                            Remover Capa
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="pt-2 border-t border-stone-100 space-y-2">
-                        <div className="text-[11px] font-bold text-stone-600">
-                          Cor de Fundo da Capa / Símbolo:
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {['#D9231B', '#EA580C', '#16A34A', '#2563EB', '#7C3AED', '#18181B'].map((cor) => (
-                            <button
-                              key={cor}
-                              type="button"
-                              onClick={() => setCorCapaDraft(cor)}
-                              className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
-                                corCapaDraft === cor ? 'border-stone-950 scale-110' : 'border-white shadow'
-                              }`}
-                              style={{ backgroundColor: cor }}
-                              title={cor}
-                            />
-                          ))}
-                          <input
-                            type="color"
-                            value={corCapaDraft || '#D9231B'}
-                            onChange={(e) => setCorCapaDraft(e.target.value)}
-                            className="w-8 h-8 rounded-lg border border-stone-200 cursor-pointer p-0.5 bg-white"
-                            title="Escolher outra cor"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Links Exclusivos da Equipe (Tokens) */}
-                  <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h4 className="text-sm font-black text-stone-900 m-0 flex items-center gap-2">
-                          <Link2 className="w-4 h-4 text-sky-600" />
-                          <span>Links Exclusivos de Acesso da Equipe</span>
-                        </h4>
-                        <p className="text-xs text-stone-500 m-0 mt-0.5">
-                          Compartilhe o acesso direto do PDV para Garçom, Cozinha (KDS) ou Caixa com sincronização em tempo real no Cloud Firestore.
-                        </p>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
-                        ● Cloud Firestore Sincronizado
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {(() => {
-                        const links = loja
-                          ? obterLinksExclusivosLoja(
-                              loja,
-                              typeof window !== 'undefined' ? window.location.origin : ''
-                            )
-                          : null;
-                        const podeAtualizarToken = Boolean(
-                          loja &&
-                            onRegenerarTokensLoja &&
-                            (perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja')
-                        );
-                        const tokenDesatualizado = Boolean(
-                          loja && !tokenPertenceAoNomeAtualLoja(loja)
-                        );
-                        return [
-                          {
-                            label: 'Cardápio Público do Cliente',
-                            desc: 'Compartilhe no WhatsApp e Instagram para receber pedidos online.',
-                            key: 'cardapio',
-                            url: links?.cardapio || '',
-                          },
-                          {
-                            label: 'Link Oficial da Equipe (Login único)',
-                            desc: 'Admin, Garçom, Cozinha e Caixa entram todos por este mesmo link com CPF/Login e Senha.',
-                            key: 'equipe_unico',
-                            url: links?.admin || '',
-                          },
-                        ].map((lnk) => (
-                          <div key={lnk.key} className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
-                            <div className="text-xs font-black text-stone-800">{lnk.label}</div>
-                            <p className="text-[11px] text-stone-500 m-0">{lnk.desc}</p>
-                            <div className="text-[10px] font-mono text-stone-600 bg-white border border-stone-200 rounded-lg px-2 py-1 truncate">
-                              {lnk.url}
+                        <div className="bg-white rounded-t-3xl -mt-6 pt-2 pb-4 px-4 text-center relative">
+                          <div className="flex justify-center -mt-12 mb-2">
+                            <div
+                              className="w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden flex items-center justify-center"
+                              style={{ backgroundColor: corCapaDraft || '#D9231B' }}
+                            >
+                              {logoCardapioDraft ? (
+                                <img
+                                  src={logoCardapioDraft}
+                                  alt="Logo"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-2xl text-white font-black">🍔</span>
+                              )}
                             </div>
-                            {lnk.key === 'equipe_unico' && podeAtualizarToken && tokenDesatualizado && (
-                              <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 space-y-1.5">
-                                <p className="text-[10px] font-bold text-amber-800 m-0 leading-snug">
-                                  ⚠️ Este token ainda contém o nome antigo da loja. Atualize para gerar o link com o nome atual.
-                                </p>
+                          </div>
+                          <div className="text-sm font-black uppercase text-stone-900">
+                            {loja?.marca || loja?.nome || 'Minha Loja'}
+                          </div>
+                          <div className="text-[11px] text-stone-500 mt-0.5">
+                            Prévia do topo no Cardápio do Cliente
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                          <div className="text-xs font-black uppercase text-stone-800">
+                            1. Foto do Símbolo (Logo Circular)
+                          </div>
+                          <input
+                            type="text"
+                            value={logoCardapioDraft.startsWith('data:') ? '' : logoCardapioDraft}
+                            onChange={(e) => setLogoCardapioDraft(e.target.value)}
+                            placeholder={
+                              logoCardapioDraft.startsWith('data:')
+                                ? 'Imagem anexada do aparelho'
+                                : 'Cole a URL da logo (https://...)'
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                          />
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
+                              📷 Escolher Foto da Logo
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
+                                    setLogoCardapioDraft(comp);
+                                  } catch {}
+                                }}
+                              />
+                            </label>
+                            {logoCardapioDraft && (
+                              <button
+                                type="button"
+                                onClick={() => setLogoCardapioDraft('')}
+                                className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                              >
+                                Remover
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                          <div className="text-xs font-black uppercase text-stone-800">
+                            2. Imagem de Capa &amp; Cor Principal
+                          </div>
+                          <input
+                            type="text"
+                            value={capaCardapioDraft.startsWith('data:') ? '' : capaCardapioDraft}
+                            onChange={(e) => setCapaCardapioDraft(e.target.value)}
+                            placeholder={
+                              capaCardapioDraft.startsWith('data:')
+                                ? 'Imagem de capa anexada'
+                                : 'URL da imagem de capa (opcional)'
+                            }
+                            className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                          />
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
+                              🖼️ Escolher Imagem de Capa
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={async (e) => {
+                                  const file = e.target.files?.[0];
+                                  if (!file) return;
+                                  try {
+                                    const comp = await comprimirImagemParaArmazenamento(file, 900, 0.78);
+                                    setCapaCardapioDraft(comp);
+                                  } catch {}
+                                }}
+                              />
+                            </label>
+                            {capaCardapioDraft && (
+                              <button
+                                type="button"
+                                onClick={() => setCapaCardapioDraft('')}
+                                className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                              >
+                                Remover Capa
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="pt-2 border-t border-stone-100 space-y-2">
+                            <div className="text-[11px] font-bold text-stone-600">
+                              Cor de Fundo da Capa / Símbolo &amp; Banner:
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              {['#D9231B', '#EA580C', '#16A34A', '#2563EB', '#7C3AED', '#18181B'].map((cor) => (
+                                <button
+                                  key={cor}
+                                  type="button"
+                                  onClick={() => setCorCapaDraft(cor)}
+                                  className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
+                                    corCapaDraft === cor ? 'border-stone-950 scale-110' : 'border-white shadow'
+                                  }`}
+                                  style={{ backgroundColor: cor }}
+                                  title={cor}
+                                />
+                              ))}
+                              <input
+                                type="color"
+                                value={corCapaDraft || '#D9231B'}
+                                onChange={(e) => setCorCapaDraft(e.target.value)}
+                                className="w-8 h-8 rounded-lg border border-stone-200 cursor-pointer p-0.5 bg-white"
+                                title="Escolher outra cor"
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-2 shadow-2xs">
+                        <label className="text-xs font-black uppercase text-stone-800 block">
+                          3. Mensagem de Boas-Vindas / Aviso da Loja (Opcional)
+                        </label>
+                        <textarea
+                          value={mensagemBoasVindasDraft}
+                          onChange={(e) => setMensagemBoasVindasDraft(e.target.value)}
+                          rows={2}
+                          placeholder="Ex: Entregas em até 45 min • Peça pelo cardápio sem taxa de app!"
+                          className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900 focus:outline-hidden focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ABA 2: TAXAS & BAIRROS */}
+                  {abaConfigDeliveryFood === 'taxas' && (
+                    <div className="space-y-4">
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-stone-100">
+                          <div>
+                            <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                              Status do Delivery Online
+                            </h4>
+                            <p className="text-[11px] text-stone-500 m-0 mt-0.5">
+                              Ative ou pause o recebimento de pedidos no cardápio digital.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setDeliveryAtivoDraft((v) => !v)}
+                            className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer border transition ${
+                              deliveryAtivoDraft
+                                ? 'bg-emerald-600 text-white border-emerald-700'
+                                : 'bg-rose-50 text-rose-700 border-rose-300'
+                            }`}
+                          >
+                            {deliveryAtivoDraft ? '● Delivery Ativo' : '● Delivery Pausado'}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Taxa Fixa (R$)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.50"
+                              value={taxaFixaDraft}
+                              onChange={(e) => setTaxaFixaDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Pedido Mínimo (R$)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="1"
+                              value={valorMinimoDraft}
+                              onChange={(e) => setValorMinimoDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Tempo Mín (min)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={tempoMinDraft}
+                              onChange={(e) => setTempoMinDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Tempo Máx (min)</label>
+                            <input
+                              type="number"
+                              min={1}
+                              value={tempoMaxDraft}
+                              onChange={(e) => setTempoMaxDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Raio Máx (km)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.5"
+                              value={raioKmDraft}
+                              onChange={(e) => setRaioKmDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div>
+                            <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                              Taxas por Bairro / Região ({taxasBairroDraft.length})
+                            </h4>
+                            <p className="text-[11px] text-stone-500 m-0 mt-0.5">
+                              O cliente escolhe o bairro no checkout (em branco na 1ª visita para evitar erro).
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 p-3 rounded-xl bg-stone-50 border border-stone-200">
+                          <input
+                            type="text"
+                            value={novoBairroNome}
+                            onChange={(e) => setNovoBairroNome(e.target.value)}
+                            placeholder="Nome do bairro (ex: Centro)"
+                            className="sm:col-span-5 px-3 py-2 rounded-lg bg-white border border-stone-200 text-xs font-semibold text-stone-900"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.50"
+                            value={novoBairroTaxa}
+                            onChange={(e) => setNovoBairroTaxa(e.target.value)}
+                            placeholder="Taxa R$"
+                            className="sm:col-span-2 px-3 py-2 rounded-lg bg-white border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                          />
+                          <input
+                            type="text"
+                            value={novoBairroTempo}
+                            onChange={(e) => setNovoBairroTempo(e.target.value)}
+                            placeholder="Tempo (ex: 30 min)"
+                            className="sm:col-span-3 px-3 py-2 rounded-lg bg-white border border-stone-200 text-xs text-stone-900"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nomeLimpo = novoBairroNome.trim();
+                              if (!nomeLimpo) return;
+                              const taxaNum = Number(String(novoBairroTaxa || taxaFixaDraft || '0').replace(',', '.'));
+                              const novo: TaxaBairro = {
+                                id: `b_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                                nome: nomeLimpo,
+                                bairro: nomeLimpo,
+                                taxa: Number.isFinite(taxaNum) && taxaNum >= 0 ? Number(taxaNum.toFixed(2)) : 0,
+                                valor: Number.isFinite(taxaNum) && taxaNum >= 0 ? Number(taxaNum.toFixed(2)) : 0,
+                                tempoEstimado: novoBairroTempo.trim() || undefined,
+                                ativo: true,
+                              };
+                              setTaxasBairroDraft((prev) => [...prev, novo]);
+                              setNovoBairroNome('');
+                              setNovoBairroTaxa('');
+                              setNovoBairroTempo('');
+                            }}
+                            className="sm:col-span-2 px-3 py-2 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-black cursor-pointer flex items-center justify-center gap-1"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Adicionar</span>
+                          </button>
+                        </div>
+
+                        {taxasBairroDraft.length === 0 ? (
+                          <p className="text-xs text-stone-500 m-0 py-3 text-center">
+                            Nenhum bairro cadastrado. Enquanto vazio, será aplicada a Taxa Fixa.
+                          </p>
+                        ) : (
+                          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                            {taxasBairroDraft.map((reg) => (
+                              <div
+                                key={reg.id}
+                                className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 flex items-center gap-2 text-xs"
+                              >
+                                <input
+                                  type="text"
+                                  value={reg.nome || reg.bairro || ''}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setTaxasBairroDraft((prev) =>
+                                      prev.map((r) => (r.id === reg.id ? { ...r, nome: v, bairro: v } : r))
+                                    );
+                                  }}
+                                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 font-semibold text-stone-900"
+                                />
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.50"
+                                  value={reg.taxa ?? reg.valor ?? 0}
+                                  onChange={(e) => {
+                                    const v = Math.max(0, Number(e.target.value) || 0);
+                                    setTaxasBairroDraft((prev) =>
+                                      prev.map((r) => (r.id === reg.id ? { ...r, taxa: v, valor: v } : r))
+                                    );
+                                  }}
+                                  className="w-24 px-2 py-1.5 rounded-lg bg-white border border-stone-200 font-mono font-bold text-stone-900 text-right"
+                                />
                                 <button
                                   type="button"
-                                  onClick={() => loja && onRegenerarTokensLoja && void onRegenerarTokensLoja(loja.id)}
-                                  className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 border-0"
+                                  onClick={() =>
+                                    setTaxasBairroDraft((prev) => prev.filter((r) => r.id !== reg.id))
+                                  }
+                                  className="p-1.5 rounded-lg bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                                  title="Excluir bairro"
                                 >
-                                  <RefreshCw className="w-3 h-3" />
-                                  <span>Atualizar Token com Nome Atual</span>
+                                  <Trash2 className="w-3.5 h-3.5" />
                                 </button>
                               </div>
-                            )}
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ABA 3: HORÁRIOS & ENDEREÇO */}
+                  {abaConfigDeliveryFood === 'horarios' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                        <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                          Horário de Funcionamento
+                        </h4>
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Abertura</label>
+                            <input
+                              type="time"
+                              value={horarioAberturaDraft}
+                              onChange={(e) => setHorarioAberturaDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Fechamento</label>
+                            <input
+                              type="time"
+                              value={horarioFechamentoDraft}
+                              onChange={(e) => setHorarioFechamentoDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2 pt-2 border-t border-stone-100">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              salvarTodasConfigsDeliveryFood({
+                                ativo: true,
+                                aberturaForcadaAte: Date.now() + 2 * 3600000,
+                              })
+                            }
+                            className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                          >
+                            ⚡ Abrir Agora (2h)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              salvarTodasConfigsDeliveryFood({
+                                aberturaForcadaAte: 0,
+                              })
+                            }
+                            className="px-3 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-bold cursor-pointer border border-stone-200"
+                          >
+                            Voltar ao Automático
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                        <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                          Endereço de Retirada da Loja
+                        </h4>
+                        <div className="grid grid-cols-3 gap-2">
+                          <div className="col-span-2">
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Rua / Avenida</label>
+                            <input
+                              type="text"
+                              value={enderecoLojaDraft.rua}
+                              onChange={(e) => setEnderecoLojaDraft((p) => ({ ...p, rua: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Nº</label>
+                            <input
+                              type="text"
+                              value={enderecoLojaDraft.numero}
+                              onChange={(e) => setEnderecoLojaDraft((p) => ({ ...p, numero: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Bairro</label>
+                            <input
+                              type="text"
+                              value={enderecoLojaDraft.bairro}
+                              onChange={(e) => setEnderecoLojaDraft((p) => ({ ...p, bairro: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Cidade</label>
+                            <input
+                              type="text"
+                              value={enderecoLojaDraft.cidade}
+                              onChange={(e) => setEnderecoLojaDraft((p) => ({ ...p, cidade: e.target.value }))}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ABA 4: PAGAMENTOS & OPERAÇÃO */}
+                  {abaConfigDeliveryFood === 'pagamentos' && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                        <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                          PIX, Contato &amp; Formas Aceitas
+                        </h4>
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 mb-1">Chave PIX da Loja</label>
+                          <input
+                            type="text"
+                            value={chavePixDraft}
+                            onChange={(e) => setChavePixDraft(e.target.value)}
+                            placeholder="CPF, CNPJ, E-mail, Telefone ou Chave Aleatória"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-bold text-stone-700 mb-1">WhatsApp de Contato da Loja</label>
+                          <input
+                            type="tel"
+                            value={telefoneContatoDraft}
+                            onChange={(e) => setTelefoneContatoDraft(mascaraTelefone(e.target.value))}
+                            placeholder="(DD) 99999-9999"
+                            className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                          />
+                        </div>
+                        <div className="space-y-1.5 pt-2 border-t border-stone-100 text-xs">
+                          <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
+                            <input type="checkbox" checked={aceitaPixDraft} onChange={(e) => setAceitaPixDraft(e.target.checked)} />
+                            <span>Aceitar PIX</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
+                            <input type="checkbox" checked={aceitaDinheiroDraft} onChange={(e) => setAceitaDinheiroDraft(e.target.checked)} />
+                            <span>Aceitar Dinheiro</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
+                            <input type="checkbox" checked={aceitaCartaoDraft} onChange={(e) => setAceitaCartaoDraft(e.target.checked)} />
+                            <span>Aceitar Cartão (Débito/Crédito na entrega)</span>
+                          </label>
+                        </div>
+                        {onAbrirCentralPagamentos && (
+                          <button
+                            type="button"
+                            onClick={onAbrirCentralPagamentos}
+                            className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
+                          >
+                            ⚡ Configurar PIX Online / Maquininha
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                        <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                          Operação, Alertas &amp; Impressão
+                        </h4>
+                        <div className="space-y-2 text-xs">
+                          <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
+                            <input type="checkbox" checked={aceitarAutoDraft} onChange={(e) => setAceitarAutoDraft(e.target.checked)} />
+                            <span>Aceitar novos pedidos automaticamente</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer font-semibold text-stone-800">
+                            <input type="checkbox" checked={imprimirAutoDraft} onChange={(e) => setImprimirAutoDraft(e.target.checked)} />
+                            <span>Imprimir cupom automaticamente ao chegar pedido</span>
+                          </label>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-stone-100">
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Largura Bobina</label>
+                            <select
+                              value={larguraImpDraft}
+                              onChange={(e) => setLarguraImpDraft(e.target.value === '58mm' ? '58mm' : '80mm')}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-bold text-stone-900"
+                            >
+                              <option value="80mm">80mm (Padrão)</option>
+                              <option value="58mm">58mm (Compacta)</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-stone-700 mb-1">Repetições do Alerta</label>
+                            <input
+                              type="number"
+                              min={1}
+                              max={99}
+                              value={repeticoesAlertaDraft}
+                              onChange={(e) => setRepeticoesAlertaDraft(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono font-bold text-stone-900"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* ABA 5: LINKS & PROMOÇÕES */}
+                  {abaConfigDeliveryFood === 'links' && (
+                    <div className="space-y-4">
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
+                        <div>
+                          <h4 className="text-sm font-black text-stone-900 m-0">
+                            🔥 Banners, Combos &amp; Prévia do Cardápio
+                          </h4>
+                          <p className="text-xs text-stone-500 m-0 mt-0.5">
+                            Gerencie promoções em destaque no banner do topo ou teste o cardápio como cliente.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {onAbrirPromocoes && (
                             <button
                               type="button"
-                              onClick={async () => {
-                                try {
-                                  await navigator.clipboard.writeText(lnk.url);
-                                  alert(`Link "${lnk.label}" copiado!`);
-                                } catch {
-                                  alert(lnk.url);
-                                }
-                              }}
-                              className="w-full py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-[11px] font-bold text-stone-800 cursor-pointer flex items-center justify-center gap-1"
+                              onClick={onAbrirPromocoes}
+                              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-black cursor-pointer inline-flex items-center gap-1.5"
                             >
-                              <Copy className="w-3 h-3" />
-                              <span>Copiar Link</span>
+                              <Flame className="w-3.5 h-3.5" />
+                              <span>Gerenciar Banners &amp; Combos</span>
                             </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={onAbrirCardapioCliente}
+                            className="px-4 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1.5"
+                          >
+                            <ExternalLink className="w-3.5 h-3.5" />
+                            <span>Ver Prévia do Cardápio</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-black text-stone-900 m-0 flex items-center gap-2">
+                              <Link2 className="w-4 h-4 text-sky-600" />
+                              <span>Links Exclusivos de Acesso da Equipe</span>
+                            </h4>
+                            <p className="text-xs text-stone-500 m-0 mt-0.5">
+                              Compartilhe o acesso direto do PDV para Garçom, Cozinha (KDS) ou Caixa com sincronização em tempo real no Cloud Firestore.
+                            </p>
                           </div>
-                        ));
-                      })()}
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                            ● Cloud Firestore Sincronizado
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {(() => {
+                            const links = loja
+                              ? obterLinksExclusivosLoja(
+                                  loja,
+                                  typeof window !== 'undefined' ? window.location.origin : ''
+                                )
+                              : null;
+                            const podeAtualizarToken = Boolean(
+                              loja &&
+                                onRegenerarTokensLoja &&
+                                (perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja')
+                            );
+                            const tokenDesatualizado = Boolean(
+                              loja && !tokenPertenceAoNomeAtualLoja(loja)
+                            );
+                            return [
+                              {
+                                label: 'Cardápio Público do Cliente',
+                                desc: 'Compartilhe no WhatsApp e Instagram para receber pedidos online.',
+                                key: 'cardapio',
+                                url: links?.cardapio || '',
+                              },
+                              {
+                                label: 'Link Oficial da Equipe (Login único)',
+                                desc: 'Admin, Garçom, Cozinha e Caixa entram todos por este mesmo link com CPF/Login e Senha.',
+                                key: 'equipe_unico',
+                                url: links?.admin || '',
+                              },
+                            ].map((lnk) => (
+                              <div key={lnk.key} className="p-3.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+                                <div className="text-xs font-black text-stone-800">{lnk.label}</div>
+                                <p className="text-[11px] text-stone-500 m-0">{lnk.desc}</p>
+                                <div className="text-[10px] font-mono text-stone-600 bg-white border border-stone-200 rounded-lg px-2 py-1 truncate">
+                                  {lnk.url}
+                                </div>
+                                {lnk.key === 'equipe_unico' && podeAtualizarToken && tokenDesatualizado && (
+                                  <div className="p-2 rounded-lg bg-amber-50 border border-amber-300 space-y-1.5">
+                                    <p className="text-[10px] font-bold text-amber-800 m-0 leading-snug">
+                                      ⚠️ Este token ainda contém o nome antigo da loja. Atualize para gerar o link com o nome atual.
+                                    </p>
+                                    <button
+                                      type="button"
+                                      onClick={() => loja && onRegenerarTokensLoja && void onRegenerarTokensLoja(loja.id)}
+                                      className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer flex items-center justify-center gap-1 border-0"
+                                    >
+                                      <RefreshCw className="w-3 h-3" />
+                                      <span>Atualizar Token com Nome Atual</span>
+                                    </button>
+                                  </div>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    try {
+                                      await navigator.clipboard.writeText(lnk.url);
+                                      alert(`Link "${lnk.label}" copiado!`);
+                                    } catch {
+                                      alert(lnk.url);
+                                    }
+                                  }}
+                                  className="w-full py-1.5 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-[11px] font-bold text-stone-800 cursor-pointer flex items-center justify-center gap-1"
+                                >
+                                  <Copy className="w-3 h-3" />
+                                  <span>Copiar Link</span>
+                                </button>
+                              </div>
+                            ));
+                          })()}
+                        </div>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
