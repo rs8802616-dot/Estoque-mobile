@@ -1077,19 +1077,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   );
                 })}
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setBuscaAbertaTopo((v) => !v);
-                  setAbaAtiva('cardapio');
-                  window.setTimeout(() => buscaInputRef.current?.focus(), 100);
-                }}
-                className={`p-2 rounded-xl cursor-pointer shrink-0 transition ${iconHover}`}
-                title="Buscar no cardápio"
-              >
-                <Search className="w-4 h-4" />
-              </button>
             </div>
           </>
         ) : (
@@ -1162,11 +1149,15 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 placeholder="Pesquise por hambúrguer, pizza, combo, bebida..."
                 className={`w-full pl-12 pr-10 py-3 rounded-full text-xs sm:text-sm font-semibold shadow-xs focus:outline-none focus:ring-2 focus:ring-[#D9231B] transition ${bgInput}`}
               />
-              {busca && (
+              {(busca || buscaAbertaTopo) && (
                 <button
                   type="button"
-                  onClick={() => setBusca('')}
+                  onClick={() => {
+                    setBusca('');
+                    setBuscaAbertaTopo(false);
+                  }}
                   className="absolute right-4 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-600 font-bold text-xs p-1 cursor-pointer"
+                  title="Limpar e fechar busca"
                 >
                   ✕
                 </button>
@@ -1549,41 +1540,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   {totalItensCliente} {totalItensCliente === 1 ? 'item' : 'itens'}
                 </span>
               </div>
-
-              {categoriasComIcone.length > 0 && (
-                <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                  <button
-                    type="button"
-                    onClick={() => setCategoriaSelecionada('todos')}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer border ${
-                      categoriaSelecionada === 'todos'
-                        ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
-                        : isDarkMode
-                        ? 'bg-[#1E1E28] text-stone-300 border-stone-800'
-                        : 'bg-white text-stone-700 border-stone-200'
-                    }`}
-                  >
-                    Todos
-                  </button>
-                  {categoriasComIcone.map((cat) => (
-                    <button
-                      key={cat.chave}
-                      type="button"
-                      onClick={() => setCategoriaSelecionada(cat.chave)}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition whitespace-nowrap cursor-pointer border flex items-center gap-1 ${
-                        categoriaSelecionada === cat.chave
-                          ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
-                          : isDarkMode
-                          ? 'bg-[#1E1E28] text-stone-300 border-stone-800'
-                          : 'bg-white text-stone-700 border-stone-200'
-                      }`}
-                    >
-                      <span>{cat.icon}</span>
-                      <span>{cat.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
 
               {produtosExibicao.length === 0 ? (
                 <div className={`py-16 text-center rounded-3xl border border-dashed space-y-2 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
