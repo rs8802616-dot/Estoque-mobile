@@ -290,7 +290,8 @@ test('regressao melhorias UI: sem raios, sem botao de exemplo, checkout aberto, 
   );
   assert.match(shell, /<MapaPinVisual/);
   assert.match(shell, /interativo/);
-  assert.match(shell, /Paleta Livre \(Escolher Qualquer Cor\)/);
+  assert.match(shell, /Paleta Livre \(Cor do Topo\)/);
+  assert.match(shell, /Paleta Livre \(Cor do Banner\)/);
   assert.match(shell, /totalModulosPermitidos <= 1/);
   assert.doesNotMatch(shell, /PRODUTOS_EXEMPLO_ALPHALANCHES/);
 
@@ -422,7 +423,7 @@ test('roteamento cozinha vs bar, obs por item, edicao de cliente/item, busca EAN
   assert.match(appCode, /isGarcomOuCozinhaApp/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v102/);
+  assert.match(swCode, /estoque-mobile-pwa-v103/);
 
   const cardapioView = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
@@ -431,7 +432,12 @@ test('roteamento cozinha vs bar, obs por item, edicao de cliente/item, busca EAN
   assert.doesNotMatch(cardapioView, /heroOffers\[0\]\?\.imagemUrl/);
   assert.doesNotMatch(cardapioView, /Loja Fechada no momento:/);
   assert.match(cardapioView, /capaImgErro/);
+  assert.match(cardapioView, /corBannerPromoEfetiva/);
+  assert.match(cardapioView, /mostrarImagemCapa/);
+  assert.match(cardapioView, /tipoCapaCardapio !== 'cor'/);
 
   assert.match(shellCode, /aplicarCorCapaImediata/);
-  assert.match(shellCode, /Usar Só Cor no Topo/);
+  assert.match(shellCode, /aplicarCorBannerImediata/);
+  assert.match(shellCode, /Cor do Banner de Promoções/);
+  assert.match(shellCode, /Foto \/ Imagem/);
 });

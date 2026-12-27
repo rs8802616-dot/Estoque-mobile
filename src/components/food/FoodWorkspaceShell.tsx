@@ -365,7 +365,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   >('aparencia');
   const [logoCardapioDraft, setLogoCardapioDraft] = useState(configDelivery.logoCardapioUrl || '');
   const [capaCardapioDraft, setCapaCardapioDraft] = useState(configDelivery.capaCardapioUrl || '');
+  const [tipoCapaDraft, setTipoCapaDraft] = useState<'cor' | 'imagem'>(
+    configDelivery.tipoCapaCardapio || (configDelivery.capaCardapioUrl?.trim() ? 'imagem' : 'cor')
+  );
   const [corCapaDraft, setCorCapaDraft] = useState(configDelivery.corCapaCardapio || '#D9231B');
+  const [corBannerPromoDraft, setCorBannerPromoDraft] = useState(
+    configDelivery.corBannerPromocoes || configDelivery.corCapaCardapio || '#D9231B'
+  );
+  const [erroUploadAparencia, setErroUploadAparencia] = useState<string | null>(null);
   const [mensagemBoasVindasDraft, setMensagemBoasVindasDraft] = useState(
     configDelivery.mensagemBoasVindas || ''
   );
@@ -479,7 +486,13 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   useEffect(() => {
     setLogoCardapioDraft(configDelivery.logoCardapioUrl || '');
     setCapaCardapioDraft(configDelivery.capaCardapioUrl || '');
+    setTipoCapaDraft(
+      configDelivery.tipoCapaCardapio || (configDelivery.capaCardapioUrl?.trim() ? 'imagem' : 'cor')
+    );
     setCorCapaDraft(configDelivery.corCapaCardapio || '#D9231B');
+    setCorBannerPromoDraft(
+      configDelivery.corBannerPromocoes || configDelivery.corCapaCardapio || '#D9231B'
+    );
     setMensagemBoasVindasDraft(configDelivery.mensagemBoasVindas || '');
     setDeliveryAtivoDraft(configDelivery.ativo !== false);
     setTaxaFixaDraft(String(configDelivery.taxaEntregaFixa ?? 0));
@@ -535,7 +548,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       ativo: deliveryAtivoDraft,
       logoCardapioUrl: logoCardapioDraft.trim(),
       capaCardapioUrl: capaCardapioDraft.trim(),
+      tipoCapaCardapio: tipoCapaDraft,
       corCapaCardapio: corCapaDraft || '#D9231B',
+      corBannerPromocoes: corBannerPromoDraft || corCapaDraft || '#D9231B',
       mensagemBoasVindas: mensagemBoasVindasDraft.trim(),
       taxaEntregaFixa: Number(parseNum(taxaFixaDraft, 0).toFixed(2)),
       valorMinimoPedido: Number(parseNum(valorMinimoDraft, 0).toFixed(2)),
@@ -573,10 +588,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   };
 
   const corCapaSaveTimerRef = useRef<number | null>(null);
+  const corBannerSaveTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
       if (corCapaSaveTimerRef.current !== null) {
         window.clearTimeout(corCapaSaveTimerRef.current);
+      }
+      if (corBannerSaveTimerRef.current !== null) {
+        window.clearTimeout(corBannerSaveTimerRef.current);
       }
     };
   }, []);
@@ -585,21 +604,44 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     ? String(corCapaDraft).trim().toUpperCase()
     : '#D9231B';
 
+  const corBannerPreview = /^#[0-9a-fA-F]{3,8}$/.test(String(corBannerPromoDraft || '').trim())
+    ? String(corBannerPromoDraft).trim().toUpperCase()
+    : corCapaPreview;
+
   const aplicarCorCapaImediata = (corHex: string, imediato = false) => {
     const limpa = String(corHex || '').trim().toUpperCase();
     setCorCapaDraft(limpa);
+    setTipoCapaDraft('cor');
     if (!/^#[0-9A-F]{6}$/.test(limpa)) return;
     if (corCapaSaveTimerRef.current !== null) {
       window.clearTimeout(corCapaSaveTimerRef.current);
       corCapaSaveTimerRef.current = null;
     }
     if (imediato) {
-      salvarTodasConfigsDeliveryFood({ corCapaCardapio: limpa });
+      salvarTodasConfigsDeliveryFood({ tipoCapaCardapio: 'cor', corCapaCardapio: limpa });
       return;
     }
     corCapaSaveTimerRef.current = window.setTimeout(() => {
       corCapaSaveTimerRef.current = null;
-      salvarTodasConfigsDeliveryFood({ corCapaCardapio: limpa });
+      salvarTodasConfigsDeliveryFood({ tipoCapaCardapio: 'cor', corCapaCardapio: limpa });
+    }, 250);
+  };
+
+  const aplicarCorBannerImediata = (corHex: string, imediato = false) => {
+    const limpa = String(corHex || '').trim().toUpperCase();
+    setCorBannerPromoDraft(limpa);
+    if (!/^#[0-9A-F]{6}$/.test(limpa)) return;
+    if (corBannerSaveTimerRef.current !== null) {
+      window.clearTimeout(corBannerSaveTimerRef.current);
+      corBannerSaveTimerRef.current = null;
+    }
+    if (imediato) {
+      salvarTodasConfigsDeliveryFood({ corBannerPromocoes: limpa });
+      return;
+    }
+    corBannerSaveTimerRef.current = window.setTimeout(() => {
+      corBannerSaveTimerRef.current = null;
+      salvarTodasConfigsDeliveryFood({ corBannerPromocoes: limpa });
     }, 250);
   };
 
@@ -5082,70 +5124,135 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   {/* ABA 1: APARÊNCIA & CAPA */}
                   {abaConfigDeliveryFood === 'aparencia' && (
                     <div className="space-y-4">
-                      {/* Prévia ao vivo do topo do cardápio */}
-                      <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs max-w-xl">
-                        <div
-                          className="relative h-24 w-full overflow-hidden"
-                          style={{ backgroundColor: corCapaPreview }}
-                        >
-                          {capaCardapioDraft && (
-                            <>
-                              <img
-                                src={capaCardapioDraft}
-                                alt="Capa"
-                                className="w-full h-full object-cover"
-                              />
-                              <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent" />
-                            </>
-                          )}
-                          {aparenciaSalvaOk && (
-                            <span className="absolute top-2 right-2 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow">
-                              ✓ Salvo no cardápio
-                            </span>
-                          )}
-                        </div>
-                        <div className="bg-white rounded-t-3xl -mt-6 pt-2 pb-4 px-4 text-center relative">
-                          <div className="flex justify-center -mt-12 mb-2">
-                            <div
-                              className="w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden flex items-center justify-center"
-                              style={{ backgroundColor: corCapaPreview }}
-                            >
-                              {logoCardapioDraft ? (
+                      {/* Prévias ao vivo lado a lado: Topo da Loja + Banner de Promoções */}
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs">
+                          <div
+                            className="relative h-24 w-full overflow-hidden"
+                            style={{ backgroundColor: corCapaPreview }}
+                          >
+                            {tipoCapaDraft === 'imagem' && capaCardapioDraft.trim() && (
+                              <>
                                 <img
-                                  src={logoCardapioDraft}
-                                  alt="Logo"
+                                  src={capaCardapioDraft}
+                                  alt="Capa"
                                   className="w-full h-full object-cover"
                                 />
-                              ) : (
-                                <span className="text-2xl text-white font-black">🍔</span>
-                              )}
+                                <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent" />
+                              </>
+                            )}
+                            {aparenciaSalvaOk && (
+                              <span className="absolute top-2 right-2 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow">
+                                ✓ Salvo no cardápio
+                              </span>
+                            )}
+                          </div>
+                          <div className="bg-white rounded-t-3xl -mt-6 pt-2 pb-4 px-4 text-center relative">
+                            <div className="flex justify-center -mt-12 mb-2">
+                              <div
+                                className="w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden flex items-center justify-center"
+                                style={{ backgroundColor: corCapaPreview }}
+                              >
+                                {logoCardapioDraft ? (
+                                  <img
+                                    src={logoCardapioDraft}
+                                    alt="Logo"
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <span className="text-2xl text-white font-black">🍔</span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="text-sm font-black uppercase text-stone-900">
+                              {loja?.marca || loja?.nome || 'Minha Loja'}
+                            </div>
+                            <div className="text-[11px] text-stone-500 mt-0.5">
+                              Prévia do Topo da Loja ({tipoCapaDraft === 'imagem' && capaCardapioDraft.trim() ? 'Foto / Imagem' : 'Cor Sólida'})
                             </div>
                           </div>
-                          <div className="text-sm font-black uppercase text-stone-900">
-                            {loja?.marca || loja?.nome || 'Minha Loja'}
+                        </div>
+
+                        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-xs flex flex-col justify-center gap-2">
+                          <div className="text-[10px] font-black uppercase text-stone-500">
+                            Prévia do Banner de Promoções (Individual)
                           </div>
-                          <div className="text-[11px] text-stone-500 mt-0.5">
-                            Prévia do topo no Cardápio do Cliente
+                          <div
+                            className="rounded-2xl p-4 text-white flex items-center justify-between gap-3 min-h-[112px]"
+                            style={{
+                              background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corBannerPreview} 165%)`,
+                              border: `1px solid ${corBannerPreview}55`,
+                            }}
+                          >
+                            <div className="min-w-0 space-y-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-full bg-white/15 text-[9px] font-black uppercase">
+                                  Oferta do Dia
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[9px] font-black uppercase">
+                                  -15% OFF
+                                </span>
+                              </div>
+                              <div className="text-base font-black leading-tight truncate">
+                                Combo da Loja
+                              </div>
+                              <div className="text-sm font-mono font-black">
+                                R$ 22,61
+                              </div>
+                            </div>
+                            <span
+                              className="px-3.5 py-2 rounded-xl text-white text-[11px] font-black shrink-0"
+                              style={{ backgroundColor: corBannerPreview }}
+                            >
+                              Pedir agora ›
+                            </span>
                           </div>
                         </div>
                       </div>
+
+                      {erroUploadAparencia && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 flex items-center justify-between gap-2">
+                          <span>{erroUploadAparencia}</span>
+                          <button
+                            type="button"
+                            onClick={() => setErroUploadAparencia(null)}
+                            className="text-rose-500 hover:text-rose-800 cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
 
                       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
                           <div className="text-xs font-black uppercase text-stone-800">
                             1. Foto do Símbolo (Logo Circular)
                           </div>
-                          <input
-                            type="text"
-                            value={logoCardapioDraft.startsWith('data:') ? '' : logoCardapioDraft}
-                            onChange={(e) => setLogoCardapioDraft(e.target.value)}
-                            placeholder={
-                              logoCardapioDraft.startsWith('data:')
-                                ? 'Imagem anexada do aparelho'
-                                : 'Cole a URL da logo (https://...)'
-                            }
-                            className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
-                          />
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={logoCardapioDraft.startsWith('data:') ? '' : logoCardapioDraft}
+                              onChange={(e) => setLogoCardapioDraft(e.target.value)}
+                              placeholder={
+                                logoCardapioDraft.startsWith('data:')
+                                  ? 'Imagem anexada do aparelho'
+                                  : 'Cole a URL da logo (https://...)'
+                              }
+                              className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setErroUploadAparencia(null);
+                                salvarTodasConfigsDeliveryFood({
+                                  logoCardapioUrl: logoCardapioDraft.trim(),
+                                });
+                              }}
+                              className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
+                            >
+                              Aplicar
+                            </button>
+                          </div>
                           <div className="flex items-center gap-2 flex-wrap">
                             <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
                               📷 Escolher Foto da Logo
@@ -5155,185 +5262,344 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 className="hidden"
                                 onChange={async (e) => {
                                   const file = e.target.files?.[0];
+                                  e.target.value = '';
                                   if (!file) return;
-                                    try {
-                                      const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
-                                      setLogoCardapioDraft(comp);
-                                      salvarTodasConfigsDeliveryFood({ logoCardapioUrl: comp });
-                                    } catch {}
-                                  }}
-                                />
-                              </label>
-                              {logoCardapioDraft && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setLogoCardapioDraft('');
-                                    salvarTodasConfigsDeliveryFood({ logoCardapioUrl: '' });
-                                  }}
-                                  className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                                >
-                                  Remover
-                                </button>
-                              )}
+                                  setErroUploadAparencia(null);
+                                  try {
+                                    const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
+                                    setLogoCardapioDraft(comp);
+                                    salvarTodasConfigsDeliveryFood({ logoCardapioUrl: comp });
+                                  } catch (err: any) {
+                                    setErroUploadAparencia(
+                                      err?.message || 'Não foi possível carregar a foto da logo.'
+                                    );
+                                  }
+                                }}
+                              />
+                            </label>
+                            {logoCardapioDraft && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setLogoCardapioDraft('');
+                                  salvarTodasConfigsDeliveryFood({ logoCardapioUrl: '' });
+                                }}
+                                className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                              >
+                                Remover
+                              </button>
+                            )}
                           </div>
                         </div>
 
                         <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-3 shadow-2xs">
-                          <div className="text-xs font-black uppercase text-stone-800">
-                            2. Imagem de Capa &amp; Cor Principal
-                          </div>
-                          <input
-                            type="text"
-                            value={capaCardapioDraft.startsWith('data:') ? '' : capaCardapioDraft}
-                            onChange={(e) => setCapaCardapioDraft(e.target.value)}
-                            placeholder={
-                              capaCardapioDraft.startsWith('data:')
-                                ? 'Imagem de capa anexada'
-                                : 'URL da imagem de capa (opcional)'
-                            }
-                            className="w-full px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
-                          />
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
-                              🖼️ Escolher Imagem de Capa
-                              <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={async (e) => {
-                                  const file = e.target.files?.[0];
-                                  if (!file) return;
-                                  try {
-                                    const comp = await comprimirImagemParaArmazenamento(file, 900, 0.78);
-                                    setCapaCardapioDraft(comp);
-                                    salvarTodasConfigsDeliveryFood({ capaCardapioUrl: comp });
-                                  } catch {}
-                                }}
-                              />
-                            </label>
-                            {capaCardapioDraft && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setCapaCardapioDraft('');
-                                  salvarTodasConfigsDeliveryFood({ capaCardapioUrl: '' });
-                                }}
-                                className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                              >
-                                Remover Capa
-                              </button>
-                            )}
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="text-xs font-black uppercase text-stone-800">
+                              2. Capa do Topo da Loja (Atrás do Logo)
+                            </div>
                           </div>
 
-                          <div className="pt-2 border-t border-stone-100 space-y-2.5">
-                            {capaCardapioDraft.trim() && (
-                              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
-                                <span>
-                                  Há uma Imagem de Capa ativa cobrindo o topo. Para mostrar apenas a cor sólida:
-                                </span>
+                          {/* Seletor claro: Cor Sólida vs Foto / Imagem */}
+                          <div className="grid grid-cols-2 gap-1.5 bg-stone-100 p-1 rounded-xl">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTipoCapaDraft('cor');
+                                setErroUploadAparencia(null);
+                                salvarTodasConfigsDeliveryFood({
+                                  tipoCapaCardapio: 'cor',
+                                  corCapaCardapio: corCapaPreview,
+                                });
+                              }}
+                              className={`py-2 px-2.5 rounded-lg text-xs font-black cursor-pointer transition ${
+                                tipoCapaDraft === 'cor'
+                                  ? 'bg-stone-900 text-white shadow-xs'
+                                  : 'text-stone-700 hover:bg-stone-200/70'
+                              }`}
+                            >
+                              🎨 Cor Sólida
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setTipoCapaDraft('imagem');
+                                setErroUploadAparencia(null);
+                                if (capaCardapioDraft.trim()) {
+                                  salvarTodasConfigsDeliveryFood({
+                                    tipoCapaCardapio: 'imagem',
+                                    capaCardapioUrl: capaCardapioDraft.trim(),
+                                  });
+                                }
+                              }}
+                              className={`py-2 px-2.5 rounded-lg text-xs font-black cursor-pointer transition ${
+                                tipoCapaDraft === 'imagem'
+                                  ? 'bg-stone-900 text-white shadow-xs'
+                                  : 'text-stone-700 hover:bg-stone-200/70'
+                              }`}
+                            >
+                              🖼️ Foto / Imagem
+                            </button>
+                          </div>
+
+                          {tipoCapaDraft === 'cor' ? (
+                            <div className="space-y-2.5 pt-1">
+                              <div className="text-[11px] font-bold text-stone-600">
+                                Escolha a cor de fundo do topo (salva na hora):
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                {[
+                                  '#D9231B',
+                                  '#B91C1C',
+                                  '#E11D48',
+                                  '#EC4899',
+                                  '#EA580C',
+                                  '#F97316',
+                                  '#D97706',
+                                  '#EAB308',
+                                  '#16A34A',
+                                  '#15803D',
+                                  '#0D9488',
+                                  '#0284C7',
+                                  '#2563EB',
+                                  '#4F46E5',
+                                  '#7C3AED',
+                                  '#581C87',
+                                  '#78350F',
+                                  '#18181B',
+                                ].map((cor) => (
+                                  <button
+                                    key={cor}
+                                    type="button"
+                                    onClick={() => aplicarCorCapaImediata(cor, true)}
+                                    className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
+                                      String(corCapaDraft || '').toUpperCase() === cor.toUpperCase()
+                                        ? 'border-stone-950 ring-2 ring-amber-400 scale-110'
+                                        : 'border-white shadow hover:scale-105'
+                                    }`}
+                                    style={{ backgroundColor: cor }}
+                                    title={cor}
+                                    aria-label={`Selecionar cor do topo ${cor}`}
+                                  />
+                                ))}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2 pt-1">
+                                <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-300 cursor-pointer text-[11px] font-bold text-stone-800 transition">
+                                  <input
+                                    type="color"
+                                    value={
+                                      /^#[0-9a-fA-F]{6}$/.test(String(corCapaDraft || ''))
+                                        ? corCapaDraft
+                                        : '#D9231B'
+                                    }
+                                    onChange={(e) => aplicarCorCapaImediata(e.target.value.toUpperCase(), false)}
+                                    onBlur={(e) => aplicarCorCapaImediata(e.target.value.toUpperCase(), true)}
+                                    className="w-6 h-6 rounded-md border border-stone-300 cursor-pointer p-0 bg-transparent"
+                                    title="Abrir paleta livre de cores do topo"
+                                  />
+                                  <span>🎨 Paleta Livre (Cor do Topo)</span>
+                                </label>
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200">
+                                  <span
+                                    className="w-4 h-4 rounded-full border border-stone-300 shrink-0"
+                                    style={{ backgroundColor: corCapaPreview }}
+                                  />
+                                  <input
+                                    type="text"
+                                    maxLength={7}
+                                    value={corCapaDraft || '#D9231B'}
+                                    onChange={(e) => {
+                                      const v = e.target.value.trim().toUpperCase();
+                                      const normalizado = v.startsWith('#')
+                                        ? v
+                                        : `#${v.replace(/[^0-9A-F]/g, '').slice(0, 6)}`;
+                                      setCorCapaDraft(normalizado);
+                                      if (/^#[0-9A-F]{6}$/.test(normalizado)) {
+                                        aplicarCorCapaImediata(normalizado, false);
+                                      }
+                                    }}
+                                    placeholder="#D9231B"
+                                    className="w-[74px] text-[11px] font-mono font-bold text-stone-800 focus:outline-hidden uppercase"
+                                    aria-label="Código HEX da cor do topo"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="space-y-2.5 pt-1">
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={capaCardapioDraft.startsWith('data:') ? '' : capaCardapioDraft}
+                                  onChange={(e) => setCapaCardapioDraft(e.target.value)}
+                                  placeholder={
+                                    capaCardapioDraft.startsWith('data:')
+                                      ? 'Foto / imagem anexada do aparelho'
+                                      : 'Cole a URL da imagem de capa (https://...)'
+                                  }
+                                  className="flex-1 min-w-0 px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-xs font-mono text-stone-900"
+                                />
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setCapaCardapioDraft('');
+                                    setErroUploadAparencia(null);
+                                    const url = capaCardapioDraft.trim();
+                                    if (!url) {
+                                      setErroUploadAparencia('Cole uma URL de imagem ou escolha uma foto do aparelho.');
+                                      return;
+                                    }
+                                    setTipoCapaDraft('imagem');
                                     salvarTodasConfigsDeliveryFood({
-                                      capaCardapioUrl: '',
-                                      corCapaCardapio: corCapaPreview,
+                                      capaCardapioUrl: url,
+                                      tipoCapaCardapio: 'imagem',
                                     });
                                   }}
-                                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-[10px] cursor-pointer shrink-0"
+                                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0"
                                 >
-                                  Usar Só Cor no Topo (Remover Foto)
+                                  Aplicar URL
                                 </button>
                               </div>
-                            )}
-                            <div className="text-[11px] font-bold text-stone-600">
-                              Cor de Fundo da Capa / Símbolo &amp; Banner:
-                            </div>
-                            <div className="flex items-center gap-2 flex-wrap">
-                              {[
-                                '#D9231B',
-                                '#B91C1C',
-                                '#E11D48',
-                                '#EC4899',
-                                '#EA580C',
-                                '#F97316',
-                                '#D97706',
-                                '#EAB308',
-                                '#16A34A',
-                                '#15803D',
-                                '#0D9488',
-                                '#0284C7',
-                                '#2563EB',
-                                '#4F46E5',
-                                '#7C3AED',
-                                '#581C87',
-                                '#78350F',
-                                '#18181B',
-                              ].map((cor) => (
-                                <button
-                                  key={cor}
-                                  type="button"
-                                  onClick={() => aplicarCorCapaImediata(cor, true)}
-                                  className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
-                                    String(corCapaDraft || '').toUpperCase() === cor.toUpperCase()
-                                      ? 'border-stone-950 ring-2 ring-amber-400 scale-110'
-                                      : 'border-white shadow hover:scale-105'
-                                  }`}
-                                  style={{ backgroundColor: cor }}
-                                  title={cor}
-                                  aria-label={`Selecionar cor ${cor}`}
-                                />
-                              ))}
-                            </div>
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-300 cursor-pointer text-[11px] font-bold text-stone-800 transition">
-                                <input
-                                  type="color"
-                                  value={
-                                    /^#[0-9a-fA-F]{6}$/.test(String(corCapaDraft || ''))
-                                      ? corCapaDraft
-                                      : '#D9231B'
-                                  }
-                                  onChange={(e) => aplicarCorCapaImediata(e.target.value.toUpperCase(), false)}
-                                  onBlur={(e) => aplicarCorCapaImediata(e.target.value.toUpperCase(), true)}
-                                  className="w-6 h-6 rounded-md border border-stone-300 cursor-pointer p-0 bg-transparent"
-                                  title="Abrir paleta livre de cores"
-                                />
-                                <span>🎨 Paleta Livre (Escolher Qualquer Cor)</span>
-                              </label>
-                              <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200">
-                                <span
-                                  className="w-4 h-4 rounded-full border border-stone-300 shrink-0"
-                                  style={{ backgroundColor: corCapaPreview }}
-                                />
-                                <input
-                                  type="text"
-                                  maxLength={7}
-                                  value={corCapaDraft || '#D9231B'}
-                                  onChange={(e) => {
-                                    const v = e.target.value.trim().toUpperCase();
-                                    const normalizado = v.startsWith('#')
-                                      ? v
-                                      : `#${v.replace(/[^0-9A-F]/g, '').slice(0, 6)}`;
-                                    setCorCapaDraft(normalizado);
-                                    if (/^#[0-9A-F]{6}$/.test(normalizado)) {
-                                      aplicarCorCapaImediata(normalizado, false);
-                                    }
-                                  }}
-                                  placeholder="#D9231B"
-                                  className="w-[74px] text-[11px] font-mono font-bold text-stone-800 focus:outline-hidden uppercase"
-                                  aria-label="Código HEX da cor"
-                                />
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <label className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold cursor-pointer">
+                                  🖼️ Escolher Foto / Imagem
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={async (e) => {
+                                      const file = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (!file) return;
+                                      setErroUploadAparencia(null);
+                                      try {
+                                        const comp = await comprimirImagemParaArmazenamento(file, 900, 0.75);
+                                        setCapaCardapioDraft(comp);
+                                        setTipoCapaDraft('imagem');
+                                        salvarTodasConfigsDeliveryFood({
+                                          capaCardapioUrl: comp,
+                                          tipoCapaCardapio: 'imagem',
+                                        });
+                                      } catch (err: any) {
+                                        setErroUploadAparencia(
+                                          err?.message || 'Não foi possível carregar a imagem de capa.'
+                                        );
+                                      }
+                                    }}
+                                  />
+                                </label>
+                                {capaCardapioDraft && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCapaCardapioDraft('');
+                                      setTipoCapaDraft('cor');
+                                      salvarTodasConfigsDeliveryFood({
+                                        capaCardapioUrl: '',
+                                        tipoCapaCardapio: 'cor',
+                                      });
+                                    }}
+                                    className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                                  >
+                                    Remover Foto
+                                  </button>
+                                )}
                               </div>
                             </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 3. Cor do Banner de Promoções (Individual) */}
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-2.5 shadow-2xs">
+                        <div>
+                          <div className="text-xs font-black uppercase text-stone-800">
+                            3. Cor do Banner de Promoções (Individual)
+                          </div>
+                          <p className="text-[11px] text-stone-500 m-0 mt-0.5">
+                            Muda apenas a cor e o botão &quot;Pedir agora&quot; do banner de ofertas, sem alterar a capa do topo.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {[
+                            '#D9231B',
+                            '#B91C1C',
+                            '#E11D48',
+                            '#EC4899',
+                            '#EA580C',
+                            '#F97316',
+                            '#D97706',
+                            '#EAB308',
+                            '#16A34A',
+                            '#15803D',
+                            '#0D9488',
+                            '#0284C7',
+                            '#2563EB',
+                            '#4F46E5',
+                            '#7C3AED',
+                            '#581C87',
+                            '#78350F',
+                            '#18181B',
+                          ].map((cor) => (
+                            <button
+                              key={`banner_${cor}`}
+                              type="button"
+                              onClick={() => aplicarCorBannerImediata(cor, true)}
+                              className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
+                                String(corBannerPromoDraft || '').toUpperCase() === cor.toUpperCase()
+                                  ? 'border-stone-950 ring-2 ring-amber-400 scale-110'
+                                  : 'border-white shadow hover:scale-105'
+                              }`}
+                              style={{ backgroundColor: cor }}
+                              title={cor}
+                              aria-label={`Selecionar cor do banner ${cor}`}
+                            />
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-stone-50 hover:bg-stone-100 border border-stone-300 cursor-pointer text-[11px] font-bold text-stone-800 transition">
+                            <input
+                              type="color"
+                              value={
+                                /^#[0-9a-fA-F]{6}$/.test(String(corBannerPromoDraft || ''))
+                                  ? corBannerPromoDraft
+                                  : '#D9231B'
+                              }
+                              onChange={(e) => aplicarCorBannerImediata(e.target.value.toUpperCase(), false)}
+                              onBlur={(e) => aplicarCorBannerImediata(e.target.value.toUpperCase(), true)}
+                              className="w-6 h-6 rounded-md border border-stone-300 cursor-pointer p-0 bg-transparent"
+                              title="Abrir paleta livre de cores do banner"
+                            />
+                            <span>🎨 Paleta Livre (Cor do Banner)</span>
+                          </label>
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200">
+                            <span
+                              className="w-4 h-4 rounded-full border border-stone-300 shrink-0"
+                              style={{ backgroundColor: corBannerPreview }}
+                            />
+                            <input
+                              type="text"
+                              maxLength={7}
+                              value={corBannerPromoDraft || '#D9231B'}
+                              onChange={(e) => {
+                                const v = e.target.value.trim().toUpperCase();
+                                const normalizado = v.startsWith('#')
+                                  ? v
+                                  : `#${v.replace(/[^0-9A-F]/g, '').slice(0, 6)}`;
+                                setCorBannerPromoDraft(normalizado);
+                                if (/^#[0-9A-F]{6}$/.test(normalizado)) {
+                                  aplicarCorBannerImediata(normalizado, false);
+                                }
+                              }}
+                              placeholder="#D9231B"
+                              className="w-[74px] text-[11px] font-mono font-bold text-stone-800 focus:outline-hidden uppercase"
+                              aria-label="Código HEX da cor do banner"
+                            />
                           </div>
                         </div>
                       </div>
 
                       <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-2 shadow-2xs">
                         <label className="text-xs font-black uppercase text-stone-800 block">
-                          3. Mensagem de Boas-Vindas / Aviso da Loja (Opcional)
+                          4. Mensagem de Boas-Vindas / Aviso da Loja (Opcional)
                         </label>
                         <textarea
                           value={mensagemBoasVindasDraft}

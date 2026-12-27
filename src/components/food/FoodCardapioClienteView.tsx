@@ -796,6 +796,12 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const imagemCapaLoja = capaUrlConfigRaw;
   const corCapaRaw = String(configDelivery.corCapaCardapio || '').trim();
   const corCapaEfetiva = /^#[0-9a-fA-F]{3,8}$/.test(corCapaRaw) ? corCapaRaw : '#D9231B';
+  const mostrarImagemCapa =
+    configDelivery.tipoCapaCardapio !== 'cor' && Boolean(imagemCapaLoja) && !capaImgErro;
+  const corBannerRaw = String(configDelivery.corBannerPromocoes || '').trim();
+  const corBannerPromoEfetiva = /^#[0-9a-fA-F]{3,8}$/.test(corBannerRaw)
+    ? corBannerRaw
+    : corCapaEfetiva;
 
   if (
     loja &&
@@ -839,7 +845,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 className="relative h-20 sm:h-24 w-full overflow-hidden"
                 style={{ backgroundColor: corCapaEfetiva }}
               >
-                {imagemCapaLoja && !capaImgErro && (
+                {mostrarImagemCapa && (
                   <>
                     <img
                       src={imagemCapaLoja}
@@ -1278,8 +1284,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     onMouseLeave={() => setIsBannerHovered(false)}
                     className="relative max-w-4xl mx-auto rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch min-h-[152px] sm:min-h-[196px]"
                     style={{
-                      background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corCapaEfetiva} 165%)`,
-                      border: `1px solid ${corCapaEfetiva}55`,
+                      background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corBannerPromoEfetiva} 165%)`,
+                      border: `1px solid ${corBannerPromoEfetiva}55`,
                     }}
                   >
                     {heroOffers.length > 1 && (
@@ -1378,7 +1384,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                             }
                           }}
                           className="px-3.5 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-white font-black text-[11px] sm:text-xs tracking-wide transition shadow-md hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-1 border-0"
-                          style={{ backgroundColor: corCapaEfetiva }}
+                          style={{ backgroundColor: corBannerPromoEfetiva }}
                         >
                           <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'Esgotado' : 'Pedir agora'}</span>
                           <ChevronRight className="w-3.5 h-3.5" />

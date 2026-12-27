@@ -830,7 +830,9 @@ export interface ConfiguracaoDelivery {
   mesasFoodConfig?: FoodMesaConfig[];
   logoCardapioUrl?: string;
   capaCardapioUrl?: string;
+  tipoCapaCardapio?: 'cor' | 'imagem';
   corCapaCardapio?: string;
+  corBannerPromocoes?: string;
   ingredientesFood?: IngredienteFood[];
   cancelamentosAuditFood?: CancelamentoAuditFood[];
   rankingMaisPedidos?: Array<{
