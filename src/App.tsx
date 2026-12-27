@@ -168,6 +168,10 @@ import { GerenciarSenhaLojaModal } from './components/GerenciarSenhaLojaModal';
 import { CentralAuditoriaModal } from './components/CentralAuditoriaModal';
 import { GestoresRedePanel } from './components/GestoresRedePanel';
 import { TemaLoginMasterPanel } from './components/TemaLoginMasterPanel';
+import {
+  encontrarLojaComMesmoSlug,
+  gerarIdUnicoNovaLoja,
+} from './utils/lojaCadastroUtils';
 import { PromocoesComboModal } from './components/PromocoesComboModal';
 import { ConfigDisplayPixModal } from './components/ConfigDisplayPixModal';
 import {
@@ -4358,19 +4362,68 @@ export default function App() {
     setTimeout(() => setMsgRegLoja(''), 4000);
   };
 
+  const limparFormularioCadastroLoja = () => {
+    setLojaEditandoId(null);
+    setRegLojaNome('');
+    setRegLojaCnpj('');
+    setRegLojaSenha('');
+    setRegLojaConfirmarSenha('');
+    setRegLojaLimiteCaixas(5);
+    setRegLojaLimiteSupervisores(2);
+    setRegLojaPermissoes(PERMISSOES_LOJA_PADRAO);
+    setRegLojaSegmento('adega_bebidas');
+    setSenhaVisivel(false);
+    setMsgRegLoja('');
+  };
+
+  useEffect(() => {
+    if (!modalSupermercadoVisivel) {
+      limparFormularioCadastroLoja();
+    }
+  }, [modalSupermercadoVisivel]);
+
   const salvarNovoSupermercado = async () => {
     const nome = regLojaNome.trim();
     const cnpj = regLojaCnpj.trim();
     const senha = regLojaSenha.trim();
     const confirmarSenha = regLojaConfirmarSenha.trim();
 
-    const idLoja = lojaEditandoId || 'loja_' + cnpj.replace(/\D/g, '');
-    const lojaExistente = listaSupermercados.find((l) => l.id === idLoja);
-
     if (!nome || !cnpj) {
       setMsgRegLoja(<span style={{ color: 'var(--erro)' }}>Preencha o Nome e o CNPJ da loja!</span>);
       return;
     }
+
+    const isEdicao = Boolean(lojaEditandoId);
+    const lojaExistente = isEdicao
+      ? listaSupermercados.find((l) => l.id === lojaEditandoId)
+      : undefined;
+
+    if (isEdicao && !lojaExistente) {
+      setMsgRegLoja(
+        <span style={{ color: 'var(--erro)', fontWeight: 700 }}>
+          ⚠️ A loja que estava em edição não foi encontrada. Clique em "+ Nova Loja" e tente novamente.
+        </span>
+      );
+      return;
+    }
+
+    const lojaMesmoNome = encontrarLojaComMesmoSlug(
+      nome,
+      listaSupermercados,
+      isEdicao ? lojaEditandoId : null
+    );
+    if (lojaMesmoNome) {
+      setMsgRegLoja(
+        <span style={{ color: 'var(--erro)', fontWeight: 700 }}>
+          ⚠️ Já existe outra loja cadastrada com o nome "{lojaMesmoNome.nome}". Escolha um nome diferente para evitar conflito no link de acesso.
+        </span>
+      );
+      return;
+    }
+
+    const idLoja = isEdicao
+      ? lojaEditandoId!
+      : gerarIdUnicoNovaLoja(nome, cnpj, listaSupermercados);
 
     let senhaHashFinal = lojaExistente?.senhaHash;
     let senhaSaltFinal = lojaExistente?.senhaSalt;
@@ -4499,20 +4552,27 @@ export default function App() {
       setEstoque([]);
     }
 
-    setMsgRegLoja(<span style={{ color: 'var(--sucesso)' }}>✅ Supermercado salvo com suas permissões!</span>);
+    setMsgRegLoja(
+      <span style={{ color: 'var(--sucesso)' }}>
+        {isEdicao
+          ? `✅ Alterações salvas na loja "${nome}"!`
+          : `✅ Nova loja "${nome}" cadastrada com sucesso!`}
+      </span>
+    );
     notificarSincronizacao();
 
-    setLojaEditandoId(null);
-    setRegLojaNome('');
-    setRegLojaCnpj('');
-    setRegLojaSenha('');
-    setRegLojaConfirmarSenha('');
-    setRegLojaPermissoes(PERMISSOES_LOJA_PADRAO);
-    setRegLojaSegmento('adega_bebidas');
+    limparFormularioCadastroLoja();
+    setMsgRegLoja(
+      <span style={{ color: 'var(--sucesso)' }}>
+        {isEdicao
+          ? `✅ Alterações salvas na loja "${nome}"!`
+          : `✅ Nova loja "${nome}" cadastrada com sucesso!`}
+      </span>
+    );
 
     setTimeout(() => {
       setMsgRegLoja('');
-    }, 2000);
+    }, 3000);
   };
 
   // Bloquear / Desbloquear Supermercado (Exclusivo Dono do App)
@@ -18298,6 +18358,44 @@ export default function App() {
                     )}
                   </div>
 
+                  {lojaEditandoId && (
+                    <div
+                      style={{
+                        background: '#fffbeb',
+                        border: '1.5px solid #f59e0b',
+                        borderRadius: '10px',
+                        padding: '10px 12px',
+                        marginBottom: '14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#92400e', lineHeight: 1.35 }}>
+                        ✏️ Editando loja existente: <b>"{listaSupermercados.find((l) => l.id === lojaEditandoId)?.nome || lojaEditandoId}"</b> — para criar uma loja nova sem alterar esta, clique em "+ Nova Loja".
+                      </span>
+                      <button
+                        type="button"
+                        onClick={limparFormularioCadastroLoja}
+                        style={{
+                          background: '#d97706',
+                          color: '#ffffff',
+                          border: 'none',
+                          borderRadius: '7px',
+                          padding: '6px 11px',
+                          fontSize: '0.75rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        + Nova Loja
+                      </button>
+                    </div>
+                  )}
+
                   {/* CAMPOS DO CADASTRO */}
                   <form autoComplete="off" onSubmit={(e) => e.preventDefault()} style={{ display: 'flex', flexDirection: 'column', gap: '12px', margin: 0 }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '10px' }}>
@@ -18825,19 +18923,7 @@ export default function App() {
                             border: '1px solid #cbd5e1',
                             cursor: 'pointer',
                           }}
-                          onClick={() => {
-                            setLojaEditandoId(null);
-                            setRegLojaNome('');
-                            setRegLojaCnpj('');
-                            setRegLojaSenha('');
-                            setRegLojaConfirmarSenha('');
-                            setRegLojaLimiteCaixas(5);
-                            setRegLojaLimiteSupervisores(2);
-                            setRegLojaPermissoes(PERMISSOES_LOJA_PADRAO);
-                            setRegLojaSegmento('adega_bebidas');
-                            setSenhaVisivel(false);
-                            setMsgRegLoja('');
-                          }}
+                          onClick={limparFormularioCadastroLoja}
                         >
                           Cancelar
                         </button>
