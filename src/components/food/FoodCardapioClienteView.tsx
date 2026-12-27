@@ -331,6 +331,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [linkCompartilhadoFeedback, setLinkCompartilhadoFeedback] = useState(false);
   const [buscaAbertaTopo, setBuscaAbertaTopo] = useState(false);
   const [mostrarItensCheckout, setMostrarItensCheckout] = useState(true);
+  const [capaImgErro, setCapaImgErro] = useState(false);
+  const capaUrlConfigRaw = configDelivery.capaCardapioUrl?.trim() || '';
+  useEffect(() => {
+    setCapaImgErro(false);
+  }, [capaUrlConfigRaw]);
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
@@ -788,9 +793,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
   const ehVitrinePrincipal = abaAtiva === 'inicio' || abaAtiva === 'cardapio';
   const logoUrlEfetiva = configDelivery.logoCardapioUrl?.trim() || loja?.logo_url?.trim() || '';
-  const imagemCapaLoja =
-    configDelivery.capaCardapioUrl?.trim() || heroOffers[0]?.imagemUrl?.trim() || '';
-  const corCapaEfetiva = configDelivery.corCapaCardapio?.trim() || '#D9231B';
+  const imagemCapaLoja = capaUrlConfigRaw;
+  const corCapaRaw = String(configDelivery.corCapaCardapio || '').trim();
+  const corCapaEfetiva = /^#[0-9a-fA-F]{3,8}$/.test(corCapaRaw) ? corCapaRaw : '#D9231B';
 
   if (
     loja &&
@@ -834,12 +839,13 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 className="relative h-20 sm:h-24 w-full overflow-hidden"
                 style={{ backgroundColor: corCapaEfetiva }}
               >
-                {imagemCapaLoja && (
+                {imagemCapaLoja && !capaImgErro && (
                   <>
                     <img
                       src={imagemCapaLoja}
                       alt=""
                       referrerPolicy="no-referrer"
+                      onError={() => setCapaImgErro(true)}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/20 to-transparent" />
@@ -1198,19 +1204,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   ✕
                 </button>
               )}
-            </div>
-          )}
-
-          {/* Banner Loja Fechada */}
-          {!statusLoja.aberta && (
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center gap-3 shadow-xs">
-              <Clock className="w-5 h-5 text-red-500 shrink-0" />
-              <div className={`text-xs ${isDarkMode ? 'text-red-200' : 'text-red-800'}`}>
-                <span className="font-black">Loja Fechada no momento: </span>
-                <span>
-                  {statusLoja.motivo || `Nosso horário de funcionamento é ${statusLoja.horarioFormatado}.`} Novos pedidos estão pausados agora.
-                </span>
-              </div>
             </div>
           )}
 

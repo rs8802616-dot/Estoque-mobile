@@ -572,6 +572,37 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     window.setTimeout(() => setAparenciaSalvaOk(false), 2500);
   };
 
+  const corCapaSaveTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (corCapaSaveTimerRef.current !== null) {
+        window.clearTimeout(corCapaSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const corCapaPreview = /^#[0-9a-fA-F]{3,8}$/.test(String(corCapaDraft || '').trim())
+    ? String(corCapaDraft).trim().toUpperCase()
+    : '#D9231B';
+
+  const aplicarCorCapaImediata = (corHex: string, imediato = false) => {
+    const limpa = String(corHex || '').trim().toUpperCase();
+    setCorCapaDraft(limpa);
+    if (!/^#[0-9A-F]{6}$/.test(limpa)) return;
+    if (corCapaSaveTimerRef.current !== null) {
+      window.clearTimeout(corCapaSaveTimerRef.current);
+      corCapaSaveTimerRef.current = null;
+    }
+    if (imediato) {
+      salvarTodasConfigsDeliveryFood({ corCapaCardapio: limpa });
+      return;
+    }
+    corCapaSaveTimerRef.current = window.setTimeout(() => {
+      corCapaSaveTimerRef.current = null;
+      salvarTodasConfigsDeliveryFood({ corCapaCardapio: limpa });
+    }, 250);
+  };
+
   // Estados do Caixa — Conferência & Fechamento
   const [selecionadoCaixa, setSelecionadoCaixa] = useState<
     { tipo: 'comanda'; id: string } | { tipo: 'delivery'; id: string } | null
@@ -5055,7 +5086,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-xs max-w-xl">
                         <div
                           className="relative h-24 w-full overflow-hidden"
-                          style={{ backgroundColor: corCapaDraft || '#D9231B' }}
+                          style={{ backgroundColor: corCapaPreview }}
                         >
                           {capaCardapioDraft && (
                             <>
@@ -5067,12 +5098,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-black/15 to-transparent" />
                             </>
                           )}
+                          {aparenciaSalvaOk && (
+                            <span className="absolute top-2 right-2 px-2.5 py-1 rounded-full bg-emerald-600 text-white text-[10px] font-black shadow">
+                              ✓ Salvo no cardápio
+                            </span>
+                          )}
                         </div>
                         <div className="bg-white rounded-t-3xl -mt-6 pt-2 pb-4 px-4 text-center relative">
                           <div className="flex justify-center -mt-12 mb-2">
                             <div
                               className="w-20 h-20 rounded-full border-4 border-white shadow-md overflow-hidden flex items-center justify-center"
-                              style={{ backgroundColor: corCapaDraft || '#D9231B' }}
+                              style={{ backgroundColor: corCapaPreview }}
                             >
                               {logoCardapioDraft ? (
                                 <img
@@ -5120,22 +5156,26 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 onChange={async (e) => {
                                   const file = e.target.files?.[0];
                                   if (!file) return;
-                                  try {
-                                    const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
-                                    setLogoCardapioDraft(comp);
-                                  } catch {}
-                                }}
-                              />
-                            </label>
-                            {logoCardapioDraft && (
-                              <button
-                                type="button"
-                                onClick={() => setLogoCardapioDraft('')}
-                                className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
-                              >
-                                Remover
-                              </button>
-                            )}
+                                    try {
+                                      const comp = await comprimirImagemParaArmazenamento(file, 400, 0.8);
+                                      setLogoCardapioDraft(comp);
+                                      salvarTodasConfigsDeliveryFood({ logoCardapioUrl: comp });
+                                    } catch {}
+                                  }}
+                                />
+                              </label>
+                              {logoCardapioDraft && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLogoCardapioDraft('');
+                                    salvarTodasConfigsDeliveryFood({ logoCardapioUrl: '' });
+                                  }}
+                                  className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+                                >
+                                  Remover
+                                </button>
+                              )}
                           </div>
                         </div>
 
@@ -5167,6 +5207,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   try {
                                     const comp = await comprimirImagemParaArmazenamento(file, 900, 0.78);
                                     setCapaCardapioDraft(comp);
+                                    salvarTodasConfigsDeliveryFood({ capaCardapioUrl: comp });
                                   } catch {}
                                 }}
                               />
@@ -5174,7 +5215,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             {capaCardapioDraft && (
                               <button
                                 type="button"
-                                onClick={() => setCapaCardapioDraft('')}
+                                onClick={() => {
+                                  setCapaCardapioDraft('');
+                                  salvarTodasConfigsDeliveryFood({ capaCardapioUrl: '' });
+                                }}
                                 className="px-3 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
                               >
                                 Remover Capa
@@ -5183,6 +5227,26 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
 
                           <div className="pt-2 border-t border-stone-100 space-y-2.5">
+                            {capaCardapioDraft.trim() && (
+                              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  Há uma Imagem de Capa ativa cobrindo o topo. Para mostrar apenas a cor sólida:
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCapaCardapioDraft('');
+                                    salvarTodasConfigsDeliveryFood({
+                                      capaCardapioUrl: '',
+                                      corCapaCardapio: corCapaPreview,
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 font-black text-[10px] cursor-pointer shrink-0"
+                                >
+                                  Usar Só Cor no Topo (Remover Foto)
+                                </button>
+                              </div>
+                            )}
                             <div className="text-[11px] font-bold text-stone-600">
                               Cor de Fundo da Capa / Símbolo &amp; Banner:
                             </div>
@@ -5210,7 +5274,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 <button
                                   key={cor}
                                   type="button"
-                                  onClick={() => setCorCapaDraft(cor)}
+                                  onClick={() => aplicarCorCapaImediata(cor, true)}
                                   className={`w-7 h-7 rounded-full border-2 cursor-pointer transition ${
                                     String(corCapaDraft || '').toUpperCase() === cor.toUpperCase()
                                       ? 'border-stone-950 ring-2 ring-amber-400 scale-110'
@@ -5231,7 +5295,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                       ? corCapaDraft
                                       : '#D9231B'
                                   }
-                                  onChange={(e) => setCorCapaDraft(e.target.value.toUpperCase())}
+                                  onChange={(e) => aplicarCorCapaImediata(e.target.value.toUpperCase(), false)}
+                                  onBlur={(e) => aplicarCorCapaImediata(e.target.value.toUpperCase(), true)}
                                   className="w-6 h-6 rounded-md border border-stone-300 cursor-pointer p-0 bg-transparent"
                                   title="Abrir paleta livre de cores"
                                 />
@@ -5240,13 +5305,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               <div className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-stone-200">
                                 <span
                                   className="w-4 h-4 rounded-full border border-stone-300 shrink-0"
-                                  style={{
-                                    backgroundColor: /^#[0-9a-fA-F]{6}$/.test(
-                                      String(corCapaDraft || '')
-                                    )
-                                      ? corCapaDraft
-                                      : '#D9231B',
-                                  }}
+                                  style={{ backgroundColor: corCapaPreview }}
                                 />
                                 <input
                                   type="text"
@@ -5254,7 +5313,13 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   value={corCapaDraft || '#D9231B'}
                                   onChange={(e) => {
                                     const v = e.target.value.trim().toUpperCase();
-                                    setCorCapaDraft(v.startsWith('#') ? v : `#${v.replace(/[^0-9A-F]/g, '').slice(0, 6)}`);
+                                    const normalizado = v.startsWith('#')
+                                      ? v
+                                      : `#${v.replace(/[^0-9A-F]/g, '').slice(0, 6)}`;
+                                    setCorCapaDraft(normalizado);
+                                    if (/^#[0-9A-F]{6}$/.test(normalizado)) {
+                                      aplicarCorCapaImediata(normalizado, false);
+                                    }
                                   }}
                                   placeholder="#D9231B"
                                   className="w-[74px] text-[11px] font-mono font-bold text-stone-800 focus:outline-hidden uppercase"

@@ -422,5 +422,16 @@ test('roteamento cozinha vs bar, obs por item, edicao de cliente/item, busca EAN
   assert.match(appCode, /isGarcomOuCozinhaApp/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v101/);
+  assert.match(swCode, /estoque-mobile-pwa-v102/);
+
+  const cardapioView = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
+    'utf8'
+  );
+  assert.doesNotMatch(cardapioView, /heroOffers\[0\]\?\.imagemUrl/);
+  assert.doesNotMatch(cardapioView, /Loja Fechada no momento:/);
+  assert.match(cardapioView, /capaImgErro/);
+
+  assert.match(shellCode, /aplicarCorCapaImediata/);
+  assert.match(shellCode, /Usar Só Cor no Topo/);
 });
