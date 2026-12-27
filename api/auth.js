@@ -454,6 +454,78 @@ async function buscarLojasSanitizadasPermitidas(projectId, accessToken, lojasPer
   return resultados.filter(Boolean);
 }
 
+const TEMA_LOGIN_PADRAO_SERVIDOR = {
+  ativo: true,
+  tituloCampanha: 'Dezembro Vermelho & Laranja',
+  imagemUrl: '/login-campanha-padrao.jpg',
+  corGradienteInicio: '#6e0d1d',
+  corGradienteFim: '#d95b16',
+  corBotao: '#f59e0b',
+  corFundoPagina: '#23060c',
+  estiloExibicao: 'lado_a_lado',
+};
+
+let temaLoginCache = { valor: null, expMs: 0 };
+
+function validarHexCorServidor(cor, fallback) {
+  const s = String(cor || '').trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(s) ? s : fallback;
+}
+
+function sanitizarImagemTemaLogin(val) {
+  if (val === undefined || val === null) return { ok: true, valor: TEMA_LOGIN_PADRAO_SERVIDOR.imagemUrl };
+  if (typeof val !== 'string') return { ok: false, erro: 'URL de imagem inválida.' };
+  const s = val.trim();
+  if (!s) return { ok: true, valor: '' };
+  if (s.startsWith('/')) {
+    if (s.startsWith('//') || s.includes('..') || s.length > 512) {
+      return { ok: false, erro: 'Caminho relativo de imagem inválido.' };
+    }
+    return { ok: true, valor: s };
+  }
+  if (/^https:\/\//i.test(s)) {
+    if (s.length > 2048) {
+      return { ok: false, erro: 'URL de imagem muito longa.' };
+    }
+    return { ok: true, valor: s };
+  }
+  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) {
+    if (s.length > 900000) {
+      return { ok: false, erro: 'Imagem muito grande. Use uma imagem menor ou comprimida.' };
+    }
+    return { ok: true, valor: s };
+  }
+  return {
+    ok: false,
+    erro: 'Formato de imagem não permitido. Utilize JPG, PNG, WebP ou link HTTPS seguro.',
+  };
+}
+
+function sanitizarTemaLoginServidor(raw, fallbackPadrao = TEMA_LOGIN_PADRAO_SERVIDOR) {
+  const obj = raw && typeof raw === 'object' ? raw : {};
+  const imgCheck =
+    obj.imagemUrl === undefined
+      ? { ok: true, valor: fallbackPadrao.imagemUrl }
+      : sanitizarImagemTemaLogin(obj.imagemUrl);
+  const imagemFinal = imgCheck.ok ? imgCheck.valor : fallbackPadrao.imagemUrl;
+  return {
+    ativo: typeof obj.ativo === 'boolean' ? obj.ativo : fallbackPadrao.ativo,
+    tituloCampanha: String(obj.tituloCampanha ?? fallbackPadrao.tituloCampanha)
+      .trim()
+      .slice(0, 120),
+    imagemUrl: imagemFinal,
+    corGradienteInicio: validarHexCorServidor(
+      obj.corGradienteInicio,
+      fallbackPadrao.corGradienteInicio
+    ),
+    corGradienteFim: validarHexCorServidor(obj.corGradienteFim, fallbackPadrao.corGradienteFim),
+    corBotao: validarHexCorServidor(obj.corBotao, fallbackPadrao.corBotao),
+    corFundoPagina: validarHexCorServidor(obj.corFundoPagina, fallbackPadrao.corFundoPagina),
+    estiloExibicao: obj.estiloExibicao === 'fundo_cheio' ? 'fundo_cheio' : 'lado_a_lado',
+    ...(obj.atualizadoEm ? { atualizadoEm: String(obj.atualizadoEm) } : {}),
+  };
+}
+
 function descreverDispositivoServidor(req, body) {
   const informado = String(body?.dispositivoInfo || '').trim();
   if (informado) return informado.slice(0, 200);
@@ -789,7 +861,7 @@ export default async function handler(req, res) {
 
   const masterSecret = String(process.env.MASTER_PORTAL_TOKEN || '').trim();
   const hmacSecret = String(process.env.SENHA_PEPPER || masterSecret || '').trim();
-  if (!hmacSecret && acao !== 'logout_sessao') {
+  if (!hmacSecret && acao !== 'logout_sessao' && acao !== 'obter_tema_login') {
     return res.status(500).json({
       configurado: false,
       erro: 'Segredo HMAC do servidor não configurado (SENHA_PEPPER / MASTER_PORTAL_TOKEN).',
@@ -799,6 +871,43 @@ export default async function handler(req, res) {
   if (acao === 'logout_sessao') {
     definirCookieHttpOnly(req, res, 'em_usuario_auth', '', 0);
     return res.status(200).json({ ok: true });
+  }
+
+  if (acao === 'obter_tema_login') {
+    const agora = Date.now();
+    if (temaLoginCache.valor && agora < temaLoginCache.expMs) {
+      return res.status(200).json({
+        configurado: true,
+        ok: true,
+        tema: temaLoginCache.valor,
+      });
+    }
+    try {
+      const firestoreCtx = await obterContextoFirestoreOpcional();
+      if (!firestoreCtx) {
+        return res.status(200).json({
+          configurado: true,
+          ok: true,
+          tema: TEMA_LOGIN_PADRAO_SERVIDOR,
+        });
+      }
+      const docTema = await lerDocFirestoreAdmin(
+        firestoreCtx.projectId,
+        firestoreCtx.accessToken,
+        'config_sistema/tema_login'
+      );
+      const tema = docTema
+        ? sanitizarTemaLoginServidor(docTema)
+        : TEMA_LOGIN_PADRAO_SERVIDOR;
+      temaLoginCache = { valor: tema, expMs: agora + 30000 };
+      return res.status(200).json({ configurado: true, ok: true, tema });
+    } catch {
+      return res.status(200).json({
+        configurado: true,
+        ok: true,
+        tema: temaLoginCache.valor || TEMA_LOGIN_PADRAO_SERVIDOR,
+      });
+    }
   }
 
   if (acao === 'validar_master_token') {
@@ -1205,6 +1314,49 @@ export default async function handler(req, res) {
   }
 
   const pepper = String(process.env.SENHA_PEPPER || 'estoque_mobile_pepper_v1');
+
+  if (acao === 'salvar_tema_login') {
+    const { ok: isMasterAutorizado } = await verificarAtorMaster(req, hmacSecret);
+    if (!isMasterAutorizado) {
+      return res.status(403).json({
+        configurado: true,
+        ok: false,
+        erro: 'Apenas o administrador Master pode alterar o tema da tela de login.',
+      });
+    }
+    const payloadRaw = body.tema && typeof body.tema === 'object' ? body.tema : body;
+    const imgCheck = sanitizarImagemTemaLogin(payloadRaw.imagemUrl);
+    if (!imgCheck.ok) {
+      return res.status(400).json({
+        configurado: true,
+        ok: false,
+        erro: imgCheck.erro,
+      });
+    }
+    const agoraIso = new Date().toISOString();
+    const temaFinal = sanitizarTemaLoginServidor({
+      ...payloadRaw,
+      imagemUrl: imgCheck.valor,
+      atualizadoEm: agoraIso,
+    });
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      await gravarDocFirestoreAdmin(
+        serviceAccount.project_id,
+        accessToken,
+        'config_sistema/tema_login',
+        temaFinal
+      );
+      temaLoginCache = { valor: temaFinal, expMs: Date.now() + 30000 };
+      return res.status(200).json({ configurado: true, ok: true, tema: temaFinal });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        ok: false,
+        erro: err?.message || 'Erro ao salvar tema da tela de login.',
+      });
+    }
+  }
 
   if (acao === 'renovar_custom_token') {
     const cookies = parseCookies(req);

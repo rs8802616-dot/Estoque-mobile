@@ -1,7 +1,12 @@
 import { signInWithCustomToken, signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { obterDescricaoDispositivo } from './sessionManager';
-import type { GestorRedeLojas, OperadorCaixa, PedidoDelivery, Supermercado } from '../types';
+import type { GestorRedeLojas, OperadorCaixa, PedidoDelivery, Supermercado, TemaLoginCampanha } from '../types';
+import {
+  normalizarTemaLogin,
+  salvarTemaLoginCacheLocal,
+  TEMA_LOGIN_PADRAO,
+} from '../utils/temaLoginUtils';
 
 export interface ParametrosAuthServidor {
   papel: 'master' | 'admin_loja' | 'caixa' | 'gerente' | 'garcom' | 'cozinha';
@@ -1324,5 +1329,63 @@ export async function trocarLojaGestorRedeServidor(lojaId: string): Promise<{
     };
   } catch {
     return { ok: false, erro: 'Falha de conexão ao trocar de loja.' };
+  }
+}
+
+// =============================================================================
+// TEMA DA TELA DE LOGIN / CAMPANHA DO MÊS
+// =============================================================================
+
+export async function obterTemaLoginServidor(): Promise<{
+  ok: boolean;
+  tema: TemaLoginCampanha;
+}> {
+  if (typeof window === 'undefined') return { ok: false, tema: TEMA_LOGIN_PADRAO };
+  try {
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'obter_tema_login' }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (resp.ok && data?.ok && data?.tema && typeof data.tema === 'object') {
+      const tema = normalizarTemaLogin(data.tema as Partial<TemaLoginCampanha>);
+      salvarTemaLoginCacheLocal(tema);
+      return { ok: true, tema };
+    }
+    return { ok: false, tema: TEMA_LOGIN_PADRAO };
+  } catch {
+    return { ok: false, tema: TEMA_LOGIN_PADRAO };
+  }
+}
+
+export async function salvarTemaLoginServidor(tema: TemaLoginCampanha): Promise<{
+  ok: boolean;
+  tema?: TemaLoginCampanha;
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { ok: false };
+  try {
+    const headers = await obterHeadersAuthMaster();
+    const temaNormalizado = normalizarTemaLogin(tema);
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ acao: 'salvar_tema_login', tema: temaNormalizado }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data?.ok || !data?.tema) {
+      return {
+        ok: false,
+        erro: String(data?.erro || 'Não foi possível salvar o tema da tela de login.'),
+      };
+    }
+    const temaSalvo = normalizarTemaLogin(data.tema as Partial<TemaLoginCampanha>);
+    salvarTemaLoginCacheLocal(temaSalvo);
+    return { ok: true, tema: temaSalvo };
+  } catch {
+    return { ok: false, erro: 'Falha de conexão ao salvar o tema da tela de login.' };
   }
 }

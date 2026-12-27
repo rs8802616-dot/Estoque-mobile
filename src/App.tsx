@@ -58,6 +58,7 @@ import {
   FileText,
   AlertTriangle,
   Sparkles,
+  Palette,
 } from 'lucide-react';
 import { BrowserMultiFormatReader } from '@zxing/library';
 import {
@@ -166,6 +167,7 @@ import { UnrecognizedLinkView } from './components/UnrecognizedLinkView';
 import { GerenciarSenhaLojaModal } from './components/GerenciarSenhaLojaModal';
 import { CentralAuditoriaModal } from './components/CentralAuditoriaModal';
 import { GestoresRedePanel } from './components/GestoresRedePanel';
+import { TemaLoginMasterPanel } from './components/TemaLoginMasterPanel';
 import { PromocoesComboModal } from './components/PromocoesComboModal';
 import { ConfigDisplayPixModal } from './components/ConfigDisplayPixModal';
 import {
@@ -1423,7 +1425,7 @@ export default function App() {
   const [senhasVisiveisLista, setSenhasVisiveisLista] = useState<Record<string, boolean>>({});
   const [linkCopiadoFeedback, setLinkCopiadoFeedback] = useState<string | null>(null);
 
-  const [abaDonaApp, setAbaDonaApp] = useState<'supermercados' | 'banco_dados' | 'gestores_rede'>(() => {
+  const [abaDonaApp, setAbaDonaApp] = useState<'supermercados' | 'banco_dados' | 'gestores_rede' | 'tema_login'>(() => {
     return telaSalvaInicial === 'modal_banco_dados_master' ? 'banco_dados' : 'supermercados';
   });
   const [modulosLojaExpandidos, setModulosLojaExpandidos] = useState<boolean>(false);
@@ -18041,6 +18043,27 @@ export default function App() {
                 <Crown size={15} />
                 <span>Acessos Multi-Lojas (Franquias)</span>
               </button>
+              <button
+                type="button"
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  fontWeight: 700,
+                  fontSize: '0.83rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  border: abaDonaApp === 'tema_login' ? '1px solid #9f1239' : '1px solid transparent',
+                  background: abaDonaApp === 'tema_login' ? '#be123c' : '#f8fafc',
+                  color: abaDonaApp === 'tema_login' ? '#ffffff' : '#475569',
+                  transition: 'all 0.15s ease',
+                }}
+                onClick={() => setAbaDonaApp('tema_login')}
+              >
+                <Palette size={15} />
+                <span>Tema do Login</span>
+              </button>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -19398,6 +19421,8 @@ export default function App() {
             </>
           ) : abaDonaApp === 'gestores_rede' ? (
             <GestoresRedePanel lojas={listaSupermercados} />
+          ) : abaDonaApp === 'tema_login' ? (
+            <TemaLoginMasterPanel />
           ) : (
             /* SEÇÃO 2: BANCO DE DADOS MASTER - CATÁLOGO GLOBAL */
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

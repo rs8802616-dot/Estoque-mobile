@@ -307,6 +307,18 @@ export type BotaoTopoPdvId =
   | 'filtros_tipo'
   | 'trocar_sair';
 
+export interface TemaLoginCampanha {
+  ativo: boolean;
+  tituloCampanha: string;
+  imagemUrl: string;
+  corGradienteInicio: string;
+  corGradienteFim: string;
+  corBotao: string;
+  corFundoPagina: string;
+  estiloExibicao: 'lado_a_lado' | 'fundo_cheio';
+  atualizadoEm?: string;
+}
+
 export interface GestorRedeLojas {
   id: string;
   nome: string;

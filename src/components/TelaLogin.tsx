@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { Supermercado, OperadorCaixa, SessaoUsuario } from '../types';
+import { Supermercado, OperadorCaixa, SessaoUsuario, TemaLoginCampanha } from '../types';
 import {
   MIN_CARACTERES_SENHA,
   MAX_TENTATIVAS_LOGIN,
@@ -18,8 +18,13 @@ import {
   autenticarMasterServidor,
   autenticarOperadorServidor,
   checarStatusLockoutServidor,
+  obterTemaLoginServidor,
   redefinirSenhaRevogadaServidor,
 } from '../lib/authClient';
+import {
+  calcularCorTextoContraste,
+  lerTemaLoginCacheLocal,
+} from '../utils/temaLoginUtils';
 
 interface TelaLoginProps {
   visivel: boolean;
@@ -70,6 +75,22 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   const [senhaVisivel, setSenhaVisivel] = useState<boolean>(false);
   const [erro, setErro] = useState<string>('');
   const [carregando, setCarregando] = useState<boolean>(false);
+  const [temaLogin, setTemaLogin] = useState<TemaLoginCampanha>(() => lerTemaLoginCacheLocal());
+
+  React.useEffect(() => {
+    if (!visivel) return;
+    let ativo = true;
+    obterTemaLoginServidor()
+      .then((res) => {
+        if (ativo && res?.tema) {
+          setTemaLogin(res.tema);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      ativo = false;
+    };
+  }, [visivel]);
 
   // Estados para quando a senha da loja foi revogada pelo Dono (senha_revogada: true)
   const [novaSenhaRevogada, setNovaSenhaRevogada] = useState<string>('');
@@ -843,6 +864,33 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           ? 'Acesso Operacional — Cozinha (KDS)'
           : 'Acesso Oficial da Loja (Admin & Equipe)';
 
+  const cardGradient = `linear-gradient(135deg, ${temaLogin.corGradienteInicio} 0%, ${temaLogin.corGradienteFim} 100%)`;
+  const corTextoCard = calcularCorTextoContraste(temaLogin.corGradienteInicio);
+  const corTextoSubtitulo =
+    corTextoCard === '#0f172a' ? 'rgba(15, 23, 42, 0.8)' : 'rgba(255, 255, 255, 0.88)';
+  const corTextoBotao = calcularCorTextoContraste(temaLogin.corBotao);
+  const temImagemCampanha = Boolean(temaLogin.ativo && temaLogin.imagemUrl);
+  const ehFundoCheio = temImagemCampanha && temaLogin.estiloExibicao === 'fundo_cheio';
+  const ehLadoALado = temImagemCampanha && temaLogin.estiloExibicao !== 'fundo_cheio';
+  const corBordaBadge =
+    corTextoCard === '#0f172a' ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.28)';
+  const corFundoBadge =
+    corTextoCard === '#0f172a' ? 'rgba(15, 23, 42, 0.08)' : 'rgba(255, 255, 255, 0.15)';
+  const labelPortalBadge = isMasterMode
+    ? '👑 Portal Master'
+    : isRedeMode
+    ? `🏢 ${gestorRedePortal?.nome || 'Portal Multi-Lojas'}`
+    : lojaAlvo?.nome
+    ? `🏪 ${lojaAlvo.nome}`
+    : 'Sistema de Gestão';
+  const subtituloPortal = isMasterMode
+    ? 'Acesso exclusivo do Dono'
+    : isRedeMode
+    ? `${(gestorRedePortal?.lojas || []).length} unidade(s) vinculada(s)`
+    : lojaComSenhaRevogada
+    ? `${lojaAlvo?.nome || 'Loja'} • Redefinição liberada pelo Dono`
+    : nomePainelLabel;
+
   return (
     <div
       style={{
@@ -854,7 +902,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
         width: '100vw',
         height: '100vh',
         minHeight: '100dvh',
-        background: isMasterMode ? '#030508' : '#090d16',
+        background: temaLogin.corFundoPagina,
         zIndex: 999999,
         display: 'flex',
         alignItems: 'center',
@@ -865,518 +913,530 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
       }}
     >
       {/* BACKGROUND DECORATIVO INTERNO 100% OPACO */}
-      <div
-        style={{
-          position: 'absolute',
-          inset: 0,
-          background: isMasterMode
-            ? 'radial-gradient(circle at 50% 20%, rgba(217, 119, 6, 0.18) 0%, #030508 75%)'
-            : 'radial-gradient(circle at 50% 20%, #1e293b 0%, #090d16 80%)',
-          pointerEvents: 'none',
-        }}
-      />
-
-      <div
-        style={{
-          position: 'relative',
-          background: isMasterMode ? '#0b0f19' : '#ffffff',
-          width: '100%',
-          maxWidth: '460px',
-          borderRadius: '24px',
-          boxShadow: isMasterMode
-            ? '0 25px 80px rgba(0, 0, 0, 0.9), 0 0 35px rgba(245, 158, 11, 0.18)'
-            : '0 25px 70px rgba(0, 0, 0, 0.7)',
-          border: isMasterMode ? '2px solid #d97706' : '1px solid #334155',
-          overflow: 'hidden',
-          display: 'flex',
-          flexDirection: 'column',
-          margin: 'auto',
-        }}
-      >
-        {/* CABEÇALHO DA TELA DE LOGIN */}
-        <div
-          style={{
-            background: isMasterMode
-              ? 'linear-gradient(135deg, #b45309 0%, #f59e0b 50%, #92400e 100%)'
-              : isRedeMode
-              ? 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0284c7 100%)'
-              : lojaComSenhaRevogada
-              ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
-              : 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-            padding: '32px 28px 24px 28px',
-            color: '#ffffff',
-            textAlign: 'center',
-          }}
-        >
+      {ehFundoCheio ? (
+        <>
           <div
             style={{
-              width: '72px',
-              height: '72px',
-              margin: '0 auto 14px auto',
-              background: isMasterMode
-                ? 'rgba(0, 0, 0, 0.3)'
-                : isRedeMode
-                ? 'rgba(255, 255, 255, 0.14)'
-                : lojaComSenhaRevogada
-                ? 'rgba(255, 255, 255, 0.2)'
-                : '#ffffff',
-              borderRadius: '20px',
-              border: isMasterMode ? '1.5px solid rgba(254, 243, 199, 0.5)' : '2px solid rgba(255, 255, 255, 0.55)',
-              padding: isMasterMode || isRedeMode || lojaComSenhaRevogada ? 0 : '6px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '2.2rem',
-              overflow: 'hidden',
-              boxShadow: '0 10px 24px rgba(0,0,0,0.22)',
+              position: 'fixed',
+              inset: 0,
+              backgroundImage: `url(${temaLogin.imagemUrl})`,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              pointerEvents: 'none',
             }}
-          >
-            {isMasterMode ? (
-              '👑'
-            ) : isRedeMode ? (
-              '🏢'
-            ) : lojaComSenhaRevogada ? (
-              '🔑'
-            ) : (
-              <img
-                src="/icons/icon-192.png?v=236"
-                alt="Capa do Aplicativo"
-                style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-              />
-            )}
+          />
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(0, 0, 0, 0.28)',
+              pointerEvents: 'none',
+            }}
+          />
+        </>
+      ) : (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: `radial-gradient(circle at 22% 28%, ${temaLogin.corGradienteInicio}55 0%, transparent 55%), radial-gradient(circle at 82% 72%, ${temaLogin.corGradienteFim}44 0%, transparent 52%), ${temaLogin.corFundoPagina}`,
+            pointerEvents: 'none',
+          }}
+        />
+      )}
+
+      <div
+        className="relative z-10 w-full flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-10 m-auto"
+        style={{ maxWidth: ehLadoALado ? '1140px' : '420px' }}
+      >
+        {ehLadoALado && (
+          <div className="w-full lg:flex-1 max-w-[680px] rounded-[28px] overflow-hidden shadow-2xl border border-white/15 bg-black/20">
+            <img
+              src={temaLogin.imagemUrl}
+              alt={temaLogin.tituloCampanha || 'Campanha do Mês'}
+              className="w-full h-auto block object-cover"
+            />
           </div>
-          <h2 style={{ fontSize: '1.45rem', fontWeight: 900, margin: 0, letterSpacing: '-0.02em' }}>
-            {isMasterMode
-              ? 'Portal Master — SuperAdmin'
-              : isRedeMode
-              ? gestorRedePortal?.nome || 'Portal Multi-Lojas'
-              : lojaComSenhaRevogada
-              ? 'Cadastrar Nova Senha'
-              : lojaAlvo?.nome || 'Sistema de Supermercados'}
-          </h2>
-          <p style={{ fontSize: '0.88rem', margin: '6px 0 0 0', opacity: 0.94, fontWeight: 600 }}>
-            {isMasterMode
-              ? 'Chave de hardware validada • Acesso exclusivo do Dono'
-              : isRedeMode
-              ? `Portal Multi-Lojas • ${(gestorRedePortal?.lojas || []).length} unidade(s) vinculada(s)`
-              : lojaComSenhaRevogada
-              ? `${lojaAlvo?.nome || 'Loja'} • Redefinição obrigatória liberada pelo Dono`
-              : `${nomePainelLabel} • Identifique-se para continuar`}
-          </p>
-          {isRedeMode && gestorRedePortal && gestorRedePortal.lojas.length > 0 && (
+        )}
+
+        <div
+          className="w-full max-w-[400px] shrink-0"
+          style={{
+            position: 'relative',
+            background: cardGradient,
+            borderRadius: '36px',
+            padding: '34px 28px 30px 28px',
+            boxShadow:
+              '0 26px 65px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.25)',
+            border: '1px solid rgba(255, 255, 255, 0.22)',
+            display: 'flex',
+            flexDirection: 'column',
+            boxSizing: 'border-box',
+          }}
+        >
+          {/* CABEÇALHO MINIMALISTA CENTRALIZADO (ESTILO PILL-GRADIENT) */}
+          <div style={{ textAlign: 'center', marginBottom: '24px' }}>
             <div
               style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'center',
+                display: 'inline-flex',
+                alignItems: 'center',
                 gap: '6px',
-                marginTop: '12px',
+                padding: '5px 14px',
+                borderRadius: '9999px',
+                background: corFundoBadge,
+                border: `1px solid ${corBordaBadge}`,
+                color: corTextoCard,
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                maxWidth: '100%',
+                marginBottom: '12px',
               }}
             >
-              {gestorRedePortal.lojas.map((l) => (
-                <span
-                  key={l.id}
-                  style={{
-                    background: 'rgba(255, 255, 255, 0.16)',
-                    border: '1px solid rgba(255, 255, 255, 0.28)',
-                    borderRadius: '9999px',
-                    padding: '3px 10px',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    color: '#f8fafc',
-                  }}
-                >
-                  🏪 {l.nome}
-                </span>
-              ))}
+              <span
+                style={{
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {labelPortalBadge}
+              </span>
             </div>
-          )}
-        </div>
-
-        {/* CORPO DO MODAL: REDEFINIÇÃO DE SENHA REVOGADA OU LOGIN PADRÃO */}
-        <div style={{ padding: '28px 26px' }}>
-          {lojaComSenhaRevogada ? (
-            <form onSubmit={handleSalvarNovaSenhaRevogada} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <h2
+              style={{
+                fontSize: '2rem',
+                fontWeight: 600,
+                margin: 0,
+                letterSpacing: '-0.02em',
+                color: corTextoCard,
+                lineHeight: 1.15,
+              }}
+            >
+              {lojaComSenhaRevogada ? 'Nova Senha' : 'Login'}
+            </h2>
+            <p
+              style={{
+                fontSize: '0.82rem',
+                margin: '6px 0 0 0',
+                color: corTextoSubtitulo,
+                fontWeight: 600,
+              }}
+            >
+              {subtituloPortal}
+            </p>
+            {isRedeMode && gestorRedePortal && gestorRedePortal.lojas.length > 0 && (
               <div
                 style={{
-                  background: '#f5f3ff',
-                  border: '1px solid #ddd6fe',
-                  borderRadius: '12px',
-                  padding: '12px 14px',
-                  fontSize: '0.82rem',
-                  color: '#4c1d95',
-                  lineHeight: 1.45,
-                  fontWeight: 600,
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  justifyContent: 'center',
+                  gap: '6px',
+                  marginTop: '12px',
                 }}
               >
-                🔐 Sua senha anterior foi revogada pela administração para recuperação de acesso. Crie abaixo sua{' '}
-                <b>Nova Senha</b> (mínimo de {MIN_CARACTERES_SENHA} caracteres, protegida com criptografia SHA-256 + Salt).
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
-                  🔑 Nova Senha (mínimo {MIN_CARACTERES_SENHA} caracteres)
-                </label>
-                <input
-                  type={senhaVisivel ? 'text' : 'password'}
-                  placeholder="Digite a nova senha da loja"
-                  value={novaSenhaRevogada}
-                  onChange={(e) => setNovaSenhaRevogada(e.target.value)}
-                  minLength={MIN_CARACTERES_SENHA}
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '13px 15px',
-                    borderRadius: '12px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '0.96rem',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
-                  ✅ Confirmar Nova Senha
-                </label>
-                <input
-                  type={senhaVisivel ? 'text' : 'password'}
-                  placeholder="Repita exatamente a nova senha"
-                  value={confirmarSenhaRevogada}
-                  onChange={(e) => setConfirmarSenhaRevogada(e.target.value)}
-                  minLength={MIN_CARACTERES_SENHA}
-                  required
-                  style={{
-                    width: '100%',
-                    padding: '13px 15px',
-                    borderRadius: '12px',
-                    border: '1.5px solid #cbd5e1',
-                    fontSize: '0.96rem',
-                    boxSizing: 'border-box',
-                  }}
-                />
-              </div>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', color: '#475569', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={senhaVisivel}
-                  onChange={(e) => setSenhaVisivel(e.target.checked)}
-                />
-                Mostrar senhas digitadas
-              </label>
-
-              {erro && (
-                <div
-                  style={{
-                    background: '#fef2f2',
-                    border: '1px solid #fecaca',
-                    color: '#dc2626',
-                    padding: '11px 14px',
-                    borderRadius: '10px',
-                    fontSize: '0.85rem',
-                    fontWeight: 700,
-                  }}
-                >
-                  ⚠️ {erro}
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={carregando}
-                style={{
-                  background: 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '14px',
-                  borderRadius: '12px',
-                  fontWeight: 800,
-                  fontSize: '1rem',
-                  cursor: carregando ? 'wait' : 'pointer',
-                  boxShadow: '0 6px 18px rgba(124, 58, 237, 0.35)',
-                }}
-              >
-                {carregando ? 'Criptografando Senha...' : '💾 Salvar Nova Senha e Entrar'}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* BANNER DE BLOQUEIO DE FORÇA BRUTA (5 TENTATIVAS / 15 MINUTOS) */}
-              {bloqueadoAte && segundosRestantes > 0 ? (
-                <div
-                  style={{
-                    background: '#fef2f2',
-                    border: '1.5px solid #ef4444',
-                    borderRadius: '14px',
-                    padding: '16px',
-                    textAlign: 'center',
-                    color: '#991b1b',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  <div style={{ fontSize: '1.8rem' }}>🔒</div>
-                  <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#b91c1c', lineHeight: 1.45 }}>
-                    {isMasterMode
-                      ? '⚠️ Acesso bloqueado por segurança! Limite de 5 tentativas excedido. Aguarde o temporizador expirar antes de tentar novamente.'
-                      : '⚠️ Acesso bloqueado por segurança! Limite de 5 tentativas excedido. Aguarde 15 min ou solicite ao Dono do App para revogar o tempo no painel.'}
-                  </div>
-                  <div
+                {gestorRedePortal.lojas.map((l) => (
+                  <span
+                    key={l.id}
                     style={{
-                      fontSize: '1.35rem',
-                      fontWeight: 900,
-                      color: '#dc2626',
-                      fontFamily: 'monospace',
-                      background: '#ffffff',
-                      padding: '6px 16px',
-                      borderRadius: '8px',
-                      border: '1px solid #fca5a5',
-                      letterSpacing: '2px',
-                      marginTop: '4px',
-                    }}
-                  >
-                    ⏱️ {formatarTempo(segundosRestantes)}
-                  </div>
-                  {!isMasterMode && lojaAlvo?.id && (
-                    <button
-                      type="button"
-                      onClick={() => void sincronizarLockoutComServidor(true)}
-                      disabled={verificandoDesbloqueio}
-                      style={{
-                        marginTop: '4px',
-                        background: '#ffffff',
-                        color: '#0369a1',
-                        border: '1px solid #bae6fd',
-                        borderRadius: '8px',
-                        padding: '6px 12px',
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        cursor: verificandoDesbloqueio ? 'wait' : 'pointer',
-                      }}
-                    >
-                      {verificandoDesbloqueio ? 'Verificando...' : '🔄 Verificar se já foi liberado'}
-                    </button>
-                  )}
-                </div>
-              ) : null}
-
-              {avisoDesbloqueio && !bloqueadoAte && (
-                <div
-                  style={{
-                    background: '#f0fdf4',
-                    border: '1px solid #86efac',
-                    color: '#166534',
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    fontSize: '0.84rem',
-                    fontWeight: 700,
-                    lineHeight: 1.4,
-                  }}
-                >
-                  {avisoDesbloqueio}
-                </div>
-              )}
-
-              {avisoSessaoEncerrada && !bloqueadoAte && (
-                <div
-                  style={{
-                    background: '#fffbeb',
-                    border: '1px solid #fcd34d',
-                    color: '#92400e',
-                    padding: '11px 13px',
-                    borderRadius: '10px',
-                    fontSize: '0.84rem',
-                    fontWeight: 700,
-                    lineHeight: 1.45,
-                  }}
-                >
-                  ⚠️ {avisoSessaoEncerrada}
-                </div>
-              )}
-
-              {/* CAMPO: LOGIN / USUÁRIO / CPF */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '6px',
-                      fontSize: '0.88rem',
+                      background: corFundoBadge,
+                      border: `1px solid ${corBordaBadge}`,
+                      borderRadius: '9999px',
+                      padding: '3px 10px',
+                      fontSize: '0.7rem',
                       fontWeight: 700,
-                      color: isMasterMode ? '#fef3c7' : '#1e293b',
-                      margin: 0,
+                      color: corTextoCard,
                     }}
                   >
-                    <span>👤</span>
-                    <span>{isMasterMode ? 'Login Master do Dono' : 'Usuário, CPF ou Login'}</span>
-                  </label>
-                  {tentativasFalhas > 0 && !bloqueadoAte && (
-                    <span
-                      style={{
-                        fontSize: '0.78rem',
-                        color: isMasterMode ? '#fca5a5' : '#dc2626',
-                        fontWeight: 600,
-                      }}
-                    >
-                      Tentativa {tentativasFalhas} de {MAX_TENTATIVAS_LOGIN}
-                    </span>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  name="username_login_input"
-                  autoComplete="off"
-                  placeholder={isMasterMode ? 'Digite o usuário Master' : 'Digite seu login, CPF ou usuário'}
-                  value={usuarioOuCpf}
-                  onChange={(e) => {
-                    setUsuarioOuCpf(e.target.value);
-                    if (avisoDesbloqueio) setAvisoDesbloqueio('');
-                    onLimparAvisoSessaoEncerrada?.();
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '14px 16px',
-                    borderRadius: '12px',
-                    border: isMasterMode ? '1.5px solid #b45309' : '1.5px solid #cbd5e1',
-                    fontSize: '1rem',
-                    boxSizing: 'border-box',
-                    outline: 'none',
-                    color: isMasterMode ? '#ffffff' : '#0f172a',
-                    background: isMasterMode ? '#161f30' : '#f8fafc',
-                    transition: 'border-color 0.2s',
-                  }}
-                  required
-                  autoCapitalize="none"
-                  autoFocus
-                />
+                    🏪 {l.nome}
+                  </span>
+                ))}
               </div>
+            )}
+          </div>
 
-              {/* CAMPO: SENHA */}
-              <div>
-                <label
+          {/* CORPO DO CARD: REDEFINIÇÃO DE SENHA REVOGADA OU LOGIN PADRÃO */}
+          <div>
+            {lojaComSenhaRevogada ? (
+              <form onSubmit={handleSalvarNovaSenhaRevogada} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                <div
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '0.88rem',
-                    fontWeight: 700,
-                    color: isMasterMode ? '#fef3c7' : '#1e293b',
-                    marginBottom: '8px',
+                    background: 'rgba(255, 255, 255, 0.92)',
+                    border: '1px solid rgba(255, 255, 255, 0.6)',
+                    borderRadius: '18px',
+                    padding: '12px 14px',
+                    fontSize: '0.82rem',
+                    color: '#3b0764',
+                    lineHeight: 1.45,
+                    fontWeight: 600,
                   }}
                 >
-                  <span>🔑</span>
-                  <span>{isMasterMode ? 'Senha Master Secreta' : 'Senha de Acesso'}</span>
-                </label>
-                <div style={{ position: 'relative' }}>
+                  🔐 Sua senha anterior foi revogada pela administração para recuperação de acesso. Crie abaixo sua{' '}
+                  <b>Nova Senha</b> (mínimo de {MIN_CARACTERES_SENHA} caracteres, protegida com criptografia SHA-256 + Salt).
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 600, color: corTextoCard, opacity: 0.92, marginBottom: '6px', paddingLeft: '8px' }}>
+                    Nova Senha (mínimo {MIN_CARACTERES_SENHA} caracteres)
+                  </label>
                   <input
                     type={senhaVisivel ? 'text' : 'password'}
-                    name="password_login_input"
-                    autoComplete="new-password"
-                    placeholder={isMasterMode ? 'Digite sua senha Master' : 'Digite sua senha'}
-                    value={senhaOuPin}
+                    placeholder="Digite a nova senha da loja"
+                    value={novaSenhaRevogada}
+                    onChange={(e) => setNovaSenhaRevogada(e.target.value)}
+                    minLength={MIN_CARACTERES_SENHA}
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '13px 20px',
+                      borderRadius: '9999px',
+                      border: '1.5px solid rgba(255, 255, 255, 0.45)',
+                      background: 'rgba(241, 245, 249, 0.94)',
+                      color: '#0f172a',
+                      fontSize: '0.96rem',
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                      boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.08)',
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.86rem', fontWeight: 600, color: corTextoCard, opacity: 0.92, marginBottom: '6px', paddingLeft: '8px' }}>
+                    Confirmar Nova Senha
+                  </label>
+                  <input
+                    type={senhaVisivel ? 'text' : 'password'}
+                    placeholder="Repita exatamente a nova senha"
+                    value={confirmarSenhaRevogada}
+                    onChange={(e) => setConfirmarSenhaRevogada(e.target.value)}
+                    minLength={MIN_CARACTERES_SENHA}
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '13px 20px',
+                      borderRadius: '9999px',
+                      border: '1.5px solid rgba(255, 255, 255, 0.45)',
+                      background: 'rgba(241, 245, 249, 0.94)',
+                      color: '#0f172a',
+                      fontSize: '0.96rem',
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                      boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.08)',
+                    }}
+                  />
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: corTextoCard, opacity: 0.92, paddingLeft: '8px', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={senhaVisivel}
+                    onChange={(e) => setSenhaVisivel(e.target.checked)}
+                  />
+                  Mostrar senhas digitadas
+                </label>
+
+                {erro && (
+                  <div
+                    style={{
+                      background: 'rgba(254, 242, 242, 0.96)',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      padding: '11px 14px',
+                      borderRadius: '18px',
+                      fontSize: '0.84rem',
+                      fontWeight: 700,
+                    }}
+                  >
+                    ⚠️ {erro}
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={carregando}
+                  style={{
+                    background: temaLogin.corBotao,
+                    color: corTextoBotao,
+                    border: 'none',
+                    padding: '14px 20px',
+                    borderRadius: '9999px',
+                    fontWeight: 800,
+                    fontSize: '1rem',
+                    cursor: carregando ? 'wait' : 'pointer',
+                    boxShadow: '0 10px 24px rgba(0, 0, 0, 0.25)',
+                  }}
+                >
+                  {carregando ? 'Criptografando Senha...' : 'Salvar Nova Senha e Entrar'}
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                {/* BANNER DE BLOQUEIO DE FORÇA BRUTA (5 TENTATIVAS / 15 MINUTOS) */}
+                {bloqueadoAte && segundosRestantes > 0 ? (
+                  <div
+                    style={{
+                      background: 'rgba(254, 242, 242, 0.96)',
+                      border: '1.5px solid #ef4444',
+                      borderRadius: '20px',
+                      padding: '16px',
+                      textAlign: 'center',
+                      color: '#991b1b',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ fontSize: '1.8rem' }}>🔒</div>
+                    <div style={{ fontWeight: 800, fontSize: '0.88rem', color: '#b91c1c', lineHeight: 1.45 }}>
+                      {isMasterMode
+                        ? '⚠️ Acesso bloqueado por segurança! Limite de 5 tentativas excedido. Aguarde o temporizador expirar antes de tentar novamente.'
+                        : '⚠️ Acesso bloqueado por segurança! Limite de 5 tentativas excedido. Aguarde 15 min ou solicite ao Dono do App para revogar o tempo no painel.'}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: '1.3rem',
+                        fontWeight: 900,
+                        color: '#dc2626',
+                        fontFamily: 'monospace',
+                        background: '#ffffff',
+                        padding: '6px 16px',
+                        borderRadius: '9999px',
+                        border: '1px solid #fca5a5',
+                        letterSpacing: '2px',
+                        marginTop: '4px',
+                      }}
+                    >
+                      ⏱️ {formatarTempo(segundosRestantes)}
+                    </div>
+                    {!isMasterMode && lojaAlvo?.id && (
+                      <button
+                        type="button"
+                        onClick={() => void sincronizarLockoutComServidor(true)}
+                        disabled={verificandoDesbloqueio}
+                        style={{
+                          marginTop: '4px',
+                          background: '#ffffff',
+                          color: '#0369a1',
+                          border: '1px solid #bae6fd',
+                          borderRadius: '9999px',
+                          padding: '6px 14px',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          cursor: verificandoDesbloqueio ? 'wait' : 'pointer',
+                        }}
+                      >
+                        {verificandoDesbloqueio ? 'Verificando...' : '🔄 Verificar se já foi liberado'}
+                      </button>
+                    )}
+                  </div>
+                ) : null}
+
+                {avisoDesbloqueio && !bloqueadoAte && (
+                  <div
+                    style={{
+                      background: 'rgba(240, 253, 244, 0.96)',
+                      border: '1px solid #86efac',
+                      color: '#166534',
+                      padding: '10px 14px',
+                      borderRadius: '18px',
+                      fontSize: '0.84rem',
+                      fontWeight: 700,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {avisoDesbloqueio}
+                  </div>
+                )}
+
+                {avisoSessaoEncerrada && !bloqueadoAte && (
+                  <div
+                    style={{
+                      background: 'rgba(255, 251, 235, 0.96)',
+                      border: '1px solid #fcd34d',
+                      color: '#92400e',
+                      padding: '11px 14px',
+                      borderRadius: '18px',
+                      fontSize: '0.84rem',
+                      fontWeight: 700,
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    ⚠️ {avisoSessaoEncerrada}
+                  </div>
+                )}
+
+                {/* CAMPO: LOGIN / USUÁRIO / CPF */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', paddingLeft: '8px', paddingRight: '6px' }}>
+                    <label
+                      style={{
+                        fontSize: '0.86rem',
+                        fontWeight: 600,
+                        color: corTextoCard,
+                        opacity: 0.92,
+                        margin: 0,
+                      }}
+                    >
+                      {isMasterMode ? 'Usuário Master' : 'Usuário ou Login'}
+                    </label>
+                    {tentativasFalhas > 0 && !bloqueadoAte && (
+                      <span
+                        style={{
+                          fontSize: '0.74rem',
+                          color: corTextoCard,
+                          background: 'rgba(220, 38, 38, 0.85)',
+                          padding: '2px 8px',
+                          borderRadius: '9999px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        Tentativa {tentativasFalhas}/{MAX_TENTATIVAS_LOGIN}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    name="username_login_input"
+                    autoComplete="off"
+                    placeholder={isMasterMode ? 'Digite o usuário Master' : 'Digite seu login, CPF ou usuário'}
+                    value={usuarioOuCpf}
                     onChange={(e) => {
-                      setSenhaOuPin(e.target.value);
+                      setUsuarioOuCpf(e.target.value);
                       if (avisoDesbloqueio) setAvisoDesbloqueio('');
                       onLimparAvisoSessaoEncerrada?.();
                     }}
                     style={{
                       width: '100%',
-                      padding: '14px 48px 14px 16px',
-                      borderRadius: '12px',
-                      border: isMasterMode ? '1.5px solid #b45309' : '1.5px solid #cbd5e1',
-                      fontSize: '1rem',
+                      padding: '13px 20px',
+                      borderRadius: '9999px',
+                      border: '1.5px solid rgba(255, 255, 255, 0.45)',
+                      fontSize: '0.96rem',
                       boxSizing: 'border-box',
                       outline: 'none',
-                      color: isMasterMode ? '#ffffff' : '#0f172a',
-                      background: isMasterMode ? '#161f30' : '#f8fafc',
-                      transition: 'border-color 0.2s',
+                      color: '#0f172a',
+                      background: 'rgba(241, 245, 249, 0.94)',
+                      boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.08)',
+                      transition: 'border-color 0.2s, background 0.2s',
                     }}
                     required
+                    autoCapitalize="none"
+                    autoFocus
                   />
-                  <button
-                    type="button"
-                    onClick={() => setSenhaVisivel(!senhaVisivel)}
-                    disabled={!!bloqueadoAte}
-                    style={{
-                      position: 'absolute',
-                      right: '12px',
-                      top: '50%',
-                      transform: 'translateY(-50%)',
-                      background: 'transparent',
-                      border: 'none',
-                      cursor: bloqueadoAte ? 'not-allowed' : 'pointer',
-                      fontSize: '1.3rem',
-                      color: isMasterMode ? '#fbbf24' : '#64748b',
-                      padding: '6px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                    title={senhaVisivel ? 'Ocultar senha' : 'Ver senha'}
-                  >
-                    {senhaVisivel ? <EyeOff size={18} /> : <Eye size={18} />}
-                  </button>
                 </div>
-              </div>
 
-              {/* MENSAGEM DE ERRO */}
-              {erro && !bloqueadoAte && (
-                <div
+                {/* CAMPO: SENHA */}
+                <div>
+                  <label
+                    style={{
+                      display: 'block',
+                      fontSize: '0.86rem',
+                      fontWeight: 600,
+                      color: corTextoCard,
+                      opacity: 0.92,
+                      marginBottom: '6px',
+                      paddingLeft: '8px',
+                    }}
+                  >
+                    {isMasterMode ? 'Senha Master' : 'Senha'}
+                  </label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={senhaVisivel ? 'text' : 'password'}
+                      name="password_login_input"
+                      autoComplete="new-password"
+                      placeholder={isMasterMode ? 'Digite sua senha Master' : 'Digite sua senha'}
+                      value={senhaOuPin}
+                      onChange={(e) => {
+                        setSenhaOuPin(e.target.value);
+                        if (avisoDesbloqueio) setAvisoDesbloqueio('');
+                        onLimparAvisoSessaoEncerrada?.();
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '13px 48px 13px 20px',
+                        borderRadius: '9999px',
+                        border: '1.5px solid rgba(255, 255, 255, 0.45)',
+                        fontSize: '0.96rem',
+                        boxSizing: 'border-box',
+                        outline: 'none',
+                        color: '#0f172a',
+                        background: 'rgba(241, 245, 249, 0.94)',
+                        boxShadow: 'inset 0 1px 2px rgba(15, 23, 42, 0.08)',
+                        transition: 'border-color 0.2s, background 0.2s',
+                      }}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSenhaVisivel(!senhaVisivel)}
+                      disabled={!!bloqueadoAte}
+                      style={{
+                        position: 'absolute',
+                        right: '14px',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        background: 'transparent',
+                        border: 'none',
+                        cursor: bloqueadoAte ? 'not-allowed' : 'pointer',
+                        color: '#475569',
+                        padding: '6px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                      title={senhaVisivel ? 'Ocultar senha' : 'Ver senha'}
+                    >
+                      {senhaVisivel ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
+                </div>
+
+                {/* MENSAGEM DE ERRO */}
+                {erro && !bloqueadoAte && (
+                  <div
+                    style={{
+                      background: 'rgba(254, 242, 242, 0.96)',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      padding: '11px 14px',
+                      borderRadius: '18px',
+                      fontSize: '0.84rem',
+                      lineHeight: 1.45,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {erro.startsWith('⚠️') ? erro : `⚠️ ${erro}`}
+                  </div>
+                )}
+
+                {/* BOTÃO DE ENTRADA */}
+                <button
+                  type="submit"
+                  disabled={carregando || !!bloqueadoAte}
                   style={{
-                    background: '#fef2f2',
-                    border: '1px solid #fecaca',
-                    color: '#dc2626',
-                    padding: '12px 14px',
-                    borderRadius: '10px',
-                    fontSize: '0.88rem',
-                    lineHeight: 1.45,
-                    fontWeight: 600,
+                    background: bloqueadoAte ? '#94a3b8' : temaLogin.corBotao,
+                    color: bloqueadoAte ? '#ffffff' : corTextoBotao,
+                    border: 'none',
+                    padding: '14px 20px',
+                    borderRadius: '9999px',
+                    fontWeight: 800,
+                    fontSize: '1.02rem',
+                    cursor: bloqueadoAte ? 'not-allowed' : carregando ? 'wait' : 'pointer',
+                    boxShadow: bloqueadoAte ? 'none' : '0 10px 24px rgba(0, 0, 0, 0.28)',
+                    marginTop: '8px',
+                    transition: 'transform 0.15s ease, opacity 0.15s ease',
                   }}
                 >
-                  {erro.startsWith('⚠️') ? erro : `⚠️ ${erro}`}
-                </div>
-              )}
-
-              {/* BOTÃO DE ENTRADA */}
-              <button
-                type="submit"
-                disabled={carregando || !!bloqueadoAte}
-                style={{
-                  background: bloqueadoAte
-                    ? '#94a3b8'
-                    : isMasterMode
-                    ? 'linear-gradient(135deg, #d97706 0%, #b45309 100%)'
-                    : 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-                  color: '#ffffff',
-                  border: isMasterMode ? '1px solid #fbbf24' : 'none',
-                  padding: '15px',
-                  borderRadius: '12px',
-                  fontWeight: 800,
-                  fontSize: '1.05rem',
-                  cursor: bloqueadoAte ? 'not-allowed' : carregando ? 'wait' : 'pointer',
-                  boxShadow: bloqueadoAte
-                    ? 'none'
-                    : isMasterMode
-                    ? '0 6px 20px rgba(217, 119, 6, 0.45)'
-                    : '0 6px 18px rgba(2, 132, 199, 0.4)',
-                  marginTop: '6px',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                {bloqueadoAte
-                  ? `🔒 Bloqueado (${formatarTempo(segundosRestantes)})`
-                  : carregando
-                  ? 'Validando Criptografia SHA-256...'
-                  : isMasterMode
-                  ? '👑 Entrar no Portal Master'
-                  : 'Entrar no Sistema'}
-              </button>
-            </form>
-          )}
+                  {bloqueadoAte
+                    ? `🔒 Bloqueado (${formatarTempo(segundosRestantes)})`
+                    : carregando
+                    ? 'Validando...'
+                    : 'Login'}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </div>
     </div>
