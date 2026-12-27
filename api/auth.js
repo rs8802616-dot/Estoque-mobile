@@ -467,6 +467,9 @@ const TEMA_LOGIN_PADRAO_SERVIDOR = {
 };
 
 let temaLoginCache = { valor: null, expMs: 0 };
+const TEMA_LOGIN_CHUNK_TAM = 700000;
+const TEMA_LOGIN_MAX_CHUNKS = 6;
+const TEMA_LOGIN_CACHE_MS = 300000;
 
 function validarHexCorServidor(cor, fallback) {
   const s = String(cor || '').trim().toLowerCase();
@@ -490,15 +493,15 @@ function sanitizarImagemTemaLogin(val) {
     }
     return { ok: true, valor: s };
   }
-  if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) {
-    if (s.length > 900000) {
-      return { ok: false, erro: 'Imagem muito grande. Use uma imagem menor ou comprimida.' };
+  if (/^data:image\/(jpeg|jpg|png|webp|avif);base64,[A-Za-z0-9+/=\s]+$/i.test(s)) {
+    if (s.length > 4000000) {
+      return { ok: false, erro: 'Imagem muito grande (máximo ~3 MB em qualidade original).' };
     }
     return { ok: true, valor: s };
   }
   return {
     ok: false,
-    erro: 'Formato de imagem não permitido. Utilize JPG, PNG, WebP ou link HTTPS seguro.',
+    erro: 'Formato de imagem não permitido. Utilize JPG, PNG, WebP, AVIF ou link HTTPS seguro.',
   };
 }
 
@@ -901,10 +904,28 @@ export default async function handler(req, res) {
         firestoreCtx.accessToken,
         'config_sistema/tema_login'
       );
-      const tema = docTema
-        ? sanitizarTemaLoginServidor(docTema)
+      let docTemaMontado = docTema;
+      const qtdChunks = Math.min(
+        TEMA_LOGIN_MAX_CHUNKS,
+        Math.max(0, Number(docTema?.imagemChunks || 0))
+      );
+      if (docTema && qtdChunks > 0) {
+        const partes = await Promise.all(
+          Array.from({ length: qtdChunks }, (_, i) =>
+            lerDocFirestoreAdmin(
+              firestoreCtx.projectId,
+              firestoreCtx.accessToken,
+              `config_sistema/tema_login_chunk_${i}`
+            )
+          )
+        );
+        const imagemCompleta = partes.map((p) => String(p?.dados || '')).join('');
+        docTemaMontado = { ...docTema, imagemUrl: imagemCompleta };
+      }
+      const tema = docTemaMontado
+        ? sanitizarTemaLoginServidor(docTemaMontado)
         : TEMA_LOGIN_PADRAO_SERVIDOR;
-      temaLoginCache = { valor: tema, expMs: agora + 30000 };
+      temaLoginCache = { valor: tema, expMs: agora + TEMA_LOGIN_CACHE_MS };
       return res.status(200).json({ configurado: true, ok: true, tema });
     } catch {
       return res.status(200).json({
@@ -1346,13 +1367,64 @@ export default async function handler(req, res) {
     });
     try {
       const accessToken = await obterAccessTokenAdmin(serviceAccount);
-      await gravarDocFirestoreAdmin(
-        serviceAccount.project_id,
-        accessToken,
-        'config_sistema/tema_login',
-        temaFinal
-      );
-      temaLoginCache = { valor: temaFinal, expMs: Date.now() + 30000 };
+      const projectId = serviceAccount.project_id;
+      if (temaFinal.imagemUrl.length > TEMA_LOGIN_CHUNK_TAM) {
+        const chunks = [];
+        for (let i = 0; i < temaFinal.imagemUrl.length; i += TEMA_LOGIN_CHUNK_TAM) {
+          chunks.push(temaFinal.imagemUrl.slice(i, i + TEMA_LOGIN_CHUNK_TAM));
+        }
+        if (chunks.length > TEMA_LOGIN_MAX_CHUNKS) {
+          return res.status(400).json({
+            configurado: true,
+            ok: false,
+            erro: 'Imagem excede o limite de armazenamento em alta qualidade.',
+          });
+        }
+        await Promise.all(
+          chunks.map((dados, i) =>
+            gravarDocFirestoreAdmin(
+              projectId,
+              accessToken,
+              `config_sistema/tema_login_chunk_${i}`,
+              { indice: i, dados, atualizadoEm: agoraIso }
+            )
+          )
+        );
+        await gravarDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          'config_sistema/tema_login',
+          { ...temaFinal, imagemUrl: '', imagemChunks: chunks.length }
+        );
+        await Promise.all(
+          Array.from(
+            { length: Math.max(0, TEMA_LOGIN_MAX_CHUNKS - chunks.length) },
+            (_, idx) =>
+              excluirDocFirestoreAdmin(
+                projectId,
+                accessToken,
+                `config_sistema/tema_login_chunk_${chunks.length + idx}`
+              ).catch(() => {})
+          )
+        );
+      } else {
+        await gravarDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          'config_sistema/tema_login',
+          { ...temaFinal, imagemChunks: 0 }
+        );
+        await Promise.all(
+          Array.from({ length: TEMA_LOGIN_MAX_CHUNKS }, (_, i) =>
+            excluirDocFirestoreAdmin(
+              projectId,
+              accessToken,
+              `config_sistema/tema_login_chunk_${i}`
+            ).catch(() => {})
+          )
+        );
+      }
+      temaLoginCache = { valor: temaFinal, expMs: Date.now() + TEMA_LOGIN_CACHE_MS };
       return res.status(200).json({ configurado: true, ok: true, tema: temaFinal });
     } catch (err) {
       return res.status(500).json({

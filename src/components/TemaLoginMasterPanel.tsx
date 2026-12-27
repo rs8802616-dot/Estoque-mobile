@@ -14,13 +14,31 @@ import {
   salvarTemaLoginServidor,
 } from '../lib/authClient';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
+import { validarArquivoImagemSeguro } from '../lib/imageSecurity';
 import {
   calcularCorTextoContraste,
   extrairPaletaCoresDeImagem,
+  LIMITE_DATAURL_TEMA_SEM_COMPRESSAO,
   normalizarTemaLogin,
   PRESETS_CAMPANHAS_MES,
   TEMA_LOGIN_PADRAO,
 } from '../utils/temaLoginUtils';
+
+function lerArquivoComoDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      if (!result.startsWith('data:image/')) {
+        reject(new Error('Não foi possível ler o arquivo de imagem.'));
+        return;
+      }
+      resolve(result);
+    };
+    reader.onerror = () => reject(new Error('Erro ao ler o arquivo de imagem.'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export const TemaLoginMasterPanel: React.FC = () => {
   const [tema, setTema] = useState<TemaLoginCampanha>(TEMA_LOGIN_PADRAO);
@@ -76,17 +94,37 @@ export const TemaLoginMasterPanel: React.FC = () => {
     setFeedback(null);
     setProcessandoImg(true);
     try {
-      let dataUrl = await comprimirImagemParaArmazenamento(file, 1400, 0.84);
-      // Garante tamanho seguro para o documento do Firestore (limite 1 MB)
-      if (dataUrl.length > 580000) {
-        dataUrl = await comprimirImagemParaArmazenamento(file, 1080, 0.72);
+      const val = await validarArquivoImagemSeguro(file, {
+        maxBytes: 12 * 1024 * 1024,
+      });
+      if (!val.valido) {
+        setErro(val.erro || 'Arquivo de imagem inválido ou não permitido.');
+        return;
       }
-      if (dataUrl.length > 850000) {
-        dataUrl = await comprimirImagemParaArmazenamento(file, 880, 0.62);
+      const originalDataUrl = await lerArquivoComoDataUrl(file);
+      let dataUrl = originalDataUrl;
+      let manteveOriginal = true;
+
+      // Mantém 100% da imagem original (zero re-encode / zero perda) até ~2.85 MB
+      if (originalDataUrl.length > LIMITE_DATAURL_TEMA_SEM_COMPRESSAO) {
+        manteveOriginal = false;
+        dataUrl = await comprimirImagemParaArmazenamento(file, 2560, 0.95);
+        if (dataUrl.length > LIMITE_DATAURL_TEMA_SEM_COMPRESSAO) {
+          dataUrl = await comprimirImagemParaArmazenamento(file, 2048, 0.92);
+        }
+        if (dataUrl.length > LIMITE_DATAURL_TEMA_SEM_COMPRESSAO) {
+          dataUrl = await comprimirImagemParaArmazenamento(file, 1920, 0.88);
+        }
       }
+
       setTema((prev) => ({ ...prev, imagemUrl: dataUrl, ativo: true }));
       setUrlInput('');
-      await aplicarPaletaAutomatica(dataUrl, true);
+      await aplicarPaletaAutomatica(dataUrl, false);
+      setFeedback(
+        manteveOriginal
+          ? 'Imagem carregada em qualidade original (sem perda) e paleta extraída automaticamente!'
+          : 'Imagem muito pesada (> 2,85 MB): otimizada em alta definição (HD) e paleta extraída automaticamente!'
+      );
     } catch (err) {
       setErro(
         err instanceof Error
@@ -340,7 +378,7 @@ export const TemaLoginMasterPanel: React.FC = () => {
               <span>{processandoImg ? 'Processando...' : 'Enviar Imagem do Mês'}</span>
               <input
                 type="file"
-                accept="image/jpeg,image/png,image/webp"
+                accept="image/jpeg,image/png,image/webp,image/avif"
                 onChange={(e) => void handleUploadImagem(e)}
                 className="hidden"
                 disabled={processandoImg}

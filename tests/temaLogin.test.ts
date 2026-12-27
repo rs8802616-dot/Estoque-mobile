@@ -6,6 +6,7 @@ import {
   calcularCorTextoContraste,
   CHAVE_CACHE_TEMA_LOGIN,
   extrairPaletaDePixelsRgb,
+  LIMITE_DATAURL_TEMA_SEM_COMPRESSAO,
   normalizarTemaLogin,
   PRESETS_CAMPANHAS_MES,
   TEMA_LOGIN_PADRAO,
@@ -24,6 +25,7 @@ test('utilitarios de tema validam hex, contraste, 12 presets mensais e normaliza
   assert.equal(PRESETS_CAMPANHAS_MES.length, 12);
   assert.equal(CHAVE_CACHE_TEMA_LOGIN, 'tema_login_campanha_cache_v2');
   assert.equal(TEMA_LOGIN_PADRAO.estiloExibicao, 'fundo_cheio');
+  assert.ok(LIMITE_DATAURL_TEMA_SEM_COMPRESSAO >= 3_800_000);
   assert.equal(validarHexCor('#AB12CD', '#000000'), '#ab12cd');
   assert.equal(validarHexCor('invalido', '#123456'), '#123456');
   assert.equal(calcularCorTextoContraste('#6e0d1d'), '#ffffff');
@@ -81,7 +83,10 @@ test('api/auth.js protege salvar_tema_login como Master e sanitiza imagens', () 
   assert.match(authCode, /acao === 'salvar_tema_login'/);
   assert.match(authCode, /sanitizarImagemTemaLogin/);
   assert.match(authCode, /config_sistema\/tema_login/);
-  assert.match(authCode, /data:image\\\/\(jpeg\|jpg\|png\|webp\);base64,/);
+  assert.match(authCode, /tema_login_chunk_/);
+  assert.match(authCode, /imagemChunks/);
+  assert.match(authCode, /4000000/);
+  assert.match(authCode, /data:image\\\/\(jpeg\|jpg\|png\|webp\|avif\);base64,/);
 
   const blocoSalvar = authCode.slice(
     authCode.indexOf("if (acao === 'salvar_tema_login')"),
@@ -118,7 +123,10 @@ test('TelaLogin usa card pill-gradient com campanha mensal e App conecta TemaLog
   assert.match(panelCode, /extrairPaletaCoresDeImagem/);
   assert.match(panelCode, /PRESETS_CAMPANHAS_MES/);
   assert.match(panelCode, /Posição do Card de Login/);
+  assert.match(panelCode, /new FileReader\(\)/);
+  assert.match(panelCode, /validarArquivoImagemSeguro/);
+  assert.match(panelCode, /LIMITE_DATAURL_TEMA_SEM_COMPRESSAO/);
 
   assert.match(swCode, /\/login-campanha-padrao\.jpg/);
-  assert.match(swCode, /estoque-mobile-pwa-v106/);
+  assert.match(swCode, /estoque-mobile-pwa-v107/);
 });

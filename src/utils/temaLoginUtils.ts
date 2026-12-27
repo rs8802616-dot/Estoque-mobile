@@ -1,6 +1,15 @@
 import type { TemaLoginCampanha } from '../types';
+import {
+  obterFotoCache,
+  obterTodasImagensIndexedDB,
+  salvarImagemIndexedDB,
+} from '../lib/imageIndexedDB';
 
 export const CHAVE_CACHE_TEMA_LOGIN = 'tema_login_campanha_cache_v2';
+export const CHAVE_IDB_IMAGEM_TEMA_LOGIN = 'tema_login_campanha_img_v2';
+export const LIMITE_DATAURL_TEMA_SEM_COMPRESSAO = 3_800_000;
+const MARCADOR_IMAGEM_IDB = '__idb__';
+const LIMITE_IMAGEM_LOCALSTORAGE = 500_000;
 
 export const TEMA_LOGIN_PADRAO: TemaLoginCampanha = {
   ativo: true,
@@ -150,7 +159,7 @@ export function normalizarTemaLogin(raw?: Partial<TemaLoginCampanha> | null): Te
       ? ''
       : (imgRaw.startsWith('/') && !imgRaw.startsWith('//') && !imgRaw.includes('..')) ||
         imgRaw.startsWith('https://') ||
-        /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(imgRaw)
+        /^data:image\/(jpeg|jpg|png|webp|avif);base64,/i.test(imgRaw)
       ? imgRaw
       : TEMA_LOGIN_PADRAO.imagemUrl;
 
@@ -352,16 +361,45 @@ export function lerTemaLoginCacheLocal(): TemaLoginCampanha {
   try {
     const raw = window.localStorage.getItem(CHAVE_CACHE_TEMA_LOGIN);
     if (!raw) return TEMA_LOGIN_PADRAO;
-    return normalizarTemaLogin(JSON.parse(raw) as Partial<TemaLoginCampanha>);
+    const parsed = JSON.parse(raw) as Partial<TemaLoginCampanha>;
+    if (parsed?.imagemUrl === MARCADOR_IMAGEM_IDB) {
+      const emMemoria = obterFotoCache(CHAVE_IDB_IMAGEM_TEMA_LOGIN);
+      return normalizarTemaLogin({
+        ...parsed,
+        imagemUrl: emMemoria || '',
+      });
+    }
+    return normalizarTemaLogin(parsed);
   } catch {
     return TEMA_LOGIN_PADRAO;
+  }
+}
+
+export async function hidratarImagemTemaLoginLocal(): Promise<string | null> {
+  if (typeof window === 'undefined') return null;
+  const emMemoria = obterFotoCache(CHAVE_IDB_IMAGEM_TEMA_LOGIN);
+  if (emMemoria) return emMemoria;
+  try {
+    const mapa = await obterTodasImagensIndexedDB();
+    return mapa.get(CHAVE_IDB_IMAGEM_TEMA_LOGIN) || null;
+  } catch {
+    return null;
   }
 }
 
 export function salvarTemaLoginCacheLocal(tema: TemaLoginCampanha): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.setItem(CHAVE_CACHE_TEMA_LOGIN, JSON.stringify(normalizarTemaLogin(tema)));
+    const norm = normalizarTemaLogin(tema);
+    if (norm.imagemUrl.length > LIMITE_IMAGEM_LOCALSTORAGE) {
+      void salvarImagemIndexedDB(CHAVE_IDB_IMAGEM_TEMA_LOGIN, norm.imagemUrl).catch(() => {});
+      window.localStorage.setItem(
+        CHAVE_CACHE_TEMA_LOGIN,
+        JSON.stringify({ ...norm, imagemUrl: MARCADOR_IMAGEM_IDB })
+      );
+    } else {
+      window.localStorage.setItem(CHAVE_CACHE_TEMA_LOGIN, JSON.stringify(norm));
+    }
   } catch {
     // ignore quota errors
   }

@@ -23,6 +23,7 @@ import {
 } from '../lib/authClient';
 import {
   calcularCorTextoContraste,
+  hidratarImagemTemaLoginLocal,
   lerTemaLoginCacheLocal,
 } from '../utils/temaLoginUtils';
 
@@ -80,6 +81,10 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   React.useEffect(() => {
     if (!visivel) return;
     let ativo = true;
+    void hidratarImagemTemaLoginLocal().then((imgLocal) => {
+      if (!ativo || !imgLocal) return;
+      setTemaLogin((prev) => (prev.imagemUrl ? prev : { ...prev, imagemUrl: imgLocal }));
+    });
     obterTemaLoginServidor()
       .then((res) => {
         if (ativo && res?.tema) {
