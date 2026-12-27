@@ -124,6 +124,9 @@ export interface FoodWorkspaceShellProps {
   nomeOperador: string;
   listaLojasMaster?: Supermercado[];
   onTrocarLojaMaster?: (lojaId: string) => void;
+  isGestorRede?: boolean;
+  gestorRedeNome?: string;
+  trocandoLoja?: boolean;
   estoque: ItemEstoque[];
   comandas: ComandaLocal[];
   pedidosDelivery: PedidoDelivery[];
@@ -158,7 +161,10 @@ export interface FoodWorkspaceShellProps {
     pedidoOverride?: PedidoDelivery
   ) => void;
   onAtualizarPedidoDelivery?: (pedido: PedidoDelivery) => void;
-  onConcluirPedidoDeliveryCaixa?: (pedido: PedidoDelivery) => void;
+  onConcluirPedidoDeliveryCaixa?: (
+    pedido: PedidoDelivery,
+    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string }
+  ) => void;
   clientesDevedores?: ClienteDevedor[];
   chavePix?: string;
   onAbrirCadastroDevedor?: () => void;
@@ -194,6 +200,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   nomeOperador,
   listaLojasMaster = [],
   onTrocarLojaMaster,
+  isGestorRede = false,
+  gestorRedeNome,
+  trocandoLoja = false,
   estoque,
   comandas,
   pedidosDelivery,
@@ -678,7 +687,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [descontoTipo, setDescontoTipo] = useState<'valor' | 'percentual'>('valor');
   const [descontoValorInput, setDescontoValorInput] = useState('');
   const [descontoMotivoInput, setDescontoMotivoInput] = useState('');
-  const [modoDivisao, setModoDivisao] = useState<'integral' | 'pessoas' | 'itens'>('integral');
+  const [modoDivisao, setModoDivisao] = useState<'integral' | 'pessoas' | 'itens' | 'parcial'>('integral');
   const [numPessoasDivisao, setNumPessoasDivisao] = useState(2);
   const [itensSelecionadosDivisao, setItensSelecionadosDivisao] = useState<string[]>([]);
   const [pagadorDivisaoInput, setPagadorDivisaoInput] = useState('');
@@ -686,6 +695,21 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [valorRecebidoDinheiroInput, setValorRecebidoDinheiroInput] = useState('');
   const [clienteFiadoSelecionadoId, setClienteFiadoSelecionadoId] = useState('');
   const [avisoFechamento, setAvisoFechamento] = useState<string | null>(null);
+
+  // NFC-e integrada diretamente no Checkout de Mesas, Delivery e Balcão
+  const fiscalHabilitado = Boolean(loja?.configFiscal?.habilitado);
+  const fiscalAutoPadrao = Boolean(
+    loja?.configFiscal?.habilitado && loja?.configFiscal?.emitirAutomaticoNoPdv
+  );
+  const fiscalAmbienteLabel =
+    loja?.configFiscal?.ambiente === 'producao' ? 'Produção' : 'Homologação';
+  const [emitirNfceCaixa, setEmitirNfceCaixa] = useState<boolean>(fiscalAutoPadrao);
+  const [cpfNfceCaixa, setCpfNfceCaixa] = useState<string>('');
+  const [emitirNfceBalcao, setEmitirNfceBalcao] = useState<boolean>(fiscalAutoPadrao);
+  const [cpfNfceBalcao, setCpfNfceBalcao] = useState<string>('');
+  const nfcePreferenciasDeliveryRef = useRef<
+    Map<string, { emitirNfce: boolean; cpfNaNota: string }>
+  >(new Map());
 
   useEffect(() => {
     setDescontoModalAberto(false);
@@ -699,7 +723,23 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     setValorRecebidoDinheiroInput('');
     setClienteFiadoSelecionadoId('');
     setAvisoFechamento(null);
-  }, [selecionadoCaixa?.tipo, selecionadoCaixa?.id]);
+    if (
+      selecionadoCaixa?.tipo === 'delivery' &&
+      nfcePreferenciasDeliveryRef.current.has(selecionadoCaixa.id)
+    ) {
+      const pref = nfcePreferenciasDeliveryRef.current.get(selecionadoCaixa.id)!;
+      setEmitirNfceCaixa(fiscalHabilitado && pref.emitirNfce);
+      setCpfNfceCaixa(pref.cpfNaNota);
+    } else {
+      setEmitirNfceCaixa(fiscalAutoPadrao);
+      setCpfNfceCaixa('');
+    }
+  }, [selecionadoCaixa?.tipo, selecionadoCaixa?.id, fiscalHabilitado, fiscalAutoPadrao]);
+
+  useEffect(() => {
+    setEmitirNfceBalcao(fiscalAutoPadrao);
+    setCpfNfceBalcao('');
+  }, [loja?.id, fiscalAutoPadrao]);
 
   // Banner de confirmação do Pedido no Balcão
   const [pedidoBalcaoConfirmado, setPedidoBalcaoConfirmado] = useState<{
@@ -1713,11 +1753,21 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </>
             )}
 
-            {perfilAtivo === 'dona_app' && listaLojasMaster.length > 0 && onTrocarLojaMaster && (
+            {(perfilAtivo === 'dona_app' || isGestorRede) && listaLojasMaster.length > 0 && onTrocarLojaMaster && (
               <select
                 value={loja?.id || ''}
+                disabled={Boolean(trocandoLoja)}
                 onChange={(e) => onTrocarLojaMaster(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg bg-stone-950 border border-amber-500/40 text-xs font-bold text-amber-300 max-w-[170px] cursor-pointer"
+                title={
+                  trocandoLoja
+                    ? 'Trocando de loja...'
+                    : isGestorRede && gestorRedeNome
+                    ? `Portal Multi-Lojas: ${gestorRedeNome}`
+                    : 'Alternar loja'
+                }
+                className={`px-2.5 py-1.5 rounded-lg bg-stone-950 border border-amber-500/40 text-xs font-bold text-amber-300 max-w-[180px] cursor-pointer ${
+                  trocandoLoja ? 'opacity-60 cursor-wait' : ''
+                }`}
               >
                 {listaLojasMaster.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -2639,9 +2689,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
               {/* Coluna 4: CONFERÊNCIA & PAGAMENTO */}
               <div className="col-span-12 md:col-span-1 xl:col-span-3 flex flex-col">
-                <div className="bg-stone-100/70 border border-stone-300/80 rounded-2xl shadow-xs p-5 flex-1 flex flex-col justify-between min-h-[540px]">
+                <div className="bg-stone-100/80 border border-stone-300/80 rounded-2xl shadow-sm p-3.5 flex flex-col justify-between gap-3">
                   {comandaSelecionadaObj ? (() => {
                     const itensAtivosCmd = comandaSelecionadaObj.itens.filter((it) => !it.cancelado);
+                    const totalUnidadesCmd = itensAtivosCmd.reduce((a, b) => a + Math.max(1, Number(b.quantidade || 1)), 0);
                     const subtotalCmd = itensAtivosCmd.reduce((a, b) => a + b.subtotal, 0);
                     const taxaServicoCmd = comandaSelecionadaObj.aplicarTaxaServico
                       ? Number((subtotalCmd * 0.1).toFixed(2))
@@ -2655,6 +2706,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       pagamentosCmd.reduce((acc, p) => acc + Number(p.valor || 0), 0).toFixed(2)
                     );
                     const saldoRestanteCmd = Number(Math.max(0, totalCmd - totalPagoCmd).toFixed(2));
+                    const progressoPagoPct = totalCmd > 0 ? Math.min(100, Math.round((totalPagoCmd / totalCmd) * 100)) : 0;
                     const valorParcialNum = parseFloat(valorParcialInput.replace(',', '.'));
                     const valorARegistrar =
                       Number.isFinite(valorParcialNum) && valorParcialNum > 0
@@ -2665,6 +2717,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       formaPgtoFechamento === 'dinheiro' && Number.isFinite(recebidoDinNum) && recebidoDinNum > valorARegistrar
                         ? Number((recebidoDinNum - valorARegistrar).toFixed(2))
                         : 0;
+                    const mostrarBlocoParcial = modoDivisao !== 'integral' || pagamentosCmd.length > 0;
+                    const valorBotaoFechar = saldoRestanteCmd > 0 ? saldoRestanteCmd : totalCmd;
 
                     const aplicarDesconto = () => {
                       const raw = parseFloat(descontoValorInput.replace(',', '.'));
@@ -2759,52 +2813,25 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     return (
                     <>
                       <div className="space-y-3 overflow-y-auto pr-0.5 flex-1">
-                        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-stone-200">
-                          <div className="min-w-0">
-                            <div className="text-base font-black text-stone-900 truncate">
-                              {comandaSelecionadaObj.mesaOuReferencia || `Comanda #${comandaSelecionadaObj.numeroComanda}`}
+                        {/* Dark Command Header Card */}
+                        <div className="bg-stone-950 text-white rounded-2xl p-3.5 shadow-sm space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-md bg-amber-500 text-stone-950 text-[10px] font-black uppercase tracking-wider">
+                                  {comandaSelecionadaObj.mesaOuReferencia || `Comanda #${comandaSelecionadaObj.numeroComanda}`}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-stone-800 text-stone-300 font-mono text-[10px] font-bold">
+                                  #{String(comandaSelecionadaObj.numeroComanda).padStart(4, '0')}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-stone-800 text-stone-200 text-[10px] font-bold">
+                                  {totalUnidadesCmd} {totalUnidadesCmd === 1 ? 'item' : 'itens'}
+                                </span>
+                              </div>
+                              <div className="text-xs font-bold text-stone-200 truncate">
+                                {comandaSelecionadaObj.nomeCliente}
+                              </div>
                             </div>
-                            <div className="text-xs text-stone-500 truncate">
-                              #{String(comandaSelecionadaObj.numeroComanda).padStart(4, '0')} • {comandaSelecionadaObj.nomeCliente}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1 shrink-0">
-                            {podeFood('reimprimir_cupom') && (
-                            <button
-                              type="button"
-                              onClick={() => abrirPrintComanda(comandaSelecionadaObj, 'conta')}
-                              className="p-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer"
-                              title="Imprimir pré-conta"
-                            >
-                              <Printer className="w-3.5 h-3.5 text-amber-600" />
-                            </button>
-                            )}
-                            {podeFood('dar_desconto') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setDescontoTipo('valor');
-                                setDescontoValorInput(descontoCmd > 0 ? String(descontoCmd) : '');
-                                setDescontoModalAberto((prev) => !prev);
-                              }}
-                              className={`p-1.5 border rounded-xl cursor-pointer ${
-                                descontoCmd > 0
-                                  ? 'bg-emerald-50 border-emerald-400 text-emerald-700'
-                                  : 'bg-white hover:bg-stone-50 border-stone-200 text-stone-700'
-                              }`}
-                              title="Aplicar desconto (R$ ou %)"
-                            >
-                              <Percent className="w-3.5 h-3.5" />
-                            </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={onAbrirFiscal}
-                              className="p-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer text-sky-700"
-                              title="NFC-e / Fiscal"
-                            >
-                              <FileText className="w-3.5 h-3.5" />
-                            </button>
                             <button
                               type="button"
                               onClick={() => {
@@ -2812,18 +2839,66 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 setDescontoModalAberto(false);
                                 setAvisoFechamento(null);
                               }}
-                              className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 cursor-pointer"
+                              className="p-1.5 rounded-xl bg-stone-800/80 text-stone-300 hover:text-white hover:bg-stone-700 cursor-pointer shrink-0"
                               title="Fechar conferência"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           </div>
+
+                          {/* Action pills with clear labels */}
+                          <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-stone-800">
+                            {podeFood('reimprimir_cupom') && (
+                              <button
+                                type="button"
+                                onClick={() => abrirPrintComanda(comandaSelecionadaObj, 'conta')}
+                                className="flex-1 min-w-[78px] px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                                title="Imprimir pré-conta"
+                              >
+                                <Printer className="w-3 h-3 shrink-0" />
+                                <span>Pré-Conta</span>
+                              </button>
+                            )}
+                            {podeFood('dar_desconto') && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDescontoTipo('valor');
+                                  setDescontoValorInput(descontoCmd > 0 ? String(descontoCmd) : '');
+                                  setDescontoModalAberto((prev) => !prev);
+                                }}
+                                className={`flex-1 min-w-[78px] px-2 py-1.5 rounded-lg text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition ${
+                                  descontoCmd > 0
+                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                    : 'bg-stone-800 hover:bg-stone-700 text-stone-200'
+                                }`}
+                                title="Aplicar desconto (R$ ou %)"
+                              >
+                                <Percent className="w-3 h-3 shrink-0" />
+                                <span>{descontoCmd > 0 ? `-${formatarBRL(descontoCmd)}` : 'Desconto'}</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={onAbrirFiscal}
+                              className="flex-1 min-w-[78px] px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-sky-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                              title="Configurar emissão de NFC-e"
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  fiscalHabilitado ? 'bg-emerald-400' : 'bg-stone-500'
+                                }`}
+                              />
+                              <FileText className="w-3 h-3 shrink-0" />
+                              <span>NFC-e</span>
+                            </button>
+                          </div>
                         </div>
 
                         {descontoModalAberto && (
-                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2 text-xs">
+                          <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-2 text-xs shadow-2xs">
                             <div className="flex items-center justify-between font-black text-emerald-900">
-                              <span>🏷️ Desconto na Comanda</span>
+                              <span>Desconto na Comanda</span>
                               <div className="flex bg-white rounded-lg border border-emerald-200 p-0.5 text-[10px]">
                                 <button
                                   type="button"
@@ -2882,252 +2957,217 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
                         )}
 
-                        <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
-                          {itensAtivosCmd.length === 0 ? (
-                            <p className="text-stone-500 text-center py-4 m-0">Nenhum item ativo nesta comanda.</p>
-                          ) : (
-                            itensAtivosCmd.map((it) => (
-                              <div key={it.id} className="pt-1.5 first:pt-0 flex justify-between gap-2">
-                                <span className="font-semibold text-stone-800">
-                                  {it.quantidade}x {it.nome}
-                                </span>
-                                <span className="font-mono font-bold text-stone-900 shrink-0">
-                                  {formatarBRL(it.subtotal)}
-                                </span>
-                              </div>
-                            ))
-                          )}
+                        {/* Consumption Receipt Card */}
+                        <div className="bg-white rounded-2xl border border-stone-200/90 p-3 shadow-2xs space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-stone-500">
+                            <span>Consumo da Comanda</span>
+                            <span className="font-mono text-stone-700">{totalUnidadesCmd} un</span>
+                          </div>
+                          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 divide-y divide-stone-100 text-xs">
+                            {itensAtivosCmd.length === 0 ? (
+                              <p className="text-stone-500 text-center py-3 m-0">Nenhum item ativo nesta comanda.</p>
+                            ) : (
+                              itensAtivosCmd.map((it) => (
+                                <div key={it.id} className="pt-1.5 first:pt-0 flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-stone-900 text-white font-mono text-[10px] font-bold shrink-0 tabular-nums">
+                                      {it.quantidade}x
+                                    </span>
+                                    <span className="font-semibold text-stone-800 truncate">{it.nome}</span>
+                                  </div>
+                                  <span className="font-mono font-bold text-stone-900 shrink-0 tabular-nums">
+                                    {formatarBRL(it.subtotal)}
+                                  </span>
+                                </div>
+                              ))
+                            )}
+                          </div>
                         </div>
 
-                        <div className="bg-white p-3 rounded-xl border border-stone-200 space-y-1.5 text-xs">
+                        {/* Financial Summary & Hero Total Strip */}
+                        <div className="bg-white rounded-2xl border border-stone-200/90 p-3 shadow-2xs space-y-2 text-xs">
                           <div className="flex justify-between text-stone-600">
-                            <span>Subtotal:</span>
-                            <span className="font-mono font-bold">{formatarBRL(subtotalCmd)}</span>
+                            <span>Subtotal</span>
+                            <span className="font-mono font-bold tabular-nums">{formatarBRL(subtotalCmd)}</span>
                           </div>
                           <div className="flex items-center justify-between text-stone-700">
-                            <label className="inline-flex items-center gap-1.5 cursor-pointer font-semibold">
-                              <input
-                                type="checkbox"
-                                checked={Boolean(comandaSelecionadaObj.aplicarTaxaServico)}
-                                onChange={alternarTaxaServico}
-                                className="accent-emerald-600"
-                              />
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={Boolean(comandaSelecionadaObj.aplicarTaxaServico)}
+                              onClick={alternarTaxaServico}
+                              className="inline-flex items-center gap-2 cursor-pointer font-semibold"
+                            >
+                              <span
+                                className={`w-8 h-4.5 rounded-full p-0.5 transition-colors flex items-center ${
+                                  comandaSelecionadaObj.aplicarTaxaServico ? 'bg-emerald-600 justify-end' : 'bg-stone-300 justify-start'
+                                }`}
+                              >
+                                <span className="w-3.5 h-3.5 rounded-full bg-white shadow-2xs" />
+                              </span>
                               <span>Taxa de Serviço (10%)</span>
-                            </label>
-                            <span className="font-mono font-bold text-sky-700">
+                            </button>
+                            <span className="font-mono font-bold text-sky-700 tabular-nums">
                               {taxaServicoCmd > 0 ? `+${formatarBRL(taxaServicoCmd)}` : 'R$ 0,00'}
                             </span>
                           </div>
                           {descontoCmd > 0 && (
                             <div className="flex justify-between text-emerald-700 font-bold">
-                              <span>
-                                Desconto{comandaSelecionadaObj.motivoDesconto ? ` (${comandaSelecionadaObj.motivoDesconto})` : ''}:
+                              <span className="truncate pr-2">
+                                Desconto{comandaSelecionadaObj.motivoDesconto ? ` (${comandaSelecionadaObj.motivoDesconto})` : ''}
                               </span>
-                              <span className="font-mono">-{formatarBRL(descontoCmd)}</span>
+                              <span className="font-mono tabular-nums shrink-0">-{formatarBRL(descontoCmd)}</span>
                             </div>
                           )}
-                          <div className="flex justify-between items-center pt-1.5 border-t border-stone-200">
-                            <span className="font-black text-stone-950">Total da Conta:</span>
-                            <span className="text-base font-black font-mono text-stone-900">{formatarBRL(totalCmd)}</span>
-                          </div>
-                          {totalPagoCmd > 0 && (
-                            <>
-                              <div className="flex justify-between text-sky-700 font-bold">
-                                <span>Total Pago:</span>
-                                <span className="font-mono">-{formatarBRL(totalPagoCmd)}</span>
-                              </div>
-                              <div className="flex justify-between items-center pt-1 border-t border-dashed border-stone-200">
-                                <span className="font-black text-emerald-900">Saldo Restante:</span>
-                                <span className="text-base font-black font-mono text-emerald-700">
-                                  {formatarBRL(saldoRestanteCmd)}
-                                </span>
-                              </div>
-                            </>
-                          )}
-                        </div>
 
-                        {/* Divisão de conta */}
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between gap-1">
-                            <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">
-                              Divisão
-                            </label>
-                            <div className="flex bg-white p-0.5 rounded-lg border border-stone-200 text-[10px] font-bold">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModoDivisao('integral');
-                                  setValorParcialInput('');
-                                }}
-                                className={`px-2 py-0.5 rounded cursor-pointer ${
-                                  modoDivisao === 'integral' ? 'bg-stone-900 text-white' : 'text-stone-600'
-                                }`}
-                              >
-                                Integral
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModoDivisao('pessoas');
-                                  const div = saldoRestanteCmd > 0 ? saldoRestanteCmd / numPessoasDivisao : totalCmd / numPessoasDivisao;
-                                  setValorParcialInput(div.toFixed(2));
-                                }}
-                                className={`px-2 py-0.5 rounded cursor-pointer ${
-                                  modoDivisao === 'pessoas' ? 'bg-stone-900 text-white' : 'text-stone-600'
-                                }`}
-                              >
-                                Pessoas
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setModoDivisao('itens');
-                                  setItensSelecionadosDivisao([]);
-                                  setValorParcialInput('0.00');
-                                }}
-                                className={`px-2 py-0.5 rounded cursor-pointer ${
-                                  modoDivisao === 'itens' ? 'bg-stone-900 text-white' : 'text-stone-600'
-                                }`}
-                              >
-                                Por Itens
-                              </button>
+                          <div className="bg-stone-900 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between mt-1">
+                            <div>
+                              <span className="text-[10px] font-black uppercase tracking-wider text-stone-400 block leading-none">
+                                {totalPagoCmd > 0 ? 'Saldo Restante' : 'Total a Pagar'}
+                              </span>
+                              {totalPagoCmd > 0 && (
+                                <span className="text-[10px] text-stone-400 font-mono">
+                                  Total: {formatarBRL(totalCmd)}
+                                </span>
+                              )}
                             </div>
+                            <span className="text-xl font-black font-mono text-emerald-400 tabular-nums">
+                              {formatarBRL(totalPagoCmd > 0 ? saldoRestanteCmd : totalCmd)}
+                            </span>
                           </div>
-                          {modoDivisao === 'pessoas' && (
-                            <div className="grid grid-cols-4 gap-1">
-                              {[2, 3, 4, 5].map((qtd) => {
-                                const cota = (saldoRestanteCmd > 0 ? saldoRestanteCmd : totalCmd) / qtd;
-                                return (
-                                  <button
-                                    key={qtd}
-                                    type="button"
-                                    onClick={() => {
-                                      setNumPessoasDivisao(qtd);
-                                      setValorParcialInput(cota.toFixed(2));
-                                    }}
-                                    className={`py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
-                                      numPessoasDivisao === qtd
-                                        ? 'bg-sky-600 text-white border-sky-600'
-                                        : 'bg-white text-stone-700 border-stone-200'
-                                    }`}
-                                  >
-                                    <div>{qtd}x</div>
-                                    <div className="font-mono text-[9px]">{formatarBRL(cota)}</div>
-                                  </button>
-                                );
-                              })}
+
+                          {totalPagoCmd > 0 && (
+                            <div className="space-y-1.5 pt-1">
+                              <div className="flex items-center justify-between text-[10px] font-bold text-sky-800">
+                                <span>Pago {formatarBRL(totalPagoCmd)} de {formatarBRL(totalCmd)}</span>
+                                <span className="font-mono">{progressoPagoPct}%</span>
+                              </div>
+                              <div className="h-1.5 w-full rounded-full bg-stone-200 overflow-hidden">
+                                <div
+                                  className="h-full rounded-full bg-sky-600 transition-all"
+                                  style={{ width: `${progressoPagoPct}%` }}
+                                />
+                              </div>
                             </div>
-                          )}
-                          {modoDivisao === 'itens' && (
-                            <div className="bg-white border border-stone-200 rounded-xl p-2 space-y-1 max-h-32 overflow-y-auto text-[11px]">
-                              {itensAtivosCmd.map((it) => {
-                                const checked = itensSelecionadosDivisao.includes(it.id);
-                                return (
-                                  <label
-                                    key={it.id}
-                                    className="flex items-center justify-between gap-2 cursor-pointer py-0.5"
-                                  >
-                                    <span className="flex items-center gap-1.5 truncate">
-                                      <input
-                                        type="checkbox"
-                                        checked={checked}
-                                        onChange={() => {
-                                          const prox = checked
-                                            ? itensSelecionadosDivisao.filter((id) => id !== it.id)
-                                            : [...itensSelecionadosDivisao, it.id];
-                                          setItensSelecionadosDivisao(prox);
-                                          const soma = itensAtivosCmd
-                                            .filter((x) => prox.includes(x.id))
-                                            .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
-                                          setValorParcialInput(soma.toFixed(2));
-                                        }}
-                                        className="accent-sky-600"
-                                      />
-                                      <span className="truncate">
-                                        {it.quantidade}x {it.nome}
-                                      </span>
-                                    </span>
-                                    <span className="font-mono font-bold shrink-0">
-                                      {formatarBRL(it.subtotal)}
-                                    </span>
-                                  </label>
-                                );
-                              })}
-                            </div>
-                          )}
-                          {modoDivisao !== 'integral' && (
-                            <input
-                              type="text"
-                              value={pagadorDivisaoInput}
-                              onChange={(e) => setPagadorDivisaoInput(e.target.value)}
-                              placeholder="Identificação do pagador (opcional)"
-                              className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-[11px]"
-                            />
                           )}
                         </div>
 
                         {/* Pagamentos parciais já lançados */}
                         {pagamentosCmd.length > 0 && (
-                          <div className="bg-sky-50 border border-sky-200 rounded-xl p-2.5 space-y-1 text-[11px]">
-                            <div className="font-black text-sky-900 text-[10px] uppercase">
+                          <div className="bg-sky-50 border border-sky-200 rounded-2xl p-2.5 space-y-1.5 text-[11px]">
+                            <div className="font-black text-sky-900 text-[10px] uppercase tracking-wider">
                               Pagamentos Registrados ({pagamentosCmd.length})
                             </div>
-                            {pagamentosCmd.map((pg) => (
-                              <div key={pg.id} className="flex items-center justify-between gap-2">
-                                <span className="truncate text-stone-800">
-                                  • <strong className="uppercase">{pg.formaPagamento.replace('cartao_', '')}</strong>
-                                  {pg.pagador ? ` (${pg.pagador})` : ''}
-                                </span>
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <span className="font-mono font-bold text-stone-900">{formatarBRL(pg.valor)}</span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {pagamentosCmd.map((pg) => (
+                                <span
+                                  key={pg.id}
+                                  className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white border border-sky-200 text-stone-800"
+                                >
+                                  <strong className="uppercase text-[10px] text-sky-800">
+                                    {pg.formaPagamento.replace('cartao_', '')}
+                                  </strong>
+                                  {pg.pagador ? <span className="text-stone-500">({pg.pagador})</span> : null}
+                                  <span className="font-mono font-bold text-stone-900 tabular-nums">
+                                    {formatarBRL(pg.valor)}
+                                  </span>
                                   <button
                                     type="button"
                                     onClick={() => removerPagamentoParcial(pg.id)}
-                                    className="text-rose-600 hover:text-rose-800 cursor-pointer"
+                                    className="text-rose-500 hover:text-rose-700 cursor-pointer"
                                     title="Remover lançamento"
                                   >
                                     <X className="w-3 h-3" />
                                   </button>
-                                </div>
-                              </div>
-                            ))}
+                                </span>
+                              ))}
+                            </div>
                           </div>
                         )}
 
-                        <div className="space-y-1.5">
+                        {/* Payment Method Selector with Icons */}
+                        <div className="space-y-2">
                           <label className="text-[10px] font-black uppercase tracking-wider text-stone-500 block">
                             Forma de Pagamento
                           </label>
                           <div className="grid grid-cols-2 gap-1.5">
                             {([
-                              { id: 'pix', label: 'PIX' },
-                              { id: 'dinheiro', label: 'Dinheiro' },
-                              { id: 'cartao_debito', label: 'Débito' },
-                              { id: 'cartao_credito', label: 'Crédito' },
-                              { id: 'fiado', label: 'Fiado / Caderneta' },
-                            ] as const).map((fp) => (
-                              <button
-                                key={fp.id}
-                                type="button"
-                                onClick={() => {
-                                  setFormaPgtoFechamento(fp.id);
-                                  setAvisoFechamento(null);
-                                }}
-                                className={`py-2 px-2.5 rounded-xl text-xs font-bold border cursor-pointer transition ${
-                                  fp.id === 'fiado' ? 'col-span-2' : ''
-                                } ${
-                                  formaPgtoFechamento === fp.id
-                                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
-                                    : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50'
-                                }`}
-                              >
-                                {fp.label}
-                              </button>
-                            ))}
+                              { id: 'pix', label: 'PIX', icon: <PixIcon className="w-4 h-4 shrink-0" /> },
+                              { id: 'dinheiro', label: 'Dinheiro', icon: <Banknote className="w-4 h-4 shrink-0" /> },
+                              { id: 'cartao_debito', label: 'Débito', icon: <CreditCard className="w-4 h-4 shrink-0" /> },
+                              { id: 'cartao_credito', label: 'Crédito', icon: <CreditCard className="w-4 h-4 shrink-0" /> },
+                              { id: 'fiado', label: 'Fiado / Caderneta', icon: <Receipt className="w-4 h-4 shrink-0" /> },
+                            ] as const).map((fp) => {
+                              const ativo = formaPgtoFechamento === fp.id;
+                              return (
+                                <button
+                                  key={fp.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setFormaPgtoFechamento(fp.id);
+                                    setAvisoFechamento(null);
+                                  }}
+                                  className={`py-2.5 px-3 rounded-xl text-xs font-bold border cursor-pointer transition flex items-center justify-between gap-2 ${
+                                    fp.id === 'fiado' ? 'col-span-2' : ''
+                                  } ${
+                                    ativo
+                                      ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm ring-2 ring-emerald-500/25'
+                                      : 'bg-white border-stone-200 text-stone-700 hover:bg-stone-50 hover:border-stone-300'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    {fp.icon}
+                                    <span className="truncate">{fp.label}</span>
+                                  </span>
+                                  {ativo && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-emerald-100" />}
+                                </button>
+                              );
+                            })}
                           </div>
 
+                          {formaPgtoFechamento === 'dinheiro' && (
+                            <div className="p-2.5 rounded-2xl bg-amber-50/80 border border-amber-200 space-y-2">
+                              <div className="flex items-center justify-between gap-2">
+                                <label className="text-[10px] font-black uppercase text-amber-900">
+                                  Troco em Dinheiro
+                                </label>
+                                <div className="flex items-center gap-1">
+                                  {[
+                                    { label: 'Exato', valor: valorARegistrar },
+                                    { label: 'R$ 50', valor: 50 },
+                                    { label: 'R$ 100', valor: 100 },
+                                  ].map((at) => (
+                                    <button
+                                      key={at.label}
+                                      type="button"
+                                      onClick={() => setValorRecebidoDinheiroInput(at.valor.toFixed(2))}
+                                      className="px-2 py-0.5 rounded-md bg-white hover:bg-amber-100 border border-amber-300 text-[10px] font-bold text-amber-900 cursor-pointer"
+                                    >
+                                      {at.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                              <input
+                                type="number"
+                                step="0.01"
+                                min="0"
+                                value={valorRecebidoDinheiroInput}
+                                onChange={(e) => setValorRecebidoDinheiroInput(e.target.value)}
+                                placeholder={`Recebido (Ex: ${(Math.ceil(valorARegistrar / 10) * 10 || 50).toFixed(2)})`}
+                                className="w-full px-2.5 py-2 rounded-lg bg-white border border-amber-300 font-mono text-xs text-stone-900"
+                              />
+                              {trocoCalc > 0 && (
+                                <div className="px-2.5 py-1.5 rounded-lg bg-amber-200/70 text-[11px] font-black text-amber-950 flex justify-between">
+                                  <span>Troco a devolver:</span>
+                                  <span className="font-mono tabular-nums">{formatarBRL(trocoCalc)}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {formaPgtoFechamento === 'fiado' && (
-                            <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 space-y-1.5">
+                            <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
                               <div className="flex items-center justify-between gap-2">
                                 <label className="text-[10px] font-black uppercase text-rose-800">
                                   Cliente Devedor *
@@ -3159,56 +3199,189 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               </select>
                             </div>
                           )}
+                        </div>
 
-                          {/* Valor parcial + troco em dinheiro */}
-                          <div className="grid grid-cols-2 gap-1.5 pt-1">
-                            <div>
-                              <label className="text-[9px] font-bold uppercase text-stone-500 block mb-0.5">
-                                Valor p/ Lançar (R$)
-                              </label>
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                value={valorParcialInput}
-                                onChange={(e) => setValorParcialInput(e.target.value)}
-                                placeholder={saldoRestanteCmd.toFixed(2)}
-                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 font-mono text-xs"
-                              />
+                        {/* Contextual Split / Partial Payment */}
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-[10px] font-black uppercase tracking-wider text-stone-500">
+                              Divisão
+                            </label>
+                            <div className="flex bg-white p-0.5 rounded-lg border border-stone-200 text-[10px] font-bold">
+                              {([
+                                { id: 'integral', label: 'Integral' },
+                                { id: 'pessoas', label: 'Pessoas' },
+                                { id: 'itens', label: 'Por Itens' },
+                                { id: 'parcial', label: 'Parcial' },
+                              ] as const).map((modo) => (
+                                <button
+                                  key={modo.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setModoDivisao(modo.id);
+                                    if (modo.id === 'integral') {
+                                      setValorParcialInput('');
+                                    } else if (modo.id === 'pessoas') {
+                                      const div = (saldoRestanteCmd > 0 ? saldoRestanteCmd : totalCmd) / numPessoasDivisao;
+                                      setValorParcialInput(div.toFixed(2));
+                                    } else if (modo.id === 'itens') {
+                                      setItensSelecionadosDivisao([]);
+                                      setValorParcialInput('0.00');
+                                    } else {
+                                      setValorParcialInput((saldoRestanteCmd > 0 ? saldoRestanteCmd : totalCmd).toFixed(2));
+                                    }
+                                  }}
+                                  className={`px-2 py-0.5 rounded cursor-pointer transition ${
+                                    modoDivisao === modo.id ? 'bg-stone-900 text-white' : 'text-stone-600 hover:text-stone-900'
+                                  }`}
+                                >
+                                  {modo.label}
+                                </button>
+                              ))}
                             </div>
-                            {formaPgtoFechamento === 'dinheiro' && (
+                          </div>
+
+                          {mostrarBlocoParcial && (
+                            <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-3 space-y-2">
+                              {modoDivisao === 'pessoas' && (
+                                <div className="grid grid-cols-4 gap-1">
+                                  {[2, 3, 4, 5].map((qtd) => {
+                                    const cota = (saldoRestanteCmd > 0 ? saldoRestanteCmd : totalCmd) / qtd;
+                                    return (
+                                      <button
+                                        key={qtd}
+                                        type="button"
+                                        onClick={() => {
+                                          setNumPessoasDivisao(qtd);
+                                          setValorParcialInput(cota.toFixed(2));
+                                        }}
+                                        className={`py-1.5 px-1 rounded-lg border text-[10px] font-bold cursor-pointer ${
+                                          numPessoasDivisao === qtd
+                                            ? 'bg-sky-600 text-white border-sky-600'
+                                            : 'bg-white text-stone-700 border-sky-200'
+                                        }`}
+                                      >
+                                        <div>{qtd}x</div>
+                                        <div className="font-mono text-[9px] tabular-nums">{formatarBRL(cota)}</div>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              {modoDivisao === 'itens' && (
+                                <div className="bg-white border border-sky-200 rounded-xl p-2 space-y-1 max-h-32 overflow-y-auto text-[11px]">
+                                  {itensAtivosCmd.map((it) => {
+                                    const checked = itensSelecionadosDivisao.includes(it.id);
+                                    return (
+                                      <label
+                                        key={it.id}
+                                        className="flex items-center justify-between gap-2 cursor-pointer py-0.5"
+                                      >
+                                        <span className="flex items-center gap-1.5 truncate">
+                                          <input
+                                            type="checkbox"
+                                            checked={checked}
+                                            onChange={() => {
+                                              const prox = checked
+                                                ? itensSelecionadosDivisao.filter((id) => id !== it.id)
+                                                : [...itensSelecionadosDivisao, it.id];
+                                              setItensSelecionadosDivisao(prox);
+                                              const soma = itensAtivosCmd
+                                                .filter((x) => prox.includes(x.id))
+                                                .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
+                                              setValorParcialInput(soma.toFixed(2));
+                                            }}
+                                            className="accent-sky-600"
+                                          />
+                                          <span className="truncate">
+                                            {it.quantidade}x {it.nome}
+                                          </span>
+                                        </span>
+                                        <span className="font-mono font-bold shrink-0 tabular-nums">
+                                          {formatarBRL(it.subtotal)}
+                                        </span>
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              {modoDivisao !== 'integral' && (
+                                <input
+                                  type="text"
+                                  value={pagadorDivisaoInput}
+                                  onChange={(e) => setPagadorDivisaoInput(e.target.value)}
+                                  placeholder="Identificação do pagador (opcional)"
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-[11px]"
+                                />
+                              )}
                               <div>
-                                <label className="text-[9px] font-bold uppercase text-stone-500 block mb-0.5">
-                                  Recebido Dinheiro (R$)
+                                <label className="text-[9px] font-bold uppercase text-sky-900 block mb-0.5">
+                                  Valor p/ Lançar (R$)
                                 </label>
                                 <input
                                   type="number"
                                   step="0.01"
                                   min="0"
-                                  value={valorRecebidoDinheiroInput}
-                                  onChange={(e) => setValorRecebidoDinheiroInput(e.target.value)}
-                                  placeholder="Ex: 100,00"
-                                  className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 font-mono text-xs"
+                                  value={valorParcialInput}
+                                  onChange={(e) => setValorParcialInput(e.target.value)}
+                                  placeholder={saldoRestanteCmd.toFixed(2)}
+                                  className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-300 font-mono text-xs"
                                 />
                               </div>
-                            )}
-                          </div>
-                          {trocoCalc > 0 && (
-                            <div className="px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-300 text-[11px] font-black text-amber-900 flex justify-between">
-                              <span>Troco a devolver:</span>
-                              <span className="font-mono">{formatarBRL(trocoCalc)}</span>
+                              {saldoRestanteCmd > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={registrarPagamentoParcial}
+                                  className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer shadow-2xs"
+                                >
+                                  + Registrar Pagamento Parcial ({formatarBRL(valorARegistrar)})
+                                </button>
+                              )}
                             </div>
                           )}
-                          {saldoRestanteCmd > 0 && (
-                            <button
-                              type="button"
-                              onClick={registrarPagamentoParcial}
-                              className="w-full py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer"
-                            >
-                              + Registrar Pagamento Parcial ({formatarBRL(valorARegistrar)})
-                            </button>
-                          )}
                         </div>
+
+                        {/* Dedicated NFC-e Fiscal Card */}
+                        {fiscalHabilitado && (
+                          <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={emitirNfceCaixa}
+                                onClick={() => setEmitirNfceCaixa((prev) => !prev)}
+                                className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-sky-950"
+                              >
+                                <span
+                                  className={`w-8 h-4.5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                                    emitirNfceCaixa ? 'bg-sky-600 justify-end' : 'bg-stone-300 justify-start'
+                                  }`}
+                                >
+                                  <span className="w-3.5 h-3.5 rounded-full bg-white shadow-2xs" />
+                                </span>
+                                <span>Emitir NFC-e ao fechar mesa</span>
+                              </button>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase shrink-0 ${
+                                  loja?.configFiscal?.ambiente === 'producao'
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                    : 'bg-amber-100 text-amber-800 border border-amber-300'
+                                }`}
+                              >
+                                {fiscalAmbienteLabel}
+                              </span>
+                            </div>
+                            {emitirNfceCaixa && (
+                              <input
+                                type="text"
+                                value={cpfNfceCaixa}
+                                onChange={(e) => setCpfNfceCaixa(e.target.value)}
+                                placeholder="CPF / CNPJ na Nota (opcional)"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-300 text-xs font-mono text-stone-900"
+                              />
+                            )}
+                          </div>
+                        )}
 
                         {avisoFechamento && (
                           <div className="p-2.5 rounded-xl bg-red-50 border border-red-300 text-red-800 text-[11px] font-bold">
@@ -3217,86 +3390,135 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const temFiadoNaConta =
-                            (saldoRestanteCmd > 0.009 && formaPgtoFechamento === 'fiado') ||
-                            pagamentosCmd.some((p) => p.formaPagamento === 'fiado');
-                          if (temFiadoNaConta && !clienteFiadoSelecionadoId) {
-                            setAvisoFechamento('Selecione um cliente cadastrado para fechar a mesa no Fiado.');
-                            return;
-                          }
-                          setAvisoFechamento(null);
-                          onFecharComanda(comandaSelecionadaObj.id, formaPgtoFechamento, {
-                            clienteFiadoId: temFiadoNaConta ? clienteFiadoSelecionadoId : undefined,
-                          });
-                          setSelecionadoCaixa(null);
-                          setDescontoModalAberto(false);
-                          setValorParcialInput('');
-                          setValorRecebidoDinheiroInput('');
-                        }}
-                        className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm mt-3 shrink-0"
-                      >
-                        ✓ Finalizar Pagamento &amp; Fechar Mesa
-                      </button>
+                      <div className="pt-3 border-t border-stone-200/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const temFiadoNaConta =
+                              (saldoRestanteCmd > 0.009 && formaPgtoFechamento === 'fiado') ||
+                              pagamentosCmd.some((p) => p.formaPagamento === 'fiado');
+                            if (temFiadoNaConta && !clienteFiadoSelecionadoId) {
+                              setAvisoFechamento('Selecione um cliente cadastrado para fechar a mesa no Fiado.');
+                              return;
+                            }
+                            setAvisoFechamento(null);
+                            onFecharComanda(comandaSelecionadaObj.id, formaPgtoFechamento, {
+                              clienteFiadoId: temFiadoNaConta ? clienteFiadoSelecionadoId : undefined,
+                              emitirNfce: fiscalHabilitado && emitirNfceCaixa,
+                              cpfNaNota:
+                                fiscalHabilitado && emitirNfceCaixa && cpfNfceCaixa.trim()
+                                  ? cpfNfceCaixa.trim()
+                                  : undefined,
+                            });
+                            setSelecionadoCaixa(null);
+                            setDescontoModalAberto(false);
+                            setValorParcialInput('');
+                            setValorRecebidoDinheiroInput('');
+                            setCpfNfceCaixa('');
+                          }}
+                          className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white text-xs sm:text-sm font-black cursor-pointer shadow-md flex items-center justify-center gap-2 transition"
+                        >
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span>Fechar Mesa • {formatarBRL(valorBotaoFechar)}</span>
+                          {fiscalHabilitado && emitirNfceCaixa && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-black uppercase tracking-wider">
+                              NFC-e
+                            </span>
+                          )}
+                        </button>
+                      </div>
                     </>
                     );
                   })() : deliverySelecionadoObj ? (
                     <>
-                      <div className="space-y-4">
-                        <div className="flex items-start justify-between gap-2 pb-3 border-b border-stone-200">
-                          <div>
-                            <div className="text-base font-black text-stone-900">
-                              Pedido #{deliverySelecionadoObj.numeroPedido || deliverySelecionadoObj.id.slice(-4)}
+                      <div className="space-y-3 overflow-y-auto pr-0.5 flex-1">
+                        {/* Dark Delivery Header Card */}
+                        <div className="bg-stone-950 text-white rounded-2xl p-3.5 shadow-sm space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="px-2 py-0.5 rounded-md bg-amber-500 text-stone-950 text-[10px] font-black uppercase tracking-wider">
+                                  Pedido #{deliverySelecionadoObj.numeroPedido || deliverySelecionadoObj.id.slice(-4)}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded-md bg-stone-800 text-stone-200 text-[10px] font-bold">
+                                  {ehPedidoRetirada(deliverySelecionadoObj) ? 'Retirada' : 'Delivery'}
+                                </span>
+                              </div>
+                              <div className="text-xs font-bold text-stone-200 truncate">
+                                {deliverySelecionadoObj.cliente?.nome || 'Cliente'}
+                              </div>
                             </div>
-                            <div className="text-xs text-stone-500">
-                              {deliverySelecionadoObj.cliente?.nome || 'Cliente'}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => abrirPrintDelivery(deliverySelecionadoObj, 'conta')}
-                              className="px-2 py-1.5 bg-white hover:bg-stone-50 border border-stone-200 rounded-xl cursor-pointer"
-                              title="Imprimir conta do pedido"
-                            >
-                              <Printer className="w-3.5 h-3.5 text-amber-600" />
-                            </button>
                             <button
                               type="button"
                               onClick={() => setSelecionadoCaixa(null)}
-                              className="p-1.5 rounded-xl text-stone-400 hover:text-stone-700 hover:bg-stone-200/70 cursor-pointer"
+                              className="p-1.5 rounded-xl bg-stone-800/80 text-stone-300 hover:text-white hover:bg-stone-700 cursor-pointer shrink-0"
                             >
                               <X className="w-4 h-4" />
                             </button>
                           </div>
+
+                          <div className="flex items-center gap-1.5 pt-1 border-t border-stone-800">
+                            <button
+                              type="button"
+                              onClick={() => abrirPrintDelivery(deliverySelecionadoObj, 'conta')}
+                              className="flex-1 px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-amber-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                              title="Imprimir conta do pedido"
+                            >
+                              <Printer className="w-3 h-3 shrink-0" />
+                              <span>Imprimir Conta</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={onAbrirFiscal}
+                              className="flex-1 px-2 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-sky-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition"
+                              title="Configurar emissão de NFC-e"
+                            >
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  fiscalHabilitado ? 'bg-emerald-400' : 'bg-stone-500'
+                                }`}
+                              />
+                              <FileText className="w-3 h-3 shrink-0" />
+                              <span>NFC-e</span>
+                            </button>
+                          </div>
                         </div>
 
-                        <div className="space-y-2 max-h-60 overflow-y-auto pr-1 divide-y divide-stone-200/60 text-xs">
-                          {deliverySelecionadoObj.itens.map((it, idx) => (
-                            <div key={idx} className="pt-2 first:pt-0 flex justify-between gap-2">
-                              <span className="font-semibold text-stone-800">
-                                {it.quantidade}x {it.nome}
-                              </span>
-                              <span className="font-mono font-bold text-stone-900 shrink-0">
-                                {formatarBRL(it.subtotal || it.preco_unitario * it.quantidade)}
-                              </span>
-                            </div>
-                          ))}
+                        {/* Items Card */}
+                        <div className="bg-white rounded-2xl border border-stone-200/90 p-3 shadow-2xs space-y-2">
+                          <div className="flex items-center justify-between text-[10px] font-black uppercase tracking-wider text-stone-500">
+                            <span>Itens do Pedido</span>
+                            <span className="font-mono text-stone-700">{deliverySelecionadoObj.itens.length}</span>
+                          </div>
+                          <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1 divide-y divide-stone-100 text-xs">
+                            {deliverySelecionadoObj.itens.map((it, idx) => (
+                              <div key={idx} className="pt-1.5 first:pt-0 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="px-1.5 py-0.5 rounded-md bg-stone-900 text-white font-mono text-[10px] font-bold shrink-0 tabular-nums">
+                                    {it.quantidade}x
+                                  </span>
+                                  <span className="font-semibold text-stone-800 truncate">{it.nome}</span>
+                                </div>
+                                <span className="font-mono font-bold text-stone-900 shrink-0 tabular-nums">
+                                  {formatarBRL(it.subtotal || it.preco_unitario * it.quantidade)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
                         </div>
 
-                        <div className="bg-white p-3.5 rounded-xl border border-stone-200 space-y-1.5 text-xs">
+                        {/* Summary & Hero Total */}
+                        <div className="bg-white p-3 rounded-2xl border border-stone-200/90 space-y-2 text-xs shadow-2xs">
                           {Number(deliverySelecionadoObj.taxaEntrega || 0) > 0 && (
                             <div className="flex justify-between text-stone-600">
-                              <span>Taxa de Entrega:</span>
-                              <span className="font-mono font-bold">
+                              <span>Taxa de Entrega</span>
+                              <span className="font-mono font-bold tabular-nums">
                                 + {formatarBRL(Number(deliverySelecionadoObj.taxaEntrega || 0))}
                               </span>
                             </div>
                           )}
                           <div className="flex justify-between text-stone-600">
-                            <span>Pagamento:</span>
+                            <span>Pagamento</span>
                             <span className="font-bold uppercase">
                               {String(deliverySelecionadoObj.formaPagamento || 'pix').replace('_', ' ')}
                               {deliverySelecionadoObj.pagamentoConfirmado ? ' (PAGO)' : ''}
@@ -3304,17 +3526,61 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
                           {deliverySelecionadoObj.trocoPara ? (
                             <div className="flex justify-between text-amber-800 font-bold">
-                              <span>Troco p/:</span>
-                              <span className="font-mono">{formatarBRL(deliverySelecionadoObj.trocoPara)}</span>
+                              <span>Troco p/</span>
+                              <span className="font-mono tabular-nums">{formatarBRL(deliverySelecionadoObj.trocoPara)}</span>
                             </div>
                           ) : null}
-                          <div className="flex justify-between items-center pt-2 border-t border-stone-200">
-                            <span className="font-black text-stone-950 text-sm">Total do Pedido:</span>
-                            <span className="text-lg font-black font-mono text-emerald-700">
+                          <div className="bg-stone-900 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between mt-1">
+                            <span className="text-[10px] font-black uppercase tracking-wider text-stone-400">
+                              Total do Pedido
+                            </span>
+                            <span className="text-xl font-black font-mono text-emerald-400 tabular-nums">
                               {formatarBRL(Number(deliverySelecionadoObj.valorTotal || 0))}
                             </span>
                           </div>
                         </div>
+
+                        {/* Dedicated NFC-e Fiscal Card */}
+                        {fiscalHabilitado && (
+                          <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-3 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <button
+                                type="button"
+                                role="switch"
+                                aria-checked={emitirNfceCaixa}
+                                onClick={() => setEmitirNfceCaixa((prev) => !prev)}
+                                className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-sky-950"
+                              >
+                                <span
+                                  className={`w-8 h-4.5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                                    emitirNfceCaixa ? 'bg-sky-600 justify-end' : 'bg-stone-300 justify-start'
+                                  }`}
+                                >
+                                  <span className="w-3.5 h-3.5 rounded-full bg-white shadow-2xs" />
+                                </span>
+                                <span>Emitir NFC-e ao concluir entrega</span>
+                              </button>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase shrink-0 ${
+                                  loja?.configFiscal?.ambiente === 'producao'
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                    : 'bg-amber-100 text-amber-800 border border-amber-300'
+                                }`}
+                              >
+                                {fiscalAmbienteLabel}
+                              </span>
+                            </div>
+                            {emitirNfceCaixa && (
+                              <input
+                                type="text"
+                                value={cpfNfceCaixa}
+                                onChange={(e) => setCpfNfceCaixa(e.target.value)}
+                                placeholder="CPF / CNPJ na Nota (opcional)"
+                                className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-300 text-xs font-mono text-stone-900"
+                              />
+                            )}
+                          </div>
+                        )}
 
                         {!deliverySelecionadoObj.pagamentoConfirmado && onAtualizarPedidoDelivery && (
                           <button
@@ -3344,23 +3610,40 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (onConcluirPedidoDeliveryCaixa) {
-                            onConcluirPedidoDeliveryCaixa(deliverySelecionadoObj);
-                          } else {
-                            onAtualizarStatusDelivery(deliverySelecionadoObj.id, 'entregue');
-                          }
-                          setSelecionadoCaixa(null);
-                        }}
-                        className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm mt-4"
-                      >
-                        ✓ Finalizar Pagamento &amp; Concluir Entrega
-                      </button>
+                      <div className="pt-3 border-t border-stone-200/80">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const opcoesFiscais = {
+                              emitirNfce: fiscalHabilitado && emitirNfceCaixa,
+                              cpfNaNota:
+                                fiscalHabilitado && emitirNfceCaixa && cpfNfceCaixa.trim()
+                                  ? cpfNfceCaixa.trim()
+                                  : undefined,
+                            };
+                            nfcePreferenciasDeliveryRef.current.delete(deliverySelecionadoObj.id);
+                            if (onConcluirPedidoDeliveryCaixa) {
+                              onConcluirPedidoDeliveryCaixa(deliverySelecionadoObj, opcoesFiscais);
+                            } else {
+                              onAtualizarStatusDelivery(deliverySelecionadoObj.id, 'entregue');
+                            }
+                            setSelecionadoCaixa(null);
+                            setCpfNfceCaixa('');
+                          }}
+                          className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-700 hover:to-emerald-600 text-white text-xs sm:text-sm font-black cursor-pointer shadow-md flex items-center justify-center gap-2 transition"
+                        >
+                          <Check className="w-4 h-4 shrink-0" />
+                          <span>Concluir Entrega • {formatarBRL(Number(deliverySelecionadoObj.valorTotal || 0))}</span>
+                          {fiscalHabilitado && emitirNfceCaixa && (
+                            <span className="px-1.5 py-0.5 rounded bg-white/20 text-[9px] font-black uppercase tracking-wider">
+                              NFC-e
+                            </span>
+                          )}
+                        </button>
+                      </div>
                     </>
                   ) : (
-                    <div className="flex-1 flex flex-col items-center justify-center text-center text-stone-500 p-6 space-y-3">
+                    <div className="flex-1 flex flex-col items-center justify-center text-center text-stone-500 p-6 min-h-[360px] space-y-3">
                       <Receipt className="w-12 h-12 text-stone-400" />
                       <p className="text-sm font-bold text-stone-800 m-0">Selecione uma comanda ou pedido</p>
                       <p className="text-xs text-stone-500 max-w-xs m-0 leading-relaxed">
@@ -3836,6 +4119,47 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       </div>
                     )}
 
+                    {fiscalHabilitado && modalidadeBalcao === 'retirada' && (
+                      <div className="bg-sky-50/70 border border-sky-200 rounded-2xl p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={emitirNfceBalcao}
+                            onClick={() => setEmitirNfceBalcao((prev) => !prev)}
+                            className="inline-flex items-center gap-2 cursor-pointer text-xs font-bold text-sky-950"
+                          >
+                            <span
+                              className={`w-8 h-4.5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${
+                                emitirNfceBalcao ? 'bg-sky-600 justify-end' : 'bg-stone-300 justify-start'
+                              }`}
+                            >
+                              <span className="w-3.5 h-3.5 rounded-full bg-white shadow-2xs" />
+                            </span>
+                            <span>Emitir NFC-e ao finalizar</span>
+                          </button>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase shrink-0 ${
+                              loja?.configFiscal?.ambiente === 'producao'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : 'bg-amber-100 text-amber-800 border border-amber-300'
+                            }`}
+                          >
+                            {fiscalAmbienteLabel}
+                          </span>
+                        </div>
+                        {emitirNfceBalcao && (
+                          <input
+                            type="text"
+                            value={cpfNfceBalcao}
+                            onChange={(e) => setCpfNfceBalcao(e.target.value)}
+                            placeholder="CPF / CNPJ na Nota (opcional)"
+                            className="w-full px-2.5 py-1.5 rounded-lg bg-white border border-sky-300 text-xs font-mono text-stone-900"
+                          />
+                        )}
+                      </div>
+                    )}
+
                     <button
                       type="button"
                       disabled={itensBalcao.length === 0}
@@ -3854,6 +4178,12 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           observacao: obsBalcao.trim(),
                         });
                         if (retorno && (retorno.pedidoDelivery || retorno.comanda)) {
+                          if (retorno.pedidoDelivery && fiscalHabilitado) {
+                            nfcePreferenciasDeliveryRef.current.set(retorno.pedidoDelivery.id, {
+                              emitirNfce: emitirNfceBalcao,
+                              cpfNaNota: cpfNfceBalcao.trim(),
+                            });
+                          }
                           const label = retorno.pedidoDelivery
                             ? `Pedido #${formatarNumeroPedido(retorno.pedidoDelivery.numeroPedido)}`
                             : `${retorno.comanda?.mesaOuReferencia || `Comanda #${retorno.comanda?.numeroComanda}`}`;
@@ -3871,6 +4201,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         setClienteBalcao('');
                         setTelBalcao('');
                         setObsBalcao('');
+                        setCpfNfceBalcao('');
                       }}
                       className="w-full py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs sm:text-sm font-black cursor-pointer shadow-sm"
                     >
@@ -4258,15 +4589,6 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   {tab.label}
                 </button>
               ))}
-              {onAbrirMenuLateral && (
-                <button
-                  type="button"
-                  onClick={onAbrirMenuLateral}
-                  className="ml-auto px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 text-xs font-bold whitespace-nowrap cursor-pointer"
-                >
-                  ⚙️ Mais Módulos (Menu)
-                </button>
-              )}
             </div>
 
             {/* Mobile Tab Selector */}

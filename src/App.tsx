@@ -150,6 +150,8 @@ import {
   isAmbienteLocalDev,
   validarSessaoMasterServidor,
   validarPainelLojaServidor,
+  validarRedeServidor,
+  trocarLojaGestorRedeServidor,
   buscarPedidoMotoboyServidor,
   registrarTokenMotoboyServidor,
   atualizarStatusPedidoServidor,
@@ -163,6 +165,7 @@ import {
 import { UnrecognizedLinkView } from './components/UnrecognizedLinkView';
 import { GerenciarSenhaLojaModal } from './components/GerenciarSenhaLojaModal';
 import { CentralAuditoriaModal } from './components/CentralAuditoriaModal';
+import { GestoresRedePanel } from './components/GestoresRedePanel';
 import { PromocoesComboModal } from './components/PromocoesComboModal';
 import { ConfigDisplayPixModal } from './components/ConfigDisplayPixModal';
 import {
@@ -606,6 +609,7 @@ export default function App() {
   );
   const portalParamAtivo = urlParamsAtivo?.get('portal');
   const painelParamAtivo = urlParamsAtivo?.get('painel');
+  const redeTokenUrlRaw = urlParamsAtivo?.get('rede');
   const publicLojaSlugAtivo =
     urlParamsAtivo?.get('loja') ||
     urlParamsAtivo?.get('loja_id') ||
@@ -654,8 +658,17 @@ export default function App() {
     ? `${motoboyLojaRefParam ? `${motoboyLojaRefParam.toLowerCase()}_` : ''}${String(Number(motoboyPedidoParam) || motoboyPedidoParam.trim())}`
     : '';
   const chaveCachePedidoMotoboy = motoboyPedidoScopeKey ? `motoboy_pedido_${motoboyPedidoScopeKey}` : '';
-  // A. Cardápio Digital Público (Apenas ?loja=slug, sem painel, sem portal e sem token na URL)
-  const isModoCliente = Boolean(publicLojaSlugAtivo && !painelParamAtivo && !portalParamAtivo && !tokenUrlRaw && !isMotoboyUrlFlag);
+  // A. Cardápio Digital Público (Apenas ?loja=slug, sem painel, sem portal, sem rede e sem token na URL)
+  const isModoCliente = Boolean(publicLojaSlugAtivo && !painelParamAtivo && !portalParamAtivo && !redeTokenUrlRaw && !tokenUrlRaw && !isMotoboyUrlFlag);
+  const isTentativaPortalRede = Boolean(redeTokenUrlRaw || portalParamAtivo === 'rede');
+  const tokenRedeSalvo = (() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return sessionStorage.getItem('portal_rede_token_sessao') || localStorage.getItem('portal_rede_token_sessao');
+    } catch {
+      return null;
+    }
+  })();
   const chaveTokenSessao =
     portalParamAtivo === 'master'
       ? 'portal_master_token_sessao'
@@ -682,24 +695,39 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
     try {
+      if (redeTokenUrlRaw) {
+        sessionStorage.setItem('portal_rede_token_sessao', redeTokenUrlRaw);
+        safeLocalStorageSet('portal_rede_token_sessao', redeTokenUrlRaw);
+        safeLocalStorageSet('ultimo_acesso_autorizado_v1', '?portal=rede');
+      }
       if (tokenUrlRaw && chaveTokenSessao) {
         sessionStorage.setItem(chaveTokenSessao, tokenUrlRaw);
         safeLocalStorageSet(chaveTokenSessao, tokenUrlRaw);
       }
       if (
         !isMotoboyUrlFlag &&
-        (portalParamAtivo === 'master' || (publicLojaSlugAtivo && !isModoCliente && (painelParamAtivo || tokenUrlRaw || tokenParamAtivo)))
+        (portalParamAtivo === 'master' || portalParamAtivo === 'rede' || redeTokenUrlRaw || (publicLojaSlugAtivo && !isModoCliente && (painelParamAtivo || tokenUrlRaw || tokenParamAtivo)))
       ) {
         const paramsLimpos = new URLSearchParams();
-        if (portalParamAtivo) paramsLimpos.set('portal', portalParamAtivo);
-        if (publicLojaSlugAtivo) paramsLimpos.set('loja', publicLojaSlugAtivo);
-        if (painelParamAtivo || (publicLojaSlugAtivo && portalParamAtivo !== 'master')) {
-          paramsLimpos.set('painel', painelParamAtivo || 'admin');
+        if (redeTokenUrlRaw || portalParamAtivo === 'rede') {
+          paramsLimpos.set('portal', 'rede');
+        } else {
+          if (portalParamAtivo) paramsLimpos.set('portal', portalParamAtivo);
+          if (publicLojaSlugAtivo) paramsLimpos.set('loja', publicLojaSlugAtivo);
+          if (painelParamAtivo || (publicLojaSlugAtivo && portalParamAtivo !== 'master')) {
+            paramsLimpos.set('painel', painelParamAtivo || 'admin');
+          }
         }
         const searchSalvo = `?${paramsLimpos.toString()}`;
         safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
+      if (urlAtual.searchParams.has('rede')) {
+        urlAtual.searchParams.delete('rede');
+        urlAtual.searchParams.set('portal', 'rede');
+        const novaUrlRede = `${urlAtual.pathname}${urlAtual.search}${urlAtual.hash}`;
+        window.history.replaceState({}, '', novaUrlRede || '/?portal=rede');
+      }
       if (urlAtual.searchParams.has('token') || urlAtual.searchParams.has('d') || urlAtual.hash.includes('d=')) {
         urlAtual.searchParams.delete('token');
         urlAtual.searchParams.delete('d');
@@ -708,7 +736,7 @@ export default function App() {
         window.history.replaceState({}, '', novaUrl || '/');
       }
     } catch {}
-  }, [tokenUrlRaw, tokenParamAtivo, chaveTokenSessao, isMotoboyUrlFlag, isModoCliente, portalParamAtivo, painelParamAtivo, publicLojaSlugAtivo]);
+  }, [tokenUrlRaw, tokenParamAtivo, redeTokenUrlRaw, chaveTokenSessao, isMotoboyUrlFlag, isModoCliente, portalParamAtivo, painelParamAtivo, publicLojaSlugAtivo]);
 
   // D. Link Secreto do Dono (?portal=master&token=...) validado exclusivamente no servidor (/api/auth + cookie HttpOnly)
   const isTentativaPortalMaster = portalParamAtivo === 'master';
@@ -757,6 +785,57 @@ export default function App() {
   }, [isTentativaPortalMaster, tokenUrlRaw, tokenParamAtivo, tentativaRevalidarRota]);
 
   const isPortalMasterRoute = Boolean(isTentativaPortalMaster && masterAutorizadoServidor);
+
+  // D2. Link Exclusivo do Gestor Multi-Lojas / Franquias (?rede=<token> -> ?portal=rede)
+  const [redeAutorizadaServidor, setRedeAutorizadaServidor] = useState<{
+    gestor: { id: string; nome: string; lojasPermitidas: string[] };
+    lojas: Supermercado[];
+  } | null>(null);
+  const [checandoRedeServidor, setChecandoRedeServidor] = useState<boolean>(isTentativaPortalRede);
+  const [gestorRedeAtivo, setGestorRedeAtivo] = useState<{
+    id: string;
+    nome: string;
+    lojasPermitidas: string[];
+    lojas: Supermercado[];
+  } | null>(null);
+  const [trocandoLojaRede, setTrocandoLojaRede] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!isTentativaPortalRede) return;
+    let ativo = true;
+    setChecandoRedeServidor(true);
+    setErroRedeRota(false);
+    const tokenRedeValidar = redeTokenUrlRaw || tokenRedeSalvo;
+    validarRedeServidor(tokenRedeValidar)
+      .then((res) => {
+        if (!ativo) return;
+        if (res.validado && res.gestor) {
+          setRedeAutorizadaServidor({
+            gestor: res.gestor,
+            lojas: Array.isArray(res.lojas) ? res.lojas : [],
+          });
+        } else {
+          setRedeAutorizadaServidor(null);
+          if (res.erroRede) {
+            setErroRedeRota(true);
+          }
+        }
+      })
+      .catch(() => {
+        if (ativo) {
+          setRedeAutorizadaServidor(null);
+          setErroRedeRota(true);
+        }
+      })
+      .finally(() => {
+        if (ativo) setChecandoRedeServidor(false);
+      });
+    return () => {
+      ativo = false;
+    };
+  }, [isTentativaPortalRede, redeTokenUrlRaw, tokenRedeSalvo, tentativaRevalidarRota]);
+
+  const isPortalRedeRoute = Boolean(isTentativaPortalRede && redeAutorizadaServidor);
 
   // B2. Links exclusivos da loja (?loja=slug&painel=admin|caixa|garcom|cozinha&token=...) validados no servidor
   const isTentativaPainelLoja = Boolean(
@@ -1344,7 +1423,7 @@ export default function App() {
   const [senhasVisiveisLista, setSenhasVisiveisLista] = useState<Record<string, boolean>>({});
   const [linkCopiadoFeedback, setLinkCopiadoFeedback] = useState<string | null>(null);
 
-  const [abaDonaApp, setAbaDonaApp] = useState<'supermercados' | 'banco_dados'>(() => {
+  const [abaDonaApp, setAbaDonaApp] = useState<'supermercados' | 'banco_dados' | 'gestores_rede'>(() => {
     return telaSalvaInicial === 'modal_banco_dados_master' ? 'banco_dados' : 'supermercados';
   });
   const [modulosLojaExpandidos, setModulosLojaExpandidos] = useState<boolean>(false);
@@ -2168,6 +2247,8 @@ export default function App() {
     setLogsAuditoria([]);
     setOperadorAtivoId(null);
     setSessaoTokenAtivo('');
+    setGestorRedeAtivo(null);
+    setTrocandoLojaRede(false);
     if (!painelAutorizadoServidor?.loja) {
       setSupermercadoAtual('');
       setNomeSupermercadoAtivo('');
@@ -2184,13 +2265,13 @@ export default function App() {
     if (isModoCliente || isMotoboyRoute || telaLoginVisivel || sessaoServidorVerificada) {
       return;
     }
-    if (checandoMasterServidor || checandoPainelServidor) {
+    if (checandoMasterServidor || checandoPainelServidor || checandoRedeServidor) {
       return;
     }
     const rotaEquipePainelValida = Boolean(
       painelAutorizadoServidor?.loja || (painelFallbackLocal && isAmbienteLocalDev())
     );
-    if (!isPortalMasterRoute && !rotaEquipePainelValida) {
+    if (!isPortalMasterRoute && !rotaEquipePainelValida && !isPortalRedeRoute) {
       return;
     }
     if (painelFallbackLocal && isAmbienteLocalDev() && !isPortalMasterRoute) {
@@ -2216,8 +2297,13 @@ export default function App() {
           return;
         }
         const resEhMaster = Boolean(res.is_master && res.role === 'master');
+        const resEhGestorRede = Boolean(res.is_gestor_rede && res.gestorRedeId);
         if (isPortalMasterRoute && !resEhMaster) {
           invalidarSessaoLocalParaLogin('Sessão incompatível com o Portal Master. Faça login novamente.');
+          return;
+        }
+        if (isPortalRedeRoute && !resEhGestorRede) {
+          invalidarSessaoLocalParaLogin('Sessão incompatível com o Portal Multi-Lojas. Faça login novamente.');
           return;
         }
         if (perfilAtivo === 'dona_app' && !isPortalMasterRoute && !resEhMaster) {
@@ -2225,20 +2311,56 @@ export default function App() {
           return;
         }
         const lojaIdRota = painelAutorizadoServidor?.loja?.id || null;
-        if (rotaEquipePainelValida && !resEhMaster) {
+        if (rotaEquipePainelValida && !resEhMaster && !resEhGestorRede) {
           if (!res.lojaId || !lojaIdRota || res.lojaId !== lojaIdRota) {
             invalidarSessaoLocalParaLogin('Sessão ativa pertence a outra loja. Faça login novamente nesta loja.');
             return;
           }
         }
         if (resEhMaster) {
+          setGestorRedeAtivo(null);
           setPerfilAtivo('dona_app');
           safeLocalStorageSet('perfilAtivoTipo', 'dona_app');
+        } else if (resEhGestorRede && res.gestorRedeId) {
+          setPerfilAtivo('admin_loja');
+          safeLocalStorageSet('perfilAtivoTipo', 'admin_loja');
+          setOperadorAtivoId(null);
+          const permitidasSrv = Array.isArray(res.lojasPermitidas) ? res.lojasPermitidas : [];
+          if (redeAutorizadaServidor?.gestor?.id === res.gestorRedeId) {
+            const lojasRede = redeAutorizadaServidor.lojas.filter((l) => l.status !== 'bloqueado');
+            setGestorRedeAtivo({
+              id: res.gestorRedeId,
+              nome: redeAutorizadaServidor.gestor.nome || res.gestorRedeNome || 'Gestor Multi-Lojas',
+              lojasPermitidas: permitidasSrv.length > 0 ? permitidasSrv : redeAutorizadaServidor.gestor.lojasPermitidas,
+              lojas: lojasRede,
+            });
+            if (lojasRede.length > 0) {
+              setListaSupermercados(lojasRede);
+              safeLocalStorageSet('lista_supermercados_app', JSON.stringify(lojasRede));
+            }
+          } else {
+            void validarRedeServidor().then((resRede) => {
+              if (!ativo || !resRede.validado || !resRede.gestor) return;
+              const lojasRede = (resRede.lojas || []).filter((l) => l.status !== 'bloqueado');
+              setGestorRedeAtivo({
+                id: resRede.gestor.id,
+                nome: resRede.gestor.nome,
+                lojasPermitidas: resRede.gestor.lojasPermitidas,
+                lojas: lojasRede,
+              });
+              if (lojasRede.length > 0) {
+                setListaSupermercados(lojasRede);
+                safeLocalStorageSet('lista_supermercados_app', JSON.stringify(lojasRede));
+              }
+            });
+          }
         } else if (res.role === 'admin_loja') {
+          setGestorRedeAtivo(null);
           setPerfilAtivo('admin_loja');
           safeLocalStorageSet('perfilAtivoTipo', 'admin_loja');
           setOperadorAtivoId(null);
         } else {
+          setGestorRedeAtivo(null);
           setPerfilAtivo('caixa');
           safeLocalStorageSet('perfilAtivoTipo', 'caixa');
           if (res.operadorId) {
@@ -2268,7 +2390,10 @@ export default function App() {
     sessaoServidorVerificada,
     checandoMasterServidor,
     checandoPainelServidor,
+    checandoRedeServidor,
     isPortalMasterRoute,
+    isPortalRedeRoute,
+    redeAutorizadaServidor,
     painelAutorizadoServidor,
     painelFallbackLocal,
     perfilAtivo,
@@ -3275,7 +3400,7 @@ export default function App() {
 
   // Monitoramento de Sessão Única por Aparelho (Desconecta automaticamente se a conta for aberta em outro dispositivo)
   useEffect(() => {
-    if (!perfilAtivo || telaLoginVisivel) return;
+    if (!perfilAtivo || telaLoginVisivel || gestorRedeAtivo) return;
 
     let cancelado = false;
     let unsub: (() => void) | null = null;
@@ -3334,11 +3459,11 @@ export default function App() {
       cancelado = true;
       if (unsub) unsub();
     };
-  }, [perfilAtivo, telaLoginVisivel, supermercadoAtual, operadorAtivoId, sessaoTokenAtivo, firebaseAuthUid]);
+  }, [perfilAtivo, telaLoginVisivel, supermercadoAtual, operadorAtivoId, sessaoTokenAtivo, firebaseAuthUid, gestorRedeAtivo]);
 
   // Heartbeat leve de presença para lojas logadas (permite ao Dono do App ver em tempo real quem está online agora)
   useEffect(() => {
-    if (isModoCliente || telaLoginVisivel || !firebaseAuthUid || perfilAtivo === 'dona_app' || !sessaoTokenAtivo) {
+    if (isModoCliente || telaLoginVisivel || !firebaseAuthUid || perfilAtivo === 'dona_app' || gestorRedeAtivo || !sessaoTokenAtivo) {
       return;
     }
     const userKey = obterUserKey({
@@ -5427,8 +5552,25 @@ export default function App() {
     setPerfilAtivo(sessao.tipo);
     safeLocalStorageSet('perfilAtivoTipo', sessao.tipo);
     if (sessao.tipo === 'dona_app') {
+      setGestorRedeAtivo(null);
       safeLocalStorageSet('ultimo_acesso_autorizado_v1', '?portal=master');
+    } else if (sessao.gestorRedeId) {
+      const lojasRede = Array.isArray(sessao.lojasRedeResumo) ? sessao.lojasRedeResumo : [];
+      setGestorRedeAtivo({
+        id: sessao.gestorRedeId,
+        nome: sessao.gestorRedeNome || 'Gestor Multi-Lojas',
+        lojasPermitidas: Array.isArray(sessao.lojasPermitidas)
+          ? sessao.lojasPermitidas
+          : lojasRede.map((l) => l.id),
+        lojas: lojasRede,
+      });
+      if (lojasRede.length > 0) {
+        setListaSupermercados(lojasRede);
+        safeLocalStorageSet('lista_supermercados_app', JSON.stringify(lojasRede));
+      }
+      safeLocalStorageSet('ultimo_acesso_autorizado_v1', '?portal=rede');
     } else if (sessao.lojaId) {
+      setGestorRedeAtivo(null);
       const lojaSessaoObj = listaSupermercados.find((l) => l.id === sessao.lojaId);
       const slugSessao = obterSlugCanonicoLoja(
         lojaSessaoObj || { id: sessao.lojaId, nome: sessao.lojaNome || '' },
@@ -5612,7 +5754,7 @@ export default function App() {
           k === 'usuario_master_dono'
       );
       chavesParaRemover.forEach((k) => localStorage.removeItem(k));
-      if (perfilAtivo === 'dona_app') {
+      if (perfilAtivo === 'dona_app' || gestorRedeAtivo) {
         localStorage.removeItem('supermercadoAtualId');
         localStorage.removeItem('supermercadoNome');
       }
@@ -5633,10 +5775,12 @@ export default function App() {
 
     setListaSupermercados([]);
     setEstoque([]);
-    if (perfilAtivo === 'dona_app') {
+    if (perfilAtivo === 'dona_app' || gestorRedeAtivo) {
       setSupermercadoAtual('');
       setNomeSupermercadoAtivo('');
     }
+    setGestorRedeAtivo(null);
+    setTrocandoLojaRede(false);
     setVendas([]);
     setClientesDevedores([]);
     setLogsAuditoria([]);
@@ -6050,6 +6194,60 @@ export default function App() {
       setEstoque([]);
     }
     notificarSincronizacao();
+  };
+
+  const handleTrocarLojaGestorRede = async (novaLojaId: string) => {
+    if (!novaLojaId || novaLojaId === supermercadoAtual || trocandoLojaRede) return;
+    setTrocandoLojaRede(true);
+    try {
+      const res = await trocarLojaGestorRedeServidor(novaLojaId);
+      if (!res.ok) {
+        if (res.revogadoOuExpirado) {
+          invalidarSessaoLocalParaLogin(res.erro || 'Acesso multi-lojas revogado ou expirado.');
+        } else {
+          alert(res.erro || 'Não foi possível trocar para a loja selecionada.');
+        }
+        return;
+      }
+      if (auth?.currentUser?.uid) {
+        setFirebaseAuthUid(auth.currentUser.uid);
+      }
+      const lojaRetornada =
+        res.loja ||
+        gestorRedeAtivo?.lojas.find((l) => l.id === novaLojaId) ||
+        listaSupermercados.find((l) => l.id === novaLojaId);
+      if (!lojaRetornada) {
+        alert('Loja de destino não encontrada no seu acesso.');
+        return;
+      }
+      if (res.lojasPermitidas && gestorRedeAtivo) {
+        const permitidasSet = new Set(res.lojasPermitidas);
+        const lojasFiltradas = gestorRedeAtivo.lojas
+          .filter((l) => permitidasSet.has(l.id))
+          .map((l) => (l.id === lojaRetornada.id ? { ...l, ...lojaRetornada } : l));
+        if (!lojasFiltradas.some((l) => l.id === lojaRetornada.id)) {
+          lojasFiltradas.push(lojaRetornada);
+        }
+        setGestorRedeAtivo({
+          ...gestorRedeAtivo,
+          lojasPermitidas: res.lojasPermitidas,
+          lojas: lojasFiltradas,
+        });
+        setListaSupermercados(lojasFiltradas);
+        safeLocalStorageSet('lista_supermercados_app', JSON.stringify(lojasFiltradas));
+      } else {
+        setListaSupermercados((prev) => {
+          const idx = prev.findIndex((l) => l.id === lojaRetornada.id);
+          const next = idx === -1 ? [...prev, lojaRetornada] : prev.map((l, i) => (i === idx ? { ...l, ...lojaRetornada } : l));
+          safeLocalStorageSet('lista_supermercados_app', JSON.stringify(next));
+          return next;
+        });
+      }
+      fecharTodosModaisSemRemoverAbas();
+      alternarLojaAtiva(lojaRetornada);
+    } finally {
+      setTrocandoLojaRede(false);
+    }
   };
 
   const toggleVisibilidadeSenhaLoja = (idLoja: string) => {
@@ -11179,7 +11377,8 @@ export default function App() {
     pedidoId: string,
     novoStatus: StatusPedidoDelivery,
     motivo?: string,
-    pedidoOverride?: PedidoDelivery
+    pedidoOverride?: PedidoDelivery,
+    opcoesFiscais?: { emitirNfce?: boolean; cpfNaNota?: string }
   ) => {
     // Interrompe imediatamente o toque do sino assim que o pedido for aceito ou movimentado
     pararAlertaNovoPedidoDelivery();
@@ -11389,12 +11588,20 @@ export default function App() {
         setVendasPendentesCount(obterVendasPendentesOffline().length);
       });
 
-      // Emissão automática de NFC-e no Delivery (somente se a loja tiver habilitado o módulo fiscal)
+      // Emissão de NFC-e no Delivery (manual pelo checkout ou automática conforme configuração fiscal da loja)
       const lojaDeliveryObj = listaSupermercados.find((l) => l.id === storeId) || null;
-      if (lojaDeliveryObj?.configFiscal?.habilitado && lojaDeliveryObj?.configFiscal?.emitirAutomaticoNoPdv) {
-        handleEmitirNfceParaVenda(novaVenda).catch((err) => {
-          console.warn('Falha na emissão automática de NFC-e para pedido Delivery:', err);
+      const deveEmitirNfce =
+        Boolean(lojaDeliveryObj?.configFiscal?.habilitado) &&
+        (opcoesFiscais?.emitirNfce === true ||
+          (opcoesFiscais?.emitirNfce !== false &&
+            Boolean(lojaDeliveryObj?.configFiscal?.emitirAutomaticoNoPdv)));
+      if (deveEmitirNfce) {
+        handleEmitirNfceParaVenda(novaVenda, opcoesFiscais?.cpfNaNota).catch((err) => {
+          console.warn('Falha na emissão de NFC-e para pedido Delivery:', err);
         });
+        if (opcoesFiscais?.emitirNfce === true) {
+          setVendaCupomVer(novaVenda);
+        }
       }
 
       // Se houver sessão de caixa aberta, registra a movimentação
@@ -11462,6 +11669,24 @@ export default function App() {
 
     const agoraTs = Date.now();
     if (novoStatus === 'entregue') {
+      if (opcoesFiscais?.emitirNfce === true) {
+        const lojaDeliveryEntregue = listaSupermercados.find((l) => l.id === storeId) || null;
+        if (lojaDeliveryEntregue?.configFiscal?.habilitado) {
+          const vendaExistente = vendas.find(
+            (v) => v.pedidoDeliveryId === pedidoAlvo.id || v.id === `ven_${pedidoAlvo.id}`
+          );
+          if (
+            vendaExistente &&
+            vendaExistente.nfce?.status !== 'autorizado' &&
+            vendaExistente.nfce?.status !== 'processando_autorizacao'
+          ) {
+            handleEmitirNfceParaVenda(vendaExistente, opcoesFiscais.cpfNaNota).catch((err) => {
+              console.warn('Falha na emissão de NFC-e ao concluir pedido Delivery:', err);
+            });
+            setVendaCupomVer(vendaExistente);
+          }
+        }
+      }
       try {
         localStorage.setItem(`motoboy_entregue_ts_${pedidoAlvo.id}`, String(agoraTs));
       } catch {}
@@ -12410,11 +12635,18 @@ export default function App() {
   const isRotaEquipeLojaValida = Boolean(lojaAlvoUrlValidada);
 
   // E. BLOQUEIO DE URL PURA OU TOKEN INCORRETO (Exibe tela cega UnrecognizedLinkView.tsx — Zero Information Leak)
-  if (!isPortalMasterRoute && !isRotaEquipeLojaValida) {
+  if (!isPortalMasterRoute && !isRotaEquipeLojaValida && !isPortalRedeRoute) {
     if (isTentativaPortalMaster && checandoMasterServidor) {
       return (
         <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-sm font-semibold">
           Validando acesso ao Portal Master...
+        </div>
+      );
+    }
+    if (isTentativaPortalRede && checandoRedeServidor) {
+      return (
+        <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-sm font-semibold">
+          Validando acesso ao Portal Multi-Lojas...
         </div>
       );
     }
@@ -12425,7 +12657,7 @@ export default function App() {
         </div>
       );
     }
-    if ((isTentativaPortalMaster || isTentativaPainelLoja) && erroRedeRota) {
+    if ((isTentativaPortalMaster || isTentativaPortalRede || isTentativaPainelLoja) && erroRedeRota) {
       return (
         <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
           <div className="w-full max-w-sm rounded-3xl bg-slate-900 border border-slate-800 p-7 text-center space-y-4 shadow-2xl">
@@ -12451,10 +12683,20 @@ export default function App() {
     return (
       <TelaLogin
         visivel={true}
-        listaSupermercados={isPortalMasterRoute ? [] : listaSupermercados}
+        listaSupermercados={isPortalMasterRoute || isPortalRedeRoute ? [] : listaSupermercados}
         onLoginSucesso={handleLoginSucesso}
         onAbrirCardapioCliente={() => setModalCardapioClienteVisivel(true)}
-        modoPortal={isPortalMasterRoute ? 'master' : 'loja'}
+        modoPortal={isPortalMasterRoute ? 'master' : isPortalRedeRoute ? 'rede' : 'loja'}
+        gestorRedePortal={
+          redeAutorizadaServidor
+            ? {
+                id: redeAutorizadaServidor.gestor.id,
+                nome: redeAutorizadaServidor.gestor.nome,
+                lojas: redeAutorizadaServidor.lojas,
+              }
+            : null
+        }
+        tokenRedePortal={redeTokenUrlRaw || tokenRedeSalvo}
         lojaAlvo={lojaAlvoUrlValidada}
         painelAlvo={painelAutorizadoServidor?.papelPermitido || painelParamAtivo}
         avisoSessaoEncerrada={avisoDesconectadoMultiAparelho}
@@ -12551,6 +12793,47 @@ export default function App() {
             <X size={18} strokeWidth={2.4} />
           </button>
         </div>
+
+        {perfilAtivo !== 'dona_app' && gestorRedeAtivo && gestorRedeAtivo.lojas.length > 0 && (
+          <div
+            style={{
+              padding: '10px 14px',
+              background: '#0f172a',
+              borderBottom: '1px solid rgba(148, 163, 184, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '5px',
+            }}
+          >
+            <span style={{ fontSize: '0.68rem', fontWeight: 800, color: '#fbbf24', letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+              Portal Multi-Lojas • {gestorRedeAtivo.nome}
+            </span>
+            <select
+              value={supermercadoAtual}
+              disabled={trocandoLojaRede}
+              onChange={(e) => {
+                void handleTrocarLojaGestorRede(e.target.value);
+                fecharMenu();
+              }}
+              style={{
+                width: '100%',
+                padding: '7px 10px',
+                borderRadius: '8px',
+                border: '1px solid rgba(251, 191, 36, 0.45)',
+                background: '#1e293b',
+                color: '#f8fafc',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+              }}
+            >
+              {gestorRedeAtivo.lojas.map((l) => (
+                <option key={l.id} value={l.id}>
+                  🏪 {l.nome}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div className="sidebar-menu">
           {ehLojaFoodService ? (
@@ -14402,8 +14685,25 @@ export default function App() {
               ? 'Dono (Admin Master)'
               : listaOperadores.find((o) => o.id === operadorAtivoId)?.nome || 'Administrador'
           }
-          listaLojasMaster={listaSupermercados}
-          onTrocarLojaMaster={(novaLojaId) => setSupermercadoAtual(novaLojaId)}
+          listaLojasMaster={
+            perfilAtivo === 'dona_app'
+              ? listaSupermercados
+              : gestorRedeAtivo
+              ? gestorRedeAtivo.lojas
+              : []
+          }
+          onTrocarLojaMaster={
+            perfilAtivo === 'dona_app'
+              ? (novaLojaId) => setSupermercadoAtual(novaLojaId)
+              : gestorRedeAtivo
+              ? (novaLojaId) => {
+                  void handleTrocarLojaGestorRede(novaLojaId);
+                }
+              : undefined
+          }
+          isGestorRede={Boolean(gestorRedeAtivo && perfilAtivo !== 'dona_app')}
+          gestorRedeNome={gestorRedeAtivo?.nome}
+          trocandoLoja={trocandoLojaRede}
           estoque={estoque}
           comandas={comandasLocais}
           pedidosDelivery={pedidosDelivery}
@@ -14417,19 +14717,31 @@ export default function App() {
           chavePix={chavePixEfetiva}
           onAbrirCadastroDevedor={() => setModalDevedoresVisivel(true)}
           onAtualizarPedidoDelivery={handleAtualizarPedidoLocal}
-          onConcluirPedidoDeliveryCaixa={(ped) => {
+          onConcluirPedidoDeliveryCaixa={(ped, opcoesFiscais) => {
             if (ped.status === 'pendente') {
               const emPrep: PedidoDelivery = { ...ped, pagamentoConfirmado: true };
-              handleAtualizarStatusPedidoDelivery(ped.id, 'em_separacao', undefined, emPrep);
-              handleAtualizarStatusPedidoDelivery(ped.id, 'entregue', undefined, {
-                ...emPrep,
-                status: 'em_separacao',
-              });
+              handleAtualizarStatusPedidoDelivery(ped.id, 'em_separacao', undefined, emPrep, opcoesFiscais);
+              handleAtualizarStatusPedidoDelivery(
+                ped.id,
+                'entregue',
+                undefined,
+                {
+                  ...emPrep,
+                  status: 'em_separacao',
+                },
+                { emitirNfce: false }
+              );
             } else {
-              handleAtualizarStatusPedidoDelivery(ped.id, 'entregue', undefined, {
-                ...ped,
-                pagamentoConfirmado: true,
-              });
+              handleAtualizarStatusPedidoDelivery(
+                ped.id,
+                'entregue',
+                undefined,
+                {
+                  ...ped,
+                  pagamentoConfirmado: true,
+                },
+                opcoesFiscais
+              );
             }
           }}
           onTransferirMesa={(comandaId, numDest) => {
@@ -14604,7 +14916,9 @@ export default function App() {
           onAbrirEquipe={() => setModalOperadoresVisivel(true)}
           onAbrirConfigDeliveryModal={() => abrirGestaoDelivery()}
           onAbrirFiscal={() => setModalConfigFiscalVisivel(true)}
-          onAbrirPainelMaster={() => setModalSupermercadoVisivel(true)}
+          onAbrirPainelMaster={
+            perfilAtivo === 'dona_app' ? () => setModalSupermercadoVisivel(true) : undefined
+          }
           onAbrirMenuLateral={abrirMenu}
           totalNotificacoes={totalNotificacoes}
           onAbrirNotificacoes={() =>
@@ -15200,13 +15514,44 @@ export default function App() {
               </div>
             )}
 
-            {perfilAtivo === 'admin_loja' && (
+            {perfilAtivo === 'admin_loja' && gestorRedeAtivo && gestorRedeAtivo.lojas.length > 0 ? (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                <span style={{ background: '#0f172a', color: '#fbbf24', padding: '4px 10px', borderRadius: '8px', fontSize: '0.78rem', fontWeight: 800, border: '1px solid #f59e0b', display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                  <Crown size={13} strokeWidth={2.2} color="#fbbf24" />
+                  Rede: {gestorRedeAtivo.nome}
+                </span>
+                <select
+                  className="select-perfil-header"
+                  value={supermercadoAtual}
+                  disabled={trocandoLojaRede}
+                  onChange={(e) => {
+                    void handleTrocarLojaGestorRede(e.target.value);
+                  }}
+                  style={{
+                    fontSize: '0.82rem',
+                    padding: '4px 8px',
+                    borderRadius: '6px',
+                    border: '1px solid #f59e0b',
+                    background: '#fff',
+                    fontWeight: 700,
+                    opacity: trocandoLojaRede ? 0.6 : 1,
+                  }}
+                  title={trocandoLojaRede ? 'Trocando de loja...' : 'Alternar entre suas lojas autorizadas'}
+                >
+                  {gestorRedeAtivo.lojas.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      🏪 {l.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : perfilAtivo === 'admin_loja' ? (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                 <span style={{ background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '8px', fontSize: '0.82rem', fontWeight: 800, border: '1px solid #86efac' }}>
                   🏢 Gerência / Dono: {nomeSupermercadoAtivo}
                 </span>
               </div>
-            )}
+            ) : null}
 
             {perfilAtivo === 'caixa' && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -17675,6 +18020,27 @@ export default function App() {
                 <Database size={15} />
                 <span>Catálogo Global Master</span>
               </button>
+              <button
+                type="button"
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: '8px',
+                  fontWeight: 700,
+                  fontSize: '0.83rem',
+                  cursor: 'pointer',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '7px',
+                  border: abaDonaApp === 'gestores_rede' ? '1px solid #b45309' : '1px solid transparent',
+                  background: abaDonaApp === 'gestores_rede' ? '#d97706' : '#f8fafc',
+                  color: abaDonaApp === 'gestores_rede' ? '#ffffff' : '#475569',
+                  transition: 'all 0.15s ease',
+                }}
+                onClick={() => setAbaDonaApp('gestores_rede')}
+              >
+                <Crown size={15} />
+                <span>Acessos Multi-Lojas (Franquias)</span>
+              </button>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
@@ -19030,6 +19396,8 @@ export default function App() {
                 </div>
               </div>
             </>
+          ) : abaDonaApp === 'gestores_rede' ? (
+            <GestoresRedePanel lojas={listaSupermercados} />
           ) : (
             /* SEÇÃO 2: BANCO DE DADOS MASTER - CATÁLOGO GLOBAL */
             <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>

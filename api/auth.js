@@ -397,6 +397,63 @@ async function gravarDocFirestoreAdmin(projectId, accessToken, caminho, payloadO
   if (!resp.ok) throw new Error(`Firestore PATCH ${resp.status}`);
 }
 
+async function excluirDocFirestoreAdmin(projectId, accessToken, caminho) {
+  const url = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/${caminho}`;
+  const resp = await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (resp.status === 404) return;
+  if (!resp.ok) throw new Error(`Firestore DELETE ${resp.status}`);
+}
+
+function normalizarLojasPermitidas(lista) {
+  if (!Array.isArray(lista)) return [];
+  const vistas = new Set();
+  const out = [];
+  for (const item of lista) {
+    const limpo = String(item || '').trim().slice(0, 128);
+    if (!limpo || vistas.has(limpo)) continue;
+    vistas.add(limpo);
+    out.push(limpo);
+    if (out.length >= 50) break;
+  }
+  return out;
+}
+
+function sanitizarGestorRedeParaMaster(docObj) {
+  if (!docObj) return null;
+  return {
+    id: String(docObj.id || docObj._docId || ''),
+    nome: String(docObj.nome || '').slice(0, 120),
+    usuario: String(docObj.usuario || '').slice(0, 80),
+    lojasPermitidas: normalizarLojasPermitidas(docObj.lojasPermitidas),
+    tokenAcesso: String(docObj.tokenAcesso || ''),
+    ativo: docObj.ativo !== false,
+    criadoEm: String(docObj.criadoEm || ''),
+    atualizadoEm: String(docObj.atualizadoEm || ''),
+  };
+}
+
+async function buscarLojasSanitizadasPermitidas(projectId, accessToken, lojasPermitidas) {
+  const ids = normalizarLojasPermitidas(lojasPermitidas);
+  const resultados = await Promise.all(
+    ids.map(async (lojaId) => {
+      try {
+        const doc = await lerDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          `supermercados/${encodeURIComponent(lojaId)}`
+        );
+        return doc ? sanitizarLojaParaPainel(doc) : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  return resultados.filter(Boolean);
+}
+
 function descreverDispositivoServidor(req, body) {
   const informado = String(body?.dispositivoInfo || '').trim();
   if (informado) return informado.slice(0, 200);
@@ -647,6 +704,9 @@ function verificarCookieMasterAssinado(cookieVal, secretHmac) {
 }
 
 function criarCookieUsuarioAuth(dados, secretHmac) {
+  const lojasPermitidas = Array.isArray(dados.lojasPermitidas)
+    ? normalizarLojasPermitidas(dados.lojasPermitidas)
+    : null;
   return criarCookieAssinado(
     {
       type: 'usuario_auth',
@@ -655,10 +715,25 @@ function criarCookieUsuarioAuth(dados, secretHmac) {
       is_master: Boolean(dados.is_master),
       lojaId: dados.lojaId ? String(dados.lojaId) : null,
       operadorId: dados.operadorId ? String(dados.operadorId) : null,
+      is_gestor_rede: Boolean(dados.is_gestor_rede),
+      gestorRedeId: dados.gestorRedeId ? String(dados.gestorRedeId).slice(0, 128) : null,
+      gestorRedeNome: dados.gestorRedeNome ? String(dados.gestorRedeNome).slice(0, 120) : null,
+      lojasPermitidas,
       exp: Date.now() + TTL_COOKIE_USUARIO_MS,
     },
     secretHmac
   );
+}
+
+async function verificarAtorMaster(req, hmacSecret) {
+  const cookies = parseCookies(req);
+  const sessaoUsuario = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
+  const bearer = sessaoUsuario ? null : await verificarFirebaseIdTokenBearer(req);
+  const ator = sessaoUsuario || bearer;
+  const ok = Boolean(
+    ator && (ator.is_master === true || ator.role === 'master' || ator.role === 'dona_app')
+  );
+  return { ok, ator };
 }
 
 function verificarCookieUsuarioAuth(cookieVal, secretHmac) {
@@ -776,17 +851,15 @@ export default async function handler(req, res) {
       is_master: Boolean(dados.is_master),
       lojaId: dados.lojaId ? String(dados.lojaId) : null,
       operadorId: dados.operadorId ? String(dados.operadorId) : null,
+      is_gestor_rede: Boolean(dados.is_gestor_rede),
+      gestorRedeId: dados.gestorRedeId ? String(dados.gestorRedeId) : null,
+      gestorRedeNome: dados.gestorRedeNome ? String(dados.gestorRedeNome) : null,
+      lojasPermitidas: Array.isArray(dados.lojasPermitidas) ? dados.lojasPermitidas : null,
     });
   }
 
   if (acao === 'revogar_lockout') {
-    const cookies = parseCookies(req);
-    const sessaoUsuario = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
-    const bearer = sessaoUsuario ? null : await verificarFirebaseIdTokenBearer(req);
-    const ator = sessaoUsuario || bearer;
-    const isMasterAutorizado = Boolean(
-      ator && (ator.is_master === true || ator.role === 'master' || ator.role === 'dona_app')
-    );
+    const { ok: isMasterAutorizado } = await verificarAtorMaster(req, hmacSecret);
     if (!isMasterAutorizado) {
       return res.status(403).json({
         configurado: true,
@@ -1146,6 +1219,24 @@ export default async function handler(req, res) {
     try {
       if (!dados.is_master && dados.lojaId) {
         const accessTokenAdm = await obterAccessTokenAdmin(serviceAccount);
+        if (dados.is_gestor_rede && dados.gestorRedeId) {
+          const gestorDoc = await lerDocFirestoreAdmin(
+            serviceAccount.project_id,
+            accessTokenAdm,
+            `gestores_rede/${encodeURIComponent(String(dados.gestorRedeId))}`
+          );
+          const permitidasAtuais = normalizarLojasPermitidas(gestorDoc?.lojasPermitidas);
+          if (!gestorDoc || gestorDoc.ativo === false || !permitidasAtuais.includes(String(dados.lojaId))) {
+            definirCookieHttpOnly(req, res, 'em_usuario_auth', '', 0);
+            return res.status(403).json({
+              configurado: true,
+              autenticado: false,
+              erro: 'Acesso multi-lojas revogado ou loja removida. Faça login novamente.',
+            });
+          }
+          dados.lojasPermitidas = permitidasAtuais;
+          dados.gestorRedeNome = String(gestorDoc.nome || dados.gestorRedeNome || '');
+        }
         const lojaDoc = await lerDocFirestoreAdmin(
           serviceAccount.project_id,
           accessTokenAdm,
@@ -1159,7 +1250,7 @@ export default async function handler(req, res) {
             erro: 'Loja bloqueada ou credencial revogada. Faça login novamente.',
           });
         }
-        if (dados.operadorId) {
+        if (dados.operadorId && !dados.is_gestor_rede) {
           const opDoc = await lerDocFirestoreAdmin(
             serviceAccount.project_id,
             accessTokenAdm,
@@ -1180,6 +1271,7 @@ export default async function handler(req, res) {
         is_master: Boolean(dados.is_master),
         ...(dados.lojaId ? { lojaId: dados.lojaId } : {}),
         ...(dados.operadorId ? { operadorId: dados.operadorId } : {}),
+        ...(dados.is_gestor_rede && dados.gestorRedeId ? { gestorRedeId: dados.gestorRedeId } : {}),
         sessaoId: crypto.randomUUID(),
       };
       const customToken = criarCustomTokenFirebase(serviceAccount, dados.uid, claims);
@@ -1202,6 +1294,596 @@ export default async function handler(req, res) {
         configurado: true,
         autenticado: false,
         erro: err?.message || 'Erro interno ao renovar token Firebase.',
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // GESTORES DE REDE / FRANQUIAS (Multi-Lojas — SuperAdmin das Próprias Lojas)
+  // ---------------------------------------------------------------------------
+  if (acao === 'listar_gestores_rede') {
+    const { ok: isMasterAutorizado } = await verificarAtorMaster(req, hmacSecret);
+    if (!isMasterAutorizado) {
+      return res.status(403).json({
+        configurado: true,
+        ok: false,
+        erro: 'Apenas o administrador Master pode gerenciar acessos multi-lojas.',
+      });
+    }
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      const docs = await listarColecaoFirestoreAdmin(
+        serviceAccount.project_id,
+        accessToken,
+        'gestores_rede',
+        200
+      );
+      const gestores = docs
+        .map(sanitizarGestorRedeParaMaster)
+        .filter(Boolean)
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      return res.status(200).json({ configurado: true, ok: true, gestores });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        ok: false,
+        erro: err?.message || 'Erro ao listar acessos multi-lojas.',
+      });
+    }
+  }
+
+  if (acao === 'salvar_gestor_rede') {
+    const { ok: isMasterAutorizado } = await verificarAtorMaster(req, hmacSecret);
+    if (!isMasterAutorizado) {
+      return res.status(403).json({
+        configurado: true,
+        ok: false,
+        erro: 'Apenas o administrador Master pode salvar acessos multi-lojas.',
+      });
+    }
+    const idInformado = String(body.id || '').trim().slice(0, 128);
+    const nome = String(body.nome || '').trim().slice(0, 120);
+    const usuario = String(body.usuario || '').trim().toLowerCase().slice(0, 80);
+    const senha = String(body.senha || '').trim();
+    const ativo = body.ativo !== false;
+    const regenerarToken = body.regenerarToken === true;
+    const lojasPermitidas = normalizarLojasPermitidas(body.lojasPermitidas);
+
+    if (!nome || !usuario) {
+      return res.status(400).json({
+        configurado: true,
+        ok: false,
+        erro: 'Informe o nome e o usuário de login do gestor multi-lojas.',
+      });
+    }
+    if (lojasPermitidas.length === 0) {
+      return res.status(400).json({
+        configurado: true,
+        ok: false,
+        erro: 'Selecione pelo menos uma loja para este acesso.',
+      });
+    }
+
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      const projectId = serviceAccount.project_id;
+      const existentes = await listarColecaoFirestoreAdmin(projectId, accessToken, 'gestores_rede', 200);
+      const existenteAtual = idInformado
+        ? existentes.find((g) => String(g.id || g._docId) === idInformado) || null
+        : null;
+
+      if (!existenteAtual && senha.length < 6) {
+        return res.status(400).json({
+          configurado: true,
+          ok: false,
+          erro: 'Informe uma senha com pelo menos 6 caracteres.',
+        });
+      }
+      if (existenteAtual && senha.length > 0 && senha.length < 6) {
+        return res.status(400).json({
+          configurado: true,
+          ok: false,
+          erro: 'A nova senha deve ter pelo menos 6 caracteres.',
+        });
+      }
+
+      const usuarioDuplicado = existentes.find(
+        (g) =>
+          String(g.usuario || '').trim().toLowerCase() === usuario &&
+          String(g.id || g._docId) !== String(existenteAtual?.id || existenteAtual?._docId || '')
+      );
+      if (usuarioDuplicado) {
+        return res.status(409).json({
+          configurado: true,
+          ok: false,
+          erro: `Já existe um acesso multi-lojas com o usuário "${usuario}".`,
+        });
+      }
+
+      const agoraIso = new Date().toISOString();
+      const idFinal =
+        existenteAtual
+          ? String(existenteAtual._docId || existenteAtual.id)
+          : `rede_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`;
+      const tokenAcesso =
+        existenteAtual && existenteAtual.tokenAcesso && !regenerarToken
+          ? String(existenteAtual.tokenAcesso)
+          : `rede_${crypto.randomBytes(18).toString('hex')}`;
+
+      const payloadSalvar = {
+        id: idFinal,
+        nome,
+        usuario,
+        lojasPermitidas,
+        tokenAcesso,
+        ativo,
+        criadoEm: existenteAtual?.criadoEm || agoraIso,
+        atualizadoEm: agoraIso,
+      };
+
+      if (senha.length >= 6) {
+        const novoSaltPbkdf2 = crypto.randomBytes(16).toString('hex');
+        payloadSalvar.senhaAlgo = 'pbkdf2';
+        payloadSalvar.senhaSaltPbkdf2 = novoSaltPbkdf2;
+        payloadSalvar.senhaHashPbkdf2 = derivarPbkdf2(senha, novoSaltPbkdf2, pepper);
+        payloadSalvar.senhaSalt = '';
+        payloadSalvar.senhaHash = '';
+        payloadSalvar.senhaPbkdf2RefSalt = '';
+        payloadSalvar.senha = '';
+      }
+
+      await gravarDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `gestores_rede/${encodeURIComponent(idFinal)}`,
+        payloadSalvar
+      );
+
+      const salvoFinal = existenteAtual ? { ...existenteAtual, ...payloadSalvar } : payloadSalvar;
+      return res.status(200).json({
+        configurado: true,
+        ok: true,
+        gestor: sanitizarGestorRedeParaMaster(salvoFinal),
+      });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        ok: false,
+        erro: err?.message || 'Erro ao salvar gestor multi-lojas.',
+      });
+    }
+  }
+
+  if (acao === 'excluir_gestor_rede') {
+    const { ok: isMasterAutorizado } = await verificarAtorMaster(req, hmacSecret);
+    if (!isMasterAutorizado) {
+      return res.status(403).json({
+        configurado: true,
+        ok: false,
+        erro: 'Apenas o administrador Master pode excluir acessos multi-lojas.',
+      });
+    }
+    const id = String(body.id || '').trim().slice(0, 128);
+    if (!id) {
+      return res.status(400).json({ configurado: true, ok: false, erro: 'Informe o id do gestor.' });
+    }
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      await excluirDocFirestoreAdmin(
+        serviceAccount.project_id,
+        accessToken,
+        `gestores_rede/${encodeURIComponent(id)}`
+      );
+      return res.status(200).json({ configurado: true, ok: true });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        ok: false,
+        erro: err?.message || 'Erro ao excluir gestor multi-lojas.',
+      });
+    }
+  }
+
+  if (acao === 'validar_rede_token') {
+    const tokenRecebido = String(body.token || '').trim();
+    if (!tokenRecebido) {
+      return res.status(400).json({
+        configurado: true,
+        validado: false,
+        erro: 'Token do portal multi-lojas não informado.',
+      });
+    }
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      const projectId = serviceAccount.project_id;
+      const candidatos = await consultarColecaoPorCampoAdmin(
+        projectId,
+        accessToken,
+        'gestores_rede',
+        'tokenAcesso',
+        tokenRecebido
+      );
+      const gestorDoc = candidatos.find(
+        (g) => g?.tokenAcesso && compararTempoConstante(tokenRecebido, String(g.tokenAcesso))
+      );
+      if (!gestorDoc) {
+        return res.status(401).json({
+          configurado: true,
+          validado: false,
+          erro: 'Link de acesso multi-lojas inválido ou revogado.',
+        });
+      }
+      if (gestorDoc.ativo === false) {
+        return res.status(403).json({
+          configurado: true,
+          validado: false,
+          erro: 'Este acesso multi-lojas está temporariamente bloqueado pela administração.',
+        });
+      }
+      const gestorId = String(gestorDoc._docId || gestorDoc.id);
+      const lojasPermitidas = normalizarLojasPermitidas(gestorDoc.lojasPermitidas);
+      const lojas = await buscarLojasSanitizadasPermitidas(projectId, accessToken, lojasPermitidas);
+      const cookieVal = criarCookieAssinado(
+        {
+          type: 'rede',
+          gestorId,
+          exp: Date.now() + TTL_COOKIE_GATE_MS,
+        },
+        hmacSecret
+      );
+      definirCookieHttpOnly(req, res, 'em_rede_sessao', cookieVal, TTL_COOKIE_GATE_SEC);
+      return res.status(200).json({
+        configurado: true,
+        validado: true,
+        gestor: {
+          id: gestorId,
+          nome: String(gestorDoc.nome || 'Portal Multi-Lojas'),
+          lojasPermitidas,
+        },
+        lojas,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        validado: false,
+        erro: err?.message || 'Erro interno ao validar link multi-lojas.',
+      });
+    }
+  }
+
+  if (acao === 'checar_sessao_rede') {
+    const cookies = parseCookies(req);
+    const sessaoRede = verificarCookieAssinado(cookies.em_rede_sessao, hmacSecret);
+    if (!sessaoRede || sessaoRede.type !== 'rede' || !sessaoRede.gestorId) {
+      return res.status(401).json({
+        configurado: true,
+        validado: false,
+        erro: 'Sessão do portal multi-lojas ausente ou expirada.',
+      });
+    }
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      const projectId = serviceAccount.project_id;
+      const gestorId = String(sessaoRede.gestorId);
+      const gestorDoc = await lerDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `gestores_rede/${encodeURIComponent(gestorId)}`
+      );
+      if (!gestorDoc || gestorDoc.ativo === false) {
+        definirCookieHttpOnly(req, res, 'em_rede_sessao', '', 0);
+        return res.status(403).json({
+          configurado: true,
+          validado: false,
+          erro: 'Este acesso multi-lojas foi revogado ou bloqueado.',
+        });
+      }
+      const lojasPermitidas = normalizarLojasPermitidas(gestorDoc.lojasPermitidas);
+      const lojas = await buscarLojasSanitizadasPermitidas(projectId, accessToken, lojasPermitidas);
+      const cookieRenovado = criarCookieAssinado(
+        {
+          type: 'rede',
+          gestorId,
+          exp: Date.now() + TTL_COOKIE_GATE_MS,
+        },
+        hmacSecret
+      );
+      definirCookieHttpOnly(req, res, 'em_rede_sessao', cookieRenovado, TTL_COOKIE_GATE_SEC);
+      return res.status(200).json({
+        configurado: true,
+        validado: true,
+        gestor: {
+          id: gestorId,
+          nome: String(gestorDoc.nome || 'Portal Multi-Lojas'),
+          lojasPermitidas,
+        },
+        lojas,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        validado: false,
+        erro: err?.message || 'Erro interno ao verificar sessão multi-lojas.',
+      });
+    }
+  }
+
+  if (acao === 'autenticar_gestor_rede') {
+    const usuario = String(body.usuario || '').trim().toLowerCase();
+    const senha = String(body.senha || '').trim();
+    const tokenFallback = String(body.token || '').trim();
+    if (!usuario || !senha) {
+      return res.status(400).json({
+        configurado: true,
+        autenticado: false,
+        erro: 'Informe usuário e senha.',
+      });
+    }
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      const projectId = serviceAccount.project_id;
+      const cookies = parseCookies(req);
+      let gestorDoc = null;
+      const sessaoRede = verificarCookieAssinado(cookies.em_rede_sessao, hmacSecret);
+      if (sessaoRede?.type === 'rede' && sessaoRede.gestorId) {
+        gestorDoc = await lerDocFirestoreAdmin(
+          projectId,
+          accessToken,
+          `gestores_rede/${encodeURIComponent(String(sessaoRede.gestorId))}`
+        );
+      } else if (tokenFallback) {
+        const candidatos = await consultarColecaoPorCampoAdmin(
+          projectId,
+          accessToken,
+          'gestores_rede',
+          'tokenAcesso',
+          tokenFallback
+        );
+        gestorDoc =
+          candidatos.find(
+            (g) => g?.tokenAcesso && compararTempoConstante(tokenFallback, String(g.tokenAcesso))
+          ) || null;
+      }
+      if (!gestorDoc) {
+        return res.status(401).json({
+          configurado: true,
+          autenticado: false,
+          erro: 'Link do portal multi-lojas inválido ou expirado.',
+        });
+      }
+      if (gestorDoc.ativo === false) {
+        return res.status(403).json({
+          configurado: true,
+          autenticado: false,
+          erro: 'Este acesso multi-lojas está bloqueado pela administração.',
+        });
+      }
+
+      const gestorId = String(gestorDoc._docId || gestorDoc.id);
+      const firestoreCtx = { projectId, accessToken };
+      const ip = sanitizarChaveLockout(getClientIp(req));
+      const lockoutKey = `${sanitizarChaveLockout(`rede_${gestorId}`)}__${ip}`;
+      const lockEstado = await lerLockoutCombinado(lockoutKey, firestoreCtx);
+
+      if (lockEstado.bloqueadoAte > Date.now()) {
+        const seg =
+          lockEstado.segundosRestantes ||
+          Math.max(1, Math.ceil((lockEstado.bloqueadoAte - Date.now()) / 1000));
+        return res.status(429).json({
+          configurado: true,
+          autenticado: false,
+          bloqueado: true,
+          tentativas: lockEstado.tentativas,
+          segundosRestantes: seg,
+          erro: `Acesso bloqueado por segurança. Tente novamente em ${Math.ceil(seg / 60)} min.`,
+        });
+      }
+
+      const userOk = compararTempoConstante(
+        usuario,
+        String(gestorDoc.usuario || '').trim().toLowerCase()
+      );
+      const senhaCheck = userOk
+        ? verificarSenhaDocumento(gestorDoc, senha, pepper)
+        : { ok: false, precisaMigrarPbkdf2: false };
+
+      if (!userOk || !senhaCheck.ok) {
+        const falha = await registrarFalhaLockout(lockoutKey, lockEstado, firestoreCtx);
+        return res.status(falha.bloqueado ? 429 : 401).json({
+          configurado: true,
+          autenticado: false,
+          tentativas: falha.tentativas,
+          bloqueado: falha.bloqueado,
+          ...(falha.segundosRestantes > 0 ? { segundosRestantes: falha.segundosRestantes } : {}),
+          erro: falha.bloqueado
+            ? 'Limite de 5 tentativas excedido. Acesso bloqueado por 15 minutos.'
+            : `Usuário ou senha inválidos (${falha.tentativas}/${MAX_TENTATIVAS_LOCKOUT}).`,
+        });
+      }
+
+      await limparLockoutCombinado(lockoutKey, firestoreCtx);
+
+      const lojasPermitidasRaw = normalizarLojasPermitidas(gestorDoc.lojasPermitidas);
+      const lojasCarregadas = await buscarLojasSanitizadasPermitidas(
+        projectId,
+        accessToken,
+        lojasPermitidasRaw
+      );
+      const lojasAtivas = lojasCarregadas.filter((l) => l.status !== 'bloqueado');
+      if (lojasAtivas.length === 0) {
+        return res.status(403).json({
+          configurado: true,
+          autenticado: false,
+          erro: 'Nenhuma loja ativa está vinculada a este acesso no momento.',
+        });
+      }
+
+      const primeiraLoja = lojasAtivas[0];
+      const idsAtivos = lojasAtivas.map((l) => l.id);
+      const sessaoId = crypto.randomUUID();
+      const uid = `rede_${gestorId}_${primeiraLoja.id}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+      const customToken = criarCustomTokenFirebase(serviceAccount, uid, {
+        role: 'admin_loja',
+        is_master: false,
+        lojaId: primeiraLoja.id,
+        gestorRedeId: gestorId,
+        sessaoId,
+      });
+
+      const cookieGate = criarCookieAssinado(
+        { type: 'rede', gestorId, exp: Date.now() + TTL_COOKIE_GATE_MS },
+        hmacSecret
+      );
+      definirCookieHttpOnly(req, res, 'em_rede_sessao', cookieGate, TTL_COOKIE_GATE_SEC);
+      definirCookieHttpOnly(
+        req,
+        res,
+        'em_usuario_auth',
+        criarCookieUsuarioAuth(
+          {
+            uid,
+            role: 'admin_loja',
+            is_master: false,
+            lojaId: primeiraLoja.id,
+            operadorId: null,
+            is_gestor_rede: true,
+            gestorRedeId: gestorId,
+            gestorRedeNome: String(gestorDoc.nome || 'Gestor Multi-Lojas'),
+            lojasPermitidas: idsAtivos,
+          },
+          hmacSecret
+        )
+      );
+
+      return res.status(200).json({
+        configurado: true,
+        autenticado: true,
+        customToken,
+        firebaseProjectId: serviceAccount.project_id,
+        sessaoId,
+        gestor: {
+          id: gestorId,
+          nome: String(gestorDoc.nome || 'Gestor Multi-Lojas'),
+          lojasPermitidas: idsAtivos,
+        },
+        lojaInicial: primeiraLoja,
+        lojas: lojasAtivas,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        autenticado: false,
+        erro: err?.message || 'Erro interno ao autenticar gestor multi-lojas.',
+      });
+    }
+  }
+
+  if (acao === 'trocar_loja_gestor_rede') {
+    const cookies = parseCookies(req);
+    const dados = verificarCookieUsuarioAuth(cookies.em_usuario_auth, hmacSecret);
+    if (!dados || !dados.is_gestor_rede || !dados.gestorRedeId) {
+      return res.status(403).json({
+        configurado: true,
+        ok: false,
+        autenticado: false,
+        erro: 'Sessão multi-lojas inválida ou expirada.',
+      });
+    }
+    const lojaId = String(body.lojaId || '').trim();
+    if (!lojaId) {
+      return res.status(400).json({ configurado: true, ok: false, erro: 'Informe a loja de destino.' });
+    }
+    try {
+      const accessToken = await obterAccessTokenAdmin(serviceAccount);
+      const projectId = serviceAccount.project_id;
+      const gestorId = String(dados.gestorRedeId);
+      const gestorDoc = await lerDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `gestores_rede/${encodeURIComponent(gestorId)}`
+      );
+      if (!gestorDoc || gestorDoc.ativo === false) {
+        definirCookieHttpOnly(req, res, 'em_usuario_auth', '', 0);
+        return res.status(403).json({
+          configurado: true,
+          ok: false,
+          autenticado: false,
+          erro: 'Seu acesso multi-lojas foi revogado ou bloqueado.',
+        });
+      }
+      const permitidasAtuais = normalizarLojasPermitidas(gestorDoc.lojasPermitidas);
+      if (!permitidasAtuais.includes(lojaId)) {
+        return res.status(403).json({
+          configurado: true,
+          ok: false,
+          autenticado: false,
+          erro: 'Você não possui permissão para acessar esta loja.',
+        });
+      }
+      const lojaDoc = await lerDocFirestoreAdmin(
+        projectId,
+        accessToken,
+        `supermercados/${encodeURIComponent(lojaId)}`
+      );
+      if (!lojaDoc) {
+        return res.status(404).json({
+          configurado: true,
+          ok: false,
+          erro: 'Loja não encontrada.',
+        });
+      }
+      if (lojaDoc.status === 'bloqueado') {
+        return res.status(403).json({
+          configurado: true,
+          ok: false,
+          erro: `A loja "${lojaDoc.nome || lojaId}" está bloqueada pela administração.`,
+        });
+      }
+      const lojaSanitizada = sanitizarLojaParaPainel(lojaDoc);
+      const sessaoId = crypto.randomUUID();
+      const uid = `rede_${gestorId}_${lojaId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+      const customToken = criarCustomTokenFirebase(serviceAccount, uid, {
+        role: 'admin_loja',
+        is_master: false,
+        lojaId,
+        gestorRedeId: gestorId,
+        sessaoId,
+      });
+
+      definirCookieHttpOnly(
+        req,
+        res,
+        'em_usuario_auth',
+        criarCookieUsuarioAuth(
+          {
+            uid,
+            role: 'admin_loja',
+            is_master: false,
+            lojaId,
+            operadorId: null,
+            is_gestor_rede: true,
+            gestorRedeId: gestorId,
+            gestorRedeNome: String(gestorDoc.nome || dados.gestorRedeNome || 'Gestor Multi-Lojas'),
+            lojasPermitidas: permitidasAtuais,
+          },
+          hmacSecret
+        )
+      );
+
+      return res.status(200).json({
+        configurado: true,
+        ok: true,
+        autenticado: true,
+        customToken,
+        firebaseProjectId: serviceAccount.project_id,
+        loja: lojaSanitizada,
+        lojasPermitidas: permitidasAtuais,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        configurado: true,
+        ok: false,
+        erro: err?.message || 'Erro interno ao trocar de loja.',
       });
     }
   }

@@ -13,6 +13,7 @@ import {
   obterChavesLockout,
 } from '../utils/security';
 import {
+  autenticarGestorRedeServidor,
   autenticarLojaServidor,
   autenticarMasterServidor,
   autenticarOperadorServidor,
@@ -26,7 +27,9 @@ interface TelaLoginProps {
   onLoginSucesso: (sessao: SessaoUsuario) => void;
   senhaMasterPadrao?: string;
   onAbrirCardapioCliente?: () => void;
-  modoPortal?: 'master' | 'loja';
+  modoPortal?: 'master' | 'loja' | 'rede';
+  gestorRedePortal?: { id: string; nome: string; lojas: Supermercado[] } | null;
+  tokenRedePortal?: string | null;
   lojaAlvo?: Supermercado | null;
   painelAlvo?: string | null;
   avisoSessaoEncerrada?: string | null;
@@ -44,6 +47,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   listaSupermercados,
   onLoginSucesso,
   modoPortal = 'loja',
+  gestorRedePortal = null,
+  tokenRedePortal = null,
   lojaAlvo = null,
   painelAlvo = null,
   avisoSessaoEncerrada = null,
@@ -51,8 +56,13 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
   onRedefinirSenhaLojaRevogada,
 }) => {
   const isMasterMode = modoPortal === 'master';
+  const isRedeMode = modoPortal === 'rede';
   const isPainelRestritoEquipe = Boolean(painelAlvo && painelAlvo !== 'admin');
-  const escopoLockout = isMasterMode ? 'master' : lojaAlvo?.id || 'global';
+  const escopoLockout = isMasterMode
+    ? 'master'
+    : isRedeMode
+    ? `rede_${gestorRedePortal?.id || 'portal'}`
+    : lojaAlvo?.id || 'global';
   const chavesLockout = obterChavesLockout(escopoLockout);
 
   const [usuarioOuCpf, setUsuarioOuCpf] = useState<string>('');
@@ -94,7 +104,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
 
   // Detecta se a loja atual está com senha_revogada: true
   const lojaComSenhaRevogada =
-    !isMasterMode && !isPainelRestritoEquipe && Boolean(lojaAlvo?.senha_revogada || forcarTelaRedefinicao);
+    !isMasterMode && !isRedeMode && !isPainelRestritoEquipe && Boolean(lojaAlvo?.senha_revogada || forcarTelaRedefinicao);
 
   // Efeito para checar e atualizar o bloqueio ativo com cronômetro em tempo real
   React.useEffect(() => {
@@ -517,6 +527,50 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
     }
 
     // =========================================================================
+    // 1B. PORTAL MULTI-LOJAS / FRANQUIAS (?rede=<token> -> ?portal=rede)
+    // Validação estritamente no servidor com PBKDF2 + lockout + Custom Token
+    // =========================================================================
+    if (isRedeMode) {
+      const resRedeSrv = await autenticarGestorRedeServidor(
+        userDigitado,
+        passDigitada,
+        tokenRedePortal
+      );
+      if (resRedeSrv.autenticado && resRedeSrv.gestor && resRedeSrv.lojaInicial) {
+        limparFalhasLogin();
+        registrarAuditoriaLogin({
+          usuario: userDigitado,
+          portal: 'loja',
+          lojaId: resRedeSrv.lojaInicial.id,
+          lojaNome: resRedeSrv.lojaInicial.nome,
+          sucesso: true,
+          motivo: `Login Portal Multi-Lojas (${resRedeSrv.gestor.nome})`,
+        });
+        setCarregando(false);
+        onLoginSucesso({
+          tipo: 'admin_loja',
+          lojaId: resRedeSrv.lojaInicial.id,
+          lojaNome: resRedeSrv.lojaInicial.nome,
+          gestorRedeId: resRedeSrv.gestor.id,
+          gestorRedeNome: resRedeSrv.gestor.nome,
+          lojasPermitidas: resRedeSrv.gestor.lojasPermitidas,
+          lojasRedeResumo: resRedeSrv.lojas || [resRedeSrv.lojaInicial],
+          sessaoToken: resRedeSrv.sessaoId,
+          sessaoRegistradaNoServidor: true,
+        });
+        return;
+      }
+      registrarAuditoriaLogin({
+        usuario: userDigitado,
+        portal: 'loja',
+        sucesso: false,
+        motivo: resRedeSrv.erro || 'Credenciais multi-lojas inválidas no servidor',
+      });
+      aplicarFalhaAutenticacaoServidor(resRedeSrv, 'Usuário ou senha inválidos.');
+      return;
+    }
+
+    // =========================================================================
     // 2. ISOLAMENTO MULTI-TENANCY DA LOJA (Sem backdoors ou senhas genéricas)
     // =========================================================================
     const lojasParaChecar: Supermercado[] = lojaAlvo ? [lojaAlvo] : [...listaSupermercados];
@@ -844,6 +898,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           style={{
             background: isMasterMode
               ? 'linear-gradient(135deg, #b45309 0%, #f59e0b 50%, #92400e 100%)'
+              : isRedeMode
+              ? 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #0284c7 100%)'
               : lojaComSenhaRevogada
               ? 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)'
               : 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
@@ -857,10 +913,16 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
               width: '72px',
               height: '72px',
               margin: '0 auto 14px auto',
-              background: isMasterMode ? 'rgba(0, 0, 0, 0.3)' : lojaComSenhaRevogada ? 'rgba(255, 255, 255, 0.2)' : '#ffffff',
+              background: isMasterMode
+                ? 'rgba(0, 0, 0, 0.3)'
+                : isRedeMode
+                ? 'rgba(255, 255, 255, 0.14)'
+                : lojaComSenhaRevogada
+                ? 'rgba(255, 255, 255, 0.2)'
+                : '#ffffff',
               borderRadius: '20px',
               border: isMasterMode ? '1.5px solid rgba(254, 243, 199, 0.5)' : '2px solid rgba(255, 255, 255, 0.55)',
-              padding: isMasterMode || lojaComSenhaRevogada ? 0 : '6px',
+              padding: isMasterMode || isRedeMode || lojaComSenhaRevogada ? 0 : '6px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -871,6 +933,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           >
             {isMasterMode ? (
               '👑'
+            ) : isRedeMode ? (
+              '🏢'
             ) : lojaComSenhaRevogada ? (
               '🔑'
             ) : (
@@ -884,6 +948,8 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           <h2 style={{ fontSize: '1.45rem', fontWeight: 900, margin: 0, letterSpacing: '-0.02em' }}>
             {isMasterMode
               ? 'Portal Master — SuperAdmin'
+              : isRedeMode
+              ? gestorRedePortal?.nome || 'Portal Multi-Lojas'
               : lojaComSenhaRevogada
               ? 'Cadastrar Nova Senha'
               : lojaAlvo?.nome || 'Sistema de Supermercados'}
@@ -891,10 +957,40 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           <p style={{ fontSize: '0.88rem', margin: '6px 0 0 0', opacity: 0.94, fontWeight: 600 }}>
             {isMasterMode
               ? 'Chave de hardware validada • Acesso exclusivo do Dono'
+              : isRedeMode
+              ? `Portal Multi-Lojas • ${(gestorRedePortal?.lojas || []).length} unidade(s) vinculada(s)`
               : lojaComSenhaRevogada
               ? `${lojaAlvo?.nome || 'Loja'} • Redefinição obrigatória liberada pelo Dono`
               : `${nomePainelLabel} • Identifique-se para continuar`}
           </p>
+          {isRedeMode && gestorRedePortal && gestorRedePortal.lojas.length > 0 && (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: '6px',
+                marginTop: '12px',
+              }}
+            >
+              {gestorRedePortal.lojas.map((l) => (
+                <span
+                  key={l.id}
+                  style={{
+                    background: 'rgba(255, 255, 255, 0.16)',
+                    border: '1px solid rgba(255, 255, 255, 0.28)',
+                    borderRadius: '9999px',
+                    padding: '3px 10px',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    color: '#f8fafc',
+                  }}
+                >
+                  🏪 {l.nome}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* CORPO DO MODAL: REDEFINIÇÃO DE SENHA REVOGADA OU LOGIN PADRÃO */}

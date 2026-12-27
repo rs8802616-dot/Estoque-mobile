@@ -307,6 +307,17 @@ export type BotaoTopoPdvId =
   | 'filtros_tipo'
   | 'trocar_sair';
 
+export interface GestorRedeLojas {
+  id: string;
+  nome: string;
+  usuario: string;
+  lojasPermitidas: string[];
+  tokenAcesso: string;
+  ativo: boolean;
+  criadoEm?: string;
+  atualizadoEm?: string;
+}
+
 export interface SessaoUsuario {
   tipo: 'dona_app' | 'admin_loja' | 'caixa';
   lojaId?: string;
@@ -318,6 +329,10 @@ export interface SessaoUsuario {
   sessaoToken?: string;
   userKey?: string;
   sessaoRegistradaNoServidor?: boolean;
+  gestorRedeId?: string;
+  gestorRedeNome?: string;
+  lojasPermitidas?: string[];
+  lojasRedeResumo?: Supermercado[];
 }
 
 export interface SessaoAtivaDoc {

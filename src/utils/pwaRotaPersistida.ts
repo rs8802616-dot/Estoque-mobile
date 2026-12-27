@@ -19,6 +19,7 @@ export function resolverRotaPersistidaPwa(
   const temParametroRota =
     /^\/p\/([^/]+\/)?\d{1,12}\/?$/.test(pathLimpo) ||
     params.has('portal') ||
+    params.has('rede') ||
     params.has('loja') ||
     params.has('loja_id') ||
     params.has('painel') ||
@@ -40,9 +41,14 @@ export function resolverRotaPersistidaPwa(
     const perfilSalvo = localStore.getItem('perfilAtivoTipo');
     const lojaSalva = localStore.getItem('supermercadoAtualId');
     const masterTokenSalvo = localStore.getItem('portal_master_token_sessao');
+    const redeTokenSalvo = localStore.getItem('portal_rede_token_sessao');
 
     if (perfilSalvo === 'dona_app') {
       return '?portal=master';
+    }
+
+    if (redeTokenSalvo && !masterTokenSalvo) {
+      return '?portal=rede';
     }
 
     let slugTokenLoja: string | null = null;

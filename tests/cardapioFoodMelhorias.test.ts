@@ -423,7 +423,7 @@ test('roteamento cozinha vs bar, obs por item, edicao de cliente/item, busca EAN
   assert.match(appCode, /isGarcomOuCozinhaApp/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v103/);
+  assert.match(swCode, /estoque-mobile-pwa-v104/);
 
   const cardapioView = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
@@ -440,4 +440,30 @@ test('roteamento cozinha vs bar, obs por item, edicao de cliente/item, busca EAN
   assert.match(shellCode, /aplicarCorBannerImediata/);
   assert.match(shellCode, /Cor do Banner de Promoções/);
   assert.match(shellCode, /Foto \/ Imagem/);
+});
+
+test('regressao checkout food, remocao Mais Modulos e NFC-e integrada', () => {
+  const repoRoot = path.resolve(import.meta.dirname, '..');
+  const shellCode = fs.readFileSync(
+    path.join(repoRoot, 'src', 'components', 'food', 'FoodWorkspaceShell.tsx'),
+    'utf8'
+  );
+  const appCode = fs.readFileSync(path.join(repoRoot, 'src', 'App.tsx'), 'utf8');
+
+  // Botao Mais Modulos removido da faixa Admin
+  assert.doesNotMatch(shellCode, /Mais Módulos \(Menu\)/);
+
+  // NFC-e integrada em Mesas, Delivery e Balcao
+  assert.match(shellCode, /Emitir NFC-e ao fechar mesa/);
+  assert.match(shellCode, /Emitir NFC-e ao concluir entrega/);
+  assert.match(shellCode, /Emitir NFC-e ao finalizar/);
+  assert.match(shellCode, /emitirNfce:\s*fiscalHabilitado && emitirNfceCaixa/);
+  assert.match(shellCode, /nfcePreferenciasDeliveryRef/);
+  assert.match(appCode, /onConcluirPedidoDeliveryCaixa=\{\(ped, opcoesFiscais\)/);
+  assert.match(appCode, /deveEmitirNfce/);
+
+  // Checkout redesenhado (cabecalho escuro, icones pagamento, divisao contextual)
+  assert.match(shellCode, /<PixIcon className="w-4 h-4 shrink-0" \/>/);
+  assert.match(shellCode, /const mostrarBlocoParcial = modoDivisao !== 'integral' \|\| pagamentosCmd\.length > 0/);
+  assert.match(shellCode, /Fechar Mesa • \{formatarBRL\(valorBotaoFechar\)\}/);
 });

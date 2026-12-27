@@ -1,7 +1,7 @@
 import { signInWithCustomToken, signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { obterDescricaoDispositivo } from './sessionManager';
-import type { OperadorCaixa, PedidoDelivery, Supermercado } from '../types';
+import type { GestorRedeLojas, OperadorCaixa, PedidoDelivery, Supermercado } from '../types';
 
 export interface ParametrosAuthServidor {
   papel: 'master' | 'admin_loja' | 'caixa' | 'gerente' | 'garcom' | 'cozinha';
@@ -517,6 +517,10 @@ export async function checarSessaoUsuarioServidor(): Promise<{
   is_master?: boolean;
   lojaId?: string | null;
   operadorId?: string | null;
+  is_gestor_rede?: boolean;
+  gestorRedeId?: string | null;
+  gestorRedeNome?: string | null;
+  lojasPermitidas?: string[] | null;
   erro?: string;
 }> {
   if (typeof window === 'undefined') return { autenticado: false, fallbackLocal: false };
@@ -546,6 +550,12 @@ export async function checarSessaoUsuarioServidor(): Promise<{
       is_master: Boolean(data?.is_master),
       lojaId: data?.lojaId ? String(data.lojaId) : null,
       operadorId: data?.operadorId ? String(data.operadorId) : null,
+      is_gestor_rede: Boolean(data?.is_gestor_rede),
+      gestorRedeId: data?.gestorRedeId ? String(data.gestorRedeId) : null,
+      gestorRedeNome: data?.gestorRedeNome ? String(data.gestorRedeNome) : null,
+      lojasPermitidas: Array.isArray(data?.lojasPermitidas)
+        ? data.lojasPermitidas.map((x) => String(x))
+        : null,
     };
   } catch {
     return {
@@ -1062,5 +1072,257 @@ export async function excluirMeusDadosClienteServidor(
     };
   } catch {
     return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+// =============================================================================
+// GESTORES DE REDE / FRANQUIAS (Multi-Lojas)
+// =============================================================================
+
+async function obterHeadersAuthMaster(): Promise<Record<string, string>> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  try {
+    const idToken = await auth?.currentUser?.getIdToken();
+    if (idToken) headers.Authorization = `Bearer ${idToken}`;
+  } catch {
+    // prossegue apenas com cookie HttpOnly em_usuario_auth
+  }
+  return headers;
+}
+
+export async function listarGestoresRedeServidor(): Promise<{
+  ok: boolean;
+  gestores: GestorRedeLojas[];
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { ok: false, gestores: [] };
+  try {
+    const headers = await obterHeadersAuthMaster();
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ acao: 'listar_gestores_rede' }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        gestores: [],
+        erro: String(data?.erro || 'Não foi possível carregar os acessos multi-lojas.'),
+      };
+    }
+    return {
+      ok: true,
+      gestores: Array.isArray(data.gestores) ? (data.gestores as GestorRedeLojas[]) : [],
+    };
+  } catch {
+    return { ok: false, gestores: [], erro: 'Falha de conexão ao listar acessos multi-lojas.' };
+  }
+}
+
+export async function salvarGestorRedeServidor(payload: {
+  id?: string;
+  nome: string;
+  usuario: string;
+  senha?: string;
+  lojasPermitidas: string[];
+  ativo: boolean;
+  regenerarToken?: boolean;
+}): Promise<{ ok: boolean; gestor?: GestorRedeLojas; erro?: string }> {
+  if (typeof window === 'undefined') return { ok: false };
+  try {
+    const headers = await obterHeadersAuthMaster();
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ acao: 'salvar_gestor_rede', ...payload }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data?.ok || !data?.gestor) {
+      return { ok: false, erro: String(data?.erro || 'Não foi possível salvar o acesso multi-lojas.') };
+    }
+    return { ok: true, gestor: data.gestor as GestorRedeLojas };
+  } catch {
+    return { ok: false, erro: 'Falha de conexão ao salvar acesso multi-lojas.' };
+  }
+}
+
+export async function excluirGestorRedeServidor(id: string): Promise<{ ok: boolean; erro?: string }> {
+  if (typeof window === 'undefined') return { ok: false };
+  try {
+    const headers = await obterHeadersAuthMaster();
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({ acao: 'excluir_gestor_rede', id }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data?.ok) {
+      return { ok: false, erro: String(data?.erro || 'Não foi possível excluir o acesso multi-lojas.') };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, erro: 'Falha de conexão ao excluir acesso multi-lojas.' };
+  }
+}
+
+export async function validarRedeServidor(tokenUrl?: string | null): Promise<{
+  fallbackLocal?: boolean;
+  validado: boolean;
+  erroRede?: boolean;
+  gestor?: { id: string; nome: string; lojasPermitidas: string[] };
+  lojas?: Supermercado[];
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { validado: false };
+  try {
+    const tokenLimpo = tokenUrl ? String(tokenUrl).trim() : '';
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(
+        tokenLimpo
+          ? { acao: 'validar_rede_token', token: tokenLimpo }
+          : { acao: 'checar_sessao_rede' }
+      ),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (deveUsarFallbackLocalDev(resp, data)) {
+      return { fallbackLocal: true, validado: false };
+    }
+    if (resp.ok && data?.validado && data?.gestor) {
+      return {
+        fallbackLocal: false,
+        validado: true,
+        gestor: data.gestor as { id: string; nome: string; lojasPermitidas: string[] },
+        lojas: Array.isArray(data.lojas) ? (data.lojas as Supermercado[]) : [],
+      };
+    }
+    return {
+      fallbackLocal: false,
+      validado: false,
+      erroRede: resp.status >= 500,
+      erro: String(data?.erro || 'Link multi-lojas inválido.'),
+    };
+  } catch {
+    return {
+      fallbackLocal: false,
+      validado: false,
+      erroRede: true,
+      erro: 'Falha de conexão com o servidor ao validar acesso multi-lojas.',
+    };
+  }
+}
+
+export async function autenticarGestorRedeServidor(
+  usuario: string,
+  senha: string,
+  tokenFallback?: string | null
+): Promise<{
+  fallbackLocal?: boolean;
+  autenticado?: boolean;
+  bloqueado?: boolean;
+  segundosRestantes?: number;
+  tentativas?: number;
+  erro?: string;
+  firebaseAuthErro?: string;
+  sessaoId?: string;
+  gestor?: { id: string; nome: string; lojasPermitidas: string[] };
+  lojaInicial?: Supermercado;
+  lojas?: Supermercado[];
+}> {
+  if (typeof window === 'undefined') return { autenticado: false };
+  try {
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        acao: 'autenticar_gestor_rede',
+        usuario,
+        senha,
+        ...(tokenFallback ? { token: tokenFallback } : {}),
+        dispositivoInfo: obterDescricaoDispositivo(),
+      }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (deveUsarFallbackLocalDev(resp, data)) {
+      return { fallbackLocal: true };
+    }
+    if (!resp.ok) {
+      return {
+        fallbackLocal: false,
+        autenticado: false,
+        bloqueado: Boolean(data?.bloqueado || resp.status === 429),
+        segundosRestantes:
+          typeof data?.segundosRestantes === 'number' ? data.segundosRestantes : undefined,
+        tentativas: typeof data?.tentativas === 'number' ? data.tentativas : undefined,
+        erro: String(data?.erro || 'Usuário ou senha inválidos.'),
+      };
+    }
+    const firebaseAuthErro = await resolverCustomTokenServidor(data);
+    return {
+      fallbackLocal: false,
+      autenticado: Boolean(data?.autenticado),
+      sessaoId: typeof data?.sessaoId === 'string' ? data.sessaoId : undefined,
+      gestor: data?.gestor as { id: string; nome: string; lojasPermitidas: string[] } | undefined,
+      lojaInicial: data?.lojaInicial as Supermercado | undefined,
+      lojas: Array.isArray(data?.lojas) ? (data.lojas as Supermercado[]) : [],
+      ...(firebaseAuthErro ? { firebaseAuthErro } : {}),
+    };
+  } catch {
+    return {
+      fallbackLocal: false,
+      autenticado: false,
+      erro: 'Falha de conexão com o servidor ao autenticar.',
+    };
+  }
+}
+
+export async function trocarLojaGestorRedeServidor(lojaId: string): Promise<{
+  ok: boolean;
+  revogadoOuExpirado?: boolean;
+  loja?: Supermercado;
+  lojasPermitidas?: string[];
+  firebaseAuthErro?: string;
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { ok: false };
+  try {
+    const resp = await fetch('/api/auth', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'trocar_loja_gestor_rede', lojaId }),
+    });
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        revogadoOuExpirado: resp.status === 401 || (resp.status === 403 && data?.autenticado === false),
+        erro: String(data?.erro || 'Não foi possível trocar para esta loja.'),
+      };
+    }
+    const firebaseAuthErro = await resolverCustomTokenServidor(data);
+    if (firebaseAuthErro) {
+      return {
+        ok: false,
+        firebaseAuthErro,
+        erro: `Falha ao autenticar na loja selecionada: ${firebaseAuthErro}`,
+      };
+    }
+    return {
+      ok: true,
+      loja: data?.loja as Supermercado | undefined,
+      lojasPermitidas: Array.isArray(data?.lojasPermitidas)
+        ? data.lojasPermitidas.map((x) => String(x))
+        : undefined,
+    };
+  } catch {
+    return { ok: false, erro: 'Falha de conexão ao trocar de loja.' };
   }
 }
