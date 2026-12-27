@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   calcularCorTextoContraste,
+  CHAVE_CACHE_TEMA_LOGIN,
   extrairPaletaDePixelsRgb,
   normalizarTemaLogin,
   PRESETS_CAMPANHAS_MES,
@@ -21,6 +22,8 @@ test('imagem padrao Dezembro Vermelho & Laranja existe em public/', () => {
 
 test('utilitarios de tema validam hex, contraste, 12 presets mensais e normalizacao segura', () => {
   assert.equal(PRESETS_CAMPANHAS_MES.length, 12);
+  assert.equal(CHAVE_CACHE_TEMA_LOGIN, 'tema_login_campanha_cache_v2');
+  assert.equal(TEMA_LOGIN_PADRAO.estiloExibicao, 'fundo_cheio');
   assert.equal(validarHexCor('#AB12CD', '#000000'), '#ab12cd');
   assert.equal(validarHexCor('invalido', '#123456'), '#123456');
   assert.equal(calcularCorTextoContraste('#6e0d1d'), '#ffffff');
@@ -104,6 +107,7 @@ test('TelaLogin usa card pill-gradient com campanha mensal e App conecta TemaLog
   assert.match(loginCode, /obterTemaLoginServidor/);
   assert.match(loginCode, /borderRadius: '36px'/);
   assert.match(loginCode, /borderRadius: '9999px'/);
+  assert.match(loginCode, /backdropFilter: 'blur\(12px\)'/);
   assert.match(loginCode, /sessaoToken: resSrv\.sessaoId/);
   assert.match(loginCode, /sessaoRegistradaNoServidor: resSrv\.sessaoRegistradaNoServidor/);
 
@@ -113,7 +117,8 @@ test('TelaLogin usa card pill-gradient com campanha mensal e App conecta TemaLog
   assert.match(panelCode, /salvarTemaLoginServidor/);
   assert.match(panelCode, /extrairPaletaCoresDeImagem/);
   assert.match(panelCode, /PRESETS_CAMPANHAS_MES/);
+  assert.match(panelCode, /Posição do Card de Login/);
 
   assert.match(swCode, /\/login-campanha-padrao\.jpg/);
-  assert.match(swCode, /estoque-mobile-pwa-v105/);
+  assert.match(swCode, /estoque-mobile-pwa-v106/);
 });

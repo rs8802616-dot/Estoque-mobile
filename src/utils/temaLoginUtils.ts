@@ -1,6 +1,6 @@
 import type { TemaLoginCampanha } from '../types';
 
-export const CHAVE_CACHE_TEMA_LOGIN = 'tema_login_campanha_cache_v1';
+export const CHAVE_CACHE_TEMA_LOGIN = 'tema_login_campanha_cache_v2';
 
 export const TEMA_LOGIN_PADRAO: TemaLoginCampanha = {
   ativo: true,
@@ -10,7 +10,8 @@ export const TEMA_LOGIN_PADRAO: TemaLoginCampanha = {
   corGradienteFim: '#d95b16',
   corBotao: '#f59e0b',
   corFundoPagina: '#23060c',
-  estiloExibicao: 'lado_a_lado',
+  estiloExibicao: 'fundo_cheio',
+  posicaoCard: 'centro',
 };
 
 export interface PresetCampanhaMes {
@@ -166,7 +167,11 @@ export function normalizarTemaLogin(raw?: Partial<TemaLoginCampanha> | null): Te
     corGradienteFim: validarHexCor(raw?.corGradienteFim, TEMA_LOGIN_PADRAO.corGradienteFim),
     corBotao: validarHexCor(raw?.corBotao, TEMA_LOGIN_PADRAO.corBotao),
     corFundoPagina: validarHexCor(raw?.corFundoPagina, TEMA_LOGIN_PADRAO.corFundoPagina),
-    estiloExibicao: raw?.estiloExibicao === 'fundo_cheio' ? 'fundo_cheio' : 'lado_a_lado',
+    estiloExibicao: raw?.estiloExibicao === 'lado_a_lado' ? 'lado_a_lado' : 'fundo_cheio',
+    posicaoCard:
+      raw?.posicaoCard === 'esquerda' || raw?.posicaoCard === 'direita'
+        ? raw.posicaoCard
+        : 'centro',
     ...(raw?.atualizadoEm ? { atualizadoEm: String(raw.atualizadoEm) } : {}),
   };
 }

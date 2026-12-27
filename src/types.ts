@@ -316,6 +316,7 @@ export interface TemaLoginCampanha {
   corBotao: string;
   corFundoPagina: string;
   estiloExibicao: 'lado_a_lado' | 'fundo_cheio';
+  posicaoCard?: 'centro' | 'esquerda' | 'direita';
   atualizadoEm?: string;
 }
 

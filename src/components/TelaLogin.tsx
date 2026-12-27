@@ -864,14 +864,22 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           ? 'Acesso Operacional — Cozinha (KDS)'
           : 'Acesso Oficial da Loja (Admin & Equipe)';
 
-  const cardGradient = `linear-gradient(135deg, ${temaLogin.corGradienteInicio} 0%, ${temaLogin.corGradienteFim} 100%)`;
+  const temImagemCampanha = Boolean(temaLogin.ativo && temaLogin.imagemUrl);
+  const ehFundoCheio = temImagemCampanha && temaLogin.estiloExibicao !== 'lado_a_lado';
+  const ehLadoALado = temImagemCampanha && temaLogin.estiloExibicao === 'lado_a_lado';
+  const cardGradient = ehFundoCheio
+    ? `linear-gradient(135deg, ${temaLogin.corGradienteInicio}e8 0%, ${temaLogin.corGradienteFim}e8 100%)`
+    : `linear-gradient(135deg, ${temaLogin.corGradienteInicio} 0%, ${temaLogin.corGradienteFim} 100%)`;
   const corTextoCard = calcularCorTextoContraste(temaLogin.corGradienteInicio);
   const corTextoSubtitulo =
     corTextoCard === '#0f172a' ? 'rgba(15, 23, 42, 0.8)' : 'rgba(255, 255, 255, 0.88)';
   const corTextoBotao = calcularCorTextoContraste(temaLogin.corBotao);
-  const temImagemCampanha = Boolean(temaLogin.ativo && temaLogin.imagemUrl);
-  const ehFundoCheio = temImagemCampanha && temaLogin.estiloExibicao === 'fundo_cheio';
-  const ehLadoALado = temImagemCampanha && temaLogin.estiloExibicao !== 'fundo_cheio';
+  const alinhamentoFundoCheio =
+    temaLogin.posicaoCard === 'esquerda'
+      ? 'justify-center lg:justify-start lg:px-14'
+      : temaLogin.posicaoCard === 'direita'
+      ? 'justify-center lg:justify-end lg:px-14'
+      : 'justify-center';
   const corBordaBadge =
     corTextoCard === '#0f172a' ? 'rgba(15, 23, 42, 0.16)' : 'rgba(255, 255, 255, 0.28)';
   const corFundoBadge =
@@ -915,13 +923,16 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
       {/* BACKGROUND DECORATIVO INTERNO 100% OPACO */}
       {ehFundoCheio ? (
         <>
-          <div
+          <img
+            src={temaLogin.imagemUrl}
+            alt={temaLogin.tituloCampanha || 'Campanha do Mês'}
             style={{
               position: 'fixed',
               inset: 0,
-              backgroundImage: `url(${temaLogin.imagemUrl})`,
-              backgroundSize: 'cover',
-              backgroundPosition: 'center',
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              objectPosition: 'center',
               pointerEvents: 'none',
             }}
           />
@@ -929,7 +940,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
             style={{
               position: 'fixed',
               inset: 0,
-              background: 'rgba(0, 0, 0, 0.28)',
+              background: 'rgba(0, 0, 0, 0.12)',
               pointerEvents: 'none',
             }}
           />
@@ -946,8 +957,10 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
       )}
 
       <div
-        className="relative z-10 w-full flex flex-col lg:flex-row items-center justify-center gap-6 lg:gap-10 m-auto"
-        style={{ maxWidth: ehLadoALado ? '1140px' : '420px' }}
+        className={`relative z-10 w-full flex flex-col lg:flex-row items-center gap-6 lg:gap-10 m-auto ${
+          ehLadoALado ? 'justify-center' : alinhamentoFundoCheio
+        }`}
+        style={{ maxWidth: ehLadoALado ? '1140px' : '1280px' }}
       >
         {ehLadoALado && (
           <div className="w-full lg:flex-1 max-w-[680px] rounded-[28px] overflow-hidden shadow-2xl border border-white/15 bg-black/20">
@@ -964,6 +977,12 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
           style={{
             position: 'relative',
             background: cardGradient,
+            ...(ehFundoCheio
+              ? {
+                  backdropFilter: 'blur(12px)',
+                  WebkitBackdropFilter: 'blur(12px)',
+                }
+              : {}),
             borderRadius: '36px',
             padding: '34px 28px 30px 28px',
             boxShadow:

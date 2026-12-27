@@ -141,7 +141,16 @@ export const TemaLoginMasterPanel: React.FC = () => {
   const corTextoPreview = calcularCorTextoContraste(tema.corGradienteInicio);
   const corTextoBotaoPreview = calcularCorTextoContraste(tema.corBotao);
   const temImgPreview = Boolean(tema.ativo && tema.imagemUrl);
-  const cardGradientPreview = `linear-gradient(135deg, ${tema.corGradienteInicio} 0%, ${tema.corGradienteFim} 100%)`;
+  const ehFundoCheioPreview = temImgPreview && tema.estiloExibicao !== 'lado_a_lado';
+  const cardGradientPreview = ehFundoCheioPreview
+    ? `linear-gradient(135deg, ${tema.corGradienteInicio}e8 0%, ${tema.corGradienteFim}e8 100%)`
+    : `linear-gradient(135deg, ${tema.corGradienteInicio} 0%, ${tema.corGradienteFim} 100%)`;
+  const alinhamentoPreview =
+    tema.posicaoCard === 'esquerda'
+      ? 'justify-start md:pl-8'
+      : tema.posicaoCard === 'direita'
+      ? 'justify-end md:pr-8'
+      : 'justify-center';
 
   if (carregando) {
     return (
@@ -211,16 +220,18 @@ export const TemaLoginMasterPanel: React.FC = () => {
           </span>
         </div>
         <div
-          className="rounded-2xl overflow-hidden p-5 sm:p-7 relative flex flex-col md:flex-row items-center justify-center gap-5 min-h-[260px]"
+          className={`rounded-2xl overflow-hidden p-5 sm:p-7 relative flex flex-col md:flex-row items-center gap-5 min-h-[260px] ${
+            tema.estiloExibicao === 'lado_a_lado' ? 'justify-center' : alinhamentoPreview
+          }`}
           style={{ background: tema.corFundoPagina }}
         >
-          {temImgPreview && tema.estiloExibicao === 'fundo_cheio' ? (
+          {ehFundoCheioPreview ? (
             <>
               <div
                 className="absolute inset-0 bg-cover bg-center pointer-events-none"
                 style={{ backgroundImage: `url(${tema.imagemUrl})` }}
               />
-              <div className="absolute inset-0 bg-black/30 pointer-events-none" />
+              <div className="absolute inset-0 bg-black/15 pointer-events-none" />
             </>
           ) : (
             <div
@@ -243,7 +254,12 @@ export const TemaLoginMasterPanel: React.FC = () => {
 
           <div
             className="relative z-10 w-full max-w-[235px] shrink-0 rounded-[26px] p-5 space-y-2.5 border border-white/25 shadow-2xl"
-            style={{ background: cardGradientPreview }}
+            style={{
+              background: cardGradientPreview,
+              ...(ehFundoCheioPreview
+                ? { backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' }
+                : {}),
+            }}
           >
             <div className="text-center">
               <div
@@ -369,8 +385,8 @@ export const TemaLoginMasterPanel: React.FC = () => {
             </label>
             <div className="grid grid-cols-2 gap-2">
               {([
-                { id: 'lado_a_lado', label: 'Imagem ao Lado + Card (padrão)' },
-                { id: 'fundo_cheio', label: 'Imagem em Tela Cheia' },
+                { id: 'fundo_cheio', label: 'Imagem em Tela Cheia (padrão)' },
+                { id: 'lado_a_lado', label: 'Imagem ao Lado + Card' },
               ] as const).map((op) => (
                 <button
                   key={op.id}
@@ -387,6 +403,34 @@ export const TemaLoginMasterPanel: React.FC = () => {
               ))}
             </div>
           </div>
+
+          {tema.estiloExibicao !== 'lado_a_lado' && (
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-slate-600 uppercase block">
+                Posição do Card de Login
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                {([
+                  { id: 'esquerda', label: 'Esquerda' },
+                  { id: 'centro', label: 'Centro' },
+                  { id: 'direita', label: 'Direita' },
+                ] as const).map((pos) => (
+                  <button
+                    key={pos.id}
+                    type="button"
+                    onClick={() => setTema((prev) => ({ ...prev, posicaoCard: pos.id }))}
+                    className={`py-2 px-2 rounded-xl border text-[11px] font-bold cursor-pointer transition ${
+                      (tema.posicaoCard || 'centro') === pos.id
+                        ? 'bg-rose-700 text-white border-rose-700'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {pos.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Coluna Direita: Cores & 12 Presets Mensais */}

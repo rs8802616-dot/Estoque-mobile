@@ -462,7 +462,8 @@ const TEMA_LOGIN_PADRAO_SERVIDOR = {
   corGradienteFim: '#d95b16',
   corBotao: '#f59e0b',
   corFundoPagina: '#23060c',
-  estiloExibicao: 'lado_a_lado',
+  estiloExibicao: 'fundo_cheio',
+  posicaoCard: 'centro',
 };
 
 let temaLoginCache = { valor: null, expMs: 0 };
@@ -521,7 +522,11 @@ function sanitizarTemaLoginServidor(raw, fallbackPadrao = TEMA_LOGIN_PADRAO_SERV
     corGradienteFim: validarHexCorServidor(obj.corGradienteFim, fallbackPadrao.corGradienteFim),
     corBotao: validarHexCorServidor(obj.corBotao, fallbackPadrao.corBotao),
     corFundoPagina: validarHexCorServidor(obj.corFundoPagina, fallbackPadrao.corFundoPagina),
-    estiloExibicao: obj.estiloExibicao === 'fundo_cheio' ? 'fundo_cheio' : 'lado_a_lado',
+    estiloExibicao: obj.estiloExibicao === 'lado_a_lado' ? 'lado_a_lado' : 'fundo_cheio',
+    posicaoCard:
+      obj.posicaoCard === 'esquerda' || obj.posicaoCard === 'direita'
+        ? obj.posicaoCard
+        : 'centro',
     ...(obj.atualizadoEm ? { atualizadoEm: String(obj.atualizadoEm) } : {}),
   };
 }
