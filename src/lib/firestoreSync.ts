@@ -43,6 +43,7 @@ import {
 } from '../utils/produtoSemCodigoBarras';
 import { sanitizarPedidoDeliveryParaFirestore } from '../utils/deliveryPedidoUtils';
 import { extrairErroGravacaoSupermercado } from '../utils/deliveryPermissaoUtils';
+import { obterSegmentoLoja } from '../utils/segmentoLojaUtils';
 
 export { sanitizarPedidoDeliveryParaFirestore };
 
@@ -59,14 +60,17 @@ export function extrairDadosPublicosLoja(loja: Supermercado): Partial<Supermerca
     taxas_bairro: loja.taxas_bairro,
     status: loja.status,
     permissoesLoja: loja.permissoesLoja,
-    segmentoLoja: loja.segmentoLoja,
+    segmentoLoja: obterSegmentoLoja(loja),
     marca: loja.marca,
     logo_url: loja.logo_url,
     tempo_estimado_entrega: loja.tempo_estimado_entrega,
   };
 }
 
-export function subscribeLojasPublicas(callback: (lojas: Supermercado[]) => void) {
+export function subscribeLojasPublicas(
+  callback: (lojas: Supermercado[]) => void,
+  onErro?: (erro: any) => void
+) {
   const colRef = collection(db, 'lojas_publico');
   let unsubFallback: (() => void) | null = null;
   const unsubPub = onSnapshot(
@@ -83,12 +87,28 @@ export function subscribeLojasPublicas(callback: (lojas: Supermercado[]) => void
         callback(lojas);
       } else if (!unsubFallback) {
         // Fallback temporário caso lojas_publico ainda não tenha sido populada
-        unsubFallback = subscribeSupermercados(callback);
+        unsubFallback = subscribeSupermercados(
+          (lojasFallback) => {
+            callback(Array.isArray(lojasFallback) ? lojasFallback : []);
+          },
+          (err) => {
+            onErro?.(err);
+          }
+        );
       }
     },
-    () => {
+    (err) => {
       if (!unsubFallback) {
-        unsubFallback = subscribeSupermercados(callback);
+        unsubFallback = subscribeSupermercados(
+          (lojasFallback) => {
+            callback(Array.isArray(lojasFallback) ? lojasFallback : []);
+          },
+          (fallbackErr) => {
+            onErro?.(fallbackErr || err);
+          }
+        );
+      } else {
+        onErro?.(err);
       }
     }
   );

@@ -21,6 +21,7 @@ export interface CustomerDeliveryViewProps {
   obterNomeProduto?: (codigo: string, nomeFallback?: string) => string;
   onTrocarParaFuncionario?: () => void;
   carregando?: boolean;
+  carregandoLoja?: boolean;
 }
 
 export const CustomerDeliveryView: React.FC<CustomerDeliveryViewProps> = ({
@@ -34,6 +35,7 @@ export const CustomerDeliveryView: React.FC<CustomerDeliveryViewProps> = ({
   obterNomeProduto,
   onTrocarParaFuncionario,
   carregando = false,
+  carregandoLoja = false,
 }) => {
   const lojaAtiva = useMemo(() => {
     const slugLimpo = (lojaSlug || '').trim().toLowerCase();
@@ -46,25 +48,23 @@ export const CustomerDeliveryView: React.FC<CustomerDeliveryViewProps> = ({
         normalizarSlugLoja(l.nome) === slugLimpo
     );
 
-    if (encontrada) return encontrada;
+    return encontrada || null;
+  }, [lojaSlug, lojas]);
 
-    // Se a lista de lojas ainda não carregou, aguarda com fallback temporário
-    if (lojas.length === 0 && carregando) {
-      const params = new URLSearchParams(window.location.search);
-      const nomeUrl = params.get('nome') || 'Catálogo Online & Delivery';
-      const marcaUrl = params.get('marca') || '';
+  const aguardandoLoja = carregandoLoja || (!lojaAtiva && carregando);
 
-      return {
-        id: lojaSlug,
-        slug: lojaSlug,
-        nome: nomeUrl,
-        marca: marcaUrl,
-        status: 'ativo',
-      } as Supermercado;
-    }
-
-    return null;
-  }, [lojaSlug, lojas, carregando]);
+  if (aguardandoLoja) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] text-slate-700 flex flex-col items-center justify-center p-6 select-none font-sans">
+        <div
+          className="w-10 h-10 rounded-full border-4 border-slate-200 border-t-slate-600 animate-spin mb-4"
+          aria-hidden="true"
+        />
+        <p className="text-sm font-semibold text-slate-800">Carregando cardápio...</p>
+        <p className="text-xs text-slate-500 mt-1">Aguarde um instante...</p>
+      </div>
+    );
+  }
 
   if (!lojaAtiva) {
     return <UnrecognizedLinkView />;

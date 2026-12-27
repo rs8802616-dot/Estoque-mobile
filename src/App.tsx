@@ -1424,6 +1424,19 @@ export default function App() {
     }
     return [];
   });
+  const [lojasPublicasCarregadas, setLojasPublicasCarregadas] = useState<boolean>(() => {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+    return false;
+  });
+  const ultimoSlugPublicoRef = useRef<string>(publicLojaSlugAtivo);
+  useEffect(() => {
+    if (ultimoSlugPublicoRef.current !== publicLojaSlugAtivo) {
+      ultimoSlugPublicoRef.current = publicLojaSlugAtivo;
+      if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+        setLojasPublicasCarregadas(false);
+      }
+    }
+  }, [publicLojaSlugAtivo]);
   const [lojaEditandoId, setLojaEditandoId] = useState<string | null>(null);
   const [buscaLoja, setBuscaLoja] = useState<string>('');
   const [senhasVisiveisLista, setSenhasVisiveisLista] = useState<Record<string, boolean>>({});
@@ -2469,6 +2482,7 @@ export default function App() {
     const usarPublico =
       isModoCliente || (telaLoginVisivel && !firebaseAuthUid && !painelFallbackLocal);
     const tratarLojas = (lojasRaw: any[]) => {
+      setLojasPublicasCarregadas(true);
       const lojas = Array.isArray(lojasRaw)
         ? lojasRaw.map((l) => (usarPublico ? l : garantirTokensLoja(l)))
         : [];
@@ -2567,8 +2581,9 @@ export default function App() {
     };
 
     const unsubLojas = usarPublico
-      ? subscribeLojasPublicas(tratarLojas)
+      ? subscribeLojasPublicas(tratarLojas, () => setLojasPublicasCarregadas(true))
       : subscribeSupermercados(tratarLojas, (err) => {
+          setLojasPublicasCarregadas(true);
           if (err?.code === 'permission-denied') {
             void montarDiagnosticoPermissaoFirestore('supermercados', err).then((msg) =>
               setErroSyncRelatorios(msg)
@@ -2584,6 +2599,27 @@ export default function App() {
       unsubLojas();
     };
   }, [isModoCliente, perfilAtivo, supermercadoAtual, telaLoginVisivel, firebaseAuthUid, painelFallbackLocal, sessaoServidorVerificada]);
+
+  // Timeout de segurança para não prender o cardápio público caso o Firestore demore ou falhe em rede instável
+  useEffect(() => {
+    if (!isModoCliente || !publicLojaSlugAtivo || lojasPublicasCarregadas) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setLojasPublicasCarregadas(true);
+      return;
+    }
+    const slugLimpo = publicLojaSlugAtivo.trim().toLowerCase();
+    const temLojaEmCache = listaSupermercados.some(
+      (l) =>
+        l.id.toLowerCase() === slugLimpo ||
+        (l.slug && l.slug.toLowerCase() === slugLimpo) ||
+        normalizarSlugLoja(l.nome) === slugLimpo
+    );
+    const timeoutMs = temLojaEmCache ? 2000 : 6000;
+    const timer = window.setTimeout(() => {
+      setLojasPublicasCarregadas(true);
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [isModoCliente, publicLojaSlugAtivo, lojasPublicasCarregadas, listaSupermercados]);
 
   const handleMigrarParaNovoBanco = async () => {
     setMigrandoBanco(true);
@@ -12655,6 +12691,7 @@ export default function App() {
         obterFotoProduto={obterFotoProduto}
         obterNomeProduto={obterNomeProduto}
         carregando={carregandoEstoqueInicial}
+        carregandoLoja={!lojasPublicasCarregadas}
       />
     );
   }
