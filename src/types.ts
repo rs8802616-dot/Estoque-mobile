@@ -24,6 +24,18 @@ export interface ProdutoCatalogo {
 
 export type TipoFoodProduto = 'pizza' | 'burger' | 'acai' | 'simples';
 
+export type RegraPrecoMeioAMeio = 'maior_valor' | 'media';
+
+export type TagAlimentarFood =
+  | 'vegetariano'
+  | 'vegano'
+  | 'sem_gluten'
+  | 'sem_lactose'
+  | 'picante'
+  | 'artesanal'
+  | 'serve_2'
+  | 'serve_4';
+
 export interface FoodSizeOption {
   id: string;
   nome: string;
@@ -36,6 +48,15 @@ export interface FoodSizeOption {
 export interface FoodExtraOption {
   nome: string;
   preco: number;
+}
+
+export interface FoodAddonGroup {
+  id: string;
+  nome: string;
+  obrigatorio: boolean;
+  minimo: number;
+  maximo: number;
+  opcoes: FoodExtraOption[];
 }
 
 export interface ItemEstoque {
@@ -65,7 +86,15 @@ export interface ItemEstoque {
   bordasFood?: FoodExtraOption[];
   saboresFood?: string[];
   adicionaisFood?: FoodExtraOption[];
+  gruposAdicionaisFood?: FoodAddonGroup[];
   maxAdicionaisGratis?: number;
+  regraPrecoMeioAMeio?: RegraPrecoMeioAMeio;
+  ordemFood?: number;
+  diasDisponiveisFood?: number[]; // 0 = Dom .. 6 = Sab
+  horarioInicioFood?: string; // HH:mm
+  horarioFimFood?: string; // HH:mm
+  precoPorDiaSemanaFood?: Partial<Record<number, number>>;
+  tagsAlimentaresFood?: TagAlimentarFood[];
   emPromocaoFood?: boolean;
   precoPromocionalFood?: number;
   promocaoFoodInicio?: string;
@@ -196,6 +225,9 @@ export interface EntregadorDelivery {
   veiculo?: string;
   placa?: string;
   ativo?: boolean;
+  diaria?: number;
+  taxaPorEntrega?: number;
+  centralNome?: string;
 }
 
 export interface ConfigFiscalLoja {
@@ -822,6 +854,91 @@ export interface CancelamentoAuditFood {
   operador: string;
 }
 
+export interface HorarioDiaSemanaDelivery {
+  aberto: boolean;
+  abertura: string; // HH:mm
+  fechamento: string; // HH:mm
+  pausaInicio?: string; // HH:mm
+  pausaFim?: string; // HH:mm
+}
+
+export interface CupomDescontoDelivery {
+  id: string;
+  codigo: string;
+  descricao?: string;
+  ativo: boolean;
+  tipo: 'percentual' | 'valor_fixo' | 'frete_gratis';
+  valor: number;
+  valorMinimoPedido?: number;
+  apenasPrimeiroPedido?: boolean;
+  limiteUsoPorCliente?: number;
+  limiteUsoTotal?: number;
+  usosAtuais?: number;
+  dataInicio?: string;
+  dataFim?: string;
+  diasSemana?: number[]; // 0 = Dom .. 6 = Sab
+}
+
+export interface ConfigCashbackDelivery {
+  ativo: boolean;
+  percentual: number;
+  valorMinimoPedido?: number;
+  percentualMaximoUsoPedido?: number;
+}
+
+export interface SaldoCashbackCliente {
+  saldo: number;
+  atualizadoEm: string;
+  nome?: string;
+  totalPedidos?: number;
+}
+
+export interface RegraCompreGanheDelivery {
+  id: string;
+  ativo: boolean;
+  titulo: string;
+  tipo: 'desconto_progressivo' | 'brinde_acima_valor';
+  valorMinimo: number;
+  descontoPercentual?: number;
+  brindeNome?: string;
+}
+
+export interface FaixaTaxaKmDelivery {
+  id: string;
+  ateKm: number;
+  taxa: number;
+  tempoEstimado?: string;
+}
+
+export interface PromocaoCategoriaFood {
+  ativo: boolean;
+  textoFaixa?: string;
+  descontoPercentual?: number;
+}
+
+export interface ChamadoGarcomMesa {
+  id: string;
+  mesaNumero: number;
+  tipo: 'garcom' | 'conta';
+  clienteNome?: string;
+  observacao?: string;
+  criadoEm: string;
+  timestamp: number;
+  status: 'pendente' | 'atendido';
+}
+
+export interface AvaliacaoPedidoDelivery {
+  id: string;
+  pedidoId: string;
+  numeroPedido: number;
+  clienteNome: string;
+  clienteTelefone?: string;
+  nota: number; // 1..5
+  comentario?: string;
+  criadoEm: string;
+  timestamp: number;
+}
+
 export interface ConfiguracaoDelivery {
   ativo: boolean;
   extensaoContratada?: boolean; // Controlado pela Dona do App (Extensão Paga do PDV) // Loja aberta para delivery
@@ -886,6 +1003,21 @@ export interface ConfiguracaoDelivery {
   permitirVendaSemEstoque?: boolean; // Espelho operacional por loja para sincronização em tempo real com operadores de caixa
   botoesOcultosPdv?: BotaoTopoPdvId[]; // Espelho operacional dos botões ocultos no PDV
   acrescimoHorario?: ConfigAcrescimoHorario; // Espelho operacional do acréscimo por horário (24h / madrugada)
+  horariosPorDia?: Partial<Record<number, HorarioDiaSemanaDelivery>>;
+  cuponsDesconto?: CupomDescontoDelivery[];
+  cashbackConfig?: ConfigCashbackDelivery;
+  saldosCashbackClientes?: Record<string, SaldoCashbackCliente>;
+  regrasCompreGanhe?: RegraCompreGanheDelivery[];
+  faixasTaxaKm?: FaixaTaxaKmDelivery[];
+  ordemCategoriasFood?: string[];
+  promocoesCategoriaFood?: Record<string, PromocaoCategoriaFood>;
+  chamadosGarcomFood?: ChamadoGarcomMesa[];
+  avaliacoesDeliveryFood?: AvaliacaoPedidoDelivery[];
+  tempoAlertaSemAceiteMinutos?: number;
+  cancelarAutoSemAceiteMinutos?: number;
+  permitirConsumoLocalCardapio?: boolean;
+  permitirAgendamentoPedido?: boolean;
+  regraPrecoMeioAMeioPadrao?: RegraPrecoMeioAMeio;
 }
 
 export interface ItemPedidoDelivery {

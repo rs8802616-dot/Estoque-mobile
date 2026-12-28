@@ -1,4 +1,23 @@
-import { ConfiguracaoDelivery } from '../types';
+import { ConfiguracaoDelivery, HorarioDiaSemanaDelivery } from '../types';
+
+export const DIAS_SEMANA_CURTO = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'] as const;
+
+export function criarHorariosPorDiaPadrao(
+  abertura = '08:00',
+  fechamento = '23:59'
+): Record<number, HorarioDiaSemanaDelivery> {
+  const mapa: Record<number, HorarioDiaSemanaDelivery> = {};
+  for (let d = 0; d <= 6; d += 1) {
+    mapa[d] = {
+      aberto: true,
+      abertura: abertura || '08:00',
+      fechamento: fechamento || '23:59',
+      pausaInicio: '',
+      pausaFim: '',
+    };
+  }
+  return mapa;
+}
 
 export const DEFAULT_CONFIG_DELIVERY: ConfiguracaoDelivery = {
   ativo: true,
@@ -77,6 +96,54 @@ export function verificarStatusFuncionamentoDelivery(
 
   // Verifica horário atual local (HH:MM)
   const horaMinutoAtual = formatarHoraMinutoLocal(agora);
+  const diaSemana = agora.getDay();
+  const diaCfg = config.horariosPorDia ? config.horariosPorDia[diaSemana] : undefined;
+
+  if (diaCfg) {
+    if (diaCfg.aberto === false) {
+      return {
+        aberta: false,
+        motivo: `A loja não abre neste dia da semana (${DIAS_SEMANA_CURTO[diaSemana]}).`,
+        horarioFormatado: 'Fechado hoje',
+      };
+    }
+
+    const aberturaDia = diaCfg.abertura || inicio;
+    const fechamentoDia = diaCfg.fechamento || fim;
+    const horarioDiaFmt = `${aberturaDia} às ${fechamentoDia}`;
+
+    if (diaCfg.pausaInicio && diaCfg.pausaFim) {
+      const emPausa =
+        diaCfg.pausaInicio <= diaCfg.pausaFim
+          ? horaMinutoAtual >= diaCfg.pausaInicio && horaMinutoAtual < diaCfg.pausaFim
+          : horaMinutoAtual >= diaCfg.pausaInicio || horaMinutoAtual < diaCfg.pausaFim;
+      if (emPausa) {
+        return {
+          aberta: false,
+          motivo: `Pausa temporária no atendimento (retorno às ${diaCfg.pausaFim}).`,
+          horarioFormatado: horarioDiaFmt,
+        };
+      }
+    }
+
+    const dentroHorarioDia =
+      aberturaDia <= fechamentoDia
+        ? horaMinutoAtual >= aberturaDia && horaMinutoAtual <= fechamentoDia
+        : horaMinutoAtual >= aberturaDia || horaMinutoAtual <= fechamentoDia;
+
+    if (!dentroHorarioDia) {
+      return {
+        aberta: false,
+        motivo: `Nosso atendimento de ${DIAS_SEMANA_CURTO[diaSemana]} funciona das ${aberturaDia} às ${fechamentoDia}.`,
+        horarioFormatado: horarioDiaFmt,
+      };
+    }
+
+    return {
+      aberta: true,
+      horarioFormatado: horarioDiaFmt,
+    };
+  }
 
   let dentroDoHorario = false;
   if (inicio <= fim) {

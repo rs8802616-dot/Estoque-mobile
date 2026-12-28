@@ -935,16 +935,28 @@ export interface ComprovantePedidoCliente {
   codigoEntregaPin: string;
 }
 
+export interface MetaPromocaoPedidoCliente {
+  cupomCodigo?: string;
+  cashbackUsado?: number;
+  cashbackGerado?: number;
+}
+
 export async function criarPedidoClienteServidor(
   lojaId: string,
-  pedido: PedidoDelivery
+  pedido: PedidoDelivery,
+  metaPromocao?: MetaPromocaoPedidoCliente
 ): Promise<{ fallbackLocal?: boolean; sucesso: boolean; pedido?: PedidoDelivery; erro?: string }> {
   if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
   try {
     const resp = await fetch('/api/cliente-delivery', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ acao: 'criar_pedido', lojaId, pedido }),
+      body: JSON.stringify({
+        acao: 'criar_pedido',
+        lojaId,
+        pedido,
+        ...(metaPromocao ? { metaPromocao } : {}),
+      }),
     });
     const data = await resp.json().catch(() => ({}));
     if (resp.status === 503 || data?.configurado === false) {
@@ -1075,6 +1087,105 @@ export async function excluirMeusDadosClienteServidor(
       sucesso: true,
       anonimizados: Number(data.anonimizados || 0),
     };
+  } catch {
+    return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+export async function avaliarPedidoClienteServidor(
+  lojaId: string,
+  pedidoId: string,
+  codigoEntregaPin: string,
+  nota: number,
+  comentario?: string
+): Promise<{
+  fallbackLocal?: boolean;
+  sucesso: boolean;
+  avaliacao?: {
+    id: string;
+    pedidoId: string;
+    numeroPedido: number;
+    clienteNome: string;
+    clienteTelefone?: string;
+    nota: number;
+    comentario?: string;
+    criadoEm: string;
+    timestamp: number;
+  };
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
+  try {
+    const resp = await fetch('/api/cliente-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        acao: 'avaliar_pedido',
+        lojaId,
+        pedidoId,
+        codigoEntregaPin,
+        nota,
+        comentario: comentario || '',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false };
+    }
+    if (!resp.ok || !data?.sucesso) {
+      return { fallbackLocal: false, sucesso: false, erro: data?.erro || 'Não foi possível enviar sua avaliação.' };
+    }
+    return { fallbackLocal: false, sucesso: true, avaliacao: data.avaliacao };
+  } catch {
+    return { fallbackLocal: true, sucesso: false };
+  }
+}
+
+export async function chamarGarcomMesaServidor(
+  lojaId: string,
+  dados: {
+    mesaNumero: number;
+    tipo: 'garcom' | 'conta';
+    clienteNome?: string;
+    observacao?: string;
+  }
+): Promise<{
+  fallbackLocal?: boolean;
+  sucesso: boolean;
+  chamado?: {
+    id: string;
+    mesaNumero: number;
+    tipo: 'garcom' | 'conta';
+    clienteNome?: string;
+    observacao?: string;
+    criadoEm: string;
+    timestamp: number;
+    status: 'pendente' | 'atendido';
+  };
+  erro?: string;
+}> {
+  if (typeof window === 'undefined') return { fallbackLocal: true, sucesso: false };
+  try {
+    const resp = await fetch('/api/cliente-delivery', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        acao: 'chamar_garcom',
+        lojaId,
+        mesaNumero: dados.mesaNumero,
+        tipo: dados.tipo,
+        clienteNome: dados.clienteNome || '',
+        observacao: dados.observacao || '',
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (resp.status === 503 || data?.configurado === false) {
+      return { fallbackLocal: true, sucesso: false };
+    }
+    if (!resp.ok || !data?.sucesso) {
+      return { fallbackLocal: false, sucesso: false, erro: data?.erro || 'Não foi possível chamar o garçom agora.' };
+    }
+    return { fallbackLocal: false, sucesso: true, chamado: data.chamado };
   } catch {
     return { fallbackLocal: true, sucesso: false };
   }

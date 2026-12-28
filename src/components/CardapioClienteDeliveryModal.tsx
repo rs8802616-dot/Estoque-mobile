@@ -39,12 +39,23 @@ import {
   formatarNumeroPedido,
 } from '../utils/formatters';
 import {
+  avaliarPedidoClienteServidor,
   cancelarMeuPedidoClienteServidor,
+  chamarGarcomMesaServidor,
   ComprovantePedidoCliente,
   consultarMeusPedidosClienteServidor,
   criarPedidoClienteServidor,
   excluirMeusDadosClienteServidor,
 } from '../lib/authClient';
+import {
+  avaliarCompreGanhe,
+  calcularCashbackPedido,
+  calcularDistanciaKmHaversine,
+  calcularTaxaPorFaixaKm,
+  montarObservacaoComMetadadosFood,
+  validarAplicarCupom,
+} from '../utils/foodPromocoesAvancadasUtils';
+import type { CupomDescontoDelivery } from '../types';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
 import { PixIcon } from './PixIcon';
 import {
@@ -266,8 +277,34 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   // Etapa atual: 'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'
   const [etapa, setEtapa] = useState<'vitrine' | 'carrinho' | 'checkout' | 'rastreio' | 'meus_pedidos'>('vitrine');
 
-  // Tipo de Pedido: 'delivery' ou 'retirada'
-  const [tipoPedido, setTipoPedido] = useState<'delivery' | 'retirada'>('delivery');
+  // QR Code da mesa (?mesa=N)
+  const mesaQrNumero = useMemo<number | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const m = Number(new URLSearchParams(window.location.search).get('mesa'));
+      return Number.isFinite(m) && m >= 1 && m <= 500 ? Math.round(m) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  // Tipo de Pedido: 'delivery', 'retirada' ou 'mesa'
+  const [tipoPedido, setTipoPedido] = useState<'delivery' | 'retirada' | 'mesa'>(() =>
+    mesaQrNumero ? 'mesa' : 'delivery'
+  );
+  const [mesaNumeroInput, setMesaNumeroInput] = useState<string>(() =>
+    mesaQrNumero ? String(mesaQrNumero) : ''
+  );
+  const [chamandoGarcomStatus, setChamandoGarcomStatus] = useState<string | null>(null);
+  const [cupomInput, setCupomInput] = useState('');
+  const [cupomAplicado, setCupomAplicado] = useState<CupomDescontoDelivery | null>(null);
+  const [erroCupom, setErroCupom] = useState<string | null>(null);
+  const [usarCashback, setUsarCashback] = useState(false);
+  const [modoAgendamento, setModoAgendamento] = useState<'agora' | 'agendar'>('agora');
+  const [dataAgendamento, setDataAgendamento] = useState('');
+  const [horaAgendamento, setHoraAgendamento] = useState('');
+  const [enviandoAvaliacao, setEnviandoAvaliacao] = useState(false);
+  const [avaliacoesEnviadasLocal, setAvaliacoesEnviadasLocal] = useState<Record<string, number>>({});
 
   // Comprovantes exclusivos deste aparelho para esta loja (id + PIN) — impede qualquer acesso a pedidos de outros clientes ou de outras lojas
   const [meusComprovantes, setMeusComprovantes] = useState<ComprovantePedidoCliente[]>(() => {
@@ -483,7 +520,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         (p.isCustomizavel ||
           (Array.isArray(p.tamanhosFood) && p.tamanhosFood.length > 0) ||
           (Array.isArray(p.bordasFood) && p.bordasFood.length > 0) ||
-          (Array.isArray(p.adicionaisFood) && p.adicionaisFood.length > 0))
+          (Array.isArray(p.adicionaisFood) && p.adicionaisFood.length > 0) ||
+          (Array.isArray(p.gruposAdicionaisFood) && p.gruposAdicionaisFood.length > 0))
     );
 
   const promocoesVigentesTodas = useMemo(
@@ -673,9 +711,40 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const [trocoPara, setTrocoPara] = useState<string>('');
   const [pixCopiado, setPixCopiado] = useState(false);
 
-  // Calcula a taxa de entrega baseada no bairro selecionado e tipo de pedido
-  const taxaEntregaCalculada = useMemo(() => {
-    if (tipoPedido === 'retirada') return 0;
+  // Calcula a taxa de entrega baseada em faixa de raio GPS (km), bairro ou taxa fixa
+  const infoTaxaKm = useMemo(() => {
+    if (tipoPedido !== 'delivery') return null;
+    const latLoja = configDelivery?.enderecoLoja?.latitude;
+    const lngLoja = configDelivery?.enderecoLoja?.longitude;
+    const latCli = endereco.latitude;
+    const lngCli = endereco.longitude;
+    if (
+      typeof latLoja === 'number' &&
+      typeof lngLoja === 'number' &&
+      typeof latCli === 'number' &&
+      typeof lngCli === 'number' &&
+      Array.isArray(configDelivery?.faixasTaxaKm) &&
+      configDelivery.faixasTaxaKm.length > 0
+    ) {
+      const distKm = calcularDistanciaKmHaversine(latLoja, lngLoja, latCli, lngCli);
+      return calcularTaxaPorFaixaKm(distKm, configDelivery.faixasTaxaKm, configDelivery.raioMaximoKm);
+    }
+    return null;
+  }, [
+    tipoPedido,
+    configDelivery?.enderecoLoja?.latitude,
+    configDelivery?.enderecoLoja?.longitude,
+    configDelivery?.faixasTaxaKm,
+    configDelivery?.raioMaximoKm,
+    endereco.latitude,
+    endereco.longitude,
+  ]);
+
+  const taxaEntregaBaseCalculada = useMemo(() => {
+    if (tipoPedido === 'retirada' || tipoPedido === 'mesa') return 0;
+    if (infoTaxaKm && infoTaxaKm.dentroDoRaio && infoTaxaKm.taxa !== null) {
+      return infoTaxaKm.taxa;
+    }
     if (!temTaxasPorBairro) {
       return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 5.0) || 0;
     }
@@ -692,7 +761,17 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     }
     // Sem bairro selecionado na 1ª visita: não assume taxa aleatória
     return 0;
-  }, [tipoPedido, temTaxasPorBairro, listaBairros, bairroSelecionadoId, endereco.bairro, configDelivery, loja]);
+  }, [
+    tipoPedido,
+    infoTaxaKm,
+    temTaxasPorBairro,
+    listaBairros,
+    bairroSelecionadoId,
+    endereco.bairro,
+    configDelivery,
+    loja,
+  ]);
+  const taxaEntregaCalculada = taxaEntregaBaseCalculada;
 
   // Se o endereço já tiver bairro salvo, sincroniza o dropdown com o ID correto sem pré-selecionar o 1º bairro automaticamente
   useEffect(() => {
@@ -1225,11 +1304,116 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     setEtapa('carrinho');
   };
 
-  // Cálculos do carrinho
+  // Cálculos do carrinho (Cupom + Compre Mais Ganhe Mais + Cashback)
   const itensCarrinho: ItemCarrinhoCliente[] = Object.values(carrinho);
   const totalItensQtd: number = itensCarrinho.reduce((acc, cur) => acc + (Number(cur.qtd) || 0), 0);
   const subtotalCarrinho: number = itensCarrinho.reduce((acc, cur) => acc + ((Number(cur.item.preco_venda) || 0) * (Number(cur.qtd) || 0)), 0);
-  const valorTotalFinal: number = subtotalCarrinho + (totalItensQtd > 0 ? (Number(taxaEntregaCalculada) || 0) : 0);
+
+  const validacaoCupomAtual = useMemo(() => {
+    if (!cupomAplicado) return null;
+    return validarAplicarCupom({
+      codigo: cupomAplicado.codigo,
+      cupons: configDelivery?.cuponsDesconto,
+      subtotal: subtotalCarrinho,
+      taxaEntrega: taxaEntregaCalculada,
+      telefoneCliente,
+      pedidosAnterioresCliente: pedidosLocaisSync,
+    });
+  }, [cupomAplicado, configDelivery?.cuponsDesconto, subtotalCarrinho, taxaEntregaCalculada, telefoneCliente, pedidosLocaisSync]);
+
+  const descontoCupomValor = validacaoCupomAtual?.valido ? validacaoCupomAtual.descontoValor : 0;
+  const cupomFreteGratis = Boolean(validacaoCupomAtual?.valido && validacaoCupomAtual.freteGratis);
+
+  const resumoCompreGanhe = useMemo(
+    () =>
+      avaliarCompreGanhe({
+        regras: configDelivery?.regrasCompreGanhe,
+        subtotal: subtotalCarrinho,
+      }),
+    [configDelivery?.regrasCompreGanhe, subtotalCarrinho]
+  );
+
+  const subtotalAposDescontosBase = Math.max(
+    0,
+    Number((subtotalCarrinho - descontoCupomValor - resumoCompreGanhe.descontoProgressivo).toFixed(2))
+  );
+
+  const resumoCashback = useMemo(
+    () =>
+      calcularCashbackPedido({
+        cashbackConfig: configDelivery?.cashbackConfig,
+        saldosCashbackClientes: configDelivery?.saldosCashbackClientes,
+        telefoneCliente,
+        subtotalLiquido: subtotalAposDescontosBase,
+        usarCashback,
+      }),
+    [configDelivery?.cashbackConfig, configDelivery?.saldosCashbackClientes, telefoneCliente, subtotalAposDescontosBase, usarCashback]
+  );
+
+  const taxaEntregaEfetiva = cupomFreteGratis ? 0 : (totalItensQtd > 0 ? (Number(taxaEntregaCalculada) || 0) : 0);
+  const valorTotalFinal: number = Math.max(
+    0,
+    Number((subtotalAposDescontosBase - resumoCashback.cashbackUsado + taxaEntregaEfetiva).toFixed(2))
+  );
+
+  const handleAplicarCupom = () => {
+    const res = validarAplicarCupom({
+      codigo: cupomInput,
+      cupons: configDelivery?.cuponsDesconto,
+      subtotal: subtotalCarrinho,
+      taxaEntrega: taxaEntregaCalculada,
+      telefoneCliente,
+      pedidosAnterioresCliente: pedidosLocaisSync,
+    });
+    if (!res.valido || !res.cupom) {
+      setErroCupom(res.erro || 'Cupom inválido.');
+      setCupomAplicado(null);
+      return;
+    }
+    setCupomAplicado(res.cupom);
+    setErroCupom(null);
+  };
+
+  const handleChamarGarcomMesa = async (tipo: 'garcom' | 'conta') => {
+    const numMesa = mesaQrNumero || Number(mesaNumeroInput) || 0;
+    if (!numMesa) return;
+    setChamandoGarcomStatus('enviando');
+    const res = await chamarGarcomMesaServidor(lojaScopeId, {
+      mesaNumero: numMesa,
+      tipo,
+      clienteNome: nomeCliente.trim() || undefined,
+    });
+    if (res.sucesso) {
+      setChamandoGarcomStatus(tipo === 'conta' ? 'Conta solicitada! O garçom já está a caminho.' : 'Garçom chamado! Aguarde um instante.');
+    } else {
+      setChamandoGarcomStatus(res.erro || 'Não foi possível enviar o chamado agora.');
+    }
+    setTimeout(() => setChamandoGarcomStatus(null), 5000);
+  };
+
+  const handleEnviarAvaliacaoPedido = async (
+    pedido: PedidoDelivery,
+    nota: number,
+    comentario: string
+  ) => {
+    setEnviandoAvaliacao(true);
+    try {
+      const res = await avaliarPedidoClienteServidor(
+        lojaScopeId,
+        pedido.id,
+        String(pedido.codigoEntregaPin || ''),
+        nota,
+        comentario
+      );
+      if (res.sucesso) {
+        setAvaliacoesEnviadasLocal((prev) => ({ ...prev, [pedido.id]: nota }));
+      } else {
+        alert(res.erro || 'Não foi possível registrar sua avaliação agora.');
+      }
+    } finally {
+      setEnviandoAvaliacao(false);
+    }
+  };
 
   // Copiar chave PIX
   const handleCopiarPix = (chave: string) => {
@@ -1286,6 +1470,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     }
     if (tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId) {
       alert('Por favor, selecione o seu bairro para calcular a taxa de entrega.');
+      return;
+    }
+    if (tipoPedido === 'delivery' && infoTaxaKm && !infoTaxaKm.dentroDoRaio) {
+      alert(`Seu endereço está a ${infoTaxaKm.distanciaKm.toFixed(1)} km da loja, fora da área de entrega configurada.`);
+      return;
+    }
+    if (tipoPedido === 'mesa' && !mesaNumeroInput.trim()) {
+      alert('Informe o número da mesa para consumo no local.');
+      return;
+    }
+    if (modoAgendamento === 'agendar' && (!dataAgendamento || !horaAgendamento)) {
+      alert('Selecione a data e o horário para agendar seu pedido.');
       return;
     }
     if (tipoPedido === 'delivery' && (!endereco.logradouro.trim() || !endereco.numero.trim() || !endereco.bairro.trim())) {
@@ -1418,6 +1614,20 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         : {}),
     }));
 
+    const observacaoFinal = montarObservacaoComMetadadosFood({
+      observacaoBase: observacaoGeral,
+      cupomCodigo: validacaoCupomAtual?.valido ? cupomAplicado?.codigo : undefined,
+      cupomDescontoValor: descontoCupomValor,
+      cupomFreteGratis,
+      cashbackUsado: resumoCashback.cashbackUsado,
+      compreGanheDesconto: resumoCompreGanhe.descontoProgressivo,
+      brindeNome: resumoCompreGanhe.brindeDesbloqueado?.brindeNome,
+      agendadoPara:
+        modoAgendamento === 'agendar' && dataAgendamento && horaAgendamento
+          ? `${dataAgendamento.split('-').reverse().slice(0, 2).join('/')} ${horaAgendamento}`
+          : undefined,
+    });
+
     const idGerado = `del_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const rascunhoPedido: PedidoDelivery = {
       id: idGerado,
@@ -1431,22 +1641,36 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         telefone: telefoneCliente,
         maior18AnosConfirmado: true,
       },
-      enderecoEntrega: tipoPedido === 'retirada' ? {
-        logradouro: 'Retirada no Balcão da Loja',
-        numero: 'S/N',
-        bairro: 'Loja Física',
-        cidade: loja?.nome || 'Balcão',
-        referencia: 'Cliente irá retirar pessoalmente',
-      } : endereco,
+      enderecoEntrega:
+        tipoPedido === 'retirada'
+          ? {
+              logradouro: 'Retirada no Balcão da Loja',
+              numero: 'S/N',
+              bairro: 'Loja Física',
+              cidade: loja?.nome || 'Balcão',
+              referencia: 'Cliente irá retirar pessoalmente',
+            }
+          : tipoPedido === 'mesa'
+          ? {
+              logradouro: `Consumo no Local — Mesa ${mesaNumeroInput.trim()}`,
+              numero: mesaNumeroInput.trim() || 'S/N',
+              bairro: 'Salão',
+              cidade: loja?.nome || 'Loja',
+              referencia: 'Pedido feito pelo cardápio da mesa',
+            }
+          : endereco,
       itens: itensPedido,
       subtotal: subtotalCarrinho,
-      taxaEntrega: taxaEntregaCalculada,
+      taxaEntrega: taxaEntregaEfetiva,
       valorTotal: valorTotalFinal,
       formaPagamento,
       trocoPara: formaPagamento === 'dinheiro' && trocoPara.trim() ? Number(trocoPara.replace(',', '.')) : undefined,
       status: 'pendente',
       tipo_pedido: tipoPedido,
-      observacao: observacaoGeral,
+      ...(tipoPedido === 'mesa' && mesaNumeroInput.trim()
+        ? { mesaNumero: mesaNumeroInput.trim().slice(0, 32) }
+        : {}),
+      observacao: observacaoFinal,
       codigoEntregaPin: pinGerado,
     };
 
@@ -1455,7 +1679,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     let jaSalvoServidor = false;
 
     try {
-      const resSrv = await criarPedidoClienteServidor(lojaScopeId, rascunhoPedido);
+      const resSrv = await criarPedidoClienteServidor(lojaScopeId, rascunhoPedido, {
+        cupomCodigo: validacaoCupomAtual?.valido ? cupomAplicado?.codigo : undefined,
+        cashbackUsado: resumoCashback.cashbackUsado,
+        cashbackGerado: resumoCashback.cashbackGerado,
+      });
       if (resSrv.sucesso && resSrv.pedido) {
         pedidoFinal = {
           ...resSrv.pedido,
@@ -1950,7 +2178,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             itensCarrinho={itensCarrinho}
             totalItensQtd={totalItensQtd}
             subtotalCarrinho={subtotalCarrinho}
-            taxaEntregaCalculada={taxaEntregaCalculada}
+            taxaEntregaCalculada={taxaEntregaEfetiva}
             valorTotalFinal={valorTotalFinal}
             obterChaveItemCarrinho={obterChaveItemCarrinho}
             produtoTemMontagemFood={produtoTemMontagemFood}
@@ -1960,6 +2188,37 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             onRemoverLinhaCarrinho={handleRemoverLinhaCarrinho}
             tipoPedido={tipoPedido}
             setTipoPedido={setTipoPedido}
+            mesaQrNumero={mesaQrNumero}
+            mesaNumeroInput={mesaNumeroInput}
+            setMesaNumeroInput={setMesaNumeroInput}
+            chamandoGarcomStatus={chamandoGarcomStatus}
+            onChamarGarcomMesa={handleChamarGarcomMesa}
+            cupomInput={cupomInput}
+            setCupomInput={setCupomInput}
+            cupomAplicado={validacaoCupomAtual?.valido ? cupomAplicado : null}
+            descontoCupomValor={descontoCupomValor}
+            cupomFreteGratis={cupomFreteGratis}
+            erroCupom={erroCupom}
+            onAplicarCupom={handleAplicarCupom}
+            onRemoverCupom={() => {
+              setCupomAplicado(null);
+              setCupomInput('');
+              setErroCupom(null);
+            }}
+            resumoCashback={resumoCashback}
+            usarCashback={usarCashback}
+            setUsarCashback={setUsarCashback}
+            resumoCompreGanhe={resumoCompreGanhe}
+            infoTaxaKm={infoTaxaKm}
+            modoAgendamento={modoAgendamento}
+            setModoAgendamento={setModoAgendamento}
+            dataAgendamento={dataAgendamento}
+            setDataAgendamento={setDataAgendamento}
+            horaAgendamento={horaAgendamento}
+            setHoraAgendamento={setHoraAgendamento}
+            enviandoAvaliacao={enviandoAvaliacao}
+            avaliacoesEnviadasLocal={avaliacoesEnviadasLocal}
+            onEnviarAvaliacaoPedido={handleEnviarAvaliacaoPedido}
             nomeCliente={nomeCliente}
             setNomeCliente={setNomeCliente}
             telefoneCliente={telefoneCliente}
@@ -4287,6 +4546,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           .map((it) => it.nome)}
         produtosSaboresCatalogo={estoqueAgrupado}
         massasPadrao={configDelivery?.massasFoodPadrao}
+        regraPrecoMeioAMeioPadrao={configDelivery?.regraPrecoMeioAMeioPadrao}
         onFechar={() => setProdutoFoodCustomizandoCardapio(null)}
         onConfirmar={handleConfirmarCustomizacaoCardapio}
       />

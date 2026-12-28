@@ -1,6 +1,35 @@
-import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Calendar, Camera, Clock, Edit3, Flame, Package, Plus, ScanBarcode, Search, Tag, Trash2, Upload, X } from 'lucide-react';
-import type { FoodExtraOption, FoodSizeOption, ItemEstoque, TipoFoodProduto } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  Camera,
+  CheckSquare,
+  Clock,
+  Edit3,
+  Flame,
+  ImageOff,
+  Package,
+  Plus,
+  ScanBarcode,
+  Search,
+  Tag,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import type {
+  ConfiguracaoDelivery,
+  FoodAddonGroup,
+  FoodExtraOption,
+  FoodSizeOption,
+  ItemEstoque,
+  PromocaoCategoriaFood,
+  RegraPrecoMeioAMeio,
+  TagAlimentarFood,
+  TipoFoodProduto,
+} from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
 import {
   consultarProdutoBomJawaKitPorCodigo,
@@ -12,6 +41,62 @@ import {
   ehProdutoBebidaFood,
   produtoVaiParaCozinha,
 } from '../utils/foodCozinhaUtils';
+import { DIAS_SEMANA_CURTO } from '../utils/deliveryHorarios';
+import { TAGS_ALIMENTARES_CATALOGO } from '../utils/foodPromocoesAvancadasUtils';
+
+const PRESETS_GRUPOS_ADICIONAIS: FoodAddonGroup[] = [
+  {
+    id: 'grp_ponto_carne',
+    nome: 'Ponto da Carne',
+    obrigatorio: true,
+    minimo: 1,
+    maximo: 1,
+    opcoes: [
+      { nome: 'Mal passada', preco: 0 },
+      { nome: 'Ao ponto', preco: 0 },
+      { nome: 'Bem passada', preco: 0 },
+    ],
+  },
+  {
+    id: 'grp_molhos',
+    nome: 'Escolha o Molho',
+    obrigatorio: false,
+    minimo: 0,
+    maximo: 2,
+    opcoes: [
+      { nome: 'Maionese da casa', preco: 0 },
+      { nome: 'Barbecue', preco: 0 },
+      { nome: 'Cheddar cremoso', preco: 3.5 },
+      { nome: 'Alho especial', preco: 2.0 },
+    ],
+  },
+  {
+    id: 'grp_acai_frutas',
+    nome: 'Frutas (Grátis até 3)',
+    obrigatorio: false,
+    minimo: 0,
+    maximo: 3,
+    opcoes: [
+      { nome: 'Banana', preco: 0 },
+      { nome: 'Morango', preco: 0 },
+      { nome: 'Kiwi', preco: 0 },
+      { nome: 'Uva', preco: 0 },
+    ],
+  },
+  {
+    id: 'grp_bebida_combo',
+    nome: 'Bebida do Combo',
+    obrigatorio: true,
+    minimo: 1,
+    maximo: 1,
+    opcoes: [
+      { nome: 'Coca-Cola Lata', preco: 0 },
+      { nome: 'Guaraná Lata', preco: 0 },
+      { nome: 'Água sem Gás', preco: 0 },
+      { nome: 'Suco Natural 300ml', preco: 3.0 },
+    ],
+  },
+];
 
 function paraInputDatetimeLocal(iso?: string): string {
   if (!iso) return '';
@@ -155,6 +240,10 @@ export interface FoodCatalogoAdminPanelProps {
   bordasLoja?: FoodExtraOption[];
   massasLoja?: string[];
   adicionaisLoja?: FoodExtraOption[];
+  ordemCategoriasFood?: string[];
+  promocoesCategoriaFood?: Record<string, PromocaoCategoriaFood>;
+  regraPrecoMeioAMeioPadrao?: RegraPrecoMeioAMeio;
+  onAtualizarConfigCatalogoFood?: (patch: Partial<ConfiguracaoDelivery>) => void;
   onFecharModalExterno?: () => void;
   onAbrirModalExterno?: () => void;
   onSalvarProdutoFood: (item: ItemEstoque, editandoCodigo?: string) => Promise<void> | void;
@@ -169,6 +258,10 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   bordasLoja,
   massasLoja,
   adicionaisLoja,
+  ordemCategoriasFood,
+  promocoesCategoriaFood,
+  regraPrecoMeioAMeioPadrao,
+  onAtualizarConfigCatalogoFood,
   onFecharModalExterno,
   onAbrirModalExterno,
   onSalvarProdutoFood,
@@ -204,7 +297,31 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [adicionaisSel, setAdicionaisSel] = useState<string[]>([]);
   const [maxAdicionaisGratisForm, setMaxAdicionaisGratisForm] = useState('0');
   const [permitirMeioAMeio, setPermitirMeioAMeio] = useState(true);
+  const [regraMeioAMeioForm, setRegraMeioAMeioForm] = useState<'padrao' | RegraPrecoMeioAMeio>('padrao');
+  const [gruposAdicionaisForm, setGruposAdicionaisForm] = useState<FoodAddonGroup[]>([]);
+  const [diasDisponiveisForm, setDiasDisponiveisForm] = useState<number[]>([]);
+  const [horarioInicioForm, setHorarioInicioForm] = useState('');
+  const [horarioFimForm, setHorarioFimForm] = useState('');
+  const [precosPorDiaForm, setPrecosPorDiaForm] = useState<Partial<Record<number, string>>>({});
+  const [mostrarPrecosDia, setMostrarPrecosDia] = useState(false);
+  const [tagsAlimentaresForm, setTagsAlimentaresForm] = useState<TagAlimentarFood[]>([]);
   const [imprimeCozinha, setImprimeCozinha] = useState(true);
+
+  // Filtros, edição em massa e ordenação do catálogo
+  const [filtroSemFoto, setFiltroSemFoto] = useState(false);
+  const [filtroCategoriaTabela, setFiltroCategoriaTabela] = useState('todas');
+  const [selecionadosLote, setSelecionadosLote] = useState<string[]>([]);
+  const [executandoLote, setExecutandoLote] = useState(false);
+  const [ajustePrecoLotePct, setAjustePrecoLotePct] = useState('10');
+  const [msgLote, setMsgLote] = useState<string | null>(null);
+  const [painelCategoriasAberto, setPainelCategoriasAberto] = useState(false);
+  const [catArrastando, setCatArrastando] = useState<string | null>(null);
+  const [catPromoEdit, setCatPromoEdit] = useState<{
+    categoria: string;
+    ativo: boolean;
+    textoFaixa: string;
+    descontoPercentual: string;
+  } | null>(null);
   const [destaqueFood, setDestaqueFood] = useState(false);
   const [emPromocaoForm, setEmPromocaoForm] = useState(false);
   const [precoPromocionalForm, setPrecoPromocionalForm] = useState('');
@@ -375,6 +492,14 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setAdicionaisSel([]);
     setMaxAdicionaisGratisForm('0');
     setPermitirMeioAMeio(true);
+    setRegraMeioAMeioForm('padrao');
+    setGruposAdicionaisForm([]);
+    setDiasDisponiveisForm([]);
+    setHorarioInicioForm('');
+    setHorarioFimForm('');
+    setPrecosPorDiaForm({});
+    setMostrarPrecosDia(false);
+    setTagsAlimentaresForm([]);
     setImprimeCozinha(true);
     setDestaqueFood(false);
     setEmPromocaoForm(false);
@@ -442,6 +567,33 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     );
 
     setPermitirMeioAMeio(item.tipoFood === 'pizza' && tams.some((t) => (t.maxSabores || 1) > 1));
+    setRegraMeioAMeioForm(item.regraPrecoMeioAMeio || 'padrao');
+    setGruposAdicionaisForm(
+      Array.isArray(item.gruposAdicionaisFood)
+        ? item.gruposAdicionaisFood.map((g) => ({
+            ...g,
+            opcoes: Array.isArray(g.opcoes) ? g.opcoes.map((o) => ({ ...o })) : [],
+          }))
+        : []
+    );
+    setDiasDisponiveisForm(
+      Array.isArray(item.diasDisponiveisFood) ? [...item.diasDisponiveisFood] : []
+    );
+    setHorarioInicioForm(item.horarioInicioFood || '');
+    setHorarioFimForm(item.horarioFimFood || '');
+    const mapPrecosDia: Partial<Record<number, string>> = {};
+    if (item.precoPorDiaSemanaFood) {
+      for (const [d, val] of Object.entries(item.precoPorDiaSemanaFood)) {
+        if (typeof val === 'number' && val > 0) {
+          mapPrecosDia[Number(d)] = String(val).replace('.', ',');
+        }
+      }
+    }
+    setPrecosPorDiaForm(mapPrecosDia);
+    setMostrarPrecosDia(Object.keys(mapPrecosDia).length > 0);
+    setTagsAlimentaresForm(
+      Array.isArray(item.tagsAlimentaresFood) ? [...item.tagsAlimentaresFood] : []
+    );
     setImprimeCozinha(produtoVaiParaCozinha(item));
     setStatusBuscaEan(null);
     setDestaqueFood(Boolean(item.destaqueFood));
@@ -790,12 +942,38 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         bordasSelecionadas.length > 0 ||
         massasSelecionadas.length > 0 ||
         adicionaisSelecionados.length > 0 ||
+        gruposAdicionaisForm.some((g) => g.nome.trim() && g.opcoes.length > 0) ||
         permitirMeioAMeio,
       tipoFood,
       tamanhosFood: tamanhosSelecionados,
       bordasFood: bordasSelecionadas,
       massasFood: massasSelecionadas,
       adicionaisFood: adicionaisSelecionados,
+      gruposAdicionaisFood: gruposAdicionaisForm
+        .map((g) => ({
+          ...g,
+          nome: g.nome.trim(),
+          minimo: Math.max(0, Number(g.minimo) || 0),
+          maximo: Math.max(1, Number(g.maximo) || 1),
+          opcoes: g.opcoes
+            .filter((op) => op.nome.trim())
+            .map((op) => ({ nome: op.nome.trim(), preco: Math.max(0, Number(op.preco) || 0) })),
+        }))
+        .filter((g) => g.nome && g.opcoes.length > 0),
+      regraPrecoMeioAMeio:
+        tipoFood === 'pizza' && regraMeioAMeioForm !== 'padrao' ? regraMeioAMeioForm : undefined,
+      diasDisponiveisFood: diasDisponiveisForm.length > 0 ? diasDisponiveisForm : undefined,
+      horarioInicioFood: horarioInicioForm.trim() || undefined,
+      horarioFimFood: horarioFimForm.trim() || undefined,
+      precoPorDiaSemanaFood: (() => {
+        const obj: Partial<Record<number, number>> = {};
+        for (const [d, raw] of Object.entries(precosPorDiaForm)) {
+          const n = Number(String(raw || '').replace(',', '.'));
+          if (Number.isFinite(n) && n > 0) obj[Number(d)] = Number(n.toFixed(2));
+        }
+        return Object.keys(obj).length > 0 ? obj : undefined;
+      })(),
+      tagsAlimentaresFood: tagsAlimentaresForm.length > 0 ? tagsAlimentaresForm : undefined,
       maxAdicionaisGratis: Math.max(0, parseInt(maxAdicionaisGratisForm, 10) || 0),
       ncm: ncm.trim() || undefined,
       cest: cest.trim() || undefined,
@@ -814,6 +992,138 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     }
   };
 
+  const categoriasUnicasCatalogo = useMemo(() => {
+    const presentes = Array.from(
+      new Set(estoque.map((p) => String(p.categoria || 'Geral').trim()).filter(Boolean))
+    );
+    const ordemBase = Array.isArray(ordemCategoriasFood) ? ordemCategoriasFood : [];
+    return presentes.sort((a, b) => {
+      const ia = ordemBase.indexOf(a);
+      const ib = ordemBase.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b, 'pt-BR');
+    });
+  }, [estoque, ordemCategoriasFood]);
+
+  const estoqueOrdenadoEFiltrado = useMemo(() => {
+    return [...estoque]
+      .sort((a, b) => {
+        const oa = typeof a.ordemFood === 'number' ? a.ordemFood : 999999;
+        const ob = typeof b.ordemFood === 'number' ? b.ordemFood : 999999;
+        if (oa !== ob) return oa - ob;
+        return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');
+      })
+      .filter((p) => {
+        if (filtroSemFoto && p.foto && p.foto.trim()) return false;
+        if (filtroCategoriaTabela !== 'todas' && String(p.categoria || 'Geral').trim() !== filtroCategoriaTabela) {
+          return false;
+        }
+        return true;
+      });
+  }, [estoque, filtroSemFoto, filtroCategoriaTabela]);
+
+  const qtdSemFoto = useMemo(
+    () => estoque.filter((p) => !p.foto || !p.foto.trim()).length,
+    [estoque]
+  );
+
+  const moverCategoriaOrdem = (categoria: string, direcao: -1 | 1) => {
+    if (!onAtualizarConfigCatalogoFood) return;
+    const lista = [...categoriasUnicasCatalogo];
+    const idx = lista.indexOf(categoria);
+    const dest = idx + direcao;
+    if (idx === -1 || dest < 0 || dest >= lista.length) return;
+    [lista[idx], lista[dest]] = [lista[dest], lista[idx]];
+    onAtualizarConfigCatalogoFood({ ordemCategoriasFood: lista });
+  };
+
+  const reordenarCategoriaDrag = (origem: string, destino: string) => {
+    if (!onAtualizarConfigCatalogoFood || origem === destino) return;
+    const lista = [...categoriasUnicasCatalogo];
+    const iOri = lista.indexOf(origem);
+    const iDst = lista.indexOf(destino);
+    if (iOri === -1 || iDst === -1) return;
+    const [movida] = lista.splice(iOri, 1);
+    lista.splice(iDst, 0, movida);
+    onAtualizarConfigCatalogoFood({ ordemCategoriasFood: lista });
+  };
+
+  const moverItemOrdem = async (item: ItemEstoque, direcao: -1 | 1) => {
+    const lista = [...estoqueOrdenadoEFiltrado];
+    const idx = lista.findIndex((x) => x.codigo === item.codigo);
+    const dest = idx + direcao;
+    if (idx === -1 || dest < 0 || dest >= lista.length) return;
+    [lista[idx], lista[dest]] = [lista[dest], lista[idx]];
+    await onSalvarProdutoFood({ ...lista[idx], ordemFood: idx }, lista[idx].codigo);
+    await onSalvarProdutoFood({ ...lista[dest], ordemFood: dest }, lista[dest].codigo);
+  };
+
+  const executarAcaoLote = async (
+    acao: 'pausar' | 'ativar' | 'esgotar' | 'ilimitado' | 'preco_pct' | 'excluir'
+  ) => {
+    const itensAlvo = estoque.filter((p) => selecionadosLote.includes(p.codigo));
+    if (itensAlvo.length === 0) return;
+    if (acao === 'excluir' && !window.confirm(`Excluir ${itensAlvo.length} produto(s) selecionado(s)?`)) {
+      return;
+    }
+    const pct = Number(String(ajustePrecoLotePct || '0').replace(',', '.'));
+    if (acao === 'preco_pct' && (!Number.isFinite(pct) || pct === 0)) {
+      setMsgLote('Informe um percentual diferente de zero (ex: 10 ou -10).');
+      return;
+    }
+    setExecutandoLote(true);
+    setMsgLote(null);
+    try {
+      for (const it of itensAlvo) {
+        if (acao === 'pausar') {
+          await onSalvarProdutoFood({ ...it, ativoFood: false }, it.codigo);
+        } else if (acao === 'ativar') {
+          await onSalvarProdutoFood({ ...it, ativoFood: true }, it.codigo);
+        } else if (acao === 'esgotar') {
+          await onSalvarProdutoFood({ ...it, estoqueIlimitado: false, quantidade: 0 }, it.codigo);
+        } else if (acao === 'ilimitado') {
+          await onSalvarProdutoFood({ ...it, estoqueIlimitado: true, quantidade: 99999 }, it.codigo);
+        } else if (acao === 'preco_pct') {
+          const novoPreco = Math.max(0.01, Number((Number(it.preco_venda || 0) * (1 + pct / 100)).toFixed(2)));
+          await onSalvarProdutoFood({ ...it, preco_venda: novoPreco }, it.codigo);
+        } else if (acao === 'excluir') {
+          await onExcluirProdutoFood(it);
+        }
+      }
+      setMsgLote(`Ação em lote aplicada em ${itensAlvo.length} produto(s).`);
+      setSelecionadosLote([]);
+      setTimeout(() => setMsgLote(null), 4000);
+    } finally {
+      setExecutandoLote(false);
+    }
+  };
+
+  const toggleSelecionadoLote = (codigo: string) => {
+    setSelecionadosLote((prev) =>
+      prev.includes(codigo) ? prev.filter((c) => c !== codigo) : [...prev, codigo]
+    );
+  };
+
+  const adicionarGrupoAdicional = (preset?: FoodAddonGroup) => {
+    const novo: FoodAddonGroup = preset
+      ? {
+          ...preset,
+          id: `grp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          opcoes: preset.opcoes.map((o) => ({ ...o })),
+        }
+      : {
+          id: `grp_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+          nome: '',
+          obrigatorio: false,
+          minimo: 0,
+          maximo: 1,
+          opcoes: [{ nome: '', preco: 0 }],
+        };
+    setGruposAdicionaisForm((prev) => [...prev, novo]);
+  };
+
   return (
     <div className={somenteModal ? '' : 'space-y-3'}>
       {!somenteModal && (
@@ -825,10 +1135,20 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
             CATÁLOGO &amp; CARDÁPIO DIGITAL
           </h2>
           <p className="text-xs text-stone-500 m-0 mt-0.5">
-            Gerencie produtos, fotos, preços, receitas e direcionamento de impressão.
+            Gerencie produtos, fotos, grupos de adicionais, disponibilidade, ordem e promoções em lote.
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
+          {onAtualizarConfigCatalogoFood && categoriasUnicasCatalogo.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setPainelCategoriasAberto((v) => !v)}
+              className="px-3 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 border border-stone-200 cursor-pointer"
+            >
+              <Tag className="w-3.5 h-3.5" />
+              <span>Categorias &amp; Faixas</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={iniciarNovoProduto}
@@ -839,6 +1159,313 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* BARRA DE FILTROS + SEM FOTO + EDIÇÃO EM MASSA */}
+      <div className="bg-white rounded-2xl border border-stone-200 px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setFiltroCategoriaTabela('todas')}
+            className={`px-2.5 py-1 rounded-full font-bold cursor-pointer border ${
+              filtroCategoriaTabela === 'todas'
+                ? 'bg-stone-900 text-white border-stone-900'
+                : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+            }`}
+          >
+            Todas ({estoque.length})
+          </button>
+          {categoriasUnicasCatalogo.map((cat) => {
+            const promoCat = promocoesCategoriaFood?.[cat];
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setFiltroCategoriaTabela(cat)}
+                className={`px-2.5 py-1 rounded-full font-bold cursor-pointer border inline-flex items-center gap-1 ${
+                  filtroCategoriaTabela === cat
+                    ? 'bg-red-700 text-white border-red-700'
+                    : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+                }`}
+              >
+                <span>{cat}</span>
+                {promoCat?.ativo && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" title="Faixa promocional ativa" />
+                )}
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setFiltroSemFoto((v) => !v)}
+            className={`px-2.5 py-1 rounded-full font-bold cursor-pointer border inline-flex items-center gap-1 ${
+              filtroSemFoto
+                ? 'bg-amber-500 text-stone-950 border-amber-500'
+                : qtdSemFoto > 0
+                ? 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                : 'bg-stone-50 text-stone-400 border-stone-200'
+            }`}
+          >
+            <ImageOff className="w-3 h-3" />
+            <span>Sem Foto ({qtdSemFoto})</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (selecionadosLote.length === estoqueOrdenadoEFiltrado.length && estoqueOrdenadoEFiltrado.length > 0) {
+              setSelecionadosLote([]);
+            } else {
+              setSelecionadosLote(estoqueOrdenadoEFiltrado.map((p) => p.codigo));
+            }
+          }}
+          className="px-2.5 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+        >
+          <CheckSquare className="w-3.5 h-3.5" />
+          <span>
+            {selecionadosLote.length === estoqueOrdenadoEFiltrado.length && estoqueOrdenadoEFiltrado.length > 0
+              ? 'Limpar seleção'
+              : 'Selecionar visíveis'}
+          </span>
+        </button>
+      </div>
+
+      {/* PAINEL DE REORDENAÇÃO E PROMOÇÃO POR CATEGORIA */}
+      {painelCategoriasAberto && onAtualizarConfigCatalogoFood && (
+        <div className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-black uppercase text-stone-900 m-0">
+                Ordem das Categorias (arraste ou use as setas) &amp; Faixa Promocional
+              </h3>
+              <p className="text-[11px] text-stone-500 m-0">
+                Essa ordem é refletida diretamente no cardápio do cliente.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setPainelCategoriasAberto(false)}
+              className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            {categoriasUnicasCatalogo.map((cat, i) => {
+              const promoCat = promocoesCategoriaFood?.[cat];
+              return (
+                <div
+                  key={cat}
+                  draggable
+                  onDragStart={() => setCatArrastando(cat)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (catArrastando) reordenarCategoriaDrag(catArrastando, cat);
+                    setCatArrastando(null);
+                  }}
+                  className="p-2.5 rounded-xl border border-stone-200 bg-stone-50 flex items-center justify-between gap-2 cursor-move"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold text-stone-900 truncate">
+                      {i + 1}. {cat}
+                    </div>
+                    {promoCat?.ativo && (
+                      <div className="text-[10px] font-bold text-amber-700 truncate">
+                        Faixa: {promoCat.textoFaixa || `${promoCat.descontoPercentual || 0}% OFF`}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      disabled={i === 0}
+                      onClick={() => moverCategoriaOrdem(cat, -1)}
+                      className="p-1 rounded bg-white border border-stone-200 disabled:opacity-30 cursor-pointer"
+                      title="Subir categoria"
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={i === categoriasUnicasCatalogo.length - 1}
+                      onClick={() => moverCategoriaOrdem(cat, 1)}
+                      className="p-1 rounded bg-white border border-stone-200 disabled:opacity-30 cursor-pointer"
+                      title="Descer categoria"
+                    >
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCatPromoEdit({
+                          categoria: cat,
+                          ativo: Boolean(promoCat?.ativo),
+                          textoFaixa: promoCat?.textoFaixa || '',
+                          descontoPercentual: promoCat?.descontoPercentual
+                            ? String(promoCat.descontoPercentual)
+                            : '',
+                        })
+                      }
+                      className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer border ${
+                        promoCat?.ativo
+                          ? 'bg-amber-500 text-stone-950 border-amber-500'
+                          : 'bg-white text-stone-700 border-stone-200'
+                      }`}
+                    >
+                      Promo
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {catPromoEdit && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-end gap-2.5">
+              <div className="flex-1 min-w-[180px]">
+                <label className="block text-[10px] font-black uppercase text-amber-900 mb-1">
+                  Faixa promocional de &quot;{catPromoEdit.categoria}&quot;
+                </label>
+                <input
+                  type="text"
+                  value={catPromoEdit.textoFaixa}
+                  onChange={(e) =>
+                    setCatPromoEdit({ ...catPromoEdit, textoFaixa: e.target.value })
+                  }
+                  placeholder="Ex: Terça da Pizza com 15% OFF!"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs text-stone-900"
+                />
+              </div>
+              <div className="w-24">
+                <label className="block text-[10px] font-black uppercase text-amber-900 mb-1">
+                  % Desconto
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={90}
+                  value={catPromoEdit.descontoPercentual}
+                  onChange={(e) =>
+                    setCatPromoEdit({ ...catPromoEdit, descontoPercentual: e.target.value })
+                  }
+                  placeholder="0"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-mono"
+                />
+              </div>
+              <label className="flex items-center gap-1.5 text-xs font-bold text-amber-950 pb-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={catPromoEdit.ativo}
+                  onChange={(e) =>
+                    setCatPromoEdit({ ...catPromoEdit, ativo: e.target.checked })
+                  }
+                  className="accent-amber-600"
+                />
+                <span>Ativa</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  const pctNum = Number(catPromoEdit.descontoPercentual || 0);
+                  const atualizado: Record<string, PromocaoCategoriaFood> = {
+                    ...(promocoesCategoriaFood || {}),
+                    [catPromoEdit.categoria]: {
+                      ativo: catPromoEdit.ativo,
+                      textoFaixa: catPromoEdit.textoFaixa.trim() || undefined,
+                      descontoPercentual: pctNum > 0 ? pctNum : undefined,
+                    },
+                  };
+                  onAtualizarConfigCatalogoFood({ promocoesCategoriaFood: atualizado });
+                  setCatPromoEdit(null);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-black cursor-pointer"
+              >
+                Salvar Faixa
+              </button>
+              <button
+                type="button"
+                onClick={() => setCatPromoEdit(null)}
+                className="px-2.5 py-1.5 rounded-lg bg-white border border-stone-200 text-xs font-bold text-stone-700 cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* BARRA DE EDIÇÃO EM MASSA */}
+      {(selecionadosLote.length > 0 || msgLote) && (
+        <div className="p-3 rounded-2xl bg-stone-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs shadow-md">
+          <div className="font-bold">
+            {msgLote ? (
+              <span className="text-emerald-300">{msgLote}</span>
+            ) : (
+              <span>{selecionadosLote.length} produto(s) selecionado(s) para ação em lote:</span>
+            )}
+          </div>
+          {selecionadosLote.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={executandoLote}
+                onClick={() => void executarAcaoLote('ativar')}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+              >
+                Ativar
+              </button>
+              <button
+                type="button"
+                disabled={executandoLote}
+                onClick={() => void executarAcaoLote('pausar')}
+                className="px-2.5 py-1 rounded-lg bg-stone-700 hover:bg-stone-600 text-white font-bold cursor-pointer"
+              >
+                Pausar
+              </button>
+              <button
+                type="button"
+                disabled={executandoLote}
+                onClick={() => void executarAcaoLote('esgotar')}
+                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-bold cursor-pointer"
+              >
+                Marcar Esgotado
+              </button>
+              <button
+                type="button"
+                disabled={executandoLote}
+                onClick={() => void executarAcaoLote('ilimitado')}
+                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold cursor-pointer"
+              >
+                Liberar Ilimitado
+              </button>
+              <div className="inline-flex items-center gap-1 bg-stone-800 px-1.5 py-0.5 rounded-lg border border-stone-700">
+                <input
+                  type="text"
+                  value={ajustePrecoLotePct}
+                  onChange={(e) => setAjustePrecoLotePct(e.target.value)}
+                  className="w-10 bg-transparent text-center font-mono text-xs text-white outline-none"
+                  title="Use valor positivo para aumento ou negativo para desconto (ex: -10)"
+                />
+                <span className="text-stone-400 text-[10px]">%</span>
+                <button
+                  type="button"
+                  disabled={executandoLote}
+                  onClick={() => void executarAcaoLote('preco_pct')}
+                  className="px-2 py-0.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-bold cursor-pointer"
+                >
+                  Reajustar
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={executandoLote}
+                onClick={() => void executarAcaoLote('excluir')}
+                className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-600 text-white font-bold cursor-pointer"
+              >
+                Excluir
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* BANNERS DE ALERTA DE ESTOQUE ZERADO / BAIXO */}
       {(() => {
@@ -895,6 +1522,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           <table className="w-full text-left text-xs">
             <thead className="bg-stone-50 text-stone-500 border-b border-stone-200 uppercase font-semibold text-[10px] tracking-wider">
               <tr>
+                <th className="p-3.5 w-10">Sel.</th>
                 <th className="p-3.5">Código</th>
                 <th className="p-3.5">Foto</th>
                 <th className="p-3.5">Produto</th>
@@ -908,22 +1536,36 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-stone-100">
-              {estoque.length === 0 ? (
+              {estoqueOrdenadoEFiltrado.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-stone-500 space-y-3">
+                  <td colSpan={11} className="p-8 text-center text-stone-500 space-y-3">
                     <div>
-                      Nenhum produto cadastrado no cardápio desta loja. Clique em{' '}
-                      <strong className="text-red-700">+ Novo Produto</strong> para começar.
+                      {filtroSemFoto || filtroCategoriaTabela !== 'todas'
+                        ? 'Nenhum produto corresponde ao filtro selecionado.'
+                        : 'Nenhum produto cadastrado no cardápio desta loja. Clique em + Novo Produto para começar.'}
                     </div>
                   </td>
                 </tr>
               ) : (
-                estoque.map((p, idx) => {
+                estoqueOrdenadoEFiltrado.map((p, idx) => {
                   const ilimitado = ehProdutoEstoqueIlimitado(p);
                   const vaiCozinha = produtoVaiParaCozinha(p);
                   const promoAtiva = isPromocaoFoodAtiva(p);
+                  const marcadoLote = selecionadosLote.includes(p.codigo);
                   return (
-                    <tr key={`${p.codigo}_${idx}`} className="hover:bg-stone-50/80 transition">
+                    <tr
+                      key={`${p.codigo}_${idx}`}
+                      className={`transition ${marcadoLote ? 'bg-amber-50/70' : 'hover:bg-stone-50/80'}`}
+                    >
+                      <td className="p-3.5">
+                        <input
+                          type="checkbox"
+                          checked={marcadoLote}
+                          onChange={() => toggleSelecionadoLote(p.codigo)}
+                          className="accent-red-700 w-3.5 h-3.5 cursor-pointer"
+                          aria-label={`Selecionar ${p.nome}`}
+                        />
+                      </td>
                       <td className="p-3.5 font-mono text-stone-600 font-bold whitespace-nowrap">
                         {p.codigo}
                       </td>
@@ -1129,6 +1771,24 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                       </td>
                       <td className="p-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => void moverItemOrdem(p, -1)}
+                            className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500 disabled:opacity-30 cursor-pointer"
+                            title="Subir na ordem do cardápio"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === estoqueOrdenadoEFiltrado.length - 1}
+                            onClick={() => void moverItemOrdem(p, 1)}
+                            className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500 disabled:opacity-30 cursor-pointer"
+                            title="Descer na ordem do cardápio"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() => iniciarEdicao(p)}
@@ -1547,6 +2207,298 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   />
                   <span>Permitir Seleção de Sabores / Meio a Meio (Pizza)</span>
                 </label>
+
+                {permitirMeioAMeio && (
+                  <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-amber-950">Regra de preço 2 sabores:</span>
+                    <select
+                      value={regraMeioAMeioForm}
+                      onChange={(e) =>
+                        setRegraMeioAMeioForm(e.target.value as 'padrao' | RegraPrecoMeioAMeio)
+                      }
+                      className="px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-xs font-bold text-stone-900"
+                    >
+                      <option value="padrao">
+                        Padrão da loja ({regraPrecoMeioAMeioPadrao === 'media' ? 'Média' : 'Maior valor'})
+                      </option>
+                      <option value="maior_valor">Sempre cobrar o maior valor</option>
+                      <option value="media">Cobrar a média dos 2 sabores</option>
+                    </select>
+                  </div>
+                )}
+
+                {/* 4.2. Grupos de Adicionais (Obrigatório / Opcional, Mínimo e Máximo) */}
+                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-black text-stone-900 block">
+                        Grupos de Adicionais ({gruposAdicionaisForm.length})
+                      </span>
+                      <span className="text-[10px] text-stone-500">
+                        Ex: Ponto da carne (obrig. 1), Molhos (opc. até 2), Frutas do açaí
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => adicionarGrupoAdicional()}
+                      className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      + Novo Grupo
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PRESETS_GRUPOS_ADICIONAIS.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => adicionarGrupoAdicional(preset)}
+                        className="px-2 py-0.5 rounded-full bg-white hover:bg-red-50 border border-stone-200 hover:border-red-300 text-[10px] font-bold text-stone-700 cursor-pointer"
+                      >
+                        + {preset.nome}
+                      </button>
+                    ))}
+                  </div>
+                  {gruposAdicionaisForm.map((grp, gIdx) => (
+                    <div key={grp.id} className="p-2.5 rounded-xl bg-white border border-stone-200 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          value={grp.nome}
+                          onChange={(e) => {
+                            const copia = [...gruposAdicionaisForm];
+                            copia[gIdx] = { ...grp, nome: e.target.value };
+                            setGruposAdicionaisForm(copia);
+                          }}
+                          placeholder="Nome do grupo (ex: Ponto da Carne)"
+                          className="flex-1 min-w-[140px] px-2.5 py-1 rounded-lg border border-stone-300 text-xs font-bold"
+                        />
+                        <label className="flex items-center gap-1 text-[11px] font-bold text-stone-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={grp.obrigatorio}
+                            onChange={(e) => {
+                              const copia = [...gruposAdicionaisForm];
+                              copia[gIdx] = {
+                                ...grp,
+                                obrigatorio: e.target.checked,
+                                minimo: e.target.checked ? Math.max(1, grp.minimo) : 0,
+                              };
+                              setGruposAdicionaisForm(copia);
+                            }}
+                            className="accent-red-700"
+                          />
+                          <span>Obrig.</span>
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={grp.minimo}
+                          onChange={(e) => {
+                            const copia = [...gruposAdicionaisForm];
+                            copia[gIdx] = { ...grp, minimo: Math.max(0, Number(e.target.value) || 0) };
+                            setGruposAdicionaisForm(copia);
+                          }}
+                          className="w-12 px-1.5 py-1 rounded-lg border border-stone-300 text-[11px] text-center font-mono"
+                          title="Mínimo"
+                        />
+                        <span className="text-[10px] text-stone-400">a</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={grp.maximo}
+                          onChange={(e) => {
+                            const copia = [...gruposAdicionaisForm];
+                            copia[gIdx] = { ...grp, maximo: Math.max(1, Number(e.target.value) || 1) };
+                            setGruposAdicionaisForm(copia);
+                          }}
+                          className="w-12 px-1.5 py-1 rounded-lg border border-stone-300 text-[11px] text-center font-mono"
+                          title="Máximo"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGruposAdicionaisForm((prev) => prev.filter((_, i) => i !== gIdx))
+                          }
+                          className="p-1 rounded hover:bg-rose-50 text-rose-600 cursor-pointer"
+                          title="Remover grupo"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="space-y-1 pl-2 border-l-2 border-stone-200">
+                        {grp.opcoes.map((op, oIdx) => (
+                          <div key={oIdx} className="flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={op.nome}
+                              onChange={(e) => {
+                                const copia = [...gruposAdicionaisForm];
+                                const ops = [...grp.opcoes];
+                                ops[oIdx] = { ...op, nome: e.target.value };
+                                copia[gIdx] = { ...grp, opcoes: ops };
+                                setGruposAdicionaisForm(copia);
+                              }}
+                              placeholder="Opção (ex: Bacon extra)"
+                              className="flex-1 px-2 py-1 rounded border border-stone-200 text-[11px]"
+                            />
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.50"
+                              value={op.preco}
+                              onChange={(e) => {
+                                const copia = [...gruposAdicionaisForm];
+                                const ops = [...grp.opcoes];
+                                ops[oIdx] = { ...op, preco: Math.max(0, Number(e.target.value) || 0) };
+                                copia[gIdx] = { ...grp, opcoes: ops };
+                                setGruposAdicionaisForm(copia);
+                              }}
+                              placeholder="0"
+                              className="w-20 px-2 py-1 rounded border border-stone-200 text-[11px] font-mono text-right"
+                              title="Preço adicional (0 = grátis)"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const copia = [...gruposAdicionaisForm];
+                                copia[gIdx] = { ...grp, opcoes: grp.opcoes.filter((_, i) => i !== oIdx) };
+                                setGruposAdicionaisForm(copia);
+                              }}
+                              className="p-1 text-stone-400 hover:text-rose-600 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const copia = [...gruposAdicionaisForm];
+                            copia[gIdx] = { ...grp, opcoes: [...grp.opcoes, { nome: '', preco: 0 }] };
+                            setGruposAdicionaisForm(copia);
+                          }}
+                          className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer"
+                        >
+                          + Adicionar opção
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* 4.3. Disponibilidade por Dia/Horário & Preço Especial por Dia da Semana */}
+                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-stone-900">
+                      Disponibilidade &amp; Preço por Dia
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setMostrarPrecosDia((v) => !v)}
+                      className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                    >
+                      {mostrarPrecosDia ? 'Ocultar preços por dia' : '+ Preço por dia da semana'}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {DIAS_SEMANA_CURTO.map((diaNome, diaIdx) => {
+                      const ativo = diasDisponiveisForm.includes(diaIdx);
+                      return (
+                        <button
+                          key={diaNome}
+                          type="button"
+                          onClick={() =>
+                            setDiasDisponiveisForm((prev) =>
+                              prev.includes(diaIdx)
+                                ? prev.filter((d) => d !== diaIdx)
+                                : [...prev, diaIdx]
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border cursor-pointer ${
+                            ativo
+                              ? 'bg-stone-900 text-white border-stone-900'
+                              : 'bg-white text-stone-600 border-stone-200'
+                          }`}
+                        >
+                          {diaNome}
+                        </button>
+                      );
+                    })}
+                    <span className="text-[10px] text-stone-400 self-center ml-1">
+                      (vazio = todos os dias)
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="time"
+                      value={horarioInicioForm}
+                      onChange={(e) => setHorarioInicioForm(e.target.value)}
+                      className="px-2 py-1 rounded-lg border border-stone-200 bg-white text-xs font-mono"
+                      title="Início da disponibilidade"
+                    />
+                    <input
+                      type="time"
+                      value={horarioFimForm}
+                      onChange={(e) => setHorarioFimForm(e.target.value)}
+                      className="px-2 py-1 rounded-lg border border-stone-200 bg-white text-xs font-mono"
+                      title="Fim da disponibilidade"
+                    />
+                  </div>
+                  {mostrarPrecosDia && (
+                    <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5 pt-1 border-t border-stone-200">
+                      {DIAS_SEMANA_CURTO.map((diaNome, diaIdx) => (
+                        <div key={diaNome} className="space-y-0.5">
+                          <span className="text-[10px] font-bold text-stone-600 block text-center">
+                            {diaNome}
+                          </span>
+                          <input
+                            type="text"
+                            value={precosPorDiaForm[diaIdx] || ''}
+                            onChange={(e) =>
+                              setPrecosPorDiaForm((prev) => ({ ...prev, [diaIdx]: e.target.value }))
+                            }
+                            placeholder="-"
+                            className="w-full px-1.5 py-1 rounded border border-stone-200 bg-white text-[11px] font-mono text-center"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 4.4. Tags Alimentares */}
+                <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-200 space-y-1.5">
+                  <span className="text-xs font-black text-stone-900 block">
+                    Tags Alimentares / Porção
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {TAGS_ALIMENTARES_CATALOGO.map((tag) => {
+                      const ativa = tagsAlimentaresForm.includes(tag.id);
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() =>
+                            setTagsAlimentaresForm((prev) =>
+                              prev.includes(tag.id)
+                                ? prev.filter((x) => x !== tag.id)
+                                : [...prev, tag.id]
+                            )
+                          }
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border cursor-pointer ${
+                            ativa
+                              ? `${tag.corClasse} ring-1 ring-current`
+                              : 'bg-white text-stone-500 border-stone-200'
+                          }`}
+                        >
+                          {tag.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <label className="flex items-center gap-2 text-xs font-bold text-stone-800 cursor-pointer px-1">
                   <input

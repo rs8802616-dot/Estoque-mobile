@@ -85,6 +85,20 @@ import { FoodKdsMesasSection } from './FoodKdsMesasSection';
 import { FoodTicketPrintModal } from './FoodTicketPrintModal';
 import { FoodIngredientesPanel } from './FoodIngredientesPanel';
 import { FoodGraficosBiPanel } from './FoodGraficosBiPanel';
+import { FoodCuponsFidelidadePanel } from './FoodCuponsFidelidadePanel';
+import { FoodEntregadoresPanel } from './FoodEntregadoresPanel';
+import { FoodClientesAvaliacoesPanel } from './FoodClientesAvaliacoesPanel';
+import { FoodEditarPedidoDeliveryModal } from './FoodEditarPedidoDeliveryModal';
+import {
+  DIAS_SEMANA_CURTO,
+  criarHorariosPorDiaPadrao,
+} from '../../utils/deliveryHorarios';
+import {
+  extrairMetadadosPedidoFood,
+  gerarLinkMesaQrCode,
+} from '../../utils/foodPromocoesAvancadasUtils';
+import { gerarQrCodeSvgDataUrl } from '../../utils/pixUtils';
+import type { FaixaTaxaKmDelivery, HorarioDiaSemanaDelivery, RegraPrecoMeioAMeio } from '../../types';
 import {
   FoodCatalogoAdminPanel,
   isPromocaoFoodAtiva,
@@ -254,8 +268,26 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   });
   const [subAbaCaixa, setSubAbaCaixa] = useState<'comandas' | 'balcao' | 'producao'>('comandas');
   const [subAbaAdmin, setSubAbaAdmin] = useState<
-    'graficos' | 'metricas' | 'cardapio' | 'insumos' | 'opcoes' | 'mesas' | 'cancelamentos' | 'aparencia'
+    | 'graficos'
+    | 'metricas'
+    | 'cardapio'
+    | 'insumos'
+    | 'opcoes'
+    | 'mesas'
+    | 'cupons'
+    | 'entregadores'
+    | 'clientes'
+    | 'cancelamentos'
+    | 'aparencia'
   >('cardapio');
+  const [pedidoEditandoModal, setPedidoEditandoModal] = useState<PedidoDelivery | null>(null);
+  const [mesaQrModalNum, setMesaQrModalNum] = useState<number | null>(null);
+  const [modalChamadosAberto, setModalChamadosAberto] = useState(false);
+  const [faixaAteKmInput, setFaixaAteKmInput] = useState('');
+  const [faixaTaxaInput, setFaixaTaxaInput] = useState('');
+  const [faixaTempoInput, setFaixaTempoInput] = useState('');
+  const prevChamadosPendentesIdsRef = useRef<Set<string> | null>(null);
+  const [agoraSlaMs, setAgoraSlaMs] = useState(() => Date.now());
   const [adminSidebarAberta, setAdminSidebarAberta] = useState(true);
   const podeFood = (acao: keyof PermissoesOperador): boolean => {
     if (perfilAtivo === 'dona_app' || perfilAtivo === 'admin_loja') return true;
@@ -337,6 +369,75 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   } | null>(null);
   const [mesaFocoExterna, setMesaFocoExterna] = useState<{ num: number; seq: number } | null>(null);
   const prevComandasProntasIdsRef = useRef<Set<string> | null>(null);
+
+  const chamadosGarcomPendentes = useMemo(
+    () => (configDelivery?.chamadosGarcomFood || []).filter((c) => c && c.status === 'pendente'),
+    [configDelivery?.chamadosGarcomFood]
+  );
+
+  const handleAtenderChamadoGarcom = (chamadoId: string) => {
+    const lista = (configDelivery?.chamadosGarcomFood || []).map((c) =>
+      c.id === chamadoId ? { ...c, status: 'atendido' as const } : c
+    );
+    onSalvarConfigDelivery({
+      ...configDelivery,
+      chamadosGarcomFood: lista,
+    });
+  };
+
+  useEffect(() => {
+    const atuais = new Set(chamadosGarcomPendentes.map((c) => c.id));
+    if (prevChamadosPendentesIdsRef.current === null) {
+      prevChamadosPendentesIdsRef.current = atuais;
+      return;
+    }
+    const chegouNovo = chamadosGarcomPendentes.some((c) => !prevChamadosPendentesIdsRef.current!.has(c.id));
+    prevChamadosPendentesIdsRef.current = atuais;
+    if (chegouNovo && (podeVerMesas || podeVerCaixa || podeVerAdmin)) {
+      if (somGarcomAtivo) playWaiterReadyBell();
+      if (vibracaoGarcomAtiva) vibrarCelularGarcom();
+    }
+  }, [chamadosGarcomPendentes, podeVerMesas, podeVerCaixa, podeVerAdmin, somGarcomAtivo, vibracaoGarcomAtiva]);
+
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const agora = Date.now();
+      setAgoraSlaMs(agora);
+      const limiteAutoMin = Number(configDelivery?.cancelarAutoSemAceiteMinutos || 0);
+      if (limiteAutoMin > 0 && (podeVerCaixa || podeVerAdmin)) {
+        for (const ped of pedidosDelivery) {
+          if (ped.status !== 'pendente') continue;
+          const ts = Number(ped.timestamp || 0);
+          if (ts > 0 && agora - ts >= limiteAutoMin * 60_000) {
+            onAtualizarStatusDelivery(
+              ped.id,
+              'cancelado',
+              `Cancelado automaticamente após ${limiteAutoMin} min sem aceite.`
+            );
+          }
+        }
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [configDelivery?.cancelarAutoSemAceiteMinutos, pedidosDelivery, podeVerCaixa, podeVerAdmin, onAtualizarStatusDelivery]);
+
+  const handleImprimirQrCodesMesas = (numeros: number[]) => {
+    const slugCanonico = loja ? obterSlugCanonicoLoja(loja) : '';
+    if (!slugCanonico || numeros.length === 0) return;
+    const cards = numeros
+      .map((num) => {
+        const url = gerarLinkMesaQrCode(window.location.origin, slugCanonico, num);
+        const svg = gerarQrCodeSvgDataUrl(url, 220);
+        return `<div class="card"><div class="loja">${loja?.nome || 'Cardápio Digital'}</div><div class="mesa">MESA ${String(num).padStart(2, '0')}</div><img src="${svg}" alt="QR Mesa ${num}" /><div class="cta">Aponte a câmera para ver o cardápio, pedir ou chamar o garçom</div></div>`;
+      })
+      .join('');
+    const w = window.open('', '_blank', 'width=900,height=700');
+    if (!w) return;
+    w.document.write(`<!doctype html><html><head><title>QR Codes das Mesas</title>
+      <style>body{font-family:Arial,sans-serif;padding:16px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.card{border:2px dashed #222;border-radius:16px;padding:18px;text-align:center;page-break-inside:avoid}.loja{font-size:12px;text-transform:uppercase;color:#666;font-weight:bold}.mesa{font-size:28px;font-weight:900;margin:6px 0 10px}.card img{width:190px;height:190px;margin:0 auto}.cta{font-size:11px;color:#333;margin-top:8px}@media print{.grid{gap:10px}}</style>
+      </head><body><div class="grid">${cards}</div><script>window.onload=()=>window.print()</script></body></html>`);
+    w.document.close();
+  };
 
   const extrairNumeroMesa = (mesaOuRef?: string): number | null => {
     const m = String(mesaOuRef || '').match(/(\d+)/);
@@ -1688,6 +1789,48 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </button>
             )}
 
+            {(podeVerCaixa || podeVerAdmin) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onSalvarConfigDelivery({
+                    ...configDelivery,
+                    ativo: configDelivery.ativo === false,
+                  })
+                }
+                className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition ${
+                  configDelivery.ativo !== false
+                    ? 'bg-emerald-950/90 hover:bg-emerald-900 border-emerald-500/60 text-emerald-300'
+                    : 'bg-rose-950/90 hover:bg-rose-900 border-rose-500/60 text-rose-300'
+                }`}
+                title="Clique para pausar ou reabrir o recebimento de pedidos online"
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    configDelivery.ativo !== false ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+                  }`}
+                />
+                <span className="hidden lg:inline">
+                  {configDelivery.ativo !== false ? 'Loja Aberta' : 'Loja Pausada'}
+                </span>
+              </button>
+            )}
+
+            {chamadosGarcomPendentes.length > 0 && (podeVerMesas || podeVerCaixa || podeVerAdmin) && (
+              <button
+                type="button"
+                onClick={() => {
+                  desbloquearAudioFood();
+                  setModalChamadosAberto(true);
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-stone-950 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer animate-pulse shrink-0"
+                title="Clientes chamando garçom ou pedindo a conta via QR Code"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span>Mesas ({chamadosGarcomPendentes.length})</span>
+              </button>
+            )}
+
             {!podeVerAlertasLoja ? (
               <button
                 type="button"
@@ -1862,6 +2005,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             );
             onSalvarConfigDelivery({ ...configDelivery, mesasFoodConfig: atualizadas });
           }}
+          chamadosGarcom={chamadosGarcomPendentes}
+          onAtenderChamadoGarcom={handleAtenderChamadoGarcom}
         />
       )}
 
@@ -2156,11 +2301,52 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               {ped.trocoPara ? <span>• Troco p/ {formatarBRL(ped.trocoPara)}</span> : null}
                               {ped.hora && <span>• {ped.hora}</span>}
                             </div>
-                            {ped.observacao && (
-                              <div className="text-[10px] px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 line-clamp-2">
-                                Obs: {ped.observacao}
-                              </div>
-                            )}
+                            {(() => {
+                              const metaPed = extrairMetadadosPedidoFood(ped.observacao);
+                              const minsAguardando =
+                                isNovo && Number(ped.timestamp || 0) > 0
+                                  ? Math.max(0, Math.floor((agoraSlaMs - Number(ped.timestamp)) / 60_000))
+                                  : 0;
+                              const limiteAlerta = Math.max(1, Number(configDelivery?.tempoAlertaSemAceiteMinutos || 10));
+                              return (
+                                <>
+                                  {isNovo && minsAguardando >= limiteAlerta && (
+                                    <div className="text-[10px] px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 font-black">
+                                      Aguardando aceite há {minsAguardando} min
+                                    </div>
+                                  )}
+                                  {(metaPed.cupomCodigo || metaPed.cashbackUsadoTexto || metaPed.brindeNome || metaPed.agendadoPara) && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {metaPed.cupomCodigo && (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black">
+                                          Cupom: {metaPed.cupomCodigo}
+                                        </span>
+                                      )}
+                                      {metaPed.cashbackUsadoTexto && (
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-black">
+                                          Cashback {metaPed.cashbackUsadoTexto}
+                                        </span>
+                                      )}
+                                      {metaPed.brindeNome && (
+                                        <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-black">
+                                          Brinde: {metaPed.brindeNome}
+                                        </span>
+                                      )}
+                                      {metaPed.agendadoPara && (
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9px] font-black">
+                                          Agendado: {metaPed.agendadoPara}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {metaPed.observacaoLimpa && (
+                                    <div className="text-[10px] px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 line-clamp-2">
+                                      Obs: {metaPed.observacaoLimpa}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                             <div className="pt-1.5 border-t border-emerald-200/70 space-y-1">
                               {ped.itens.slice(0, 4).map((it, i) => (
                                 <div key={i} className="flex justify-between items-baseline text-[11px] gap-1">
@@ -2189,6 +2375,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   </span>
                                 </div>
                                 <div className="flex items-center gap-1 flex-wrap justify-end">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPedidoEditandoModal(ped);
+                                    }}
+                                    className="p-1.5 bg-white hover:bg-amber-50 border border-amber-200 rounded-lg cursor-pointer"
+                                    title="Editar itens, taxa ou pagamento do pedido"
+                                  >
+                                    <Edit2 className="w-3.5 h-3.5 text-amber-700" />
+                                  </button>
                                   <button
                                     type="button"
                                     onClick={(e) => {
@@ -4573,6 +4770,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})`, permitido: podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos') },
                 { id: 'opcoes', label: '⚙️ Opções & Bordas', permitido: podeFood('cadastrar_produtos') },
                 { id: 'mesas', label: `🪑 Mesas (${qtdMesasTotal})`, permitido: podeFood('configurar_mesas_food') || podeVerAdmin },
+                { id: 'cupons', label: `🎟️ Cupons & Cashback (${(configDelivery?.cuponsDesconto || []).length})`, permitido: podeVerAdmin || podeFood('cadastrar_produtos') },
+                { id: 'entregadores', label: `🛵 Entregadores (${(configDelivery?.entregadores || []).length})`, permitido: podeVerAdmin || podeVerCaixa },
+                { id: 'clientes', label: `👥 Clientes & Notas (${(configDelivery?.avaliacoesDeliveryFood || []).length})`, permitido: podeVerAdmin || podeFood('ver_relatorios') },
                 { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})`, permitido: podeFood('ver_relatorios') },
                 { id: 'aparencia', label: '🎨 Aparência & Links', permitido: podeFood('gerenciar_aparencia_food') || podeVerAdmin },
               ].filter((t) => t.permitido).map((tab) => (
@@ -4611,6 +4811,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 {(podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')) && <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>}
                 {podeFood('cadastrar_produtos') && <option value="opcoes">⚙️ Opções &amp; Bordas</option>}
                 {(podeFood('configurar_mesas_food') || podeVerAdmin) && <option value="mesas">🪑 Mesas ({qtdMesasTotal} mesas)</option>}
+                {(podeVerAdmin || podeFood('cadastrar_produtos')) && <option value="cupons">🎟️ Cupons &amp; Cashback</option>}
+                {(podeVerAdmin || podeVerCaixa) && <option value="entregadores">🛵 Entregadores &amp; Acerto</option>}
+                {(podeVerAdmin || podeFood('ver_relatorios')) && <option value="clientes">👥 Clientes (CRM) &amp; Avaliações</option>}
                 {podeFood('ver_relatorios') && <option value="cancelamentos">🚫 Auditoria de Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>}
                 {(podeFood('gerenciar_aparencia_food') || podeVerAdmin) && <option value="aparencia">🎨 Aparência &amp; Links Equipe</option>}
                 {podeFood('gerenciar_equipe') && <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>}
@@ -5085,8 +5288,47 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   bordasLoja={bordasGlobais}
                   massasLoja={massasGlobais}
                   adicionaisLoja={adicionaisGlobais}
+                  ordemCategoriasFood={configDelivery.ordemCategoriasFood}
+                  promocoesCategoriaFood={configDelivery.promocoesCategoriaFood}
+                  regraPrecoMeioAMeioPadrao={configDelivery.regraPrecoMeioAMeioPadrao}
+                  onAtualizarConfigCatalogoFood={(patch) =>
+                    onSalvarConfigDelivery({
+                      ...configDelivery,
+                      ...patch,
+                    })
+                  }
                   onSalvarProdutoFood={onSalvarProdutoFood}
                   onExcluirProdutoFood={onExcluirProdutoFood}
+                />
+              )}
+
+              {subAbaAdmin === 'cupons' && (
+                <FoodCuponsFidelidadePanel
+                  configDelivery={configDelivery}
+                  onSalvarConfigDelivery={onSalvarConfigDelivery}
+                />
+              )}
+
+              {subAbaAdmin === 'entregadores' && (
+                <FoodEntregadoresPanel
+                  configDelivery={configDelivery}
+                  pedidosDelivery={pedidosDelivery}
+                  nomeLoja={loja?.nome || 'Minha Loja'}
+                  onSalvarConfigDelivery={onSalvarConfigDelivery}
+                />
+              )}
+
+              {subAbaAdmin === 'clientes' && (
+                <FoodClientesAvaliacoesPanel
+                  pedidosDelivery={pedidosDelivery}
+                  vendas={vendas}
+                  configDelivery={configDelivery}
+                  nomeLoja={loja?.nome || 'Minha Loja'}
+                  linkCardapio={
+                    loja
+                      ? `${window.location.origin}/?loja=${encodeURIComponent(obterSlugCanonicoLoja(loja))}`
+                      : window.location.origin
+                  }
                 />
               )}
 
@@ -6130,6 +6372,114 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
                         )}
                       </div>
+
+                      {/* FAIXAS DE TAXA POR RAIO (KM) + REGRA PADRÃO PIZZA 2 SABORES */}
+                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h4 className="text-xs font-black uppercase text-stone-900 m-0">
+                            Taxa Automática por Raio (GPS em km)
+                          </h4>
+                          <p className="text-[11px] text-stone-500 m-0 mt-0.5">
+                            Se o cliente compartilhar o pino GPS e a loja tiver localização configurada, o frete é calculado pela distância.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 text-xs">
+                          <span className="font-bold text-stone-600">Pizza 2 sabores (padrão):</span>
+                          <select
+                            value={configDelivery.regraPrecoMeioAMeioPadrao || 'maior_valor'}
+                            onChange={(e) =>
+                              onSalvarConfigDelivery({
+                                ...configDelivery,
+                                regraPrecoMeioAMeioPadrao: e.target.value as RegraPrecoMeioAMeio,
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white font-bold text-stone-900"
+                          >
+                            <option value="maior_valor">Maior valor</option>
+                            <option value="media">Média dos 2 sabores</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
+                        <input
+                          type="text"
+                          value={faixaAteKmInput}
+                          onChange={(e) => setFaixaAteKmInput(e.target.value)}
+                          placeholder="Até km (ex: 3)"
+                          className="px-3 py-2 rounded-xl border border-stone-300 font-mono"
+                        />
+                        <input
+                          type="text"
+                          value={faixaTaxaInput}
+                          onChange={(e) => setFaixaTaxaInput(e.target.value)}
+                          placeholder="Taxa R$ (ex: 6,00)"
+                          className="px-3 py-2 rounded-xl border border-stone-300 font-mono"
+                        />
+                        <input
+                          type="text"
+                          value={faixaTempoInput}
+                          onChange={(e) => setFaixaTempoInput(e.target.value)}
+                          placeholder="Tempo (ex: 25-35 min)"
+                          className="px-3 py-2 rounded-xl border border-stone-300"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const ateKm = Number(String(faixaAteKmInput).replace(',', '.'));
+                            const taxa = Number(String(faixaTaxaInput).replace(',', '.'));
+                            if (!Number.isFinite(ateKm) || ateKm <= 0 || !Number.isFinite(taxa) || taxa < 0) return;
+                            const nova: FaixaTaxaKmDelivery = {
+                              id: `km_${Date.now()}`,
+                              ateKm,
+                              taxa,
+                              tempoEstimado: faixaTempoInput.trim() || undefined,
+                            };
+                            const lista = [...(configDelivery.faixasTaxaKm || []), nova].sort(
+                              (a, b) => a.ateKm - b.ateKm
+                            );
+                            onSalvarConfigDelivery({ ...configDelivery, faixasTaxaKm: lista });
+                            setFaixaAteKmInput('');
+                            setFaixaTaxaInput('');
+                            setFaixaTempoInput('');
+                          }}
+                          className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-black cursor-pointer"
+                        >
+                          + Adicionar Faixa
+                        </button>
+                      </div>
+                      {(configDelivery.faixasTaxaKm || []).length > 0 && (
+                        <div className="flex flex-wrap gap-2">
+                          {(configDelivery.faixasTaxaKm || []).map((f) => (
+                            <div
+                              key={f.id}
+                              className="px-3 py-1.5 rounded-xl bg-stone-50 border border-stone-200 flex items-center gap-2 text-xs"
+                            >
+                              <span className="font-bold text-stone-900">
+                                Até {f.ateKm} km: {formatarBRL(f.taxa)}
+                              </span>
+                              {f.tempoEstimado && (
+                                <span className="text-[10px] text-stone-500">({f.tempoEstimado})</span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    faixasTaxaKm: (configDelivery.faixasTaxaKm || []).filter(
+                                      (x) => x.id !== f.id
+                                    ),
+                                  })
+                                }
+                                className="text-rose-600 hover:text-rose-800 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      </div>
                     </div>
                   )}
 
@@ -6198,6 +6548,154 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             >
                               Voltar ao Automático
                             </button>
+                          </div>
+
+                          {/* Grade individual Dom-Sáb */}
+                          <div className="pt-3 border-t border-stone-100 space-y-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-black uppercase text-stone-900">
+                                Horários por Dia da Semana
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    horariosPorDia: configDelivery.horariosPorDia
+                                      ? undefined
+                                      : criarHorariosPorDiaPadrao(horarioAberturaDraft, horarioFechamentoDraft),
+                                  })
+                                }
+                                className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer"
+                              >
+                                {configDelivery.horariosPorDia ? 'Voltar p/ horário único' : 'Ativar grade Dom–Sáb'}
+                              </button>
+                            </div>
+                            {configDelivery.horariosPorDia && (
+                              <div className="space-y-1.5">
+                                {DIAS_SEMANA_CURTO.map((diaNome, diaIdx) => {
+                                  const atual: HorarioDiaSemanaDelivery = configDelivery.horariosPorDia?.[diaIdx] || {
+                                    aberto: true,
+                                    abertura: horarioAberturaDraft || '08:00',
+                                    fechamento: horarioFechamentoDraft || '23:59',
+                                  };
+                                  const atualizarDia = (patch: Partial<HorarioDiaSemanaDelivery>) => {
+                                    onSalvarConfigDelivery({
+                                      ...configDelivery,
+                                      horariosPorDia: {
+                                        ...configDelivery.horariosPorDia,
+                                        [diaIdx]: { ...atual, ...patch },
+                                      },
+                                    });
+                                  };
+                                  return (
+                                    <div key={diaNome} className="flex flex-wrap items-center gap-1.5 text-[11px] bg-stone-50 px-2.5 py-1.5 rounded-lg border border-stone-200">
+                                      <label className="w-16 flex items-center gap-1 font-bold text-stone-800 cursor-pointer">
+                                        <input
+                                          type="checkbox"
+                                          checked={atual.aberto !== false}
+                                          onChange={(e) => atualizarDia({ aberto: e.target.checked })}
+                                          className="accent-emerald-600"
+                                        />
+                                        <span>{diaNome}</span>
+                                      </label>
+                                      {atual.aberto !== false ? (
+                                        <>
+                                          <input
+                                            type="time"
+                                            value={atual.abertura || '08:00'}
+                                            onChange={(e) => atualizarDia({ abertura: e.target.value })}
+                                            className="px-1.5 py-0.5 rounded border border-stone-200 bg-white font-mono"
+                                          />
+                                          <span className="text-stone-400">às</span>
+                                          <input
+                                            type="time"
+                                            value={atual.fechamento || '23:59'}
+                                            onChange={(e) => atualizarDia({ fechamento: e.target.value })}
+                                            className="px-1.5 py-0.5 rounded border border-stone-200 bg-white font-mono"
+                                          />
+                                        </>
+                                      ) : (
+                                        <span className="text-rose-600 font-bold">Fechado</span>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* SLA de Aceite + Consumo no Local + Agendamento */}
+                          <div className="pt-3 border-t border-stone-100 space-y-2.5 text-xs">
+                            <h5 className="text-[11px] font-black uppercase text-stone-900 m-0">
+                              Regras Operacionais do Cardápio
+                            </h5>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className="block text-[10px] font-bold text-stone-600 mb-0.5">
+                                  Alerta sem aceite (min)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={60}
+                                  value={configDelivery.tempoAlertaSemAceiteMinutos ?? 10}
+                                  onChange={(e) =>
+                                    onSalvarConfigDelivery({
+                                      ...configDelivery,
+                                      tempoAlertaSemAceiteMinutos: Math.max(1, Number(e.target.value) || 10),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 font-mono font-bold"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[10px] font-bold text-stone-600 mb-0.5">
+                                  Auto-cancelar (min, 0=off)
+                                </label>
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={120}
+                                  value={configDelivery.cancelarAutoSemAceiteMinutos ?? 0}
+                                  onChange={(e) =>
+                                    onSalvarConfigDelivery({
+                                      ...configDelivery,
+                                      cancelarAutoSemAceiteMinutos: Math.max(0, Number(e.target.value) || 0),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-200 bg-stone-50 font-mono font-bold"
+                                />
+                              </div>
+                            </div>
+                            <label className="flex items-center gap-2 font-bold text-stone-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(configDelivery.permitirConsumoLocalCardapio)}
+                                onChange={(e) =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    permitirConsumoLocalCardapio: e.target.checked,
+                                  })
+                                }
+                                className="accent-red-700"
+                              />
+                              <span>Permitir opção &quot;Consumo no Local / Mesa&quot; no cardápio</span>
+                            </label>
+                            <label className="flex items-center gap-2 font-bold text-stone-700 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={Boolean(configDelivery.permitirAgendamentoPedido)}
+                                onChange={(e) =>
+                                  onSalvarConfigDelivery({
+                                    ...configDelivery,
+                                    permitirAgendamentoPedido: e.target.checked,
+                                  })
+                                }
+                                className="accent-red-700"
+                              />
+                              <span>Permitir agendamento de pedidos (data e horário futuros)</span>
+                            </label>
                           </div>
                         </div>
 
@@ -6754,22 +7252,34 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         Gerencie número, capacidade e área/localização de cada mesa exibida na aba <strong>01 MESAS</strong>.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const maiorNum = mesasConfigEfetivo.reduce((mx, m) => Math.max(mx, m.numero), 0);
-                        setMesaModal({
-                          editNumero: null,
-                          numero: String(maiorNum + 1),
-                          capacidade: '4',
-                          localizacao: 'Salão Principal',
-                        });
-                      }}
-                      className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                    >
-                      <Plus className="w-4 h-4" />
-                      <span>Adicionar Mesa</span>
-                    </button>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleImprimirQrCodesMesas(mesasConfigEfetivo.map((m) => m.numero))
+                        }
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <QrCode className="w-4 h-4" />
+                        <span>Imprimir Todos QR</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const maiorNum = mesasConfigEfetivo.reduce((mx, m) => Math.max(mx, m.numero), 0);
+                          setMesaModal({
+                            editNumero: null,
+                            numero: String(maiorNum + 1),
+                            capacidade: '4',
+                            localizacao: 'Salão Principal',
+                          });
+                        }}
+                        className="px-4 py-2.5 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Adicionar Mesa</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
@@ -6794,6 +7304,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           📍 {m.localizacao}
                         </div>
                         <div className="flex items-center gap-1.5 pt-2 border-t border-stone-100">
+                          <button
+                            type="button"
+                            onClick={() => setMesaQrModalNum(m.numero)}
+                            className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 cursor-pointer"
+                            title="Ver e imprimir QR Code desta mesa"
+                          >
+                            <QrCode className="w-3.5 h-3.5" />
+                          </button>
                           <button
                             type="button"
                             onClick={() =>
@@ -6842,9 +7360,127 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         saboresCatalogo={saboresPizza}
         produtosSaboresCatalogo={produtosAtivosBalcao}
         massasPadrao={massasGlobais}
+        regraPrecoMeioAMeioPadrao={configDelivery.regraPrecoMeioAMeioPadrao}
         onFechar={() => setCustomizerAlvo(null)}
         onConfirmar={handleConfirmarCustomizer}
       />
+
+      {pedidoEditandoModal && (
+        <FoodEditarPedidoDeliveryModal
+          pedido={pedidoEditandoModal}
+          estoque={estoque}
+          onFechar={() => setPedidoEditandoModal(null)}
+          onSalvar={(pedidoAtualizado) => {
+            onAtualizarPedidoDelivery?.(pedidoAtualizado);
+          }}
+        />
+      )}
+
+      {mesaQrModalNum !== null && loja && (() => {
+        const slugQr = obterSlugCanonicoLoja(loja);
+        const urlQr = gerarLinkMesaQrCode(window.location.origin, slugQr, mesaQrModalNum);
+        const svgQr = gerarQrCodeSvgDataUrl(urlQr, 260);
+        return (
+          <div
+            className="fixed inset-0 z-[100150] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setMesaQrModalNum(null);
+            }}
+          >
+            <div className="bg-white rounded-3xl shadow-2xl max-w-sm w-full p-5 text-center space-y-3 border border-stone-200">
+              <div className="flex items-center justify-between">
+                <h4 className="text-sm font-black uppercase text-stone-900 m-0">
+                  QR Code — Mesa {String(mesaQrModalNum).padStart(2, '0')}
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setMesaQrModalNum(null)}
+                  className="p-1.5 rounded-full hover:bg-stone-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 inline-block">
+                <img src={svgQr} alt={`QR Code Mesa ${mesaQrModalNum}`} className="w-52 h-52 mx-auto" />
+              </div>
+              <p className="text-[11px] text-stone-500 m-0 break-all font-mono">{urlQr}</p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(urlQr);
+                  }}
+                  className="flex-1 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold cursor-pointer"
+                >
+                  Copiar Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleImprimirQrCodesMesas([mesaQrModalNum])}
+                  className="flex-1 py-2 rounded-xl bg-red-700 hover:bg-red-800 text-white text-xs font-black cursor-pointer"
+                >
+                  Imprimir Placa
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {modalChamadosAberto && (
+        <div
+          className="fixed inset-0 z-[100150] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalChamadosAberto(false);
+          }}
+        >
+          <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200">
+            <div className="bg-amber-500 text-stone-950 px-5 py-3.5 flex items-center justify-between">
+              <h4 className="text-sm font-black m-0">
+                Chamados de Mesas ({chamadosGarcomPendentes.length})
+              </h4>
+              <button
+                type="button"
+                onClick={() => setModalChamadosAberto(false)}
+                className="p-1 rounded-full hover:bg-black/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-2 max-h-80 overflow-y-auto">
+              {chamadosGarcomPendentes.length === 0 ? (
+                <p className="text-xs text-stone-500 text-center py-6 m-0">
+                  Nenhum chamado pendente no momento.
+                </p>
+              ) : (
+                chamadosGarcomPendentes.map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div>
+                      <div className="font-black text-stone-900">
+                        Mesa {String(ch.mesaNumero).padStart(2, '0')} —{' '}
+                        {ch.tipo === 'conta' ? 'Pediu a conta' : 'Chamando garçom'}
+                      </div>
+                      {ch.clienteNome && (
+                        <div className="text-[11px] text-stone-600">{ch.clienteNome}</div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAtenderChamadoGarcom(ch.id)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-black cursor-pointer"
+                    >
+                      Atender
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       <FoodTicketPrintModal
         visivel={Boolean(ticketPrintState)}

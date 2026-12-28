@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Minus, Plus, Search, Sparkles, X } from 'lucide-react';
-import type { FoodExtraOption, FoodSizeOption, ItemEstoque } from '../types';
+import type {
+  FoodAddonGroup,
+  FoodExtraOption,
+  FoodSizeOption,
+  ItemEstoque,
+  RegraPrecoMeioAMeio,
+} from '../types';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from './FoodCatalogoAdminPanel';
+import { calcularPrecoPizzaMeioAMeio } from '../utils/foodPromocoesAvancadasUtils';
 
 const MASSAS_PADRAO_PIZZA = ['Tradicional', 'Fina Crocante', 'Pan (Grossa)', 'Integral'];
 
@@ -35,6 +42,7 @@ interface FoodCustomizerModalProps {
   saboresCatalogo?: string[];
   produtosSaboresCatalogo?: ItemEstoque[];
   massasPadrao?: string[];
+  regraPrecoMeioAMeioPadrao?: RegraPrecoMeioAMeio;
   onFechar: () => void;
   onConfirmar: (resultado: ResultadoCustomizacaoFood) => void;
 }
@@ -45,6 +53,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   saboresCatalogo = [],
   produtosSaboresCatalogo = [],
   massasPadrao,
+  regraPrecoMeioAMeioPadrao = 'maior_valor',
   onFechar,
   onConfirmar,
 }) => {
@@ -58,6 +67,15 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   );
   const adicionais = useMemo<FoodExtraOption[]>(
     () => (Array.isArray(produto?.adicionaisFood) ? produto!.adicionaisFood : []),
+    [produto]
+  );
+  const gruposAdicionais = useMemo<FoodAddonGroup[]>(
+    () =>
+      Array.isArray(produto?.gruposAdicionaisFood)
+        ? produto!.gruposAdicionaisFood.filter(
+            (g) => g && g.nome && Array.isArray(g.opcoes) && g.opcoes.length > 0
+          )
+        : [],
     [produto]
   );
   const saboresDisponiveis = useMemo<string[]>(() => {
@@ -91,6 +109,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   const [bordaSel, setBordaSel] = useState<FoodExtraOption | null>(null);
   const [massaSel, setMassaSel] = useState<string>('');
   const [adicionaisQtd, setAdicionaisQtd] = useState<Record<string, number>>({});
+  const [selecoesGrupos, setSelecoesGrupos] = useState<Record<string, Record<string, number>>>({});
   const [observacao, setObservacao] = useState<string>('');
   const [quantidade, setQuantidade] = useState<number>(1);
 
@@ -117,6 +136,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     setBordaSel(bordas[0] || null);
     setMassaSel(massasDisponiveis[0] || '');
     setAdicionaisQtd({});
+    setSelecoesGrupos({});
     setObservacao('');
     setQuantidade(1);
   }, [visivel, produto, tamanhos, bordas, saboresDisponiveis, massasDisponiveis]);
@@ -140,13 +160,20 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
       ? encontrarProdutoSabor(segundoSabor)
       : undefined;
 
+  const regraMeioAMeioEfetiva: RegraPrecoMeioAMeio =
+    produto.regraPrecoMeioAMeio || regraPrecoMeioAMeioPadrao || 'maior_valor';
   const precoBasePrimeiro = obterPrecoEfetivoFood(prodPrimeiroSabor);
+  const precoBaseSegundo = prodSegundoSabor ? obterPrecoEfetivoFood(prodSegundoSabor) : precoBasePrimeiro;
   const basePreco = prodSegundoSabor
-    ? Math.max(precoBasePrimeiro, obterPrecoEfetivoFood(prodSegundoSabor))
+    ? regraMeioAMeioEfetiva === 'media'
+      ? (precoBasePrimeiro + precoBaseSegundo) / 2
+      : Math.max(precoBasePrimeiro, precoBaseSegundo)
     : precoBasePrimeiro;
   const promoAtiva = isPromocaoFoodAtiva(produto);
   const mult = tamanhoSel ? Number(tamanhoSel.multiplicador) || 1 : 1;
-  const custoTamanho = basePreco * mult;
+  const custoTamanho = prodSegundoSabor
+    ? calcularPrecoPizzaMeioAMeio(precoBasePrimeiro, precoBaseSegundo, mult, regraMeioAMeioEfetiva)
+    : basePreco * mult;
   const custoBorda = bordaSel ? Number(bordaSel.preco) || 0 : 0;
 
   let gratisRestantes = maxGratis;
@@ -166,7 +193,52 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     return acc + totalItem;
   }, 0);
 
-  const precoUnitarioFinal = Math.max(0, Math.round((custoTamanho + custoBorda + custoAdicionais) * 100) / 100);
+  const custoGrupos = gruposAdicionais.reduce((acc, grp) => {
+    const selMap = selecoesGrupos[grp.id] || {};
+    return (
+      acc +
+      grp.opcoes.reduce((sub, op) => {
+        const q = Math.max(0, Number(selMap[op.nome] || 0));
+        return sub + q * Math.max(0, Number(op.preco) || 0);
+      }, 0)
+    );
+  }, 0);
+
+  const totalSelecionadoGrupo = (grupoId: string): number => {
+    const selMap = selecoesGrupos[grupoId] || {};
+    return Object.values(selMap).reduce((sum, q) => sum + Math.max(0, Number(q || 0)), 0);
+  };
+
+  const gruposInvalidos = gruposAdicionais.filter((grp) => {
+    const minExigido = grp.obrigatorio ? Math.max(1, Number(grp.minimo) || 1) : Math.max(0, Number(grp.minimo) || 0);
+    return totalSelecionadoGrupo(grp.id) < minExigido;
+  });
+
+  const alterarOpcaoGrupo = (grp: FoodAddonGroup, op: FoodExtraOption, delta: number) => {
+    const maxGrp = Math.max(1, Number(grp.maximo) || 1);
+    setSelecoesGrupos((prev) => {
+      const atualMap = { ...(prev[grp.id] || {}) };
+      if (maxGrp === 1) {
+        if (delta > 0) {
+          return { ...prev, [grp.id]: { [op.nome]: 1 } };
+        }
+        delete atualMap[op.nome];
+        return { ...prev, [grp.id]: atualMap };
+      }
+      const totalAtual = Object.values(atualMap).reduce((s, q) => s + Math.max(0, Number(q || 0)), 0);
+      const qAtual = Math.max(0, Number(atualMap[op.nome] || 0));
+      if (delta > 0 && totalAtual >= maxGrp) return prev;
+      const prox = Math.max(0, qAtual + delta);
+      if (prox === 0) delete atualMap[op.nome];
+      else atualMap[op.nome] = prox;
+      return { ...prev, [grp.id]: atualMap };
+    });
+  };
+
+  const precoUnitarioFinal = Math.max(
+    0,
+    Math.round((custoTamanho + custoBorda + custoAdicionais + custoGrupos) * 100) / 100
+  );
   const precoTotalFinal = Math.round(precoUnitarioFinal * quantidade * 100) / 100;
 
   const alterarQtdAdicional = (op: FoodExtraOption, delta: number) => {
@@ -215,6 +287,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   const atalhosObs = ehPizza ? ATALHOS_OBS_PIZZA : produto.tipoFood === 'burger' ? ATALHOS_OBS_BURGER : [];
 
   const handleConfirmar = () => {
+    if (gruposInvalidos.length > 0) return;
     const partes: string[] = [];
     if (tamanhoSel) {
       partes.push(tamanhoSel.detalhe ? `${tamanhoSel.nome} (${tamanhoSel.detalhe})` : tamanhoSel.nome);
@@ -233,6 +306,18 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     }
     if (massaSel) {
       partes.push(`Massa: ${massaSel}`);
+    }
+    for (const grp of gruposAdicionais) {
+      const selMap = selecoesGrupos[grp.id] || {};
+      const escolhas = grp.opcoes
+        .filter((op) => (selMap[op.nome] || 0) > 0)
+        .map((op) => {
+          const q = selMap[op.nome] || 1;
+          return q > 1 ? `${q}x ${op.nome}` : op.nome;
+        });
+      if (escolhas.length > 0) {
+        partes.push(`${grp.nome}: ${escolhas.join(', ')}`);
+      }
     }
     const listaAdicsTexto = adicionais
       .filter((a) => (adicionaisQtd[a.nome] || 0) > 0)
@@ -386,7 +471,9 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                     2. Quantos Sabores?
                   </span>
                   <span className="text-[11px] text-stone-500">
-                    No meio a meio, prevalece o maior valor entre os sabores
+                    {regraMeioAMeioEfetiva === 'media'
+                      ? 'Cobrança: média dos 2 sabores escolhidos'
+                      : 'Cobrança: prevalece o maior valor entre os sabores'}
                   </span>
                 </div>
               </div>
@@ -588,6 +675,114 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
             </div>
           )}
 
+          {/* 3.8. Grupos de Adicionais (Obrigatório / Opcional com Mínimo e Máximo) */}
+          {gruposAdicionais.map((grp) => {
+            const totalSel = totalSelecionadoGrupo(grp.id);
+            const maxGrp = Math.max(1, Number(grp.maximo) || 1);
+            const minGrp = grp.obrigatorio
+              ? Math.max(1, Number(grp.minimo) || 1)
+              : Math.max(0, Number(grp.minimo) || 0);
+            const pendente = totalSel < minGrp;
+            const selMap = selecoesGrupos[grp.id] || {};
+            return (
+              <div key={grp.id} className="pt-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-xs font-black uppercase tracking-wider text-stone-900 block">
+                      {grp.nome}
+                    </span>
+                    <span className="text-[11px] text-stone-500">
+                      {minGrp > 0
+                        ? `Escolha de ${minGrp} a ${maxGrp} opção(ões)`
+                        : `Escolha até ${maxGrp} opção(ões)`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span className="text-[10px] font-mono font-bold text-stone-500">
+                      {totalSel}/{maxGrp}
+                    </span>
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase ${
+                        grp.obrigatorio
+                          ? pendente
+                            ? 'bg-stone-900 text-white'
+                            : 'bg-emerald-600 text-white'
+                          : 'bg-stone-100 text-stone-600'
+                      }`}
+                    >
+                      {grp.obrigatorio ? (pendente ? 'Obrigatório' : 'Ok') : 'Opcional'}
+                    </span>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  {grp.opcoes.map((op) => {
+                    const qOp = Math.max(0, Number(selMap[op.nome] || 0));
+                    const ativo = qOp > 0;
+                    const bloqueadoMais = maxGrp > 1 && totalSel >= maxGrp;
+                    return (
+                      <div
+                        key={`${grp.id}_${op.nome}`}
+                        onClick={
+                          maxGrp === 1
+                            ? () => alterarOpcaoGrupo(grp, op, ativo && !grp.obrigatorio ? -1 : 1)
+                            : () => alterarOpcaoGrupo(grp, op, ativo ? -1 : 1)
+                        }
+                        className={`p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                          ativo
+                            ? 'border-red-600 bg-red-50/60 text-stone-900'
+                            : 'border-stone-200 bg-white text-stone-800 hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span
+                            className={`w-4 h-4 ${
+                              maxGrp === 1 ? 'rounded-full' : 'rounded-md'
+                            } border-2 flex items-center justify-center shrink-0 ${
+                              ativo ? 'border-red-600 bg-red-600 text-white' : 'border-stone-300 bg-white'
+                            }`}
+                          >
+                            {ativo && <Check className="w-2.5 h-2.5" />}
+                          </span>
+                          <span className="text-xs font-bold truncate">{op.nome}</span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-mono font-bold text-stone-700">
+                            {Number(op.preco) > 0
+                              ? `+R$ ${Number(op.preco).toFixed(2).replace('.', ',')}`
+                              : 'Grátis'}
+                          </span>
+                          {maxGrp > 1 && ativo && (
+                            <div
+                              className="flex items-center gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => alterarOpcaoGrupo(grp, op, -1)}
+                                className="w-6 h-6 rounded-md bg-white border border-stone-300 flex items-center justify-center text-stone-800 cursor-pointer"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <span className="w-4 text-center font-mono text-[11px] font-black">{qOp}</span>
+                              <button
+                                type="button"
+                                disabled={bloqueadoMais}
+                                onClick={() => alterarOpcaoGrupo(grp, op, 1)}
+                                className="w-6 h-6 rounded-md bg-red-600 text-white disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+
           {/* 4. Adicionais / Acompanhamentos */}
           {adicionais.length > 0 && (
             <div className="pt-3.5 space-y-2">
@@ -724,11 +919,20 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
 
           <button
             type="button"
+            disabled={gruposInvalidos.length > 0}
             onClick={handleConfirmar}
-            className="flex-1 py-3 px-4 rounded-2xl bg-red-600 hover:bg-red-700 active:bg-red-800 text-white text-xs sm:text-sm font-black flex items-center justify-between gap-2 shadow-sm cursor-pointer transition"
+            className={`flex-1 py-3 px-4 rounded-2xl text-white text-xs sm:text-sm font-black flex items-center justify-between gap-2 shadow-sm transition ${
+              gruposInvalidos.length > 0
+                ? 'bg-stone-400 cursor-not-allowed'
+                : 'bg-red-600 hover:bg-red-700 active:bg-red-800 cursor-pointer'
+            }`}
           >
-            <span>Adicionar</span>
-            <span className="font-mono font-extrabold text-amber-200">
+            <span className="truncate">
+              {gruposInvalidos.length > 0
+                ? `Complete: ${gruposInvalidos[0].nome}`
+                : 'Adicionar'}
+            </span>
+            <span className="font-mono font-extrabold text-amber-200 shrink-0">
               R$ {precoTotalFinal.toFixed(2).replace('.', ',')}
             </span>
           </button>

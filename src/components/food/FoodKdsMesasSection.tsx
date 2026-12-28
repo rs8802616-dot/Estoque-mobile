@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import type {
   CancelamentoAuditFood,
+  ChamadoGarcomMesa,
   ComandaLocal,
   FoodMesaConfig,
   ItemComanda,
@@ -94,6 +95,8 @@ export interface FoodKdsMesasSectionProps {
   podeImprimir?: boolean;
   onRegistrarCancelamentoAudit?: (audit: CancelamentoAuditFood) => void;
   onAlternarReservaMesa?: (numeroMesa: number, reservada: boolean, nomeReserva?: string) => void;
+  chamadosGarcom?: ChamadoGarcomMesa[];
+  onAtenderChamadoGarcom?: (chamadoId: string) => void;
   onEnviarLoteParaMesa?: (
     comanda: ComandaLocal,
     itensLote: { produto: ItemEstoque; quantidade: number; precoUnitario: number }[],
@@ -129,6 +132,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   podeImprimir = true,
   onRegistrarCancelamentoAudit,
   onAlternarReservaMesa,
+  chamadosGarcom = [],
+  onAtenderChamadoGarcom,
   onEnviarLoteParaMesa,
 }) => {
   const [filtroMesas, setFiltroMesas] = useState<'todas' | 'livre' | 'ocupada' | 'fechar' | 'reservada'>('todas');
@@ -2530,6 +2535,43 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
           )}
         </div>
 
+        {/* Chamados em tempo real via QR Code da Mesa */}
+        {(() => {
+          const chamadosPendentes = chamadosGarcom.filter((c) => c && c.status === 'pendente');
+          if (chamadosPendentes.length === 0) return null;
+          return (
+            <div className="mb-3 p-3 rounded-2xl bg-amber-50 border-2 border-amber-400 shadow-xs space-y-2">
+              <div className="text-xs font-black uppercase text-amber-950">
+                Chamados de Mesa via QR Code ({chamadosPendentes.length})
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {chamadosPendentes.map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-amber-300 flex items-center gap-2 text-xs shadow-2xs"
+                  >
+                    <span className="font-black text-stone-900">
+                      Mesa {String(ch.mesaNumero).padStart(2, '0')}
+                    </span>
+                    <span className="text-amber-800 font-bold">
+                      {ch.tipo === 'conta' ? 'Pediu a conta' : 'Chamando garçom'}
+                    </span>
+                    {onAtenderChamadoGarcom && (
+                      <button
+                        type="button"
+                        onClick={() => onAtenderChamadoGarcom(ch.id)}
+                        className="px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black cursor-pointer"
+                      >
+                        Atender
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Visual Table Grid */}
         <div className={`grid ${gridColsClass} gap-3.5`}>
           {mesasFiltradas.map((m) => {
@@ -2537,6 +2579,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             const fechar = m.statusMesa === 'fechar';
             const reservada = m.statusMesa === 'reservada';
             const livre = m.statusMesa === 'livre';
+            const chamadoMesa = chamadosGarcom.find(
+              (c) => c && c.status === 'pendente' && Number(c.mesaNumero) === m.num
+            );
             return (
               <button
                 key={m.num}
@@ -2560,6 +2605,8 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 className={`relative rounded-xl border p-3.5 text-left transition-all duration-150 flex flex-col justify-between ${
                   viewModeMesas === 'compacto' ? 'min-h-[125px]' : 'min-h-[195px]'
                 } h-full group cursor-pointer shadow-xs hover:shadow-md ${
+                  chamadoMesa ? 'ring-2 ring-amber-400 ' : ''
+                }${
                   livre
                     ? 'bg-white border-stone-200/90 hover:border-emerald-500 hover:bg-emerald-50/20'
                     : reservada
@@ -2569,6 +2616,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     : 'bg-amber-50/90 border-2 border-amber-400 text-stone-900 hover:bg-amber-100/70'
                 }`}
               >
+                {chamadoMesa && (
+                  <span className="absolute -top-2 -right-2 px-2 py-0.5 rounded-full bg-amber-500 text-stone-950 text-[9px] font-black uppercase shadow-sm animate-pulse z-10">
+                    {chamadoMesa.tipo === 'conta' ? 'Conta!' : 'Chamou!'}
+                  </span>
+                )}
                 <div className="flex items-start justify-between w-full shrink-0">
                   <div>
                     <span

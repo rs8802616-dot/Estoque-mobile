@@ -30,22 +30,31 @@ import {
   Share2,
   ShieldCheck,
   ShoppingBag,
+  Star,
   Store,
   Sun,
+  Tag,
   Trash2,
   User,
   UtensilsCrossed,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
   obterSlugCanonicoLoja,
   type ConfiguracaoDelivery,
+  type CupomDescontoDelivery,
   type ItemEstoque,
   type PedidoDelivery,
   type PromocaoBannerDelivery,
+  type RegraCompreGanheDelivery,
   type Supermercado,
   type TaxaBairro,
 } from '../../types';
+import {
+  TAGS_ALIMENTARES_CATALOGO,
+  obterStatusDisponibilidadeItemFood,
+} from '../../utils/foodPromocoesAvancadasUtils';
 import { ehProdutoEstoqueIlimitado } from '../../utils/relatoriosFinanceiros';
 import { ehUrlImagemExternaTerceiro } from '../../lib/imageCompressor';
 import { mascaraTelefone } from '../../lib/mascaras';
@@ -132,8 +141,52 @@ export interface FoodCardapioClienteViewProps {
   onAdicionarAoCarrinho: (item: ItemEstoque) => void;
   onRemoverDoCarrinho: (chaveOuCodigo: string) => void;
   onRemoverLinhaCarrinho: (chaveOuCodigo: string) => void;
-  tipoPedido: 'delivery' | 'retirada';
-  setTipoPedido: (tipo: 'delivery' | 'retirada') => void;
+  tipoPedido: 'delivery' | 'retirada' | 'mesa';
+  setTipoPedido: (tipo: 'delivery' | 'retirada' | 'mesa') => void;
+  mesaQrNumero?: number | null;
+  mesaNumeroInput?: string;
+  setMesaNumeroInput?: (v: string) => void;
+  chamandoGarcomStatus?: string | null;
+  onChamarGarcomMesa?: (tipo: 'garcom' | 'conta') => void;
+  cupomInput?: string;
+  setCupomInput?: (v: string) => void;
+  cupomAplicado?: CupomDescontoDelivery | null;
+  descontoCupomValor?: number;
+  cupomFreteGratis?: boolean;
+  erroCupom?: string | null;
+  onAplicarCupom?: () => void;
+  onRemoverCupom?: () => void;
+  resumoCashback?: {
+    ativo: boolean;
+    saldoDisponivel: number;
+    maximoUsavel: number;
+    cashbackUsado: number;
+    cashbackGerado: number;
+  };
+  usarCashback?: boolean;
+  setUsarCashback?: (v: boolean) => void;
+  resumoCompreGanhe?: {
+    descontoProgressivo: number;
+    regraDescontoAplicada: RegraCompreGanheDelivery | null;
+    brindeDesbloqueado: RegraCompreGanheDelivery | null;
+    proximaRegra: RegraCompreGanheDelivery | null;
+    faltamParaProxima: number;
+  };
+  infoTaxaKm?: {
+    dentroDoRaio: boolean;
+    taxa: number | null;
+    tempoEstimado?: string;
+    distanciaKm: number;
+  } | null;
+  modoAgendamento?: 'agora' | 'agendar';
+  setModoAgendamento?: (v: 'agora' | 'agendar') => void;
+  dataAgendamento?: string;
+  setDataAgendamento?: (v: string) => void;
+  horaAgendamento?: string;
+  setHoraAgendamento?: (v: string) => void;
+  enviandoAvaliacao?: boolean;
+  avaliacoesEnviadasLocal?: Record<string, number>;
+  onEnviarAvaliacaoPedido?: (pedido: PedidoDelivery, nota: number, comentario: string) => void;
   nomeCliente: string;
   setNomeCliente: (nome: string) => void;
   telefoneCliente: string;
@@ -272,6 +325,33 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   onRemoverLinhaCarrinho,
   tipoPedido,
   setTipoPedido,
+  mesaQrNumero = null,
+  mesaNumeroInput = '',
+  setMesaNumeroInput,
+  chamandoGarcomStatus = null,
+  onChamarGarcomMesa,
+  cupomInput = '',
+  setCupomInput,
+  cupomAplicado = null,
+  descontoCupomValor = 0,
+  cupomFreteGratis = false,
+  erroCupom = null,
+  onAplicarCupom,
+  onRemoverCupom,
+  resumoCashback,
+  usarCashback = false,
+  setUsarCashback,
+  resumoCompreGanhe,
+  infoTaxaKm = null,
+  modoAgendamento = 'agora',
+  setModoAgendamento,
+  dataAgendamento = '',
+  setDataAgendamento,
+  horaAgendamento = '',
+  setHoraAgendamento,
+  enviandoAvaliacao = false,
+  avaliacoesEnviadasLocal = {},
+  onEnviarAvaliacaoPedido,
   nomeCliente,
   setNomeCliente,
   telefoneCliente,
@@ -307,6 +387,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   onSalvarPerfilCliente,
 }) => {
   const [abaAtiva, setAbaAtiva] = useState<'inicio' | 'cardapio' | 'pedidos' | 'favoritos' | 'perfil'>('inicio');
+  const [avaliacaoNotaDraft, setAvaliacaoNotaDraft] = useState<number>(5);
+  const [avaliacaoComentarioDraft, setAvaliacaoComentarioDraft] = useState<string>('');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('food_cardapio_dark') === '1';
@@ -432,15 +514,26 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
   const ofertaHeroAtual = heroOffers.length > 0 ? heroOffers[bannerIndex % heroOffers.length] : null;
 
-  // Categorias com ícone emoji (pill "Promoções" fica fixa logo após "Início", sem duplicar)
+  // Categorias com ícone emoji respeitando ordem personalizada configurada pelo admin
   const categoriasComIcone = useMemo(() => {
+    const ordem = Array.isArray(configDelivery?.ordemCategoriasFood)
+      ? configDelivery.ordemCategoriasFood
+      : [];
     return categoriasDisponiveis
       .filter((cat) => cat.chave !== 'promocoes')
       .map((cat) => ({
         ...cat,
         icon: iconeCategoriaFood(cat.label),
-      }));
-  }, [categoriasDisponiveis]);
+      }))
+      .sort((a, b) => {
+        const ia = ordem.findIndex((o) => o.toLowerCase() === a.label.toLowerCase());
+        const ib = ordem.findIndex((o) => o.toLowerCase() === b.label.toLowerCase());
+        if (ia !== -1 && ib !== -1) return ia - ib;
+        if (ia !== -1) return -1;
+        if (ib !== -1) return 1;
+        return 0;
+      });
+  }, [categoriasDisponiveis, configDelivery?.ordemCategoriasFood]);
 
   // Top 3 Mais pedidos 100% reais (vendas + delivery sincronizados em configDelivery.rankingMaisPedidos)
   const topSellingProducts = useMemo(() => {
@@ -460,10 +553,12 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     [estoqueAgrupado, favoritos]
   );
 
-  // Resolver dados efetivos de preço/promoção de um produto
+  // Resolver dados efetivos de preço/promoção/disponibilidade de um produto
   const resolverProdutoEfetivo = (prod: ItemEstoque) => {
+    const disp = obterStatusDisponibilidadeItemFood(prod);
     const promoCarrossel = mapaPromoCarrosselPorCodigo.get(String(prod.codigo || '').trim());
     const promoFood = !promoCarrossel && isPromocaoFoodAtiva(prod);
+    const precoDia = !promoCarrossel && !promoFood ? disp.precoDiaSemana : undefined;
     const prodEfetivo: ItemEstoque = promoCarrossel
       ? ({
           ...prod,
@@ -478,16 +573,22 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           ...prod,
           preco_venda: obterPrecoEfetivoFood(prod),
         } as ItemEstoque)
+      : precoDia
+      ? ({
+          ...prod,
+          preco_venda: precoDia,
+        } as ItemEstoque)
       : prod;
     const isPromo = Boolean(
-      (promoCarrossel || promoFood) && Number(prod.preco_venda || 0) > Number(prodEfetivo.preco_venda || 0)
+      (promoCarrossel || promoFood || (precoDia && precoDia < Number(prod.preco_venda || 0))) &&
+        Number(prod.preco_venda || 0) > Number(prodEfetivo.preco_venda || 0)
     );
     const tempoRestante = promoCarrossel?.dataFim
       ? formatarTempoRestantePromo(promoCarrossel.dataFim)
       : promoFood && prod.promocaoFoodAte
       ? formatarTempoRestantePromo(prod.promocaoFoodAte)
       : '';
-    return { prodEfetivo, isPromo, tempoRestante };
+    return { prodEfetivo, isPromo, tempoRestante, disponivelHorario: disp.disponivel, motivoHorario: disp.motivo };
   };
 
   // Resolver foto com fallback seguro do Cosmos (para EAN)
@@ -530,7 +631,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const acionarProduto = (prod: ItemEstoque, prodEfetivo: ItemEstoque) => {
     const isIlim = ehProdutoEstoqueIlimitado(prod);
     const esgotado = !isIlim && Number(prod.quantidade || 0) <= 0;
-    if (esgotado) return;
+    const disp = obterStatusDisponibilidadeItemFood(prod);
+    if (esgotado || !disp.disponivel) return;
     if (produtoTemMontagemFood(prod)) {
       onAbrirMontadorFood(prodEfetivo);
     } else {
@@ -605,11 +707,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   ).trim();
 
   const renderCardProduto = (prod: ItemEstoque, variante: 'inicio' | 'cardapio' | 'favorito') => {
-    const { prodEfetivo, isPromo, tempoRestante } = resolverProdutoEfetivo(prod);
+    const { prodEfetivo, isPromo, tempoRestante, disponivelHorario, motivoHorario } = resolverProdutoEfetivo(prod);
     const cod = String(prod.codigo || '').trim();
     const isFav = favoritos.includes(cod);
     const isIlim = ehProdutoEstoqueIlimitado(prod);
-    const esgotado = !isIlim && Number(prod.quantidade || 0) <= 0;
+    const esgotado = (!isIlim && Number(prod.quantidade || 0) <= 0) || !disponivelHorario;
     const qtdNaSacola = cod
       ? Object.values(carrinho).reduce(
           (acc, c) =>
@@ -697,12 +799,31 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
             {esgotado ? (
               <span className="inline-block mt-1 text-[10px] font-bold text-red-500">
-                ⚠️ Produto esgotado no momento
+                {!disponivelHorario
+                  ? motivoHorario || 'Indisponível neste horário'
+                  : '⚠️ Produto esgotado no momento'}
               </span>
             ) : (
               <p className={`text-[11px] sm:text-xs line-clamp-2 mt-0.5 mb-0 leading-snug ${textSub}`}>
                 {prod.descricaoFood || prod.descricao || 'Preparado artesanalmente com ingredientes selecionados.'}
               </p>
+            )}
+
+            {Array.isArray(prod.tagsAlimentaresFood) && prod.tagsAlimentaresFood.length > 0 && (
+              <div className="flex flex-wrap gap-1 mt-1">
+                {prod.tagsAlimentaresFood.slice(0, 3).map((tagId) => {
+                  const meta = TAGS_ALIMENTARES_CATALOGO.find((t) => t.id === tagId);
+                  if (!meta) return null;
+                  return (
+                    <span
+                      key={tagId}
+                      className={`px-1.5 py-0.5 rounded-full border text-[9px] font-bold ${meta.corClasse}`}
+                    >
+                      {meta.label}
+                    </span>
+                  );
+                })}
+              </div>
             )}
 
             {isPromo && !esgotado && tempoRestante && (
@@ -1527,6 +1648,41 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 </div>
               )}
 
+              {/* Banner de Mesa via QR Code (Chamar Garçom / Pedir a Conta) */}
+              {mesaQrNumero && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                  <div className="flex items-center gap-2 text-xs font-black">
+                    <UtensilsCrossed className="w-4 h-4 text-amber-700" />
+                    <span>Você está na Mesa {String(mesaQrNumero).padStart(2, '0')}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={chamandoGarcomStatus === 'enviando'}
+                      onClick={() => onChamarGarcomMesa?.('garcom')}
+                      className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-stone-950 text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Bell className="w-3 h-3" />
+                      <span>Chamar Garçom</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={chamandoGarcomStatus === 'enviando'}
+                      onClick={() => onChamarGarcomMesa?.('conta')}
+                      className="px-2.5 py-1.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>Pedir a Conta</span>
+                    </button>
+                  </div>
+                  {chamandoGarcomStatus && chamandoGarcomStatus !== 'enviando' && (
+                    <div className="w-full text-[11px] font-bold text-emerald-700">
+                      {chamandoGarcomStatus}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* 4. Todos os Lanches / Produtos */}
               <div ref={catalogSectionRef} className="space-y-3 pt-2 scroll-mt-20">
                 <div className="flex items-center justify-between pb-1">
@@ -1537,6 +1693,22 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     {totalItensCliente} {totalItensCliente === 1 ? 'item' : 'itens'}
                   </span>
                 </div>
+
+                {(() => {
+                  const promoCatAtiva =
+                    tituloCatalogo && configDelivery?.promocoesCategoriaFood?.[tituloCatalogo];
+                  if (!promoCatAtiva || !promoCatAtiva.ativo) return null;
+                  return (
+                    <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
+                      <span>{promoCatAtiva.textoFaixa || `Promoção especial em ${tituloCatalogo}!`}</span>
+                      {promoCatAtiva.descontoPercentual ? (
+                        <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
+                          {promoCatAtiva.descontoPercentual}% OFF
+                        </span>
+                      ) : null}
+                    </div>
+                  );
+                })()}
 
                 {carregando && produtosDisponiveis.length === 0 ? (
                   <div className="py-16 text-center space-y-3">
@@ -1550,7 +1722,14 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-                    {produtosExibicao.map((p) => renderCardProduto(p, 'inicio'))}
+                    {[...produtosExibicao]
+                      .sort((a, b) => {
+                        const oa = typeof a.ordemFood === 'number' ? a.ordemFood : 999999;
+                        const ob = typeof b.ordemFood === 'number' ? b.ordemFood : 999999;
+                        if (oa !== ob) return oa - ob;
+                        return 0;
+                      })
+                      .map((p) => renderCardProduto(p, 'inicio'))}
                   </div>
                 )}
 
@@ -2396,8 +2575,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     )}
                   </div>
 
-                  {/* Modalidade: Delivery vs Retirada (Compacto) */}
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Modalidade: Delivery vs Retirada vs Mesa (Consumo no Local) */}
+                  <div className={`grid gap-2 ${configDelivery?.permitirConsumoLocalCardapio || mesaQrNumero ? 'grid-cols-3' : 'grid-cols-2'}`}>
                     <button
                       type="button"
                       onClick={() => setTipoPedido('delivery')}
@@ -2414,10 +2593,18 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       <span className="leading-tight">Entrega</span>
                       <span
                         className={`text-[10px] font-semibold mt-0.5 ${
-                          temTaxasPorBairro && !bairroSelecionadoId ? 'text-amber-600' : textSub
+                          infoTaxaKm && !infoTaxaKm.dentroDoRaio
+                            ? 'text-rose-600'
+                            : temTaxasPorBairro && !bairroSelecionadoId && !infoTaxaKm
+                            ? 'text-amber-600'
+                            : textSub
                         }`}
                       >
-                        {temTaxasPorBairro && !bairroSelecionadoId
+                        {infoTaxaKm && !infoTaxaKm.dentroDoRaio
+                          ? `Fora (${infoTaxaKm.distanciaKm} km)`
+                          : cupomFreteGratis
+                          ? 'Frete Grátis'
+                          : temTaxasPorBairro && !bairroSelecionadoId && !infoTaxaKm
                           ? 'Selecione o bairro'
                           : taxaEntregaCalculada > 0
                           ? `Taxa: ${formatBRL(taxaEntregaCalculada)}`
@@ -2438,12 +2625,58 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           : 'border-stone-200 bg-stone-50 text-stone-700'
                       }`}
                     >
-                      <span className="leading-tight">Retirar no Local</span>
+                      <span className="leading-tight">Retirar</span>
                       <span className="text-[10px] font-semibold text-emerald-500 mt-0.5">
                         Sem taxa
                       </span>
                     </button>
+
+                    {(configDelivery?.permitirConsumoLocalCardapio || mesaQrNumero) && (
+                      <button
+                        type="button"
+                        onClick={() => setTipoPedido('mesa')}
+                        className={`py-1.5 px-2.5 rounded-xl border text-center font-bold text-xs transition flex flex-col items-center justify-center cursor-pointer ${
+                          tipoPedido === 'mesa'
+                            ? isDarkMode
+                              ? 'border-amber-500 bg-amber-950/50 text-amber-200 ring-1 ring-amber-500/30'
+                              : 'border-amber-600 bg-amber-50 text-amber-950 ring-1 ring-amber-500/30'
+                            : isDarkMode
+                            ? 'border-stone-700 bg-stone-800/60 text-stone-300'
+                            : 'border-stone-200 bg-stone-50 text-stone-700'
+                        }`}
+                      >
+                        <span className="leading-tight">Na Mesa</span>
+                        <span className="text-[10px] font-semibold text-amber-600 mt-0.5">
+                          No local
+                        </span>
+                      </button>
+                    )}
                   </div>
+
+                  {tipoPedido === 'mesa' && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold">Número da Mesa:</span>
+                      <input
+                        type="text"
+                        value={mesaNumeroInput}
+                        onChange={(e) => setMesaNumeroInput?.(e.target.value.replace(/\D/g, '').slice(0, 3))}
+                        placeholder="Ex: 05"
+                        className="w-20 px-2.5 py-1 rounded-lg bg-white border border-amber-400 font-mono font-black text-center text-stone-900"
+                      />
+                    </div>
+                  )}
+
+                  {tipoPedido === 'delivery' && infoTaxaKm && (
+                    <div className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold ${
+                      infoTaxaKm.dentroDoRaio
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-rose-50 border-rose-200 text-rose-800'
+                    }`}>
+                      {infoTaxaKm.dentroDoRaio
+                        ? `Distância GPS: ${infoTaxaKm.distanciaKm.toFixed(1)} km • Taxa automática: ${formatBRL(infoTaxaKm.taxa || 0)}${infoTaxaKm.tempoEstimado ? ` (${infoTaxaKm.tempoEstimado})` : ''}`
+                        : `Endereço fora do raio de entrega (${infoTaxaKm.distanciaKm.toFixed(1)} km).`}
+                    </div>
+                  )}
 
                   {tipoPedido === 'retirada' && (
                     <div className={`p-2.5 rounded-xl border text-[11px] space-y-0.5 ${isDarkMode ? 'bg-amber-950/40 border-amber-700/60 text-amber-200' : 'bg-amber-50 border-amber-300 text-amber-900'}`}>
@@ -2762,6 +2995,148 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     ) : null}
                   </div>
 
+                  {/* Compre Mais, Ganhe Mais */}
+                  {resumoCompreGanhe && (resumoCompreGanhe.brindeDesbloqueado || resumoCompreGanhe.regraDescontoAplicada || resumoCompreGanhe.proximaRegra) && (
+                    <div className="p-2.5 rounded-xl bg-purple-50 border border-purple-200 text-purple-950 text-[11px] space-y-1">
+                      {resumoCompreGanhe.brindeDesbloqueado && (
+                        <div className="font-black text-emerald-700">
+                          Brinde desbloqueado: {resumoCompreGanhe.brindeDesbloqueado.brindeNome}!
+                        </div>
+                      )}
+                      {resumoCompreGanhe.regraDescontoAplicada && (
+                        <div className="font-black text-emerald-700">
+                          Desconto progressivo: -{formatBRL(resumoCompreGanhe.descontoProgressivo)}!
+                        </div>
+                      )}
+                      {resumoCompreGanhe.proximaRegra && (
+                        <div className="font-semibold">
+                          Faltam <strong>{formatBRL(resumoCompreGanhe.faltamParaProxima)}</strong> para{' '}
+                          <strong>{resumoCompreGanhe.proximaRegra.titulo}</strong>.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Cupom de Desconto */}
+                  {(configDelivery?.cuponsDesconto || []).some((c) => c.ativo) && (
+                    <div className={`p-2.5 rounded-xl border space-y-1.5 ${bgMutedBox}`}>
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold">
+                        <Tag className="w-3.5 h-3.5 text-red-600" />
+                        <span>Cupom de Desconto</span>
+                      </div>
+                      {cupomAplicado ? (
+                        <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 px-2.5 py-1.5 rounded-lg">
+                          <span className="font-mono font-black">
+                            {cupomAplicado.codigo}{' '}
+                            {cupomFreteGratis ? '(Frete Grátis)' : `(-${formatBRL(descontoCupomValor)})`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={onRemoverCupom}
+                            className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                          >
+                            Remover
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            value={cupomInput}
+                            onChange={(e) => setCupomInput?.(e.target.value.toUpperCase())}
+                            placeholder="Digite o código"
+                            className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono uppercase ${bgInput}`}
+                          />
+                          <button
+                            type="button"
+                            onClick={onAplicarCupom}
+                            className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer"
+                          >
+                            Aplicar
+                          </button>
+                        </div>
+                      )}
+                      {erroCupom && <p className="text-[10px] font-bold text-rose-600 m-0">{erroCupom}</p>}
+                    </div>
+                  )}
+
+                  {/* Cashback / Fidelidade */}
+                  {resumoCashback?.ativo && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-[11px] space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black inline-flex items-center gap-1">
+                          <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Cashback</span>
+                        </span>
+                        {resumoCashback.cashbackGerado > 0 && (
+                          <span className="text-[10px] font-bold text-emerald-700">
+                            + {formatBRL(resumoCashback.cashbackGerado)} neste pedido
+                          </span>
+                        )}
+                      </div>
+                      {resumoCashback.maximoUsavel > 0 && (
+                        <label className="flex items-center justify-between gap-2 cursor-pointer font-bold">
+                          <span>
+                            Usar saldo ({formatBRL(resumoCashback.maximoUsavel)} de{' '}
+                            {formatBRL(resumoCashback.saldoDisponivel)})
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={usarCashback}
+                            onChange={(e) => setUsarCashback?.(e.target.checked)}
+                            className="accent-emerald-600 w-4 h-4"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Agendamento de Pedido */}
+                  {configDelivery?.permitirAgendamentoPedido && (
+                    <div className={`p-2.5 rounded-xl border space-y-2 text-xs ${bgMutedBox}`}>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setModoAgendamento?.('agora')}
+                          className={`py-1.5 rounded-lg font-bold border cursor-pointer ${
+                            modoAgendamento === 'agora'
+                              ? 'bg-stone-900 text-white border-stone-900'
+                              : 'bg-white text-stone-700 border-stone-200'
+                          }`}
+                        >
+                          Para agora
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setModoAgendamento?.('agendar')}
+                          className={`py-1.5 rounded-lg font-bold border cursor-pointer ${
+                            modoAgendamento === 'agendar'
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white text-stone-700 border-stone-200'
+                          }`}
+                        >
+                          Agendar horário
+                        </button>
+                      </div>
+                      {modoAgendamento === 'agendar' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            value={dataAgendamento}
+                            onChange={(e) => setDataAgendamento?.(e.target.value)}
+                            className={`px-2 py-1.5 rounded-lg text-xs ${bgInput}`}
+                          />
+                          <input
+                            type="time"
+                            value={horaAgendamento}
+                            onChange={(e) => setHoraAgendamento?.(e.target.value)}
+                            className={`px-2 py-1.5 rounded-lg text-xs font-mono ${bgInput}`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <input
                     type="text"
                     value={observacaoGeral}
@@ -2844,6 +3219,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       ? 'ENVIANDO PEDIDO...'
                       : tipoPedido === 'retirada'
                       ? `ENVIAR PEDIDO DE RETIRADA (${formatBRL(valorTotalFinal)})`
+                      : tipoPedido === 'mesa'
+                      ? `ENVIAR PEDIDO PARA MESA ${mesaNumeroInput || ''} (${formatBRL(valorTotalFinal)})`
                       : `ENVIAR PEDIDO DE DELIVERY (${formatBRL(valorTotalFinal)})`}
                   </span>
                 </button>
@@ -3118,6 +3495,63 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </span>
                 </div>
               </div>
+
+              {/* Avaliação pós-entrega (1 a 5 estrelas) */}
+              {st === 'entregue' && onEnviarAvaliacaoPedido && (
+                <div className="bg-[#1A1A22] border border-amber-500/40 rounded-2xl p-4 space-y-2.5">
+                  <h3 className="text-xs font-black uppercase text-amber-400 m-0 text-center">
+                    Avalie seu Pedido
+                  </h3>
+                  {avaliacoesEnviadasLocal[pedidoRastreioAtual.id] ? (
+                    <div className="text-center text-xs text-emerald-300 font-bold py-2">
+                      Obrigado pela sua avaliação ({avaliacoesEnviadasLocal[pedidoRastreioAtual.id]} estrela(s))!
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-center gap-2">
+                        {[1, 2, 3, 4, 5].map((n) => (
+                          <button
+                            key={n}
+                            type="button"
+                            onClick={() => setAvaliacaoNotaDraft(n)}
+                            className="p-1 cursor-pointer"
+                            aria-label={`${n} estrela(s)`}
+                          >
+                            <Star
+                              className={`w-7 h-7 ${
+                                n <= avaliacaoNotaDraft
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-stone-600'
+                              }`}
+                            />
+                          </button>
+                        ))}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={avaliacaoComentarioDraft}
+                        onChange={(e) => setAvaliacaoComentarioDraft(e.target.value)}
+                        placeholder="Conte o que achou (opcional)..."
+                        className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={enviandoAvaliacao}
+                        onClick={() =>
+                          onEnviarAvaliacaoPedido(
+                            pedidoRastreioAtual,
+                            avaliacaoNotaDraft,
+                            avaliacaoComentarioDraft
+                          )
+                        }
+                        className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs cursor-pointer"
+                      >
+                        {enviandoAvaliacao ? 'Enviando...' : 'Enviar Avaliação'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
 
               <div className="space-y-2">
                 <button

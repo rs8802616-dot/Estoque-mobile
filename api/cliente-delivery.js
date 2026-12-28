@@ -520,6 +520,9 @@ export default async function handler(req, res) {
         tipo_pedido: ['delivery', 'retirada', 'mesa'].includes(pedidoBruto.tipo_pedido)
           ? pedidoBruto.tipo_pedido
           : 'delivery',
+        ...(pedidoBruto.mesaNumero
+          ? { mesaNumero: String(pedidoBruto.mesaNumero).trim().slice(0, 32) }
+          : {}),
         observacao: String(pedidoBruto.observacao || '').trim().slice(0, 1000),
         codigoEntregaPin: pinLimpo,
       };
@@ -531,7 +534,7 @@ export default async function handler(req, res) {
         pedidoParaGravar
       );
 
-      // Atualiza ranking real de "Mais Pedidos" em config_delivery (best-effort, apenas updateMask em rankingMaisPedidos)
+      // Atualiza ranking real de "Mais Pedidos", usos de cupom e saldo de cashback em config_delivery (best-effort)
       try {
         const cfgPath = `config_delivery/${encodeURIComponent(lojaId)}`;
         const cfgAtual = await lerDocFirestoreAdmin(projectId, accessToken, cfgPath).catch(() => null);
@@ -567,9 +570,59 @@ export default async function handler(req, res) {
         const rankingAtualizado = Array.from(mapaRank.values())
           .sort((a, b) => b.quantidade - a.quantidade || a.nome.localeCompare(b.nome, 'pt-BR'))
           .slice(0, 15);
-        await gravarDocFirestoreAdmin(projectId, accessToken, cfgPath, {
+
+        const patchConfig = {
           rankingMaisPedidos: rankingAtualizado,
-        });
+        };
+
+        const metaPromocao = body.metaPromocao && typeof body.metaPromocao === 'object' ? body.metaPromocao : null;
+        if (metaPromocao && cfgAtual) {
+          const cupomCod = String(metaPromocao.cupomCodigo || '').trim().toUpperCase();
+          if (cupomCod && Array.isArray(cfgAtual.cuponsDesconto)) {
+            let alterouCupom = false;
+            const cuponsAtualizados = cfgAtual.cuponsDesconto.map((c) => {
+              if (String(c?.codigo || '').trim().toUpperCase() === cupomCod) {
+                alterouCupom = true;
+                return {
+                  ...c,
+                  usosAtuais: Math.max(0, Number(c?.usosAtuais || 0)) + 1,
+                };
+              }
+              return c;
+            });
+            if (alterouCupom) {
+              patchConfig.cuponsDesconto = cuponsAtualizados;
+            }
+          }
+
+          const cashbackUsado = Math.max(0, Number(metaPromocao.cashbackUsado || 0));
+          const cashbackGerado = Math.max(0, Number(metaPromocao.cashbackGerado || 0));
+          const telDigitosBruto = String(pedidoParaGravar.cliente?.telefone || '').replace(/\D/g, '');
+          const telLimpo =
+            telDigitosBruto.length > 11 && telDigitosBruto.startsWith('55')
+              ? telDigitosBruto.slice(2)
+              : telDigitosBruto;
+          if ((cashbackUsado > 0 || cashbackGerado > 0) && telLimpo.length >= 8) {
+            const mapaSaldos =
+              cfgAtual.saldosCashbackClientes && typeof cfgAtual.saldosCashbackClientes === 'object'
+                ? { ...cfgAtual.saldosCashbackClientes }
+                : {};
+            const atual = mapaSaldos[telLimpo] && typeof mapaSaldos[telLimpo] === 'object'
+              ? mapaSaldos[telLimpo]
+              : { saldo: 0, totalPedidos: 0 };
+            const saldoAnterior = Math.max(0, Number(atual.saldo || 0));
+            const novoSaldo = Math.max(0, Number((saldoAnterior - cashbackUsado + cashbackGerado).toFixed(2)));
+            mapaSaldos[telLimpo] = {
+              saldo: novoSaldo,
+              atualizadoEm: new Date().toISOString(),
+              nome: String(pedidoParaGravar.cliente?.nome || atual.nome || 'Cliente').slice(0, 120),
+              totalPedidos: Math.max(0, Number(atual.totalPedidos || 0)) + 1,
+            };
+            patchConfig.saldosCashbackClientes = mapaSaldos;
+          }
+        }
+
+        await gravarDocFirestoreAdmin(projectId, accessToken, cfgPath, patchConfig);
       } catch {}
 
       return res.status(200).json({
@@ -763,6 +816,150 @@ export default async function handler(req, res) {
         configurado: true,
         sucesso: true,
         anonimizados,
+      });
+    }
+
+    // 5. AVALIAÇÃO PÓS-PEDIDO PELO CLIENTE (EXIGE PROVA DE POSSE: pedidoId + lojaId + PIN + entregue)
+    if (acao === 'avaliar_pedido') {
+      const lojaId = sanitizarIdSeguro(body.lojaId);
+      const pedidoId = sanitizarIdSeguro(body.pedidoId);
+      const pinInformado = String(body.codigoEntregaPin || '').trim();
+      const notaRaw = Math.round(Number(body.nota));
+      const comentario = String(body.comentario || '').trim().slice(0, 500);
+
+      if (!lojaId || !pedidoId || pinInformado.length < 4 || !Number.isFinite(notaRaw) || notaRaw < 1 || notaRaw > 5) {
+        return res.status(400).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Informe uma nota de 1 a 5 estrelas válida.',
+        });
+      }
+
+      const docPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
+      const doc = await lerDocFirestoreAdmin(projectId, accessToken, docPath).catch(() => null);
+      if (!doc || !(await pedidoPertenceALoja(doc, lojaId))) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Pedido não localizado para avaliação.',
+        });
+      }
+
+      const pinSalvo = String(doc.codigoEntregaPin || '').trim();
+      if (!compararTempoConstante(pinInformado, pinSalvo)) {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Código do pedido inválido para avaliação.',
+        });
+      }
+
+      if (doc.status !== 'entregue') {
+        return res.status(409).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'A avaliação só fica disponível após a entrega ser concluída.',
+        });
+      }
+
+      const lojaDocId = sanitizarIdSeguro(doc.lojaId || lojaId);
+      const cfgPath = `config_delivery/${encodeURIComponent(lojaDocId)}`;
+      const cfgAtual = await lerDocFirestoreAdmin(projectId, accessToken, cfgPath).catch(() => null);
+      const listaAtual = Array.isArray(cfgAtual?.avaliacoesDeliveryFood) ? cfgAtual.avaliacoesDeliveryFood : [];
+
+      const avaliacao = {
+        id: `aval_${pedidoId}`,
+        pedidoId,
+        numeroPedido: Number(doc.numeroPedido || 0),
+        clienteNome: String(doc.cliente?.nome || 'Cliente').trim().slice(0, 120),
+        clienteTelefone: String(doc.cliente?.telefone || '').trim().slice(0, 40),
+        nota: notaRaw,
+        comentario,
+        criadoEm: new Date().toISOString(),
+        timestamp: Date.now(),
+      };
+
+      const semDuplicata = listaAtual.filter((a) => a && a.pedidoId !== pedidoId);
+      const listaAtualizada = [avaliacao, ...semDuplicata].slice(0, 300);
+
+      await gravarDocFirestoreAdmin(projectId, accessToken, cfgPath, {
+        avaliacoesDeliveryFood: listaAtualizada,
+      });
+
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        avaliacao,
+      });
+    }
+
+    // 6. CHAMAR GARÇOM / PEDIR A CONTA VIA QR CODE DA MESA
+    if (acao === 'chamar_garcom') {
+      const lojaRefBruta = sanitizarIdSeguro(body.lojaId);
+      const mesaNumero = Math.round(Number(body.mesaNumero));
+      const tipo = body.tipo === 'conta' ? 'conta' : 'garcom';
+      const clienteNome = String(body.clienteNome || '').trim().slice(0, 80);
+      const observacao = String(body.observacao || '').trim().slice(0, 200);
+
+      if (!lojaRefBruta || !Number.isFinite(mesaNumero) || mesaNumero < 1 || mesaNumero > 500) {
+        return res.status(400).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Número da mesa inválido.',
+        });
+      }
+
+      const lojaDoc = await resolverLojaCanonico(projectId, accessToken, lojaRefBruta).catch(() => null);
+      if (!lojaDoc || lojaDoc.status === 'bloqueado') {
+        return res.status(403).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'Estabelecimento indisponível no momento.',
+        });
+      }
+      const lojaId = sanitizarIdSeguro(lojaDoc._docId || lojaDoc.id || lojaRefBruta);
+      const cfgPath = `config_delivery/${encodeURIComponent(lojaId)}`;
+      const cfgAtual = await lerDocFirestoreAdmin(projectId, accessToken, cfgPath).catch(() => null);
+      const listaAtual = Array.isArray(cfgAtual?.chamadosGarcomFood) ? cfgAtual.chamadosGarcomFood : [];
+
+      const agoraMs = Date.now();
+      const duplicadoRecente = listaAtual.find(
+        (c) =>
+          c &&
+          c.status === 'pendente' &&
+          Number(c.mesaNumero) === mesaNumero &&
+          c.tipo === tipo &&
+          agoraMs - Number(c.timestamp || 0) < 60_000
+      );
+      if (duplicadoRecente) {
+        return res.status(200).json({
+          configurado: true,
+          sucesso: true,
+          chamado: duplicadoRecente,
+          deduplicado: true,
+        });
+      }
+
+      const chamado = {
+        id: `ch_${agoraMs}_${crypto.randomBytes(2).toString('hex')}`,
+        mesaNumero,
+        tipo,
+        clienteNome,
+        observacao,
+        criadoEm: new Date(agoraMs).toISOString(),
+        timestamp: agoraMs,
+        status: 'pendente',
+      };
+
+      const listaAtualizada = [chamado, ...listaAtual].slice(0, 100);
+      await gravarDocFirestoreAdmin(projectId, accessToken, cfgPath, {
+        chamadosGarcomFood: listaAtualizada,
+      });
+
+      return res.status(200).json({
+        configurado: true,
+        sucesso: true,
+        chamado,
       });
     }
 
