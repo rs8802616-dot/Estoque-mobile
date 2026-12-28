@@ -303,14 +303,16 @@ test('CRM, acerto motoboys, QR mesa e horarios por dia da semana', () => {
   assert.equal(verificarStatusFuncionamentoDelivery(cfgSemanal, new Date('2026-12-29T20:00:00')).aberta, true);
 });
 
-test('regressao estatica: backend, paineis modulares, SW v111 e ausencia de Zap', () => {
+test('regressao estatica: backend, paineis modulares, SW v112 e ausencia de Zap', () => {
   const apiCode = fs.readFileSync(path.join(repoRoot, 'api', 'cliente-delivery.js'), 'utf8');
   assert.match(apiCode, /acao === 'avaliar_pedido'/);
   assert.match(apiCode, /acao === 'chamar_garcom'/);
   assert.match(apiCode, /mesaNumero/);
+  assert.match(apiCode, /cfgAtual\.cashbackConfig/);
+  assert.match(apiCode, /cashbackGeradoTeto/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v111/);
+  assert.match(swCode, /estoque-mobile-pwa-v112/);
 
   const shellCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
@@ -327,6 +329,33 @@ test('regressao estatica: backend, paineis modulares, SW v111 e ausencia de Zap'
   assert.match(shellCode, /Média dos 2 sabores/);
   assert.match(shellCode, /Aberta/);
   assert.match(shellCode, /Pausada/);
+  assert.match(shellCode, /ehPedidoMesaQr/);
+  assert.match(shellCode, /ehPedidoLocalOuRetirada/);
+  assert.match(shellCode, /pedidosAutoCanceladosRef/);
+  assert.match(shellCode, /function escapeHtml/);
+  assert.match(shellCode, /escapeHtml\(loja\?\.nome/);
+
+  const kdsCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodKdsMesasSection.tsx'),
+    'utf8'
+  );
+  assert.match(kdsCode, /ehMesaQr/);
+  assert.match(kdsCode, /Servido na Mesa/);
+
+  const ticketCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodTicketPrintModal.tsx'),
+    'utf8'
+  );
+  assert.match(ticketCode, /ehMesaQr/);
+  assert.match(ticketCode, /CONSUMO NO LOCAL — MESA/);
+
+  const entregadoresCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodEntregadoresPanel.tsx'),
+    'utf8'
+  );
+  assert.match(entregadoresCode, /function escapeHtml/);
+  assert.match(entregadoresCode, /escapeHtml\(r\.nome\)/);
+  assert.match(entregadoresCode, /escapeHtml\(nomeLoja\)/);
 
   const catCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'FoodCatalogoAdminPanel.tsx'),
@@ -341,6 +370,25 @@ test('regressao estatica: backend, paineis modulares, SW v111 e ausencia de Zap'
   assert.match(catCode, /Máx:/);
   assert.match(catCode, /Das:/);
   assert.match(catCode, /Até:/);
+  assert.match(catCode, /noValidate/);
+  assert.match(catCode, /erroFormProduto/);
+  assert.match(catCode, /precoPorDiaSemanaFood\?\.\[agora\.getDay\(\)\]/);
+
+  const customizerCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'FoodCustomizerModal.tsx'),
+    'utf8'
+  );
+  assert.match(customizerCode, /promocoesCategoriaFood\?: Record<string, PromocaoCategoriaFood>/);
+  assert.match(customizerCode, /obterPrecoSaborEfetivo/);
+
+  const modalCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'CardapioClienteDeliveryModal.tsx'),
+    'utf8'
+  );
+  assert.match(modalCode, /tipoPedido === 'delivery' && subtotalCarrinho < \(configDelivery\.valorMinimoPedido \|\| 0\)/);
+  assert.match(modalCode, /setCupomAplicado\(null\);\s*setCupomInput\(''\);\s*setErroCupom\(null\);\s*setUsarCashback\(false\);\s*setModoAgendamento\('agora'\);/);
+  assert.match(modalCode, /promocoesCategoriaFood=\{configDelivery\?\.promocoesCategoriaFood\}/);
+  assert.match(modalCode, /NOVO PEDIDO NA MESA #/);
 
   const cardapioCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
@@ -348,6 +396,8 @@ test('regressao estatica: backend, paineis modulares, SW v111 e ausencia de Zap'
   );
   assert.match(cardapioCode, /Tem cupom de desconto\? Clique para aplicar/);
   assert.match(cardapioCode, /Comida excelente/);
+  assert.match(cardapioCode, /precoCategoriaDesc/);
+  assert.match(cardapioCode, /configDelivery\?\.avaliacoesDeliveryFood\?\.find/);
 
   const arquivosChecar = [
     path.join(srcRoot, 'utils', 'foodPromocoesAvancadasUtils.ts'),
@@ -357,6 +407,10 @@ test('regressao estatica: backend, paineis modulares, SW v111 e ausencia de Zap'
     path.join(srcRoot, 'components', 'food', 'FoodClientesAvaliacoesPanel.tsx'),
     path.join(srcRoot, 'components', 'food', 'FoodEditarPedidoDeliveryModal.tsx'),
     path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
+    path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
+    path.join(srcRoot, 'components', 'food', 'FoodKdsMesasSection.tsx'),
+    path.join(srcRoot, 'components', 'food', 'FoodTicketPrintModal.tsx'),
+    path.join(srcRoot, 'components', 'FoodCustomizerModal.tsx'),
   ];
   for (const arq of arquivosChecar) {
     const content = fs.readFileSync(arq, 'utf8');

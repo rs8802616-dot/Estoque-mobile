@@ -1488,7 +1488,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       alert('Por favor, preencha o endereço completo de entrega (Rua, Número e Bairro).');
       return;
     }
-    if (subtotalCarrinho < (configDelivery.valorMinimoPedido || 0)) {
+    if (tipoPedido === 'delivery' && subtotalCarrinho < (configDelivery.valorMinimoPedido || 0)) {
       alert(`O pedido mínimo desta loja é de R$ ${(configDelivery.valorMinimoPedido || 0).toFixed(2)}.`);
       return;
     }
@@ -1725,13 +1725,32 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
     onCriarPedido(pedidoFinal, { jaSalvoServidor });
     setPedidoAtivoRastreio(pedidoFinal);
     setCarrinho({});
+    setCupomAplicado(null);
+    setCupomInput('');
+    setErroCupom(null);
+    setUsarCashback(false);
+    setModoAgendamento('agora');
+    setDataAgendamento('');
+    setHoraAgendamento('');
+    setObservacaoGeral('');
+    setTrocoPara('');
     setEtapa('rastreio');
   };
 
   // Enviar pedido no WhatsApp da loja
   const handleEnviarPedidoWhatsAppLoja = (pedido: PedidoDelivery) => {
     const end = pedido.enderecoEntrega;
-    const enderecoCompleto = pedido.tipo_pedido === 'retirada' 
+    const isMesa = pedido.tipo_pedido === 'mesa';
+    const isRetirada = pedido.tipo_pedido === 'retirada';
+    const numMesa = String(pedido.mesaNumero || end?.numero || '').trim();
+    const cabecalho = isMesa
+      ? `🍽️ *NOVO PEDIDO NA MESA #${formatarNumeroPedido(pedido.numeroPedido)}*`
+      : isRetirada
+      ? `🛍️ *NOVO PEDIDO RETIRADA #${formatarNumeroPedido(pedido.numeroPedido)}*`
+      : `🛵 *NOVO PEDIDO DELIVERY #${formatarNumeroPedido(pedido.numeroPedido)}*`;
+    const enderecoCompleto = isMesa
+      ? `🍽️ *CONSUMO NO LOCAL — MESA ${numMesa.padStart(2, '0')}*`
+      : isRetirada
       ? '🛍️ *RETIRADA NO BALCÃO DA LOJA*'
       : `${end.logradouro}, ${end.numero}${end.complemento ? ' - ' + end.complemento : ''}, ${end.bairro}`;
 
@@ -1739,8 +1758,11 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       .map((it) => `• ${it.quantidade}x ${it.nome} - R$ ${it.subtotal.toFixed(2)}`)
       .join('\n');
 
-    const numFmt = formatarNumeroPedido(pedido.numeroPedido);
-    const texto = `🛵 *NOVO PEDIDO DELIVERY #${numFmt}*\n\n` +
+    const linhaTaxa =
+      pedido.tipo_pedido === 'delivery' || Number(pedido.taxaEntrega || 0) > 0
+        ? `🛵 *Taxa de Entrega:* R$ ${pedido.taxaEntrega.toFixed(2)}\n`
+        : '';
+    const texto = `${cabecalho}\n\n` +
       `🏪 *Estabelecimento:* ${loja?.marca || loja?.nome || 'Supermercado'}\n` +
       `👤 *Cliente:* ${pedido.cliente.nome}\n` +
       `📱 *WhatsApp:* ${pedido.cliente.telefone}\n` +
@@ -1748,7 +1770,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       (end.referencia ? `🏷️ *Ref:* ${end.referencia}\n` : '') +
       (pedido.observacao ? `📝 *Obs:* ${pedido.observacao}\n` : '') +
       `\n📦 *Itens do Pedido:*\n${listaItens}\n\n` +
-      `🛵 *Taxa de Entrega:* R$ ${pedido.taxaEntrega.toFixed(2)}\n` +
+      linhaTaxa +
       `💰 *VALOR TOTAL:* R$ ${pedido.valorTotal.toFixed(2)}\n` +
       `💳 *Forma de Pagamento:* ${pedido.formaPagamento.toUpperCase()}\n` +
       (pedido.trocoPara ? `💵 *Troco para:* R$ ${pedido.trocoPara.toFixed(2)}\n` : '') +
@@ -4547,6 +4569,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         produtosSaboresCatalogo={estoqueAgrupado}
         massasPadrao={configDelivery?.massasFoodPadrao}
         regraPrecoMeioAMeioPadrao={configDelivery?.regraPrecoMeioAMeioPadrao}
+        promocoesCategoriaFood={configDelivery?.promocoesCategoriaFood}
         onFechar={() => setProdutoFoodCustomizandoCardapio(null)}
         onConfirmar={handleConfirmarCustomizacaoCardapio}
       />

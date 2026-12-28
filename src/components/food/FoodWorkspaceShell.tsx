@@ -130,6 +130,15 @@ function formatarBRL(valor: number): string {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
 }
 
+function escapeHtml(texto: string): string {
+  return String(texto ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export interface FoodWorkspaceShellProps {
   loja: Supermercado | null;
   perfilAtivo: string | null;
@@ -287,6 +296,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [faixaTaxaInput, setFaixaTaxaInput] = useState('');
   const [faixaTempoInput, setFaixaTempoInput] = useState('');
   const prevChamadosPendentesIdsRef = useRef<Set<string> | null>(null);
+  const pedidosAutoCanceladosRef = useRef<Set<string>>(new Set());
   const [agoraSlaMs, setAgoraSlaMs] = useState(() => Date.now());
   const [adminSidebarAberta, setAdminSidebarAberta] = useState(true);
   const podeFood = (acao: keyof PermissoesOperador): boolean => {
@@ -407,8 +417,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       if (limiteAutoMin > 0 && (podeVerCaixa || podeVerAdmin)) {
         for (const ped of pedidosDelivery) {
           if (ped.status !== 'pendente') continue;
+          if (pedidosAutoCanceladosRef.current.has(ped.id)) continue;
           const ts = Number(ped.timestamp || 0);
           if (ts > 0 && agora - ts >= limiteAutoMin * 60_000) {
+            pedidosAutoCanceladosRef.current.add(ped.id);
             onAtualizarStatusDelivery(
               ped.id,
               'cancelado',
@@ -428,7 +440,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       .map((num) => {
         const url = gerarLinkMesaQrCode(window.location.origin, slugCanonico, num);
         const svg = gerarQrCodeSvgDataUrl(url, 220);
-        return `<div class="card"><div class="loja">${loja?.nome || 'Cardápio Digital'}</div><div class="mesa">MESA ${String(num).padStart(2, '0')}</div><img src="${svg}" alt="QR Mesa ${num}" /><div class="cta">Aponte a câmera para ver o cardápio, pedir ou chamar o garçom</div></div>`;
+        return `<div class="card"><div class="loja">${escapeHtml(loja?.nome || 'Cardápio Digital')}</div><div class="mesa">MESA ${String(num).padStart(2, '0')}</div><img src="${svg}" alt="QR Mesa ${num}" /><div class="cta">Aponte a câmera para ver o cardápio, pedir ou chamar o garçom</div></div>`;
       })
       .join('');
     const w = window.open('', '_blank', 'width=900,height=700');
@@ -913,6 +925,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     p.tipo_pedido === 'retirada' ||
     String(p.enderecoEntrega?.logradouro || '').toLowerCase().includes('retirada') ||
     (p as any).tipoEntrega === 'retirada';
+  const ehPedidoMesaQr = (p: PedidoDelivery) =>
+    p.tipo_pedido === 'mesa' || Boolean(p.mesaNumero && String(p.mesaNumero).trim());
+  const ehPedidoLocalOuRetirada = (p: PedidoDelivery) => ehPedidoRetirada(p) || ehPedidoMesaQr(p);
 
   const abrirPrintComanda = (cmd: ComandaLocal, modo: 'cozinha' | 'conta', autoPrint = false) => {
     setTicketPrintState({ modo, comanda: cmd, pedidoDelivery: null, autoPrint } as any);
@@ -1235,7 +1250,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     () =>
       pedidosDelivery.filter(
         (p) =>
-          !ehPedidoRetirada(p) &&
+          !ehPedidoLocalOuRetirada(p) &&
           (p.status === 'pendente' ||
             p.status === 'em_separacao' ||
             p.status === 'pronto' ||
@@ -1267,7 +1282,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     () =>
       pedidosDelivery.filter(
         (p) =>
-          ehPedidoRetirada(p) &&
+          ehPedidoLocalOuRetirada(p) &&
           (p.status === 'pendente' || p.status === 'em_separacao' || p.status === 'pronto')
       ),
     [pedidosDelivery]
@@ -1582,7 +1597,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   };
 
   const prodDeliveryFiltrados = pedidosDelivery
-    .filter((p) => !ehPedidoRetirada(p) && p.status !== 'cancelado')
+    .filter((p) => !ehPedidoLocalOuRetirada(p) && p.status !== 'cancelado')
     .filter((p) => filtrarStatusPedido(p.status))
     .filter((p) =>
       buscaProducao.trim()
@@ -1591,7 +1606,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     );
 
   const prodRetiradaFiltrados = pedidosDelivery
-    .filter((p) => ehPedidoRetirada(p) && p.status !== 'cancelado')
+    .filter((p) => ehPedidoLocalOuRetirada(p) && p.status !== 'cancelado')
     .filter((p) => filtrarStatusPedido(p.status))
     .filter((p) =>
       buscaProducao.trim()
@@ -2484,13 +2499,13 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       </span>
                       <div className="min-w-0">
                         <h2 className="text-xs font-bold text-stone-900 uppercase tracking-wider flex items-center gap-1.5 m-0">
-                          <span>🛍️ Retirada &amp; Balcão</span>
+                          <span>🛍️ Retirada &amp; Mesa QR</span>
                           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-950 font-bold border border-amber-300/80">
                             {pedidosRetiradaAtivos.length}
                           </span>
                         </h2>
                         <p className="text-[10px] text-amber-950/80 font-medium m-0 truncate">
-                          Pedidos para retirar no balcão
+                          Pedidos de balcão e QR Code das mesas
                         </p>
                       </div>
                     </div>
@@ -2567,6 +2582,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       }
                       return filtrados.map((ped) => {
                         const isNovo = ped.status === 'pendente';
+                        const isMesaQr = ehPedidoMesaQr(ped);
+                        const numMesaQr = String(ped.mesaNumero || ped.enderecoEntrega?.numero || '').trim();
                         const selecionado = selecionadoCaixa?.tipo === 'delivery' && selecionadoCaixa.id === ped.id;
                         return (
                           <div
@@ -2583,9 +2600,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             <div className="flex items-center justify-between gap-1">
                               <span className="font-mono font-bold text-stone-900">
                                 #{ped.numeroPedido || ped.id.slice(-4)}{' '}
-                                <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-black uppercase">
-                                  RETIRADA
-                                </span>
+                                {isMesaQr ? (
+                                  <span className="ml-1 px-1.5 py-0.5 rounded bg-purple-700 text-white text-[9px] font-black uppercase">
+                                    🍽️ MESA {numMesaQr.padStart(2, '0')}
+                                  </span>
+                                ) : (
+                                  <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-500 text-white text-[9px] font-black uppercase">
+                                    RETIRADA
+                                  </span>
+                                )}
                               </span>
                               <span className="font-mono font-black text-amber-950">
                                 {formatarBRL(Number(ped.valorTotal || 0))}
@@ -2607,11 +2630,52 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               </span>
                               {ped.hora && <span>• {ped.hora}</span>}
                             </div>
-                            {ped.observacao && (
-                              <div className="text-[10px] px-2 py-1 rounded-lg bg-white border border-amber-200 text-amber-900 line-clamp-2">
-                                Obs: {ped.observacao}
-                              </div>
-                            )}
+                            {(() => {
+                              const metaPed = extrairMetadadosPedidoFood(ped.observacao);
+                              const minsAguardando =
+                                isNovo && Number(ped.timestamp || 0) > 0
+                                  ? Math.max(0, Math.floor((agoraSlaMs - Number(ped.timestamp)) / 60_000))
+                                  : 0;
+                              const limiteAlerta = Math.max(1, Number(configDelivery?.tempoAlertaSemAceiteMinutos || 10));
+                              return (
+                                <>
+                                  {isNovo && minsAguardando >= limiteAlerta && (
+                                    <div className="text-[10px] px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-300 text-rose-800 font-black">
+                                      Aguardando aceite há {minsAguardando} min
+                                    </div>
+                                  )}
+                                  {(metaPed.cupomCodigo || metaPed.cashbackUsadoTexto || metaPed.brindeNome || metaPed.agendadoPara) && (
+                                    <div className="flex flex-wrap gap-1">
+                                      {metaPed.cupomCodigo && (
+                                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-black">
+                                          Cupom: {metaPed.cupomCodigo}
+                                        </span>
+                                      )}
+                                      {metaPed.cashbackUsadoTexto && (
+                                        <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-800 text-[9px] font-black">
+                                          Cashback {metaPed.cashbackUsadoTexto}
+                                        </span>
+                                      )}
+                                      {metaPed.brindeNome && (
+                                        <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-black">
+                                          Brinde: {metaPed.brindeNome}
+                                        </span>
+                                      )}
+                                      {metaPed.agendadoPara && (
+                                        <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[9px] font-black">
+                                          Agendado: {metaPed.agendadoPara}
+                                        </span>
+                                      )}
+                                    </div>
+                                  )}
+                                  {metaPed.observacaoLimpa && (
+                                    <div className="text-[10px] px-2 py-1 rounded-lg bg-white border border-amber-200 text-amber-900 line-clamp-2">
+                                      Obs: {metaPed.observacaoLimpa}
+                                    </div>
+                                  )}
+                                </>
+                              );
+                            })()}
                             <div className="pt-1 border-t border-amber-200/70 space-y-0.5">
                               {ped.itens.slice(0, 3).map((it, i) => (
                                 <div key={i} className="flex justify-between text-[11px] gap-1">
@@ -2623,7 +2687,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               ))}
                             </div>
                             <div className="pt-1.5 border-t border-amber-200/70 space-y-1.5">
-                              <div className="flex items-center justify-between gap-1">
+                              <div className="flex items-center justify-between gap-1 flex-wrap">
                                 <span
                                   className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
                                     isNovo
@@ -2635,21 +2699,36 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 >
                                   {isNovo ? '● NOVO' : ped.status === 'pronto' ? '✓ PRONTO' : 'EM PREPARO'}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (onImprimirPedidoDelivery) {
-                                      onImprimirPedidoDelivery(ped);
-                                    } else {
-                                      abrirPrintDelivery(ped, 'cozinha');
-                                    }
-                                  }}
-                                  className="p-1.5 bg-white hover:bg-stone-100 border border-amber-200 rounded-lg cursor-pointer"
-                                  title="Imprimir ticket"
-                                >
-                                  <Printer className="w-3.5 h-3.5 text-amber-700" />
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPedidoEditandoModal(ped);
+                                    }}
+                                    className="px-2 py-1 bg-white hover:bg-amber-50 border border-amber-200 rounded-lg text-[10px] font-bold text-amber-800 inline-flex items-center gap-1 cursor-pointer"
+                                    title="Editar itens, taxa ou pagamento do pedido"
+                                  >
+                                    <Edit2 className="w-3 h-3 text-amber-700" />
+                                    <span>Editar</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (onImprimirPedidoDelivery) {
+                                        onImprimirPedidoDelivery(ped);
+                                      } else {
+                                        abrirPrintDelivery(ped, 'cozinha');
+                                      }
+                                    }}
+                                    className="px-2 py-1 bg-white hover:bg-stone-100 border border-amber-200 rounded-lg text-[10px] font-bold text-amber-800 inline-flex items-center gap-1 cursor-pointer"
+                                    title="Imprimir comanda"
+                                  >
+                                    <Printer className="w-3 h-3 text-amber-700" />
+                                    <span>Imprimir</span>
+                                  </button>
+                                </div>
                               </div>
                               <div className="flex items-center gap-1 flex-wrap">
                                 {isNovo && (
@@ -2674,7 +2753,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                     }}
                                     className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold cursor-pointer"
                                   >
-                                    ✓ Pronto p/ Retirar
+                                    {isMesaQr ? '✓ Pronto p/ Servir' : '✓ Pronto p/ Retirar'}
                                   </button>
                                 )}
                                 <button
@@ -3643,7 +3722,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                   Pedido #{deliverySelecionadoObj.numeroPedido || deliverySelecionadoObj.id.slice(-4)}
                                 </span>
                                 <span className="px-1.5 py-0.5 rounded-md bg-stone-800 text-stone-200 text-[10px] font-bold">
-                                  {ehPedidoRetirada(deliverySelecionadoObj) ? 'Retirada' : 'Delivery'}
+                                  {ehPedidoMesaQr(deliverySelecionadoObj)
+                                    ? `Mesa ${String(deliverySelecionadoObj.mesaNumero || deliverySelecionadoObj.enderecoEntrega?.numero || '').padStart(2, '0')}`
+                                    : ehPedidoRetirada(deliverySelecionadoObj)
+                                    ? 'Retirada'
+                                    : 'Delivery'}
                                 </span>
                               </div>
                               <div className="text-xs font-bold text-stone-200 truncate">
@@ -3660,6 +3743,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
 
                           <div className="flex items-center gap-1.5 pt-1 border-t border-stone-800">
+                            <button
+                              type="button"
+                              onClick={() => setPedidoEditandoModal(deliverySelecionadoObj)}
+                              className="px-2.5 py-1.5 rounded-lg bg-stone-800 hover:bg-stone-700 text-emerald-300 text-[10px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition shrink-0"
+                              title="Editar itens, taxa ou pagamento do pedido"
+                            >
+                              <Edit2 className="w-3 h-3 shrink-0" />
+                              <span>Editar</span>
+                            </button>
                             <button
                               type="button"
                               onClick={() => abrirPrintDelivery(deliverySelecionadoObj, 'conta')}
@@ -3798,7 +3890,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             ✓ Marcar Pagamento como Recebido
                           </button>
                         )}
-                        {!ehPedidoRetirada(deliverySelecionadoObj) &&
+                        {!ehPedidoLocalOuRetirada(deliverySelecionadoObj) &&
                           deliverySelecionadoObj.status !== 'cancelado' &&
                           deliverySelecionadoObj.status !== 'entregue' && (
                             <button

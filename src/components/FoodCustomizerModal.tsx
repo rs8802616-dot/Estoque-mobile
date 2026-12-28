@@ -5,6 +5,7 @@ import type {
   FoodExtraOption,
   FoodSizeOption,
   ItemEstoque,
+  PromocaoCategoriaFood,
   RegraPrecoMeioAMeio,
 } from '../types';
 import { isPromocaoFoodAtiva, obterPrecoEfetivoFood } from './FoodCatalogoAdminPanel';
@@ -43,6 +44,7 @@ interface FoodCustomizerModalProps {
   produtosSaboresCatalogo?: ItemEstoque[];
   massasPadrao?: string[];
   regraPrecoMeioAMeioPadrao?: RegraPrecoMeioAMeio;
+  promocoesCategoriaFood?: Record<string, PromocaoCategoriaFood>;
   onFechar: () => void;
   onConfirmar: (resultado: ResultadoCustomizacaoFood) => void;
 }
@@ -54,6 +56,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
   produtosSaboresCatalogo = [],
   massasPadrao,
   regraPrecoMeioAMeioPadrao = 'maior_valor',
+  promocoesCategoriaFood,
   onFechar,
   onConfirmar,
 }) => {
@@ -160,10 +163,38 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
       ? encontrarProdutoSabor(segundoSabor)
       : undefined;
 
+  const obterPrecoSaborEfetivo = (itemSabor: ItemEstoque): number => {
+    const agora = new Date();
+    const base = obterPrecoEfetivoFood(itemSabor, agora);
+    if (
+      produto &&
+      itemSabor.codigo === produto.codigo &&
+      !isPromocaoFoodAtiva(itemSabor, agora.getTime()) &&
+      Number(produto.preco_venda || 0) > 0 &&
+      Number(produto.preco_venda || 0) < base
+    ) {
+      return Number(produto.preco_venda);
+    }
+    const precoDia = Number(itemSabor.precoPorDiaSemanaFood?.[agora.getDay()] || 0);
+    if (isPromocaoFoodAtiva(itemSabor, agora.getTime()) || (Number.isFinite(precoDia) && precoDia > 0)) {
+      return base;
+    }
+    const catSabor = String(itemSabor.categoria || '').trim();
+    const promoCat = catSabor ? promocoesCategoriaFood?.[catSabor] : undefined;
+    const pctDesc =
+      promoCat?.ativo && Number(promoCat.descontoPercentual || 0) > 0
+        ? Math.min(90, Math.max(0, Number(promoCat.descontoPercentual)))
+        : 0;
+    if (pctDesc > 0 && base > 0) {
+      return Number((base * (1 - pctDesc / 100)).toFixed(2));
+    }
+    return base;
+  };
+
   const regraMeioAMeioEfetiva: RegraPrecoMeioAMeio =
     produto.regraPrecoMeioAMeio || regraPrecoMeioAMeioPadrao || 'maior_valor';
-  const precoBasePrimeiro = obterPrecoEfetivoFood(prodPrimeiroSabor);
-  const precoBaseSegundo = prodSegundoSabor ? obterPrecoEfetivoFood(prodSegundoSabor) : precoBasePrimeiro;
+  const precoBasePrimeiro = obterPrecoSaborEfetivo(prodPrimeiroSabor);
+  const precoBaseSegundo = prodSegundoSabor ? obterPrecoSaborEfetivo(prodSegundoSabor) : precoBasePrimeiro;
   const basePreco = prodSegundoSabor
     ? regraMeioAMeioEfetiva === 'media'
       ? (precoBasePrimeiro + precoBaseSegundo) / 2
@@ -543,7 +574,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                       const ativo = segundoSabor === sab;
                       const prodSab = encontrarProdutoSabor(sab);
                       const precoSab = prodSab
-                        ? Math.round(obterPrecoEfetivoFood(prodSab) * mult * 100) / 100
+                        ? Math.round(obterPrecoSaborEfetivo(prodSab) * mult * 100) / 100
                         : null;
                       return (
                         <button

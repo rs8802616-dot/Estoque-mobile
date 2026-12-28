@@ -96,7 +96,12 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
       (pedidoDelivery.tipo_pedido === 'retirada' ||
         String(pedidoDelivery.enderecoEntrega?.logradouro || '').toLowerCase().includes('retirada'))
   );
-  const ehDelivery = Boolean(pedidoDelivery && !ehRetirada);
+  const ehMesaQr = Boolean(
+    pedidoDelivery &&
+      (pedidoDelivery.tipo_pedido === 'mesa' ||
+        (pedidoDelivery.mesaNumero && String(pedidoDelivery.mesaNumero).trim()))
+  );
+  const ehDelivery = Boolean(pedidoDelivery && !ehRetirada && !ehMesaQr);
 
   const tituloImpressao = pedidoDelivery
     ? `${modo === 'cozinha' ? 'Comanda' : 'Conta'}_Pedido_${pedidoDelivery.numeroPedido || pedidoDelivery.id}`
@@ -238,7 +243,13 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
                     }}
                   >
                     <div style={{ fontWeight: 900, textAlign: 'center', borderBottom: '1px solid #000', paddingBottom: '3px', marginBottom: '4px' }}>
-                      {ehRetirada ? 'RETIRADA NO BALCÃO' : 'ENTREGA DELIVERY'}
+                      {ehMesaQr
+                        ? `CONSUMO NO LOCAL — MESA ${String(
+                            pedidoDelivery.mesaNumero || pedidoDelivery.enderecoEntrega?.numero || ''
+                          ).padStart(2, '0')}`
+                        : ehRetirada
+                        ? 'RETIRADA NO BALCÃO'
+                        : 'ENTREGA DELIVERY'}
                     </div>
                     <div><strong>CLIENTE:</strong> {pedidoDelivery.cliente?.nome || 'Cliente'}</div>
                     {pedidoDelivery.cliente?.telefone && (

@@ -582,11 +582,15 @@ export default async function handler(req, res) {
             let alterouCupom = false;
             const cuponsAtualizados = cfgAtual.cuponsDesconto.map((c) => {
               if (String(c?.codigo || '').trim().toUpperCase() === cupomCod) {
-                alterouCupom = true;
-                return {
-                  ...c,
-                  usosAtuais: Math.max(0, Number(c?.usosAtuais || 0)) + 1,
-                };
+                const limiteTotal = Number(c?.limiteUsoTotal || 0);
+                const usos = Math.max(0, Number(c?.usosAtuais || 0));
+                if (c?.ativo && (limiteTotal === 0 || usos < limiteTotal)) {
+                  alterouCupom = true;
+                  return {
+                    ...c,
+                    usosAtuais: usos + 1,
+                  };
+                }
               }
               return c;
             });
@@ -595,14 +599,19 @@ export default async function handler(req, res) {
             }
           }
 
-          const cashbackUsado = Math.max(0, Number(metaPromocao.cashbackUsado || 0));
-          const cashbackGerado = Math.max(0, Number(metaPromocao.cashbackGerado || 0));
+          const cashbackCfg =
+            cfgAtual.cashbackConfig && typeof cfgAtual.cashbackConfig === 'object'
+              ? cfgAtual.cashbackConfig
+              : null;
+          const pctCashback = cashbackCfg?.ativo
+            ? Math.min(50, Math.max(0, Number(cashbackCfg.percentual || 0)))
+            : 0;
           const telDigitosBruto = String(pedidoParaGravar.cliente?.telefone || '').replace(/\D/g, '');
           const telLimpo =
             telDigitosBruto.length > 11 && telDigitosBruto.startsWith('55')
               ? telDigitosBruto.slice(2)
               : telDigitosBruto;
-          if ((cashbackUsado > 0 || cashbackGerado > 0) && telLimpo.length >= 8) {
+          if (pctCashback > 0 && telLimpo.length >= 8) {
             const mapaSaldos =
               cfgAtual.saldosCashbackClientes && typeof cfgAtual.saldosCashbackClientes === 'object'
                 ? { ...cfgAtual.saldosCashbackClientes }
@@ -611,14 +620,34 @@ export default async function handler(req, res) {
               ? mapaSaldos[telLimpo]
               : { saldo: 0, totalPedidos: 0 };
             const saldoAnterior = Math.max(0, Number(atual.saldo || 0));
-            const novoSaldo = Math.max(0, Number((saldoAnterior - cashbackUsado + cashbackGerado).toFixed(2)));
-            mapaSaldos[telLimpo] = {
-              saldo: novoSaldo,
-              atualizadoEm: new Date().toISOString(),
-              nome: String(pedidoParaGravar.cliente?.nome || atual.nome || 'Cliente').slice(0, 120),
-              totalPedidos: Math.max(0, Number(atual.totalPedidos || 0)) + 1,
-            };
-            patchConfig.saldosCashbackClientes = mapaSaldos;
+            const subtotalPedido = Math.max(0, Number(pedidoParaGravar.subtotal || 0));
+            const pctMaxUso = Math.min(100, Math.max(1, Number(cashbackCfg.percentualMaximoUsoPedido ?? 50)));
+            const tetoUso = Number(((subtotalPedido * pctMaxUso) / 100).toFixed(2));
+            const cashbackUsadoEfetivo = Number(
+              Math.min(Math.max(0, Number(metaPromocao.cashbackUsado || 0)), saldoAnterior, tetoUso).toFixed(2)
+            );
+            const baseGerar = Math.max(0, Number((subtotalPedido - cashbackUsadoEfetivo).toFixed(2)));
+            const minPedCashback = Math.max(0, Number(cashbackCfg.valorMinimoPedido || 0));
+            const cashbackGeradoTeto =
+              baseGerar >= minPedCashback && baseGerar > 0
+                ? Number(((baseGerar * pctCashback) / 100).toFixed(2))
+                : 0;
+            const cashbackGeradoEfetivo = Number(
+              Math.min(Math.max(0, Number(metaPromocao.cashbackGerado || 0)), cashbackGeradoTeto).toFixed(2)
+            );
+            if (cashbackUsadoEfetivo > 0 || cashbackGeradoEfetivo > 0) {
+              const novoSaldo = Math.max(
+                0,
+                Number((saldoAnterior - cashbackUsadoEfetivo + cashbackGeradoEfetivo).toFixed(2))
+              );
+              mapaSaldos[telLimpo] = {
+                saldo: novoSaldo,
+                atualizadoEm: new Date().toISOString(),
+                nome: String(pedidoParaGravar.cliente?.nome || atual.nome || 'Cliente').slice(0, 120),
+                totalPedidos: Math.max(0, Number(atual.totalPedidos || 0)) + 1,
+              };
+              patchConfig.saldosCashbackClientes = mapaSaldos;
+            }
           }
         }
 

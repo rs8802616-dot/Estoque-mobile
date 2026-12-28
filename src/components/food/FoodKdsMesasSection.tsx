@@ -521,6 +521,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   ped.tipo_pedido === 'retirada' ||
                   String(ped.enderecoEntrega?.logradouro || '').toLowerCase().includes('retirada') ||
                   (ped as any).tipoEntrega === 'retirada';
+                const ehMesaQr =
+                  ped.tipo_pedido === 'mesa' || Boolean(ped.mesaNumero && String(ped.mesaNumero).trim());
+                const numMesaQr = String(ped.mesaNumero || ped.enderecoEntrega?.numero || '').trim();
                 const minutos = calcularMinutosDecorridos(ped.timestamp);
                 const atrasado = minutos >= 15 && ped.status !== 'pronto';
 
@@ -545,10 +548,14 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                           </span>
                           <span
                             className={`font-mono font-bold text-[10px] px-2 py-0.5 rounded-md uppercase text-white ${
-                              ehRetirada ? 'bg-amber-600' : 'bg-red-600'
+                              ehMesaQr ? 'bg-purple-700' : ehRetirada ? 'bg-amber-600' : 'bg-red-600'
                             }`}
                           >
-                            {ehRetirada ? '🛍️ RETIRADA (BUSCAR)' : '🛵 DELIVERY'}
+                            {ehMesaQr
+                              ? `🍽️ MESA ${numMesaQr.padStart(2, '0')} (QR)`
+                              : ehRetirada
+                              ? '🛍️ RETIRADA (BUSCAR)'
+                              : '🛵 DELIVERY'}
                           </span>
                         </div>
                         <span className="text-xs text-stone-600 block mt-0.5 truncate">
@@ -647,11 +654,18 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                         <button
                           type="button"
                           onClick={() =>
-                            onAtualizarStatusDelivery(ped.id, ehRetirada ? 'entregue' : 'saiu_para_entrega')
+                            onAtualizarStatusDelivery(
+                              ped.id,
+                              ehRetirada || ehMesaQr ? 'entregue' : 'saiu_para_entrega'
+                            )
                           }
                           className="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold text-center cursor-pointer transition shadow-xs"
                         >
-                          {ehRetirada ? '✓ Entregue ao Cliente' : '✓ Saiu p/ Entrega'}
+                          {ehMesaQr
+                            ? '✓ Servido na Mesa'
+                            : ehRetirada
+                            ? '✓ Entregue ao Cliente'
+                            : '✓ Saiu p/ Entrega'}
                         </button>
                       )}
                     </div>

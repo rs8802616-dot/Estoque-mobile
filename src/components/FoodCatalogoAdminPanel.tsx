@@ -141,9 +141,14 @@ export function isPromocaoFoodAtiva(item: ItemEstoque, agoraMs = Date.now()): bo
   return Number.isFinite(exp) ? exp > agoraMs : true;
 }
 
-export function obterPrecoEfetivoFood(item: ItemEstoque): number {
-  if (isPromocaoFoodAtiva(item)) {
+export function obterPrecoEfetivoFood(item: ItemEstoque, agora: Date = new Date()): number {
+  if (isPromocaoFoodAtiva(item, agora.getTime())) {
     return Number(item.precoPromocionalFood || item.preco_venda || 0);
+  }
+  const precoDiaRaw = item.precoPorDiaSemanaFood?.[agora.getDay()];
+  const precoDia = Number(precoDiaRaw);
+  if (Number.isFinite(precoDia) && precoDia > 0) {
+    return precoDia;
   }
   return Number(item.preco_venda || 0);
 }
@@ -336,6 +341,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [csosn, setCsosn] = useState('102');
   const [origemFiscal, setOrigemFiscal] = useState('0');
   const [salvando, setSalvando] = useState(false);
+  const [erroFormProduto, setErroFormProduto] = useState<string | null>(null);
   const [buscandoEanApi, setBuscandoEanApi] = useState(false);
   const [statusBuscaEan, setStatusBuscaEan] = useState<{
     tipo: 'ok' | 'aviso' | 'erro';
@@ -516,6 +522,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setCsosn('102');
     setOrigemFiscal('0');
     setStatusBuscaEan(null);
+    setErroFormProduto(null);
   };
 
   const iniciarNovoProduto = () => {
@@ -615,6 +622,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setCfop(item.cfop || '5102');
     setCsosn(item.csosn || '102');
     setOrigemFiscal(item.origem_fiscal || '0');
+    setErroFormProduto(null);
     abrirModal();
   };
 
@@ -848,11 +856,17 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErroFormProduto(null);
     const nomeLimpo = prodNome.trim();
     const precoNum = Number(String(prodPreco || '').replace(',', '.'));
-    if (!nomeLimpo) return;
+    if (!nomeLimpo) {
+      setErroFormProduto('Informe o Nome do Produto na aba "1. Produto" antes de salvar.');
+      setAbaModalProd('basico');
+      return;
+    }
     if (!Number.isFinite(precoNum) || precoNum <= 0) {
-      alert('Informe um Preço Base válido.');
+      setErroFormProduto('Informe um Preço Base válido maior que R$ 0,00 na aba "1. Produto".');
+      setAbaModalProd('basico');
       return;
     }
 
@@ -1898,7 +1912,15 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
               ))}
             </div>
 
-            <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-3">
+            <form onSubmit={handleSubmit} noValidate className="flex-1 overflow-y-auto p-5 space-y-3">
+              {erroFormProduto && (
+                <div
+                  role="alert"
+                  className="px-3 py-2 rounded-xl bg-red-50 border border-red-300 text-red-800 text-xs font-bold"
+                >
+                  {erroFormProduto}
+                </div>
+              )}
               <div className={abaModalProd === 'basico' ? 'space-y-3' : 'hidden'}>
               {/* BUSCA RÁPIDA POR CÓDIGO DE BARRAS (EAN) NAS APIS */}
               <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2">
@@ -1952,9 +1974,11 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                 </label>
                 <input
                   type="text"
-                  required
                   value={prodNome}
-                  onChange={(e) => setProdNome(e.target.value)}
+                  onChange={(e) => {
+                    setProdNome(e.target.value);
+                    if (erroFormProduto) setErroFormProduto(null);
+                  }}
                   placeholder="Ex: Pizza Quatro Estações"
                   className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs text-stone-900 focus:outline-hidden focus:border-stone-400 focus:bg-white transition"
                 />
@@ -1984,9 +2008,11 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   </label>
                   <input
                     type="text"
-                    required
                     value={prodPreco}
-                    onChange={(e) => setProdPreco(e.target.value)}
+                    onChange={(e) => {
+                      setProdPreco(e.target.value);
+                      if (erroFormProduto) setErroFormProduto(null);
+                    }}
                     placeholder="Ex: 58,00"
                     className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-bold text-stone-900 font-mono focus:outline-hidden focus:border-stone-400 focus:bg-white transition"
                   />

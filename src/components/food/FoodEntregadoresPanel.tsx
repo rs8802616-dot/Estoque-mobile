@@ -20,6 +20,15 @@ function formatarBRL(valor: number): string {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
 }
 
+function escapeHtml(texto: string): string {
+  return String(texto ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export interface FoodEntregadoresPanelProps {
   configDelivery: ConfiguracaoDelivery;
   pedidosDelivery: PedidoDelivery[];
@@ -144,7 +153,7 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
     const rows = acerto
       .map(
         (r) => `<tr>
-          <td>${r.nome}</td>
+          <td>${escapeHtml(r.nome)}</td>
           <td style="text-align:center">${r.qtdEntregas}</td>
           <td style="text-align:right">${formatarBRL(r.totalDinheiro)}</td>
           <td style="text-align:right">${formatarBRL(r.totalCartao)}</td>
@@ -157,7 +166,7 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
       .join('');
     w.document.write(`<!doctype html><html><head><title>Acerto de Entregadores</title>
       <style>body{font-family:Arial,sans-serif;padding:20px;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border:1px solid #ccc;padding:6px 8px}th{background:#f3f4f6}</style>
-      </head><body><h2>Acerto de Entregadores — ${nomeLoja}</h2><p>Período: ${dataInicio} até ${dataFim}</p>
+      </head><body><h2>Acerto de Entregadores — ${escapeHtml(nomeLoja)}</h2><p>Período: ${escapeHtml(dataInicio)} até ${escapeHtml(dataFim)}</p>
       <table><thead><tr><th>Entregador</th><th>Entregas</th><th>Dinheiro Rua</th><th>Cartão</th><th>PIX</th><th>Diária</th><th>Pagar Motoboy</th><th>Devolver Caixa</th></tr></thead><tbody>${rows}</tbody></table>
       <script>window.onload=()=>window.print()</script></body></html>`);
     w.document.close();

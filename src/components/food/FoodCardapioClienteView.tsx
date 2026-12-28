@@ -560,6 +560,19 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     const promoCarrossel = mapaPromoCarrosselPorCodigo.get(String(prod.codigo || '').trim());
     const promoFood = !promoCarrossel && isPromocaoFoodAtiva(prod);
     const precoDia = !promoCarrossel && !promoFood ? disp.precoDiaSemana : undefined;
+    const catProd = String(prod.categoria || '').trim();
+    const promoCat =
+      !promoCarrossel && !promoFood && !precoDia && catProd
+        ? configDelivery?.promocoesCategoriaFood?.[catProd]
+        : undefined;
+    const pctDescCat =
+      promoCat?.ativo && Number(promoCat.descontoPercentual || 0) > 0
+        ? Math.min(90, Math.max(0, Number(promoCat.descontoPercentual)))
+        : 0;
+    const precoCategoriaDesc =
+      pctDescCat > 0 && Number(prod.preco_venda || 0) > 0
+        ? Number((Number(prod.preco_venda) * (1 - pctDescCat / 100)).toFixed(2))
+        : undefined;
     const prodEfetivo: ItemEstoque = promoCarrossel
       ? ({
           ...prod,
@@ -579,10 +592,19 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           ...prod,
           preco_venda: precoDia,
         } as ItemEstoque)
+      : precoCategoriaDesc
+      ? ({
+          ...prod,
+          preco_venda: precoCategoriaDesc,
+        } as ItemEstoque)
       : prod;
+    const precoBase = Number(prod.preco_venda || 0);
     const isPromo = Boolean(
-      (promoCarrossel || promoFood || (precoDia && precoDia < Number(prod.preco_venda || 0))) &&
-        Number(prod.preco_venda || 0) > Number(prodEfetivo.preco_venda || 0)
+      (promoCarrossel ||
+        promoFood ||
+        (precoDia && precoDia < precoBase) ||
+        (precoCategoriaDesc && precoCategoriaDesc < precoBase)) &&
+        precoBase > Number(prodEfetivo.preco_venda || 0)
     );
     const tempoRestante = promoCarrossel?.dataFim
       ? formatarTempoRestantePromo(promoCarrossel.dataFim)
@@ -3539,14 +3561,20 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
               </div>
 
               {/* Avaliação pós-entrega (1 a 5 estrelas) */}
-              {st === 'entregue' && onEnviarAvaliacaoPedido && (
+              {st === 'entregue' && onEnviarAvaliacaoPedido && (() => {
+                const notaAvaliacaoSalva =
+                  avaliacoesEnviadasLocal[pedidoRastreioAtual.id] ??
+                  configDelivery?.avaliacoesDeliveryFood?.find(
+                    (a) => a.pedidoId === pedidoRastreioAtual.id
+                  )?.nota;
+                return (
                 <div className="bg-[#1A1A22] border border-amber-500/40 rounded-2xl p-4 space-y-2.5">
                   <h3 className="text-xs font-black uppercase text-amber-400 m-0 text-center">
                     Avalie seu Pedido
                   </h3>
-                  {avaliacoesEnviadasLocal[pedidoRastreioAtual.id] ? (
+                  {notaAvaliacaoSalva ? (
                     <div className="text-center text-xs text-emerald-300 font-bold py-2">
-                      Obrigado pela sua avaliação ({avaliacoesEnviadasLocal[pedidoRastreioAtual.id]} estrela(s))!
+                      Obrigado pela sua avaliação ({notaAvaliacaoSalva} estrela(s))!
                     </div>
                   ) : (
                     <>
@@ -3623,7 +3651,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </>
                   )}
                 </div>
-              )}
+                );
+              })()}
 
               <div className="space-y-2">
                 <button
