@@ -303,14 +303,14 @@ test('CRM, acerto motoboys, QR mesa e horarios por dia da semana', () => {
   assert.equal(verificarStatusFuncionamentoDelivery(cfgSemanal, new Date('2026-12-29T20:00:00')).aberta, true);
 });
 
-test('regressao estatica: backend, paineis modulares, SW v110 e ausencia de Zap', () => {
+test('regressao estatica: backend, paineis modulares, SW v111 e ausencia de Zap', () => {
   const apiCode = fs.readFileSync(path.join(repoRoot, 'api', 'cliente-delivery.js'), 'utf8');
   assert.match(apiCode, /acao === 'avaliar_pedido'/);
   assert.match(apiCode, /acao === 'chamar_garcom'/);
   assert.match(apiCode, /mesaNumero/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v110/);
+  assert.match(swCode, /estoque-mobile-pwa-v111/);
 
   const shellCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
@@ -322,13 +322,41 @@ test('regressao estatica: backend, paineis modulares, SW v110 e ausencia de Zap'
   assert.match(shellCode, /FoodEditarPedidoDeliveryModal/);
   assert.match(shellCode, /Loja Aberta/);
   assert.match(shellCode, /Imprimir Todos QR/);
+  assert.match(shellCode, /hidden md:flex flex-wrap items-center gap-1\.5 pt-2\.5/);
+  assert.match(shellCode, /QR Mesa/);
+  assert.match(shellCode, /Média dos 2 sabores/);
+  assert.match(shellCode, /Aberta/);
+  assert.match(shellCode, /Pausada/);
+
+  const catCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'FoodCatalogoAdminPanel.tsx'),
+    'utf8'
+  );
+  assert.match(catCode, /abaModalProd/);
+  assert.match(catCode, /1\. Produto/);
+  assert.match(catCode, /2\. Montagem/);
+  assert.match(catCode, /3\. Horários & Tags/);
+  assert.match(catCode, /4\. Estoque & Fiscal/);
+  assert.match(catCode, /Mín:/);
+  assert.match(catCode, /Máx:/);
+  assert.match(catCode, /Das:/);
+  assert.match(catCode, /Até:/);
+
+  const cardapioCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
+    'utf8'
+  );
+  assert.match(cardapioCode, /Tem cupom de desconto\? Clique para aplicar/);
+  assert.match(cardapioCode, /Comida excelente/);
 
   const arquivosChecar = [
     path.join(srcRoot, 'utils', 'foodPromocoesAvancadasUtils.ts'),
+    path.join(srcRoot, 'components', 'FoodCatalogoAdminPanel.tsx'),
     path.join(srcRoot, 'components', 'food', 'FoodCuponsFidelidadePanel.tsx'),
     path.join(srcRoot, 'components', 'food', 'FoodEntregadoresPanel.tsx'),
     path.join(srcRoot, 'components', 'food', 'FoodClientesAvaliacoesPanel.tsx'),
     path.join(srcRoot, 'components', 'food', 'FoodEditarPedidoDeliveryModal.tsx'),
+    path.join(srcRoot, 'components', 'food', 'FoodCardapioClienteView.tsx'),
   ];
   for (const arq of arquivosChecar) {
     const content = fs.readFileSync(arq, 'utf8');

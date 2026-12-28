@@ -278,12 +278,11 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-600 mb-1">Taxa fixa/entrega (R$)</label>
+                <label className="block font-bold text-stone-600 mb-1">Taxa/entrega (0 = taxa do pedido)</label>
                 <input
                   type="text"
                   value={taxaPorEntrega}
                   onChange={(e) => setTaxaPorEntrega(e.target.value)}
-                  title="0 = usa a taxa de entrega de cada pedido"
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono"
                 />
               </div>
@@ -480,8 +479,16 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
                         <td className="p-3 text-right font-mono font-black text-emerald-700">
                           {formatarBRL(r.valorPagarMotoboy)}
                         </td>
-                        <td className="p-3 text-right font-mono font-black text-stone-900">
-                          {formatarBRL(r.valorRepassarCaixa)}
+                        <td className="p-3 text-right font-mono font-black">
+                          {r.valorRepassarCaixa >= 0 ? (
+                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] whitespace-nowrap">
+                              Devolve {formatarBRL(r.valorRepassarCaixa)}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] whitespace-nowrap">
+                              Loja paga {formatarBRL(Math.abs(r.valorRepassarCaixa))}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))

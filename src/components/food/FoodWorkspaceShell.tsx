@@ -1810,7 +1810,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     configDelivery.ativo !== false ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
                   }`}
                 />
-                <span className="hidden lg:inline">
+                <span className="sm:hidden">
+                  {configDelivery.ativo !== false ? 'Aberta' : 'Pausada'}
+                </span>
+                <span className="hidden sm:inline">
                   {configDelivery.ativo !== false ? 'Loja Aberta' : 'Loja Pausada'}
                 </span>
               </button>
@@ -2381,10 +2384,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                       e.stopPropagation();
                                       setPedidoEditandoModal(ped);
                                     }}
-                                    className="p-1.5 bg-white hover:bg-amber-50 border border-amber-200 rounded-lg cursor-pointer"
+                                    className="px-2 py-1 bg-white hover:bg-amber-50 border border-amber-200 rounded-lg text-[10px] font-bold text-amber-800 inline-flex items-center gap-1 cursor-pointer"
                                     title="Editar itens, taxa ou pagamento do pedido"
                                   >
-                                    <Edit2 className="w-3.5 h-3.5 text-amber-700" />
+                                    <Edit2 className="w-3 h-3 text-amber-700" />
+                                    <span>Editar</span>
                                   </button>
                                   <button
                                     type="button"
@@ -2396,10 +2400,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                         abrirPrintDelivery(ped, 'cozinha');
                                       }
                                     }}
-                                    className="p-1.5 bg-white hover:bg-stone-100 border border-emerald-200 rounded-lg cursor-pointer"
+                                    className="px-2 py-1 bg-white hover:bg-stone-100 border border-emerald-200 rounded-lg text-[10px] font-bold text-emerald-800 inline-flex items-center gap-1 cursor-pointer"
                                     title="Imprimir comanda"
                                   >
-                                    <Printer className="w-3.5 h-3.5 text-emerald-700" />
+                                    <Printer className="w-3 h-3 text-emerald-700" />
+                                    <span>Imprimir</span>
                                   </button>
                                   {isNovo && (
                                       <button
@@ -4761,20 +4766,20 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </span>
             </div>
 
-            {/* Abas horizontais limpas (Desktop) */}
-            <div className="hidden md:flex items-center gap-1.5 pt-2.5 overflow-x-auto no-scrollbar">
+            {/* Abas horizontais visíveis sem rolagem escondida (Desktop) */}
+            <div className="hidden md:flex flex-wrap items-center gap-1.5 pt-2.5">
               {[
-                { id: 'graficos', label: '📊 Gráficos (BI)', permitido: podeFood('ver_graficos') },
-                { id: 'metricas', label: '📈 Métricas', permitido: podeFood('ver_relatorios') },
                 { id: 'cardapio', label: `🍕 Cardápio (${produtosUnicos.length})`, permitido: podeFood('cadastrar_produtos') },
+                { id: 'opcoes', label: '⚙️ Bordas & Opções', permitido: podeFood('cadastrar_produtos') },
+                { id: 'mesas', label: `🪑 Mesas & QR (${qtdMesasTotal})`, permitido: podeFood('configurar_mesas_food') || podeVerAdmin },
                 { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})`, permitido: podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos') },
-                { id: 'opcoes', label: '⚙️ Opções & Bordas', permitido: podeFood('cadastrar_produtos') },
-                { id: 'mesas', label: `🪑 Mesas (${qtdMesasTotal})`, permitido: podeFood('configurar_mesas_food') || podeVerAdmin },
                 { id: 'cupons', label: `🎟️ Cupons & Cashback (${(configDelivery?.cuponsDesconto || []).length})`, permitido: podeVerAdmin || podeFood('cadastrar_produtos') },
                 { id: 'entregadores', label: `🛵 Entregadores (${(configDelivery?.entregadores || []).length})`, permitido: podeVerAdmin || podeVerCaixa },
                 { id: 'clientes', label: `👥 Clientes & Notas (${(configDelivery?.avaliacoesDeliveryFood || []).length})`, permitido: podeVerAdmin || podeFood('ver_relatorios') },
+                { id: 'graficos', label: '📊 Gráficos', permitido: podeFood('ver_graficos') },
+                { id: 'metricas', label: '📈 Métricas', permitido: podeFood('ver_relatorios') },
                 { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})`, permitido: podeFood('ver_relatorios') },
-                { id: 'aparencia', label: '🎨 Aparência & Links', permitido: podeFood('gerenciar_aparencia_food') || podeVerAdmin },
+                { id: 'aparencia', label: '🎨 Aparência & Config.', permitido: podeFood('gerenciar_aparencia_food') || podeVerAdmin },
               ].filter((t) => t.permitido).map((tab) => (
                 <button
                   key={tab.id}
@@ -4791,7 +4796,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               ))}
             </div>
 
-            {/* Mobile Tab Selector */}
+            {/* Mobile Tab Selector agrupado por contexto */}
             <div className="md:hidden pt-2.5 w-full">
               <select
                 value={subAbaAdmin}
@@ -4805,18 +4810,24 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 }}
                 className="w-full px-3.5 py-2.5 bg-stone-950 border-2 border-stone-700 text-white text-xs font-bold rounded-xl"
               >
-                {podeFood('ver_graficos') && <option value="graficos">📊 Gráficos (BI)</option>}
-                {podeFood('ver_relatorios') && <option value="metricas">📈 Métricas &amp; Rankings</option>}
-                {podeFood('cadastrar_produtos') && <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>}
-                {(podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')) && <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>}
-                {podeFood('cadastrar_produtos') && <option value="opcoes">⚙️ Opções &amp; Bordas</option>}
-                {(podeFood('configurar_mesas_food') || podeVerAdmin) && <option value="mesas">🪑 Mesas ({qtdMesasTotal} mesas)</option>}
-                {(podeVerAdmin || podeFood('cadastrar_produtos')) && <option value="cupons">🎟️ Cupons &amp; Cashback</option>}
-                {(podeVerAdmin || podeVerCaixa) && <option value="entregadores">🛵 Entregadores &amp; Acerto</option>}
-                {(podeVerAdmin || podeFood('ver_relatorios')) && <option value="clientes">👥 Clientes (CRM) &amp; Avaliações</option>}
-                {podeFood('ver_relatorios') && <option value="cancelamentos">🚫 Auditoria de Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>}
-                {(podeFood('gerenciar_aparencia_food') || podeVerAdmin) && <option value="aparencia">🎨 Aparência &amp; Links Equipe</option>}
-                {podeFood('gerenciar_equipe') && <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>}
+                <optgroup label="Cardápio &amp; Salão">
+                  {podeFood('cadastrar_produtos') && <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>}
+                  {podeFood('cadastrar_produtos') && <option value="opcoes">⚙️ Bordas &amp; Opções</option>}
+                  {(podeFood('configurar_mesas_food') || podeVerAdmin) && <option value="mesas">🪑 Mesas &amp; QR ({qtdMesasTotal})</option>}
+                  {(podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')) && <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>}
+                </optgroup>
+                <optgroup label="Vendas &amp; Delivery">
+                  {(podeVerAdmin || podeFood('cadastrar_produtos')) && <option value="cupons">🎟️ Cupons &amp; Cashback</option>}
+                  {(podeVerAdmin || podeVerCaixa) && <option value="entregadores">🛵 Entregadores &amp; Acerto</option>}
+                  {(podeVerAdmin || podeFood('ver_relatorios')) && <option value="clientes">👥 Clientes &amp; Avaliações</option>}
+                </optgroup>
+                <optgroup label="Gestão &amp; Configurações">
+                  {podeFood('ver_graficos') && <option value="graficos">📊 Gráficos</option>}
+                  {podeFood('ver_relatorios') && <option value="metricas">📈 Métricas &amp; Rankings</option>}
+                  {podeFood('ver_relatorios') && <option value="cancelamentos">🚫 Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>}
+                  {(podeFood('gerenciar_aparencia_food') || podeVerAdmin) && <option value="aparencia">🎨 Aparência &amp; Config.</option>}
+                  {podeFood('gerenciar_equipe') && <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>}
+                </optgroup>
               </select>
             </div>
           </header>
@@ -5334,13 +5345,61 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
               {subAbaAdmin === 'opcoes' && (
                 <div className="space-y-4">
-                  <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs">
-                    <h3 className="text-sm font-black text-stone-900 uppercase m-0">
-                      OPÇÕES DE PERSONALIZAÇÃO, MASSAS &amp; BORDAS
-                    </h3>
-                    <p className="text-xs text-stone-500 m-0 mt-0.5">
-                      Cadastre, edite ou remova tamanhos, bordas recheadas, tipos de massa e adicionais disponíveis para sua loja.
-                    </p>
+                  <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs space-y-4">
+                    <div>
+                      <h3 className="text-sm font-black text-stone-900 uppercase m-0">
+                        OPÇÕES DE PERSONALIZAÇÃO, MASSAS &amp; BORDAS
+                      </h3>
+                      <p className="text-xs text-stone-500 m-0 mt-0.5">
+                        Cadastre tamanhos, bordas recheadas, tipos de massa, adicionais e escolha como cobrar pizza de 2 sabores.
+                      </p>
+                    </div>
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-xs font-black text-amber-950">
+                          Regra de preço para Pizza 2 Sabores (Meio a Meio)
+                        </div>
+                        <div className="text-[11px] text-amber-800 mt-0.5">
+                          {(configDelivery.regraPrecoMeioAMeioPadrao || 'maior_valor') === 'media'
+                            ? 'Ex: sabor R$ 40 + sabor R$ 60 = R$ 50,00'
+                            : 'Ex: sabor R$ 40 + sabor R$ 60 = R$ 60,00'}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSalvarConfigDelivery({
+                              ...configDelivery,
+                              regraPrecoMeioAMeioPadrao: 'maior_valor',
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer border transition ${
+                            (configDelivery.regraPrecoMeioAMeioPadrao || 'maior_valor') === 'maior_valor'
+                              ? 'bg-stone-900 text-white border-stone-900'
+                              : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                          }`}
+                        >
+                          Maior valor
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onSalvarConfigDelivery({
+                              ...configDelivery,
+                              regraPrecoMeioAMeioPadrao: 'media',
+                            })
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer border transition ${
+                            configDelivery.regraPrecoMeioAMeioPadrao === 'media'
+                              ? 'bg-stone-900 text-white border-stone-900'
+                              : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-50'
+                          }`}
+                        >
+                          Média dos 2 sabores
+                        </button>
+                      </div>
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -5666,7 +5725,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     {([
                       { id: 'aparencia', label: '🎨 Aparência & Capa' },
                       { id: 'taxas', label: '🛵 Taxas & Bairros' },
-                      { id: 'horarios', label: '🕒 Horários & Localização' },
+                      { id: 'horarios', label: '🕒 Horários & Regras' },
                       { id: 'pagamentos', label: '💳 Pagamentos & Operação' },
                       { id: 'links', label: '🔗 Links & Promoções' },
                     ] as const).map((tab) => (
@@ -6373,9 +6432,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         )}
                       </div>
 
-                      {/* FAIXAS DE TAXA POR RAIO (KM) + REGRA PADRÃO PIZZA 2 SABORES */}
-                    <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
+                      {/* FAIXAS DE TAXA POR RAIO (KM) */}
+                      <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4 shadow-2xs">
                         <div>
                           <h4 className="text-xs font-black uppercase text-stone-900 m-0">
                             Taxa Automática por Raio (GPS em km)
@@ -6384,23 +6442,6 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             Se o cliente compartilhar o pino GPS e a loja tiver localização configurada, o frete é calculado pela distância.
                           </p>
                         </div>
-                        <div className="flex items-center gap-2 text-xs">
-                          <span className="font-bold text-stone-600">Pizza 2 sabores (padrão):</span>
-                          <select
-                            value={configDelivery.regraPrecoMeioAMeioPadrao || 'maior_valor'}
-                            onChange={(e) =>
-                              onSalvarConfigDelivery({
-                                ...configDelivery,
-                                regraPrecoMeioAMeioPadrao: e.target.value as RegraPrecoMeioAMeio,
-                              })
-                            }
-                            className="px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white font-bold text-stone-900"
-                          >
-                            <option value="maior_valor">Maior valor</option>
-                            <option value="media">Média dos 2 sabores</option>
-                          </select>
-                        </div>
-                      </div>
                       <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
                         <input
                           type="text"
@@ -7307,10 +7348,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           <button
                             type="button"
                             onClick={() => setMesaQrModalNum(m.numero)}
-                            className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 cursor-pointer"
+                            className="px-2 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
                             title="Ver e imprimir QR Code desta mesa"
                           >
                             <QrCode className="w-3.5 h-3.5" />
+                            <span>QR Mesa</span>
                           </button>
                           <button
                             type="button"

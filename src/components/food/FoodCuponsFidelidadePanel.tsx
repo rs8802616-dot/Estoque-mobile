@@ -217,9 +217,55 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
             onSubmit={handleAdicionarCupom}
             className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3 shadow-2xs"
           >
-            <div className="flex items-center gap-2 text-xs font-black uppercase text-stone-900">
-              <Tag className="w-4 h-4 text-red-700" />
-              <span>Criar Novo Cupom de Desconto</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-black uppercase text-stone-900">
+                <Tag className="w-4 h-4 text-red-700" />
+                <span>Criar Novo Cupom de Desconto</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCupomCodigo('BEMVINDO10');
+                    setCupomTipo('percentual');
+                    setCupomValor('10');
+                    setCupomDesc('10% OFF no seu primeiro pedido');
+                    setCupomPrimeiroPedido(true);
+                    setCupomLimiteCliente('1');
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-red-50 hover:bg-red-100 border border-red-200 text-[10px] font-bold text-red-800 cursor-pointer"
+                >
+                  + 10% 1º Pedido
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCupomCodigo('FRETEGRATIS');
+                    setCupomTipo('frete_gratis');
+                    setCupomValor('0');
+                    setCupomMinPedido('40');
+                    setCupomDesc('Frete grátis em pedidos acima de R$ 40');
+                    setCupomPrimeiroPedido(false);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[10px] font-bold text-emerald-800 cursor-pointer"
+                >
+                  + Frete Grátis
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCupomCodigo('MENOS10');
+                    setCupomTipo('valor_fixo');
+                    setCupomValor('10');
+                    setCupomMinPedido('50');
+                    setCupomDesc('R$ 10 de desconto acima de R$ 50');
+                    setCupomPrimeiroPedido(false);
+                  }}
+                  className="px-2.5 py-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-800 cursor-pointer"
+                >
+                  + R$ 10 OFF
+                </button>
+              </div>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
               <div>
@@ -278,25 +324,23 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-600 mb-1">Limite por cliente</label>
+                <label className="block font-bold text-stone-600 mb-1">Limite/cliente (0 = livre)</label>
                 <input
                   type="number"
                   min={0}
                   value={cupomLimiteCliente}
                   onChange={(e) => setCupomLimiteCliente(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono"
-                  title="0 = ilimitado"
                 />
               </div>
               <div>
-                <label className="block font-bold text-stone-600 mb-1">Limite total de usos</label>
+                <label className="block font-bold text-stone-600 mb-1">Limite total (0 = livre)</label>
                 <input
                   type="number"
                   min={0}
                   value={cupomLimiteTotal}
                   onChange={(e) => setCupomLimiteTotal(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono"
-                  title="0 = ilimitado"
                 />
               </div>
               <div>

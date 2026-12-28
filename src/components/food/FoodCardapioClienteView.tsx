@@ -389,6 +389,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [abaAtiva, setAbaAtiva] = useState<'inicio' | 'cardapio' | 'pedidos' | 'favoritos' | 'perfil'>('inicio');
   const [avaliacaoNotaDraft, setAvaliacaoNotaDraft] = useState<number>(5);
   const [avaliacaoComentarioDraft, setAvaliacaoComentarioDraft] = useState<string>('');
+  const [mostrarCampoCupom, setMostrarCampoCupom] = useState<boolean>(false);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('food_cardapio_dark') === '1';
@@ -3017,18 +3018,17 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </div>
                   )}
 
-                  {/* Cupom de Desconto */}
+                  {/* Cupom de Desconto (compacto e expansível ao toque) */}
                   {(configDelivery?.cuponsDesconto || []).some((c) => c.ativo) && (
-                    <div className={`p-2.5 rounded-xl border space-y-1.5 ${bgMutedBox}`}>
-                      <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                        <Tag className="w-3.5 h-3.5 text-red-600" />
-                        <span>Cupom de Desconto</span>
-                      </div>
+                    <div className={`rounded-xl border ${bgMutedBox}`}>
                       {cupomAplicado ? (
-                        <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 px-2.5 py-1.5 rounded-lg">
-                          <span className="font-mono font-black">
-                            {cupomAplicado.codigo}{' '}
-                            {cupomFreteGratis ? '(Frete Grátis)' : `(-${formatBRL(descontoCupomValor)})`}
+                        <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-2 rounded-xl">
+                          <span className="font-mono font-black inline-flex items-center gap-1.5">
+                            <Tag className="w-3.5 h-3.5 text-emerald-700" />
+                            <span>
+                              {cupomAplicado.codigo}{' '}
+                              {cupomFreteGratis ? '(Frete Grátis)' : `(-${formatBRL(descontoCupomValor)})`}
+                            </span>
                           </span>
                           <button
                             type="button"
@@ -3038,25 +3038,52 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                             Remover
                           </button>
                         </div>
+                      ) : !mostrarCampoCupom ? (
+                        <button
+                          type="button"
+                          onClick={() => setMostrarCampoCupom(true)}
+                          className="w-full px-3 py-2 text-left text-[11px] font-bold flex items-center justify-between gap-2 cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1.5">
+                            <Tag className="w-3.5 h-3.5 text-red-600" />
+                            <span>Tem cupom de desconto? Clique para aplicar</span>
+                          </span>
+                          <ChevronRight className="w-3.5 h-3.5 text-stone-400" />
+                        </button>
                       ) : (
-                        <div className="flex gap-1.5">
-                          <input
-                            type="text"
-                            value={cupomInput}
-                            onChange={(e) => setCupomInput?.(e.target.value.toUpperCase())}
-                            placeholder="Digite o código"
-                            className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono uppercase ${bgInput}`}
-                          />
-                          <button
-                            type="button"
-                            onClick={onAplicarCupom}
-                            className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer"
-                          >
-                            Aplicar
-                          </button>
+                        <div className="p-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] font-bold">
+                            <span className="inline-flex items-center gap-1">
+                              <Tag className="w-3.5 h-3.5 text-red-600" />
+                              <span>Cupom de Desconto</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setMostrarCampoCupom(false)}
+                              className="text-[10px] text-stone-400 hover:text-stone-600 cursor-pointer"
+                            >
+                              Fechar
+                            </button>
+                          </div>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={cupomInput}
+                              onChange={(e) => setCupomInput?.(e.target.value.toUpperCase())}
+                              placeholder="Digite o código"
+                              className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono uppercase ${bgInput}`}
+                            />
+                            <button
+                              type="button"
+                              onClick={onAplicarCupom}
+                              className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer"
+                            >
+                              Aplicar
+                            </button>
+                          </div>
+                          {erroCupom && <p className="text-[10px] font-bold text-rose-600 m-0">{erroCupom}</p>}
                         </div>
                       )}
-                      {erroCupom && <p className="text-[10px] font-bold text-rose-600 m-0">{erroCupom}</p>}
                     </div>
                   )}
 
@@ -3196,9 +3223,24 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       </strong>
                     </span>
                   </div>
-                  <span className={`font-black text-sm font-mono shrink-0 ${textTitle}`}>
-                    Total: <span className="text-[#FF8A00]">{formatBRL(valorTotalFinal)}</span>
-                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {descontoCupomValor +
+                      (resumoCompreGanhe?.descontoProgressivo || 0) +
+                      (resumoCashback?.cashbackUsado || 0) >
+                      0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black font-mono">
+                        Economia: -
+                        {formatBRL(
+                          descontoCupomValor +
+                            (resumoCompreGanhe?.descontoProgressivo || 0) +
+                            (resumoCashback?.cashbackUsado || 0)
+                        )}
+                      </span>
+                    )}
+                    <span className={`font-black text-sm font-mono shrink-0 ${textTitle}`}>
+                      Total: <span className="text-[#FF8A00]">{formatBRL(valorTotalFinal)}</span>
+                    </span>
+                  </div>
                 </div>
 
                 <button
@@ -3526,6 +3568,36 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                             />
                           </button>
                         ))}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-center gap-1.5">
+                        {['Comida excelente', 'Chegou quentinho', 'Entrega rápida', 'Bem embalado'].map(
+                          (chip) => {
+                            const ativo = avaliacaoComentarioDraft
+                              .toLowerCase()
+                              .includes(chip.toLowerCase());
+                            return (
+                              <button
+                                key={chip}
+                                type="button"
+                                onClick={() =>
+                                  setAvaliacaoComentarioDraft((prev) => {
+                                    const cur = prev.trim();
+                                    if (!cur) return chip;
+                                    if (cur.toLowerCase().includes(chip.toLowerCase())) return cur;
+                                    return `${cur}, ${chip}`;
+                                  })
+                                }
+                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer transition ${
+                                  ativo
+                                    ? 'bg-amber-500 text-stone-950 border-amber-500'
+                                    : 'bg-stone-800 text-stone-200 border-stone-700 hover:bg-stone-700'
+                                }`}
+                              >
+                                + {chip}
+                              </button>
+                            );
+                          }
+                        )}
                       </div>
                       <textarea
                         rows={2}

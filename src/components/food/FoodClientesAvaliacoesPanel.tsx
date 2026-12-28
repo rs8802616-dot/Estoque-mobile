@@ -151,7 +151,40 @@ export const FoodClientesAvaliacoesPanel: React.FC<FoodClientesAvaliacoesPanelPr
               <label className="font-black uppercase text-stone-900">
                 Mensagem padrão para WhatsApp (1 clique)
               </label>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTemplateMsg(
+                      'Olá {nome}! Aqui é da {loja}. Sentimos sua falta! Peça hoje pelo nosso cardápio: {link}'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[10px] font-bold text-rose-700 cursor-pointer"
+                >
+                  Recuperar sumido
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTemplateMsg(
+                      'Oi {nome}! Hoje tem promoção especial na {loja}. Confira agora e garanta o seu: {link}'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-[10px] font-bold text-amber-800 cursor-pointer"
+                >
+                  Avisar promoção
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTemplateMsg(
+                      'Oi {nome}! Obrigado por ser cliente VIP da {loja}! Faça seu próximo pedido aqui: {link}'
+                    )
+                  }
+                  className="px-2 py-0.5 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-[10px] font-bold text-emerald-800 cursor-pointer"
+                >
+                  Agradecer VIP
+                </button>
                 {['{nome}', '{loja}', '{link}'].map((v) => (
                   <button
                     key={v}
