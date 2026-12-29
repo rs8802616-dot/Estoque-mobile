@@ -642,7 +642,8 @@ service cloud.firestore {
           'tentativasPinEntrega', 'pinBloqueado', 'motivoCancelamento',
           'dataFinalizacao', 'horaFinalizacao', 'entregadorNome', 'motoboyToken',
           'motoboyTokenExpiraEm', 'chegouAoEndereco', 'chegouAoEnderecoTimestamp',
-          'entregueEmTimestamp'
+          'entregueEmTimestamp', 'cobrancaPixOnlineId', 'pagamentoConfirmadoEm',
+          'pagamentoProvedor', 'pagamentoCobrancaId'
         ])
         && isNonEmptyString(data.lojaId, 128)
         && isValidNumber(data.valorTotal)
@@ -693,7 +694,11 @@ service cloud.firestore {
         && isOptionalNonNegNumber(data, 'motoboyTokenExpiraEm')
         && isOptionalBool(data, 'chegouAoEndereco')
         && isOptionalNonNegNumber(data, 'chegouAoEnderecoTimestamp')
-        && isOptionalNonNegNumber(data, 'entregueEmTimestamp');
+        && isOptionalNonNegNumber(data, 'entregueEmTimestamp')
+        && isOptionalString(data, 'cobrancaPixOnlineId', 128)
+        && isOptionalStringOrNumber(data, 'pagamentoConfirmadoEm', 64)
+        && isOptionalString(data, 'pagamentoProvedor', 64)
+        && isOptionalString(data, 'pagamentoCobrancaId', 128);
     }
 
     function isValidComandaLocal(data) {
@@ -994,8 +999,18 @@ service cloud.firestore {
     match /config_delivery/{lojaId} {
       allow get: if true;
       allow list: if isDonaApp() || belongsToLojaNoMaster(lojaId);
-      allow create, update: if isGerenteOuAdminLoja(lojaId)
+      allow create: if isGerenteOuAdminLoja(lojaId)
         && isValidConfigDelivery(request.resource.data);
+      allow update: if isValidConfigDelivery(request.resource.data)
+        && (
+          isGerenteOuAdminLoja(lojaId)
+          || (
+            belongsToLojaNoMaster(lojaId)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'chamadosGarcomFood', 'mesasFoodConfig', 'cancelamentosAuditFood', 'ingredientesFood', 'ativo'
+            ])
+          )
+        );
       allow delete: if isAdminLoja(lojaId);
     }
 
@@ -1003,7 +1018,18 @@ service cloud.firestore {
       allow get: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
       allow list: if isDonaApp() || belongsToLojaNoMaster(resource.data.lojaId);
       allow create: if isValidPedidoDelivery(request.resource.data)
-        && (belongsToLoja(request.resource.data.lojaId) || !('status' in request.resource.data) || request.resource.data.status == 'pendente');
+        && (
+          belongsToLoja(request.resource.data.lojaId)
+          || (
+            (!('status' in request.resource.data) || request.resource.data.status == 'pendente')
+            && (!('pagamentoConfirmado' in request.resource.data) || request.resource.data.pagamentoConfirmado == false)
+            && !('motoboyToken' in request.resource.data)
+            && !('entregadorNome' in request.resource.data)
+            && !('chegouAoEndereco' in request.resource.data)
+            && !('cobrancaPixOnlineId' in request.resource.data)
+            && !('pagamentoCobrancaId' in request.resource.data)
+          )
+        );
       allow update: if isValidPedidoDelivery(request.resource.data)
         && canUpdateLojaScoped(request.resource.data, resource.data);
       allow delete: if isDonaApp();

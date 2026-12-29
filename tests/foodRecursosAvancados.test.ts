@@ -303,7 +303,7 @@ test('CRM, acerto motoboys, QR mesa e horarios por dia da semana', () => {
   assert.equal(verificarStatusFuncionamentoDelivery(cfgSemanal, new Date('2026-12-29T20:00:00')).aberta, true);
 });
 
-test('regressao estatica: backend, paineis modulares, SW v113 e ausencia de Zap', () => {
+test('regressao estatica: backend, paineis modulares, SW v114 e ausencia de Zap', () => {
   const apiCode = fs.readFileSync(path.join(repoRoot, 'api', 'cliente-delivery.js'), 'utf8');
   assert.match(apiCode, /acao === 'avaliar_pedido'/);
   assert.match(apiCode, /acao === 'chamar_garcom'/);
@@ -325,7 +325,15 @@ test('regressao estatica: backend, paineis modulares, SW v113 e ausencia de Zap'
   assert.match(focusCode, /proximoNumeroNfce:\s*cfg\.proximoNumeroNfce \|\| 1/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v113/);
+  assert.match(swCode, /estoque-mobile-pwa-v114/);
+
+  const rulesCode = fs.readFileSync(path.join(repoRoot, 'firestore.rules'), 'utf8');
+  assert.match(rulesCode, /'cobrancaPixOnlineId'/);
+  assert.match(rulesCode, /'pagamentoConfirmadoEm'/);
+  assert.match(rulesCode, /'pagamentoProvedor'/);
+  assert.match(rulesCode, /'pagamentoCobrancaId'/);
+  assert.match(rulesCode, /'chamadosGarcomFood'/);
+  assert.match(rulesCode, /'mesasFoodConfig'/);
 
   const shellCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
@@ -431,6 +439,9 @@ test('regressao estatica: backend, paineis modulares, SW v113 e ausencia de Zap'
   );
   assert.match(customizerCode, /promocoesCategoriaFood\?: Record<string, PromocaoCategoriaFood>/);
   assert.match(customizerCode, /obterPrecoSaborEfetivo/);
+  assert.match(customizerCode, /lg:max-w-4xl/);
+  assert.match(customizerCode, /lg:grid-cols-12/);
+  assert.match(customizerCode, /resumoSelecaoDesktop/);
 
   const modalCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'CardapioClienteDeliveryModal.tsx'),

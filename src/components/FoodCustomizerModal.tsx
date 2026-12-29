@@ -377,6 +377,18 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
     });
   };
 
+  const temColunaEsquerda = tamanhos.length > 0 || podeMeioAMeio;
+  const resumoSelecaoDesktop = [
+    tamanhoSel?.nome,
+    podeMeioAMeio && meioAMeio && segundoSabor
+      ? `1/2 ${primeiroSaborEfetivo} + 1/2 ${segundoSabor}`
+      : primeiroSaborEfetivo,
+    bordaSel && bordaSel.nome.toLowerCase() !== 'sem borda' ? `Borda ${bordaSel.nome}` : null,
+    massaSel ? `Massa ${massaSel}` : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
+
   return (
     <div
       className="fixed inset-0 z-[100120] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
@@ -384,18 +396,22 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
         if (e.target === e.currentTarget) onFechar();
       }}
     >
-      <div className="bg-white w-full sm:max-w-lg max-h-[94vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden">
+      <div
+        className={`bg-white w-full ${
+          temColunaEsquerda ? 'sm:max-w-lg lg:max-w-4xl xl:max-w-5xl' : 'sm:max-w-lg lg:max-w-2xl'
+        } max-h-[94vh] lg:max-h-[88vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden`}
+      >
         {/* Header compacto estilo app de delivery */}
-        <div className="bg-stone-900 text-white px-3.5 sm:px-4 py-2.5 shrink-0 border-b border-stone-800">
+        <div className="bg-stone-900 text-white px-3.5 sm:px-4 lg:px-6 py-2.5 lg:py-3.5 shrink-0 border-b border-stone-800">
           <div className="w-9 h-1 bg-white/25 rounded-full mx-auto mb-1.5 sm:hidden" />
-          <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2.5 lg:gap-4">
+            <div className="flex items-center gap-2.5 lg:gap-3.5 min-w-0 flex-1">
               {produto.foto && (
                 <img
                   src={produto.foto}
                   alt={produto.nome}
                   referrerPolicy="no-referrer"
-                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover shrink-0 border border-white/15 bg-stone-800"
+                  className="w-11 h-11 sm:w-12 sm:h-12 lg:w-14 lg:h-14 rounded-xl object-cover shrink-0 border border-white/15 bg-stone-800"
                 />
               )}
               <div className="min-w-0 flex-1">
@@ -403,7 +419,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                   <Sparkles className="w-2.5 h-2.5" />
                   <span>{ehPizza ? 'Monte sua Pizza' : 'Personalize'}</span>
                 </div>
-                <h3 className="text-sm sm:text-base font-black leading-tight m-0 mt-0.5 flex items-center gap-1.5 min-w-0">
+                <h3 className="text-sm sm:text-base lg:text-lg font-black leading-tight m-0 mt-0.5 flex items-center gap-1.5 min-w-0">
                   <span className="truncate">{produto.nome}</span>
                   {promoAtiva && (
                     <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-stone-950 text-[9px] font-black uppercase shrink-0 leading-none">
@@ -411,23 +427,51 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                     </span>
                   )}
                 </h3>
+                {produto.descricaoFood && (
+                  <p className="hidden lg:block text-xs text-stone-300 mt-0.5 line-clamp-2 m-0 leading-snug">
+                    {produto.descricaoFood}
+                  </p>
+                )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onFechar}
-              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
-              aria-label="Fechar"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="hidden lg:flex flex-col items-end pr-2 shrink-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                  Unitário
+                </span>
+                <span className="text-base font-black font-mono text-amber-300 leading-tight">
+                  R$ {precoUnitarioFinal.toFixed(2).replace('.', ',')}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onFechar}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white cursor-pointer shrink-0"
+                aria-label="Fechar"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Corpo com scroll */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-3 divide-y divide-stone-100">
+        {/* Corpo com scroll (2 colunas independentes no computador, 1 coluna no celular) */}
+        <div
+          className={
+            temColunaEsquerda
+              ? 'flex-1 overflow-y-auto lg:overflow-hidden lg:grid lg:grid-cols-12'
+              : 'flex-1 overflow-y-auto p-3.5 sm:p-4 lg:p-5 space-y-3.5 divide-y divide-stone-100'
+          }
+        >
+          <div
+            className={
+              temColunaEsquerda
+                ? 'p-3.5 sm:p-4 lg:p-5 lg:col-span-6 lg:overflow-y-auto lg:border-r lg:border-stone-200 space-y-3.5 lg:space-y-4 divide-y divide-stone-100 lg:divide-y-0'
+                : 'contents'
+            }
+          >
           {produto.descricaoFood && (
-            <p className="text-[11px] text-stone-500 m-0 pb-2 leading-snug">
+            <p className="lg:hidden text-[11px] text-stone-500 m-0 pb-2 leading-snug">
               {produto.descricaoFood}
             </p>
           )}
@@ -445,7 +489,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                   Obrigatório
                 </span>
               </div>
-              <div className="space-y-1.5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 lg:gap-2">
                 {tamanhos.map((tam) => {
                   const ativo = tamanhoSel?.id === tam.id;
                   const precoTam = Math.round(basePreco * (Number(tam.multiplicador) || 1) * 100) / 100;
@@ -569,7 +613,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                     />
                   </div>
 
-                  <div className="max-h-56 overflow-y-auto space-y-1.5 pr-0.5">
+                  <div className="max-h-56 lg:max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
                     {saboresFiltradosMeio.map((sab) => {
                       const ativo = segundoSabor === sab;
                       const prodSab = encontrarProdutoSabor(sab);
@@ -634,16 +678,25 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
             </div>
           )}
 
+          </div>
+
+          <div
+            className={
+              temColunaEsquerda
+                ? 'px-3.5 pb-4 pt-3.5 sm:px-4 sm:pb-4 lg:p-5 lg:col-span-6 lg:overflow-y-auto lg:bg-stone-50/40 border-t border-stone-100 lg:border-t-0 space-y-3.5 lg:space-y-4 divide-y divide-stone-100 lg:divide-y-0'
+                : 'contents'
+            }
+          >
           {/* 3. Borda Recheada */}
           {bordas.length > 0 && (
-            <div className="pt-3.5 space-y-2">
+            <div className={temColunaEsquerda ? 'space-y-2' : 'pt-3.5 space-y-2'}>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-black uppercase tracking-wider text-stone-900 block">
                   Borda Recheada
                 </span>
                 <span className="text-[10px] font-bold text-stone-500">Escolha 1 opção</span>
               </div>
-              <div className="space-y-1.5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 lg:gap-2">
                 {bordas.map((b) => {
                   const ativo = bordaSel?.nome === b.nome;
                   return (
@@ -745,7 +798,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                     </span>
                   </div>
                 </div>
-                <div className="space-y-1.5">
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 lg:gap-2">
                   {grp.opcoes.map((op) => {
                     const qOp = Math.max(0, Number(selMap[op.nome] || 0));
                     const ativo = qOp > 0;
@@ -832,7 +885,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                   </span>
                 )}
               </div>
-              <div className="space-y-1.5">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-1.5 lg:gap-2">
                 {adicionais.map((ad) => {
                   const qtdAd = Math.max(0, Number(adicionaisQtd[ad.nome] || 0));
                   const ativo = qtdAd > 0;
@@ -924,11 +977,12 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
               className="w-full px-3 py-2.5 rounded-xl bg-stone-50 border border-stone-200 text-xs text-stone-900 focus:outline-none focus:border-red-500"
             />
           </div>
+          </div>
         </div>
 
         {/* Footer fixo */}
-        <div className="px-4 sm:px-5 py-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-2xl p-1">
+        <div className="px-4 sm:px-5 lg:px-6 py-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-2xl p-1 shrink-0">
             <button
               type="button"
               onClick={() => setQuantidade((q) => Math.max(1, q - 1))}
@@ -948,11 +1002,20 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
             </button>
           </div>
 
+          <div className="hidden lg:flex flex-col min-w-0 flex-1 px-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+              Resumo da seleção
+            </span>
+            <span className="text-xs font-bold text-stone-800 truncate">
+              {resumoSelecaoDesktop}
+            </span>
+          </div>
+
           <button
             type="button"
             disabled={gruposInvalidos.length > 0}
             onClick={handleConfirmar}
-            className={`flex-1 py-3 px-4 rounded-2xl text-white text-xs sm:text-sm font-black flex items-center justify-between gap-2 shadow-sm transition ${
+            className={`flex-1 lg:flex-none lg:min-w-[250px] py-3 px-4 lg:px-5 rounded-2xl text-white text-xs sm:text-sm font-black flex items-center justify-between gap-2 shadow-sm transition ${
               gruposInvalidos.length > 0
                 ? 'bg-stone-400 cursor-not-allowed'
                 : 'bg-red-600 hover:bg-red-700 active:bg-red-800 cursor-pointer'
