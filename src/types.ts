@@ -1015,6 +1015,7 @@ export interface ConfiguracaoDelivery {
   regrasCompreGanhe?: RegraCompreGanheDelivery[];
   faixasTaxaKm?: FaixaTaxaKmDelivery[];
   ordemCategoriasFood?: string[];
+  categoriasPersonalizadasFood?: string[];
   promocoesCategoriaFood?: Record<string, PromocaoCategoriaFood>;
   chamadosGarcomFood?: ChamadoGarcomMesa[];
   avaliacoesDeliveryFood?: AvaliacaoPedidoDelivery[];

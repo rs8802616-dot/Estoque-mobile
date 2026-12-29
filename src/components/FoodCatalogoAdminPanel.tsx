@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Calendar,
   Camera,
+  Check,
   CheckSquare,
   Clock,
   Edit3,
@@ -246,6 +247,7 @@ export interface FoodCatalogoAdminPanelProps {
   massasLoja?: string[];
   adicionaisLoja?: FoodExtraOption[];
   ordemCategoriasFood?: string[];
+  categoriasPersonalizadasFood?: string[];
   promocoesCategoriaFood?: Record<string, PromocaoCategoriaFood>;
   regraPrecoMeioAMeioPadrao?: RegraPrecoMeioAMeio;
   onAtualizarConfigCatalogoFood?: (patch: Partial<ConfiguracaoDelivery>) => void;
@@ -264,6 +266,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   massasLoja,
   adicionaisLoja,
   ordemCategoriasFood,
+  categoriasPersonalizadasFood,
   promocoesCategoriaFood,
   regraPrecoMeioAMeioPadrao,
   onAtualizarConfigCatalogoFood,
@@ -288,6 +291,9 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const [editandoItem, setEditandoItem] = useState<ItemEstoque | null>(null);
   const [prodNome, setProdNome] = useState('');
   const [prodCategoria, setProdCategoria] = useState('Pizzas');
+  const [criandoCategoria, setCriandoCategoria] = useState(false);
+  const [novaCategoriaNome, setNovaCategoriaNome] = useState('');
+  const [categoriasCriadasSessao, setCategoriasCriadasSessao] = useState<string[]>([]);
   const [prodPreco, setProdPreco] = useState('');
   const [prodDesc, setProdDesc] = useState('');
   const [prodImagem, setProdImagem] = useState('');
@@ -638,6 +644,51 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setOrigemFiscal(item.origem_fiscal || '0');
     setErroFormProduto(null);
     abrirModal();
+  };
+
+  const listaCategoriasFormulario = useMemo(() => {
+    const vistas = new Set<string>();
+    const resultado: string[] = [];
+    const adicionar = (nome: unknown) => {
+      const limpo = String(nome || '').trim();
+      if (!limpo) return;
+      const chave = limpo.toLocaleLowerCase('pt-BR');
+      if (vistas.has(chave)) return;
+      vistas.add(chave);
+      resultado.push(limpo);
+    };
+    CATEGORIAS_FOOD.forEach(adicionar);
+    (Array.isArray(categoriasPersonalizadasFood) ? categoriasPersonalizadasFood : []).forEach(adicionar);
+    categoriasCriadasSessao.forEach(adicionar);
+    estoque.forEach((p) => adicionar(p.categoria));
+    return resultado;
+  }, [categoriasPersonalizadasFood, categoriasCriadasSessao, estoque]);
+
+  const cancelarNovaCategoria = () => {
+    setCriandoCategoria(false);
+    setNovaCategoriaNome('');
+  };
+
+  const confirmarNovaCategoria = () => {
+    const nome = novaCategoriaNome.replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (!nome) {
+      setErroFormProduto('Digite o nome da nova categoria.');
+      return;
+    }
+    const existente = listaCategoriasFormulario.find(
+      (c) => c.toLocaleLowerCase('pt-BR') === nome.toLocaleLowerCase('pt-BR')
+    );
+    const nomeFinal = existente || nome;
+    if (!existente) {
+      setCategoriasCriadasSessao((prev) => [...prev, nomeFinal]);
+      if (onAtualizarConfigCatalogoFood) {
+        const atuais = Array.isArray(categoriasPersonalizadasFood) ? categoriasPersonalizadasFood : [];
+        onAtualizarConfigCatalogoFood({ categoriasPersonalizadasFood: [...atuais, nomeFinal] });
+      }
+    }
+    setErroFormProduto(null);
+    handleCategoriaChange(nomeFinal);
+    cancelarNovaCategoria();
   };
 
   const handleCategoriaChange = (novaCat: string) => {
@@ -2216,20 +2267,75 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                   <label className="block text-xs font-semibold text-stone-700 mb-1">
                     Categoria:
                   </label>
-                  <select
-                    value={prodCategoria}
-                    onChange={(e) => handleCategoriaChange(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-semibold text-stone-900 focus:outline-hidden focus:border-stone-400 focus:bg-white transition"
-                  >
-                    {prodCategoria && !CATEGORIAS_FOOD.includes(prodCategoria) && (
-                      <option value={prodCategoria}>{prodCategoria}</option>
-                    )}
-                    {CATEGORIAS_FOOD.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  {criandoCategoria ? (
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={novaCategoriaNome}
+                        onChange={(e) => setNovaCategoriaNome(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            confirmarNovaCategoria();
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelarNovaCategoria();
+                          }
+                        }}
+                        maxLength={40}
+                        autoFocus
+                        placeholder="Ex: Pastéis, Esfihas, Combos..."
+                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-white border border-emerald-400 rounded-xl text-xs font-semibold text-stone-900 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/20 transition"
+                      />
+                      <button
+                        type="button"
+                        onClick={confirmarNovaCategoria}
+                        className="shrink-0 w-10 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center cursor-pointer transition"
+                        title="Salvar nova categoria"
+                        aria-label="Salvar nova categoria"
+                      >
+                        <Check className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={cancelarNovaCategoria}
+                        className="shrink-0 w-10 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 flex items-center justify-center cursor-pointer transition"
+                        title="Cancelar"
+                        aria-label="Cancelar nova categoria"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      <select
+                        value={prodCategoria}
+                        onChange={(e) => handleCategoriaChange(e.target.value)}
+                        className="flex-1 min-w-0 px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-semibold text-stone-900 focus:outline-hidden focus:border-stone-400 focus:bg-white transition"
+                      >
+                        {prodCategoria && !listaCategoriasFormulario.includes(prodCategoria) && (
+                          <option value={prodCategoria}>{prodCategoria}</option>
+                        )}
+                        {listaCategoriasFormulario.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNovaCategoriaNome('');
+                          setCriandoCategoria(true);
+                        }}
+                        className="shrink-0 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-700 font-bold text-xs flex items-center gap-1 cursor-pointer transition"
+                        title="Cadastrar nova categoria"
+                      >
+                        <Plus className="w-4 h-4" />
+                        <span>Nova</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>

@@ -5437,6 +5437,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   massasLoja={massasGlobais}
                   adicionaisLoja={adicionaisGlobais}
                   ordemCategoriasFood={configDelivery.ordemCategoriasFood}
+                  categoriasPersonalizadasFood={configDelivery.categoriasPersonalizadasFood}
                   promocoesCategoriaFood={configDelivery.promocoesCategoriaFood}
                   regraPrecoMeioAMeioPadrao={configDelivery.regraPrecoMeioAMeioPadrao}
                   onAtualizarConfigCatalogoFood={(patch) =>
