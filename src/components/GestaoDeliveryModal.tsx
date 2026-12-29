@@ -1218,88 +1218,100 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
       className="fixed inset-0 flex flex-col bg-[#dce3ed] p-0 overflow-hidden"
       style={{ zIndex: 99999 }}
     >
-      <div className="w-full h-full flex flex-col overflow-hidden text-slate-800">
+      <div className="food-workspace-root w-full h-full flex flex-col overflow-y-auto lg:overflow-hidden text-slate-800">
         {/* CABEÇALHO UNIFICADO */}
-        <header className="bg-slate-100 border-b border-slate-300/80 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-sky-600 flex items-center justify-center shadow-xs text-white shrink-0">
-              <Bike className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight truncate">
-                  Gestão de Pedidos &amp; Delivery
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setModalConfigAberta(true)}
-                  className={`inline-flex items-center gap-1.5 text-[11px] px-2.5 py-0.5 rounded-full font-bold border transition cursor-pointer ${
-                    statusLoja.aberta
-                      ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                      : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                  }`}
-                  title={
-                    (statusLoja.motivo || `Delivery aberto das ${statusLoja.horarioFormatado}`) +
-                    ' (clique para configurar)'
-                  }
-                >
-                  <span
-                    className={`w-2 h-2 rounded-full ${
-                      statusLoja.aberta ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
-                    }`}
-                  />
-                  <span>{statusLoja.aberta ? 'Loja Aberta' : 'Loja Fechada'}</span>
-                </button>
+        <header className="bg-slate-100 border-b border-slate-300/80 px-3 sm:px-6 py-2.5 sm:py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2 sm:gap-3 lg:shrink-0">
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-sky-600 flex items-center justify-center shadow-xs text-white shrink-0">
+                <Bike className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
-              <p className="text-xs text-slate-500 mt-0.5 truncate">
-                Painel integrado de pedidos — Delivery, Retirada e Mesas
-              </p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-lg font-black text-slate-900 tracking-tight truncate">
+                    Gestão de Pedidos &amp; Delivery
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setModalConfigAberta(true)}
+                    className={`inline-flex items-center gap-1 text-[10px] sm:text-[11px] px-2 sm:px-2.5 py-0.5 rounded-full font-bold border transition cursor-pointer shrink-0 ${
+                      statusLoja.aberta
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                    }`}
+                    title={
+                      (statusLoja.motivo || `Delivery aberto das ${statusLoja.horarioFormatado}`) +
+                      ' (clique para configurar)'
+                    }
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full ${
+                        statusLoja.aberta ? 'bg-emerald-500 animate-pulse' : 'bg-rose-500'
+                      }`}
+                    />
+                    <span>{statusLoja.aberta ? 'Aberta' : 'Fechada'}</span>
+                  </button>
+                </div>
+                <p className="hidden sm:block text-xs text-slate-500 mt-0.5 truncate">
+                  Painel integrado de pedidos — Delivery, Retirada e Mesas
+                </p>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={handleVoltarOuFechar}
+              aria-label="Fechar"
+              className="lg:hidden h-8 w-8 flex items-center justify-center rounded-xl bg-white hover:bg-slate-100 text-slate-600 transition border border-slate-200 cursor-pointer shrink-0"
+              title="Fechar painel"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar lg:flex-wrap lg:overflow-visible pb-0.5 lg:pb-0">
             <button
               type="button"
               onClick={handleCopiarLinkCardapio}
-              className={`h-9 flex items-center gap-1.5 px-3 rounded-xl font-bold text-xs transition cursor-pointer border ${
+              className={`h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl font-bold text-[11px] sm:text-xs transition cursor-pointer border ${
                 copiedLink
                   ? 'bg-emerald-600 text-white border-emerald-600'
                   : 'bg-white hover:bg-slate-50 text-sky-700 border-sky-200'
               }`}
               title="Copiar link do cardápio digital"
             >
-              {copiedLink ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
-              <span className="hidden sm:inline">{copiedLink ? 'Link Copiado!' : 'Copiar Link'}</span>
+              {copiedLink ? <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
+              <span>{copiedLink ? 'Copiado!' : 'Link'}</span>
             </button>
 
             <button
               type="button"
               onClick={onAbrirCardapioCliente}
-              className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition cursor-pointer"
+              className="h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-[11px] sm:text-xs transition cursor-pointer"
               title="Abrir o Cardápio do Cliente para testar ou criar pedidos"
             >
-              <ExternalLink className="w-4 h-4" />
-              <span className="hidden sm:inline">Ver Cardápio</span>
+              <ExternalLink className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              <span>Cardápio</span>
             </button>
 
             {alertaSinoTocando ? (
               <button
                 type="button"
                 onClick={() => pararAlertaNovoPedidoDelivery()}
-                className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shadow-sm animate-bounce transition cursor-pointer"
+                className="h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-[11px] sm:text-xs shadow-sm animate-bounce transition cursor-pointer"
                 title="Silenciar toque do sino imediatamente"
               >
-                <BellOff className="w-4 h-4" />
+                <BellOff className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 <span>Silenciar</span>
               </button>
             ) : (
               <button
                 type="button"
                 onClick={() => tocarAlertaNovoPedidoDelivery(formConfig.repeticoesAlerta ?? 3)}
-                className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-xs transition border border-amber-200 cursor-pointer"
+                className="h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-bold text-[11px] sm:text-xs transition border border-amber-200 cursor-pointer"
                 title="Testar som do Sino de Novo Pedido"
               >
-                <Bell className="w-4 h-4 text-amber-600" />
+                <Bell className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-600" />
                 <span className="hidden sm:inline">Ouvir Sino</span>
               </button>
             )}
@@ -1307,10 +1319,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => tocarSomEntregaFinalizadaMotoboy()}
-              className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-xs transition border border-sky-200 cursor-pointer"
+              className="h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-800 font-bold text-[11px] sm:text-xs transition border border-sky-200 cursor-pointer"
               title="Testar som de Entrega Concluída pelo Motoboy"
             >
-              <Volume2 className="w-4 h-4 text-sky-600" />
+              <Volume2 className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-600" />
               <span className="hidden sm:inline">Toque Motoboy</span>
             </button>
 
@@ -1318,7 +1330,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               <button
                 type="button"
                 onClick={onAbrirPromocoes}
-                className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition cursor-pointer shadow-xs"
+                className="h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-[11px] sm:text-xs transition cursor-pointer shadow-xs"
                 title="Abrir painel rápido de Promoções e Combos"
               >
                 <span>🎯</span>
@@ -1329,10 +1341,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => setModalConfigAberta(true)}
-              className="h-9 flex items-center gap-1.5 px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-bold text-xs transition border border-slate-200 cursor-pointer"
+              className="h-8 sm:h-9 shrink-0 whitespace-nowrap flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 font-bold text-[11px] sm:text-xs transition border border-slate-200 cursor-pointer"
               title="Configurações de Taxa, Raio e Horários"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
               <span className="hidden xl:inline">Configurações</span>
             </button>
 
@@ -1340,7 +1352,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               type="button"
               onClick={handleVoltarOuFechar}
               aria-label="Fechar"
-              className="h-9 w-9 flex items-center justify-center rounded-xl bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition border border-slate-200 cursor-pointer"
+              className="hidden lg:flex h-9 w-9 items-center justify-center rounded-xl bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition border border-slate-200 cursor-pointer shrink-0"
               title="Fechar painel"
             >
               <X className="w-4 h-4" />
@@ -1349,13 +1361,13 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
         </header>
 
         {/* BARRA DE FILTROS, VISUALIZAÇÃO E BUSCA */}
-        <div className="px-4 sm:px-6 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 text-xs shrink-0">
+        <div className="px-3 sm:px-6 py-2 sm:py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs lg:shrink-0">
           {/* Pílulas de status */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-nowrap overflow-x-auto no-scrollbar lg:flex-wrap items-center gap-1.5 w-full lg:w-auto pb-0.5 lg:pb-0">
             <button
               type="button"
               onClick={() => setPedidosFilterStatus('todos')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                 pedidosFilterStatus === 'todos'
                   ? 'bg-slate-900 text-white border border-slate-900'
                   : 'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50'
@@ -1367,7 +1379,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => setPedidosFilterStatus('novo')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                 pedidosFilterStatus === 'novo'
                   ? 'bg-red-600 text-white border border-red-600'
                   : 'bg-white text-red-600 border border-slate-200 hover:bg-red-50/70'
@@ -1384,7 +1396,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => setPedidosFilterStatus('em_preparo')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                 pedidosFilterStatus === 'em_preparo'
                   ? 'bg-amber-500 text-white border border-amber-500'
                   : 'bg-white text-amber-700 border border-slate-200 hover:bg-amber-50/70'
@@ -1401,7 +1413,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => setPedidosFilterStatus('pronto')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                 pedidosFilterStatus === 'pronto'
                   ? 'bg-teal-600 text-white border border-teal-600'
                   : 'bg-white text-teal-700 border border-slate-200 hover:bg-teal-50/70'
@@ -1418,7 +1430,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => setPedidosFilterStatus('a_caminho')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                 pedidosFilterStatus === 'a_caminho'
                   ? 'bg-sky-600 text-white border border-sky-600'
                   : 'bg-white text-sky-700 border border-slate-200 hover:bg-sky-50/70'
@@ -1435,7 +1447,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             <button
               type="button"
               onClick={() => setPedidosFilterStatus('entregue')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                 pedidosFilterStatus === 'entregue'
                   ? 'bg-emerald-600 text-white border border-emerald-600'
                   : 'bg-white text-emerald-700 border border-slate-200 hover:bg-emerald-50/70'
@@ -1448,7 +1460,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               <button
                 type="button"
                 onClick={() => setPedidosFilterStatus('cancelado')}
-                className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
+                className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition flex items-center gap-1.5 font-bold cursor-pointer ${
                   pedidosFilterStatus === 'cancelado'
                     ? 'bg-slate-700 text-white border border-slate-700'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
@@ -1460,7 +1472,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
           </div>
 
           {/* Direita: Só Hoje + Cards/Lista + Busca */}
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-between lg:justify-end">
             <button
               type="button"
               onClick={() => setApenasHoje((prev) => !prev)}
@@ -1528,7 +1540,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
         </div>
 
         {/* ÁREA PRINCIPAL DE PEDIDOS */}
-        <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-[#dce3ed]">
+        <div className="lg:flex-1 lg:overflow-y-auto p-2.5 sm:p-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-[#dce3ed]">
           <div className="w-full space-y-3">
             {toastNfce && (
               <div className="p-2.5 bg-cyan-50 border border-cyan-200 text-cyan-800 rounded-xl text-xs font-bold flex items-center gap-2 shadow-2xs">
@@ -1538,7 +1550,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             )}
 
             {/* FAIXA DE 4 KPIS COMPACTOS E CLICÁVEIS */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
               {/* KPI 1: Novos p/ Confirmar */}
               <button
                 type="button"
