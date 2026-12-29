@@ -347,19 +347,23 @@ async function garantirConfigDisplayLoja(projectId, accessToken, lojaId) {
   return novoDoc;
 }
 
-function sanitizarConfigParaFrontend(cfgDoc, req, lojaId) {
+function sanitizarConfigParaFrontend(cfgDoc, req, lojaId, incluirSegredos = false) {
   const tokenMp = String(cfgDoc?.mpAccessToken || '').trim();
   const webhookToken = String(cfgDoc?.mpWebhookToken || '').trim();
   return {
     lojaId,
     ativo: Boolean(cfgDoc?.ativo),
     nomeExibicao: String(cfgDoc?.nomeExibicao || ''),
-    displayToken: String(cfgDoc?.displayToken || ''),
     modoConfirmacao: cfgDoc?.modoConfirmacao === 'mercadopago' ? 'mercadopago' : 'manual',
     finalizarAutoMercadoPago: cfgDoc?.finalizarAutoMercadoPago !== false,
     mercadopagoConfigurado: Boolean(tokenMp),
     mercadopagoTokenMascarado: tokenMp ? mascararSegredo(tokenMp) : '',
-    webhookUrl: montarWebhookUrl(req, lojaId, webhookToken),
+    ...(incluirSegredos
+      ? {
+          displayToken: String(cfgDoc?.displayToken || ''),
+          webhookUrl: montarWebhookUrl(req, lojaId, webhookToken),
+        }
+      : {}),
     atualizadoEm: Number(cfgDoc?.atualizadoEm || 0),
   };
 }
@@ -502,7 +506,12 @@ export default async function handler(req, res) {
             cfgDoc.mpAccessToken,
             estadoDoc.cobrancaId
           );
-          if (mpRes.ok && mpRes.status === 'approved') {
+          const valorEsperadoGet = Number(estadoDoc.valor || 0);
+          const valorPagoGet = Number(mpRes.transactionAmount || 0);
+          const valorOkGet =
+            valorEsperadoGet <= 0 ||
+            (Number.isFinite(valorPagoGet) && valorPagoGet >= valorEsperadoGet - 0.01);
+          if (mpRes.ok && mpRes.status === 'approved' && valorOkGet) {
             const novaRev = Date.now();
             const patchPago = {
               status: 'pago',
@@ -576,9 +585,15 @@ export default async function handler(req, res) {
       if (mpRes.status === 'approved') {
         const estadoPath = `display_pix_estado/${encodeURIComponent(lojaId)}`;
         const estadoAtual = await lerDocFirestoreAdmin(projectId, accessToken, estadoPath).catch(() => null);
-        const mesmaCobranca = estadoAtual?.cobrancaId && String(estadoAtual.cobrancaId) === paymentId;
-        const aguardando = estadoAtual?.status === 'aguardando_pix';
-        if (mesmaCobranca || aguardando) {
+        const mesmaCobranca = Boolean(
+          estadoAtual?.cobrancaId && String(estadoAtual.cobrancaId) === paymentId
+        );
+        const valorEsperado = Number(estadoAtual?.valor || 0);
+        const valorPago = Number(mpRes.transactionAmount || 0);
+        const valorOk =
+          valorEsperado <= 0 ||
+          (Number.isFinite(valorPago) && valorPago >= valorEsperado - 0.01);
+        if (mesmaCobranca && valorOk) {
           const agora = Date.now();
           await gravarDocFirestoreAdmin(projectId, accessToken, estadoPath, {
             lojaId,
@@ -634,7 +649,7 @@ export default async function handler(req, res) {
     }
 
     const podeConfigurarAvancado = Boolean(
-      sessao.is_master || ['admin_loja', 'admin', 'gerente'].includes(String(sessao.role || ''))
+      sessao.is_master || ['admin_loja', 'admin', 'gerente', 'dona_app', 'master'].includes(String(sessao.role || '').toLowerCase())
     );
 
     if (acao === 'obter_config') {
@@ -647,7 +662,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         configurado: true,
         sucesso: true,
-        config: sanitizarConfigParaFrontend(cfgDoc, req, lojaId),
+        config: sanitizarConfigParaFrontend(cfgDoc, req, lojaId, podeConfigurarAvancado),
         estado: normalizarRespostaEspEstado(estadoDoc, String(cfgDoc.nomeExibicao || '')),
       });
     }
@@ -710,7 +725,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         configurado: true,
         sucesso: true,
-        config: sanitizarConfigParaFrontend(novaCfg, req, lojaId),
+        config: sanitizarConfigParaFrontend(novaCfg, req, lojaId, true),
       });
     }
 
@@ -776,11 +791,17 @@ export default async function handler(req, res) {
       const webhookUrl = montarWebhookUrl(req, lojaId, String(cfgDoc.mpWebhookToken || ''));
       const payerEmail = String(body.emailPagador || 'cliente@pdv.local').trim();
 
+      const expiraIsoBrt = (() => {
+        const d = new Date(Date.now() + TEMPO_EXPIRACAO_PIX_MS - 3 * 60 * 60 * 1000);
+        return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}T${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}:${String(d.getUTCSeconds()).padStart(2, '0')}.000-03:00`;
+      })();
+
       const mpPayload = {
         transaction_amount: valor,
         payment_method_id: 'pix',
         description: descricao,
         external_reference: refExterna,
+        date_of_expiration: expiraIsoBrt,
         payer: {
           email: payerEmail,
         },
@@ -875,16 +896,35 @@ export default async function handler(req, res) {
       }
 
       if (mpRes.status === 'approved') {
-        const agora = Date.now();
-        await gravarDocFirestoreAdmin(projectId, accessToken, estadoPath, {
-          lojaId,
-          displayToken: String(cfgDoc.displayToken),
-          status: 'pago',
-          cobrancaId,
-          rev: agora,
-          atualizadoEm: agora,
-          ultimaChecagemMpEm: agora,
-        });
+        const mesmaCobrancaDisplay = Boolean(
+          estadoAtual && String(estadoAtual.cobrancaId || '') === cobrancaId
+        );
+        const valorEsperado = Number(estadoAtual?.valor || 0);
+        const valorPago = Number(mpRes.transactionAmount || 0);
+        const valorOk =
+          valorEsperado <= 0 ||
+          (Number.isFinite(valorPago) && valorPago >= valorEsperado - 0.01);
+        if (!valorOk) {
+          return res.status(200).json({
+            configurado: true,
+            sucesso: true,
+            pago: false,
+            status: 'pending',
+            cobrancaId,
+          });
+        }
+        if (mesmaCobrancaDisplay) {
+          const agora = Date.now();
+          await gravarDocFirestoreAdmin(projectId, accessToken, estadoPath, {
+            lojaId,
+            displayToken: String(cfgDoc.displayToken),
+            status: 'pago',
+            cobrancaId,
+            rev: agora,
+            atualizadoEm: agora,
+            ultimaChecagemMpEm: agora,
+          });
+        }
         return res.status(200).json({
           configurado: true,
           sucesso: true,

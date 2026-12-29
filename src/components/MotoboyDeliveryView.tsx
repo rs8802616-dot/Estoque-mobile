@@ -63,14 +63,46 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
     if (pedido.status !== 'entregue') return null;
     if (pedido.entregueEmTimestamp) return pedido.entregueEmTimestamp;
     if (typeof window !== 'undefined' && pedido.id) {
-      const salvo = localStorage.getItem(`motoboy_entregue_ts_${pedido.id}`);
-      if (salvo) return Number(salvo);
-      const agora = Date.now();
-      localStorage.setItem(`motoboy_entregue_ts_${pedido.id}`, String(agora));
-      return agora;
+      try {
+        const salvo = localStorage.getItem(`motoboy_entregue_ts_${pedido.id}`);
+        if (salvo) return Number(salvo);
+        const agora = Date.now();
+        localStorage.setItem(`motoboy_entregue_ts_${pedido.id}`, String(agora));
+        return agora;
+      } catch {
+        return Date.now();
+      }
     }
     return null;
   });
+
+  useEffect(() => {
+    setChegouNoLocal(Boolean(pedido.chegouAoEndereco));
+  }, [pedido.id, pedido.chegouAoEndereco]);
+
+  useEffect(() => {
+    if (pedido.status !== 'entregue') return;
+    setEntregaSucesso(true);
+    if (pedido.entregueEmTimestamp) {
+      setEntregueTimestamp(pedido.entregueEmTimestamp);
+      return;
+    }
+    setEntregueTimestamp((prev) => {
+      if (prev) return prev;
+      if (typeof window !== 'undefined' && pedido.id) {
+        try {
+          const salvo = localStorage.getItem(`motoboy_entregue_ts_${pedido.id}`);
+          if (salvo) return Number(salvo);
+          const agora = Date.now();
+          localStorage.setItem(`motoboy_entregue_ts_${pedido.id}`, String(agora));
+          return agora;
+        } catch {
+          return Date.now();
+        }
+      }
+      return Date.now();
+    });
+  }, [pedido.id, pedido.status, pedido.entregueEmTimestamp]);
 
   const [tempoRestanteSegundos, setTempoRestanteSegundos] = useState<number>(() => {
     if (!entregueTimestamp) return EXPIRACAO_MINUTOS * 60;
@@ -103,9 +135,15 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
       : telefoneLimpo;
 
   const handleCopiarEndereco = () => {
-    navigator.clipboard.writeText(enderecoCompleto);
-    setCopiouEndereco(true);
-    setTimeout(() => setCopiouEndereco(false), 2000);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(enderecoCompleto)
+        .then(() => {
+          setCopiouEndereco(true);
+          setTimeout(() => setCopiouEndereco(false), 2000);
+        })
+        .catch(() => {});
+    }
   };
 
   const temLocalizacaoGps =
@@ -193,6 +231,10 @@ export const MotoboyDeliveryView: React.FC<MotoboyDeliveryViewProps> = ({
               'PIN incorreto! Solicite o código ao cliente.'
           );
         }
+      } catch (err: any) {
+        setErroPin(
+          err?.message || 'Erro de conexão ao validar o PIN. Tente novamente.'
+        );
       } finally {
         setValidandoPin(false);
       }

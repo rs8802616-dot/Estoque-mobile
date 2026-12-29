@@ -447,7 +447,7 @@ export const GraficosVendasModal: React.FC<GraficosVendasModalProps> = ({
 
           const pVenda = Number(item.preco_venda) || 0;
           const pCusto = obterCustoUnitarioItem(item, mapaCusto).custo;
-          const valorPerda = qtd * pVenda;
+          const valorPerda = qtd * pCusto;
 
           if (diffDias < 0) {
             // Vencido
@@ -1593,9 +1593,17 @@ ${top3 || '- Nenhum produto vendido'}
 `;
 
     try {
-      navigator.clipboard.writeText(texto);
-      setCopiadoFeedback(true);
-      setTimeout(() => setCopiadoFeedback(false), 2500);
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(texto)
+          .then(() => {
+            setCopiadoFeedback(true);
+            setTimeout(() => setCopiadoFeedback(false), 2500);
+          })
+          .catch((err) => {
+            console.error('Erro ao copiar resumo:', err);
+          });
+      }
     } catch (err) {
       console.error('Erro ao copiar resumo:', err);
     }
@@ -1725,10 +1733,24 @@ ${top3 || '- Nenhum produto vendido'}
           totalValorVendaEstoque: dadosEstoqueGrafico.totalValorVendaEstoque,
           totalValorCustoEstoque: dadosEstoqueGrafico.totalValorCustoEstoque,
           lucroBrutoProjetado: dadosEstoqueGrafico.lucroBrutoProjetado,
-          itens: estoque,
+          itens: estoque
+            .filter((it) => !ehProdutoEstoqueIlimitado(it))
+            .map((it) => ({
+              ...it,
+              preco_custo: obterCustoUnitarioItem(it, mapaCusto).custo,
+            })),
         },
         ranking: {
-          periodoLabel: periodoRanking,
+          periodoLabel:
+            (
+              {
+                hoje: 'Hoje',
+                '7dias': 'Últimos 7 dias',
+                '30dias': 'Últimos 30 dias',
+                ano: 'Este ano',
+                todos: 'Todo o período',
+              } as Record<string, string>
+            )[periodoRanking] || periodoRanking,
           maisVendidos: rankingVendas.maisVendidos,
           menosVendidos: rankingVendas.menosVendidos,
         },
@@ -1782,7 +1804,13 @@ ${top3 || '- Nenhum produto vendido'}
   // --- FIM DOS CÁLCULOS DO NOVO PAINEL ---
 
   // Return null if not visible AFTER all hooks
-  useVoltarHierarquico(visivel, onFechar);
+  useVoltarHierarquico(visivel, () => {
+    if (modalExcelA4Visivel) {
+      if (!gerandoExcelA4) setModalExcelA4Visivel(false);
+      return;
+    }
+    onFechar();
+  });
 
   if (!visivel) return null;
 
@@ -2805,7 +2833,9 @@ ${top3 || '- Nenhum produto vendido'}
                     >
                       <div style={{ fontSize: '0.62rem', fontWeight: 800, color: '#1D4ED8', letterSpacing: '0.5px' }}>TOTAL MIX</div>
                       <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0F172A' }}>
-                        R$ {faturamentoTotal.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}
+                        R$ {dadosCategorias
+                          .reduce((acc, c) => acc + (Number(c.valor) || 0), 0)
+                          .toLocaleString('pt-BR', { maximumFractionDigits: 0 })}
                       </div>
                     </div>
                   </div>

@@ -1048,6 +1048,11 @@ Retorne JSON com: "nomeProduto", "marca", "categoria", "fotoUrl", "descricao".`,
 
   // API endpoint to search products by text/keyword: 1º Bluesoft Cosmos API + 2º BomJawaKit + Consulta Produtos
   app.post("/api/buscar-produtos-externos", async (req, res) => {
+    if (!checarRateLimitSimples(req, 45)) {
+      return res.status(429).json({ error: "Muitas buscas. Aguarde 1 minuto.", produtos: [] });
+    }
+    const sessao = await exigirSessaoApi(req, res);
+    if (!sessao) return;
     try {
       const { query, page, cosmosToken, onlyCosmos } = req.body;
       if (!query || typeof query !== "string") {

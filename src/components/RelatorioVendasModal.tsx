@@ -103,6 +103,10 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
   const [vendaExpandidaId, setVendaExpandidaId] = useState<string | null>(null);
 
   const handleVoltarOuFechar = () => {
+    if (modalExcelA4Visivel) {
+      if (!gerandoExcelA4) setModalExcelA4Visivel(false);
+      return;
+    }
     if (vendaEstornar) {
       setVendaEstornar(null);
       return;
@@ -232,27 +236,27 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
 
   const totalDinheiro = baseConcluidas
     .filter((v) => v.formaPagamento === 'dinheiro')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + (Number(v.valorTotal) || 0), 0);
   const countDinheiro = baseConcluidas.filter((v) => v.formaPagamento === 'dinheiro').length;
 
   const totalPix = baseConcluidas
     .filter((v) => v.formaPagamento === 'pix')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + (Number(v.valorTotal) || 0), 0);
   const countPix = baseConcluidas.filter((v) => v.formaPagamento === 'pix').length;
 
   const totalCredito = baseConcluidas
     .filter((v) => v.formaPagamento === 'cartao_credito')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + (Number(v.valorTotal) || 0), 0);
   const countCredito = baseConcluidas.filter((v) => v.formaPagamento === 'cartao_credito').length;
 
   const totalDebito = baseConcluidas
     .filter((v) => v.formaPagamento === 'cartao_debito')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + (Number(v.valorTotal) || 0), 0);
   const countDebito = baseConcluidas.filter((v) => v.formaPagamento === 'cartao_debito').length;
 
   const totalFiado = baseConcluidas
     .filter((v) => v.formaPagamento === 'fiado')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + (Number(v.valorTotal) || 0), 0);
   const countFiado = baseConcluidas.filter((v) => v.formaPagamento === 'fiado').length;
 
   const totalCartoes = totalCredito + totalDebito;
@@ -290,13 +294,19 @@ export const RelatorioVendasModal: React.FC<RelatorioVendasModalProps> = ({
           qtdEstornadas: vendasEstornadas.length,
           totalItensVendidos,
         },
-        formasPagamento: [
-          { nome: 'PIX', qtd: countPix, valor: totalPix },
-          { nome: 'Cartão Crédito', qtd: countCredito, valor: totalCredito },
-          { nome: 'Cartão Débito', qtd: countDebito, valor: totalDebito },
-          { nome: 'Dinheiro', qtd: countDinheiro, valor: totalDinheiro },
-          { nome: 'Fiado', qtd: countFiado, valor: totalFiado },
-        ].filter((f) => f.qtd > 0 || f.valor > 0),
+        formasPagamento: Array.from(
+          vendasFiltradas
+            .filter((v) => v.status === 'concluida')
+            .reduce((mapa, v) => {
+              const label = formatarForma(v.formaPagamento);
+              const atual = mapa.get(label) || { nome: label, qtd: 0, valor: 0 };
+              atual.qtd += 1;
+              atual.valor += Number(v.valorTotal) || 0;
+              mapa.set(label, atual);
+              return mapa;
+            }, new Map<string, { nome: string; qtd: number; valor: number }>())
+            .values()
+        ).filter((f) => f.qtd > 0 || f.valor > 0),
         vendas: vendasFiltradas.map((v) => {
           const met = calcularMetricasVenda(v, mapaCusto);
           const dataFmt = formatarDataExibicao(v.data);

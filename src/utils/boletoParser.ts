@@ -480,10 +480,20 @@ function extrairBlocoXml(xml: string, tag: string): string {
   return m ? m[1] : '';
 }
 
+function decodificarEntidadesXml(texto: string): string {
+  return String(texto || '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, '&');
+}
+
 function extrairTagXml(xml: string, tag: string): string {
   const regex = new RegExp(`<(?:[\\w-]+:)?${tag}\\b[^>]*>([\\s\\S]*?)<\\/(?:[\\w-]+:)?${tag}>`, 'i');
   const m = xml.match(regex);
-  return m ? m[1].trim() : '';
+  return m ? decodificarEntidadesXml(m[1].trim()) : '';
 }
 
 export function extrairDadosFinanceirosXmlNfe(xmlTexto: string): DadosFinanceirosXmlNfe | null {

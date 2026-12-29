@@ -16,11 +16,11 @@ export function obterDescricaoDispositivo(): string {
   else if (/linux/i.test(ua)) os = '🐧 Computador Linux';
 
   let browser = '';
-  if (/chrome|crios/i.test(ua) && !/edge|opr\//i.test(ua)) browser = 'Chrome';
-  else if (/safari/i.test(ua) && !/chrome|crios/i.test(ua)) browser = 'Safari';
+  if (/edge|edg/i.test(ua)) browser = 'Edge';
+  else if (/opr\/|opera/i.test(ua)) browser = 'Opera';
+  else if (/chrome|crios/i.test(ua)) browser = 'Chrome';
+  else if (/safari/i.test(ua)) browser = 'Safari';
   else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
-  else if (/edge|edg/i.test(ua)) browser = 'Edge';
-  else if (/opera|opr/i.test(ua)) browser = 'Opera';
 
   return browser ? `${os} (${browser})` : os;
 }
@@ -282,6 +282,18 @@ export async function invalidarSessaoPorSeguranca(userKey: string, motivo: strin
           motivoInvalidacao: motivoLimpo,
           ultimaAtividade: new Date().toISOString(),
         });
+      } else {
+        tx.set(
+          docRef,
+          {
+            userKey,
+            sessaoToken: `REVOGADA_${Date.now()}`,
+            revogada: true,
+            motivoInvalidacao: motivoLimpo,
+            ultimaAtividade: new Date().toISOString(),
+          },
+          { merge: true }
+        );
       }
     });
   } catch (err) {
@@ -300,10 +312,22 @@ export async function invalidarSessoesLojaPorTrocaSenha(
 }
 
 // Atualiza o carimbo de presença em tempo real da sessão ativa (heartbeat leve)
-export async function atualizarHeartbeatSessaoAtiva(userKey: string): Promise<void> {
+export async function atualizarHeartbeatSessaoAtiva(userKey: string, sessaoTokenEsperado?: string): Promise<void> {
   if (!userKey) return;
   try {
-    await updateDoc(doc(db, 'sessoes_ativas', userKey), {
+    const docRef = doc(db, 'sessoes_ativas', userKey);
+    const tokenLocal =
+      sessaoTokenEsperado ||
+      (typeof localStorage !== 'undefined' ? localStorage.getItem('sessao_ativa_token') || '' : '');
+    if (tokenLocal) {
+      const snap = await getDoc(docRef);
+      if (!snap.exists()) return;
+      const atual = snap.data() as SessaoAtivaDoc;
+      if (atual.revogada || (atual.sessaoToken && atual.sessaoToken !== tokenLocal)) {
+        return;
+      }
+    }
+    await updateDoc(docRef, {
       ultimaAtividade: new Date().toISOString(),
     });
   } catch {

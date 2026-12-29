@@ -31,6 +31,7 @@ import {
   obterRotuloCategoriaDespesa,
 } from '../utils/despesasUtils';
 import { ehFotoBoletoSegura } from '../utils/boletoParser';
+import { calcularDiasParaVencer } from '../utils/relatoriosFinanceiros';
 
 export interface ProdutoEstoqueBaixoAgrupado {
   codigo: string;
@@ -101,6 +102,7 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
   const [qtdPerdaInput, setQtdPerdaInput] = useState<string | number>(1);
   const [motivoPerdaInput, setMotivoPerdaInput] = useState<string>('Produto Vencido');
   const [msgPerda, setMsgPerda] = useState<string>('');
+  const [processandoBaixa, setProcessandoBaixa] = useState<boolean>(false);
 
   React.useEffect(() => {
     setLimiarInput(String(limiarEstoqueMinimo));
@@ -1833,7 +1835,13 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                   <b>Cód:</b> {itemPerdaModal.codigo} | <b>Lote:</b> {itemPerdaModal.lote || 'N/D'}
                 </div>
                 <div style={{ fontSize: '0.76rem', color: '#7f1d1d', marginTop: '2px' }}>
-                  <b>Validade:</b> {itemPerdaModal.validade} (Vencido)
+                  <b>Validade:</b> {itemPerdaModal.validade}{' '}
+                  {(() => {
+                    const dias = calcularDiasParaVencer(itemPerdaModal.validade);
+                    if (dias === 0) return '(Vence hoje)';
+                    if (dias !== null && dias > 0) return `(Vence em ${dias}d)`;
+                    return '(Vencido)';
+                  })()}
                 </div>
                 <div style={{ fontSize: '0.8rem', color: '#991b1b', marginTop: '4px', fontWeight: 700 }}>
                   Estoque disponível no lote: {itemPerdaModal.quantidade} un
@@ -1908,7 +1916,9 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
               <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
                 <button
                   type="button"
+                  disabled={processandoBaixa}
                   onClick={() => {
+                    if (processandoBaixa) return;
                     const qtdNum = typeof qtdPerdaInput === 'number' ? qtdPerdaInput : (parseInt(qtdPerdaInput, 10) || 0);
                     if (isNaN(qtdNum) || qtdNum < 1) {
                       setMsgPerda('Digite uma quantidade válida!');
@@ -1919,6 +1929,7 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                       return;
                     }
 
+                    setProcessandoBaixa(true);
                     if (onDarBaixaPerda) {
                       onDarBaixaPerda(
                         itemPerdaModal.codigo,
@@ -1933,21 +1944,22 @@ export const CentroNotificacoesModal: React.FC<CentroNotificacoesModalProps> = (
                     setTimeout(() => {
                       setItemPerdaModal(null);
                       setMsgPerda('');
+                      setProcessandoBaixa(false);
                     }, 700);
                   }}
                   style={{
                     flex: 1,
-                    background: '#dc2626',
+                    background: processandoBaixa ? '#94a3b8' : '#dc2626',
                     color: '#ffffff',
                     border: 'none',
                     padding: '9px',
                     borderRadius: '8px',
                     fontWeight: 700,
                     fontSize: '0.84rem',
-                    cursor: 'pointer',
+                    cursor: processandoBaixa ? 'not-allowed' : 'pointer',
                   }}
                 >
-                  Confirmar Baixa de Perda
+                  {processandoBaixa ? 'Registrando...' : 'Confirmar Baixa de Perda'}
                 </button>
                 <button
                   type="button"

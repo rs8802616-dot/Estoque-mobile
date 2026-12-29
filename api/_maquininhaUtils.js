@@ -203,9 +203,24 @@ export function normalizarStatusStoneOrder(stoneOrder) {
   const statusOrder = String(stoneOrder?.status || '').trim().toLowerCase();
   const charges = Array.isArray(stoneOrder?.charges) ? stoneOrder.charges : [];
   const statusCharge0 = String(charges[0]?.status || '').trim().toLowerCase();
-  const algumaChargePaga = charges.some((ch) => String(ch?.status || '').trim().toLowerCase() === 'paid');
+  const paidCharges = charges.filter((ch) => String(ch?.status || '').trim().toLowerCase() === 'paid');
+  const orderAmount = Number(stoneOrder?.amount || 0);
+  const hasChargeAmounts = paidCharges.some((ch) => Number(ch?.paid_amount ?? ch?.amount ?? 0) > 0);
+  const totalPaidCentavos = paidCharges.reduce(
+    (acc, ch) => acc + Number(ch?.paid_amount ?? ch?.amount ?? 0),
+    0
+  );
 
-  if (statusOrder === 'paid' || statusCharge0 === 'paid' || algumaChargePaga) {
+  if (statusOrder === 'paid') {
+    return { status: 'aprovado', detalheStatus: 'Pagamento aprovado na maquininha Stone!' };
+  }
+  if (paidCharges.length > 0) {
+    if (orderAmount > 0 && hasChargeAmounts && totalPaidCentavos < orderAmount) {
+      return {
+        status: 'pendente',
+        detalheStatus: 'Pagamento parcial recebido na maquininha Stone; aguardando valor restante.',
+      };
+    }
     return { status: 'aprovado', detalheStatus: 'Pagamento aprovado na maquininha Stone!' };
   }
   if (['canceled', 'cancelled'].includes(statusOrder) || ['canceled', 'cancelled'].includes(statusCharge0)) {

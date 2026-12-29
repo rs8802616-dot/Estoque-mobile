@@ -430,10 +430,13 @@ export interface VendaItem {
   vaiParaCozinha?: boolean;
   estoqueIlimitado?: boolean;
   detalheCustomizacao?: string;
+  itensCombo?: ItemComboPromocao[];
+  promoId?: string;
 }
 
 export interface Venda {
   id: string;
+  comandaGrupoId?: string;
   numeroVenda?: number | string;
   lojaId: string;
   data: string; // ISO YYYY-MM-DD
@@ -492,6 +495,7 @@ export interface PagamentoComanda {
   pagador?: string;
   valor: number;
   formaPagamento: 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado';
+  clienteFiadoId?: string;
   data: string;
   hora: string;
 }
@@ -616,6 +620,7 @@ export interface MovimentacaoCaixa {
   lojaId: string;
   sessaoId: string;
   tipo: 'suprimento' | 'sangria' | 'venda' | 'estorno';
+  formaPagamento?: 'dinheiro' | 'pix' | 'cartao_credito' | 'cartao_debito';
   valor: number;
   descricao: string;
   operadorId: string;

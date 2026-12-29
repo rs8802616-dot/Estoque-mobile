@@ -14,6 +14,17 @@ const COSMOS_CDN = 'https://cdn-cosmos.bluesoft.com.br/products';
 const BOMJAWAKIT_API_BASE = 'https://produtos.bomjawakit.com.br';
 const BOMJAWAKIT_API_KEY = String(process.env.BOMJAWAKIT_API_KEY || '').trim();
 const BOMJAWAKIT_R2_CDN = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
+const FETCH_TIMEOUT_MS = 6000;
+
+async function fetchComTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function consultarCosmosApi(ean, customToken) {
   const token =
@@ -25,8 +36,9 @@ async function consultarCosmosApi(ean, customToken) {
   if (!cleanEan) return null;
 
   // 1. API Oficial Bluesoft Cosmos (X-Cosmos-Token)
+  if (token) {
   try {
-    const res = await fetch(`${COSMOS_API_BASE}/gtins/${encodeURIComponent(cleanEan)}.json`, {
+    const res = await fetchComTimeout(`${COSMOS_API_BASE}/gtins/${encodeURIComponent(cleanEan)}.json`, {
       headers: {
         'X-Cosmos-Token': token,
         'Content-Type': 'application/json',
@@ -56,10 +68,11 @@ async function consultarCosmosApi(ean, customToken) {
       }
     }
   } catch {}
+  }
 
   // 2. Fallback direto Bluesoft Cosmos Web caso o limite diário do token (429) tenha sido atingido
   try {
-    const webRes = await fetch(`https://cosmos.bluesoft.com.br/produtos/${cleanEan}`, {
+    const webRes = await fetchComTimeout(`https://cosmos.bluesoft.com.br/produtos/${cleanEan}`, {
       headers: {
         'User-Agent':
           'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
@@ -102,8 +115,10 @@ async function consultarCosmosApi(ean, customToken) {
 }
 
 async function consultarBomJawaKit(ean) {
+  const cleanEan = String(ean || '').replace(/\D/g, '');
+  if (!BOMJAWAKIT_API_KEY || !cleanEan) return null;
   try {
-    const res = await fetch(`${BOMJAWAKIT_API_BASE}/api/v1/produtos/${encodeURIComponent(ean)}`, {
+    const res = await fetchComTimeout(`${BOMJAWAKIT_API_BASE}/api/v1/produtos/${encodeURIComponent(cleanEan)}`, {
       headers: {
         'X-API-Key': BOMJAWAKIT_API_KEY,
         Accept: 'application/json',

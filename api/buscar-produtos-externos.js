@@ -14,6 +14,17 @@ const COSMOS_CDN = 'https://cdn-cosmos.bluesoft.com.br/products';
 const BOMJAWAKIT_API_BASE = 'https://produtos.bomjawakit.com.br';
 const BOMJAWAKIT_API_KEY = String(process.env.BOMJAWAKIT_API_KEY || '').trim();
 const BOMJAWAKIT_R2_CDN = 'https://pub-648fead133cf496f97cfd8bcb74e4314.r2.dev';
+const FETCH_TIMEOUT_MS = 6000;
+
+async function fetchComTimeout(url, options = {}, timeoutMs = FETCH_TIMEOUT_MS) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: ctrl.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -48,8 +59,9 @@ export default async function handler(req, res) {
     }
 
     // 1º PRIORIDADE PRINCIPAL: Bluesoft Cosmos API Oficial (https://api.cosmos.bluesoft.com.br/products?query=...)
+    if (cosmosToken) {
     try {
-      const rCosmos = await fetch(
+      const rCosmos = await fetchComTimeout(
         `${COSMOS_API_BASE}/products?query=${encodeURIComponent(query)}&page=${page}`,
         {
           headers: {
@@ -91,25 +103,28 @@ export default async function handler(req, res) {
         }
       }
     } catch {}
+    }
 
     if (onlyCosmos) {
       return res.status(200).json({ produtos: [], total: 0, page, query });
     }
 
     // 2º CONTINGÊNCIA AUTOMÁTICA: API BomJawaKit (https://produtos.bomjawakit.com.br/api/v1/produtos)
+    if (BOMJAWAKIT_API_KEY) {
     try {
       const qSemAcento = query
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .trim();
-      const isNum = /^\d{4,}$/.test(query);
+      const queryDigitos = query.replace(/\D/g, '');
+      const isNum = /^\d{4,}$/.test(queryDigitos) && queryDigitos.length === query.replace(/[\s-]/g, '').length;
       const paramKey = isNum ? 'barcode' : 'q';
       const offset = (page - 1) * 24;
       const urlBomJawa = `${BOMJAWAKIT_API_BASE}/api/v1/produtos?${paramKey}=${encodeURIComponent(
-        qSemAcento
+        isNum ? queryDigitos : qSemAcento
       )}&limit=24&offset=${offset}`;
 
-      const r1 = await fetch(urlBomJawa, {
+      const r1 = await fetchComTimeout(urlBomJawa, {
         headers: {
           'X-API-Key': BOMJAWAKIT_API_KEY,
           Accept: 'application/json',
@@ -148,10 +163,12 @@ export default async function handler(req, res) {
         }
       }
     } catch {}
+    }
 
     // 3º CONTINGÊNCIA PARA EAN NUMÉRICO: EAN Images API
-    if (/^\d{8,14}$/.test(query)) {
-      const prodEanImg = await consultarEanImagesPorCodigo(query).catch(() => null);
+    const eanLimpo = query.replace(/\D/g, '');
+    if (/^\d{8,14}$/.test(eanLimpo) && eanLimpo.length === query.replace(/[\s-]/g, '').length) {
+      const prodEanImg = await consultarEanImagesPorCodigo(eanLimpo).catch(() => null);
       if (prodEanImg && prodEanImg.nomeProduto) {
         return res.status(200).json({
           produtos: [prodEanImg],

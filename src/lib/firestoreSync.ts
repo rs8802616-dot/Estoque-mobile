@@ -757,7 +757,7 @@ export async function salvarSupermercadoFirestore(
 }
 
 // Save or Update Item no Estoque
-export async function salvarItemEstoqueFirestore(item: ItemEstoque, lojaId: string) {
+export async function salvarItemEstoqueFirestore(item: ItemEstoque, lojaId: string, lancarErro: boolean = false) {
   try {
     const itemLimpo = sanitizarItemEstoque({ ...item, lojaId });
     const safeLojaId = sanitizarIdDoc(lojaId || 'loja_padrao');
@@ -823,6 +823,7 @@ export async function salvarItemEstoqueFirestore(item: ItemEstoque, lojaId: stri
     } else {
       console.warn('Aviso ao salvar item no estoque no Firestore (mantido localmente offline):', err);
     }
+    if (lancarErro) throw err;
   }
 }
 
@@ -890,7 +891,11 @@ export async function propagarAtualizacaoCatalogoGlobalParaTodasLojasFirestore(p
 }
 
 // Save or Update Produto no Catálogo Global
-export async function salvarProdutoCatalogoFirestore(prod: ProdutoCatalogo, propagarParaLojas: boolean = false) {
+export async function salvarProdutoCatalogoFirestore(
+  prod: ProdutoCatalogo,
+  propagarParaLojas: boolean = false,
+  lancarErro: boolean = false
+) {
   try {
     const safeCod = sanitizarIdDoc(prod.codigo || 'semcod');
     const docGlobalRef = doc(db, 'catalogo_global', safeCod);
@@ -907,6 +912,7 @@ export async function salvarProdutoCatalogoFirestore(prod: ProdutoCatalogo, prop
     } else {
       console.warn('Aviso ao salvar no catalogo global no Firestore (mantido localmente offline):', err);
     }
+    if (lancarErro) throw err;
   }
 }
 
@@ -1002,7 +1008,13 @@ export async function salvarOperadorFirestore(op: OperadorCaixa) {
 }
 
 // Delete Item do Estoque
-export async function excluirItemEstoqueFirestore(codigo: string, validade: string, lote: string, lojaId: string) {
+export async function excluirItemEstoqueFirestore(
+  codigo: string,
+  validade: string,
+  lote: string,
+  lojaId: string,
+  lancarErro: boolean = false
+) {
   try {
     const cleanCod = String(codigo || '').trim();
     const cleanVal = String(validade || '').trim();
@@ -1024,9 +1036,12 @@ export async function excluirItemEstoqueFirestore(codigo: string, validade: stri
     }
 
     // Tenta apagar docId padrão
+    let primeiroErroDelete: any = null;
     try {
       await deleteDoc(doc(db, 'estoque', docId));
-    } catch (e) {}
+    } catch (e) {
+      primeiroErroDelete = e;
+    }
 
     // Somente se validade era vazia ou 2099-12-31, tenta apagar ambas as variações de docId
     if (!cleanVal || cleanVal === '2099-12-31') {
@@ -1055,9 +1070,15 @@ export async function excluirItemEstoqueFirestore(codigo: string, validade: stri
           await deleteDoc(d.ref);
         }
       }
-    } catch (e) {}
+    } catch (e) {
+      if (lancarErro) throw primeiroErroDelete || e;
+    }
+    if (lancarErro && primeiroErroDelete) {
+      throw primeiroErroDelete;
+    }
   } catch (err) {
     console.error('Erro ao excluir item do estoque no Firestore:', err);
+    if (lancarErro) throw err;
   }
 }
 
@@ -1224,13 +1245,14 @@ export async function excluirOperadorFirestore(opId: string) {
 }
 
 // Save or Update Cliente Devedor
-export async function salvarClienteDevedorFirestore(cliente: ClienteDevedor) {
+export async function salvarClienteDevedorFirestore(cliente: ClienteDevedor, lancarErro: boolean = false) {
   try {
     const docId = sanitizarIdDoc(cliente.id);
     const docRef = doc(db, 'clientes_devedores', docId);
     await setDoc(docRef, limparUndefined(cliente), { merge: true });
   } catch (err) {
     console.error('Erro ao salvar cliente devedor no Firestore:', err);
+    if (lancarErro) throw err;
   }
 }
 

@@ -110,13 +110,6 @@ export const ConfigPixOnlineModal: React.FC<ConfigPixOnlineModalProps> = ({
     CATALOGO_PROVEDORES_PIX.find((p) => p.id === provedor) || CATALOGO_PROVEDORES_PIX[0];
   const pronta = isPixOnlinePronto(config);
 
-  const copiarWebhook = () => {
-    if (!config?.webhookUrl) return;
-    navigator.clipboard?.writeText(config.webhookUrl).catch(() => {});
-    setCopiadoWebhook(true);
-    setTimeout(() => setCopiadoWebhook(false), 2200);
-  };
-
   const handleSalvar = async (opcoesExtras?: {
     limparToken?: boolean;
     regenerarWebhookSecret?: boolean;
@@ -500,55 +493,76 @@ export const ConfigPixOnlineModal: React.FC<ConfigPixOnlineModalProps> = ({
           </div>
 
           {/* 5. URL de Webhook exclusiva desta loja */}
-          {config?.webhookUrl && (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  <Webhook className="w-4 h-4 text-slate-700" />
-                  <h4 className="text-xs font-black text-slate-900">
-                    URL de Webhook Exclusiva desta Loja ({infoProvedorAtual.nome})
-                  </h4>
+          {config?.webhookUrl && (() => {
+            const provedorDiferenteDoSalvo = provedor !== config.provedor;
+            const webhookUrlExibida = (() => {
+              try {
+                const u = new URL(config.webhookUrl);
+                u.searchParams.set('webhook', provedor);
+                return u.toString();
+              } catch {
+                return config.webhookUrl;
+              }
+            })();
+            return (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <Webhook className="w-4 h-4 text-slate-700" />
+                    <h4 className="text-xs font-black text-slate-900">
+                      URL de Webhook Exclusiva desta Loja ({infoProvedorAtual.nome})
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={salvando}
+                    onClick={() => {
+                      if (window.confirm('Gerar um novo segredo de Webhook invalidará a URL antiga no painel do banco. Deseja continuar?')) {
+                        void handleSalvar({ regenerarWebhookSecret: true });
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[10.5px] font-bold text-slate-700 cursor-pointer"
+                  >
+                    Trocar Segredo
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={salvando}
-                  onClick={() => {
-                    if (window.confirm('Gerar um novo segredo de Webhook invalidará a URL antiga no painel do banco. Deseja continuar?')) {
-                      void handleSalvar({ regenerarWebhookSecret: true });
-                    }
-                  }}
-                  className="px-2 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[10.5px] font-bold text-slate-700 cursor-pointer"
-                >
-                  Trocar Segredo
-                </button>
+                {provedorDiferenteDoSalvo && (
+                  <p className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    Salve a troca de provedor com a nova credencial de {infoProvedorAtual.nome} para ativar este webhook.
+                  </p>
+                )}
+                <p className="text-[11px] text-slate-600 leading-snug">
+                  {infoProvedorAtual.webhookAutomaticoPorCobranca
+                    ? '✅ Enviada automaticamente pelo sistema dentro de cada cobrança criada — não exige cadastro manual no painel (opcionalmente você também pode colar abaixo).'
+                    : '🔗 Cole esta URL 1 única vez no painel de Webhooks da sua conta para receber confirmação instantânea:'}
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    readOnly
+                    value={webhookUrlExibida}
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[10.5px] font-mono text-slate-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(webhookUrlExibida).catch(() => {});
+                      setCopiadoWebhook(true);
+                      window.setTimeout(() => setCopiadoWebhook(false), 1800);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0 inline-flex items-center gap-1"
+                  >
+                    {copiadoWebhook ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5" />
+                    )}
+                    <span>{copiadoWebhook ? 'Copiado!' : 'Copiar'}</span>
+                  </button>
+                </div>
               </div>
-              <p className="text-[11px] text-slate-600 leading-snug">
-                {infoProvedorAtual.webhookAutomaticoPorCobranca
-                  ? '✅ Enviada automaticamente pelo sistema dentro de cada cobrança criada — não exige cadastro manual no painel (opcionalmente você também pode colar abaixo).'
-                  : '🔗 Cole esta URL 1 única vez no painel de Webhooks da sua conta para receber confirmação instantânea:'}
-              </p>
-              <div className="flex items-center gap-1.5">
-                <input
-                  type="text"
-                  readOnly
-                  value={config.webhookUrl}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-[10.5px] font-mono text-slate-600"
-                />
-                <button
-                  type="button"
-                  onClick={copiarWebhook}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-700 cursor-pointer shrink-0 inline-flex items-center gap-1"
-                >
-                  {copiadoWebhook ? (
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  <span>{copiadoWebhook ? 'Copiado!' : 'Copiar'}</span>
-                </button>
-              </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
 
         {/* Rodapé */}

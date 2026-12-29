@@ -273,7 +273,7 @@ function adicionarTabelaEstilizada(
   colunas: { header: string; width: number; numFmt?: string; align?: 'left' | 'center' | 'right' }[],
   linhas: (string | number)[][],
   linhaTotal?: (string | number)[]
-) {
+): { primeiraLinhaDados: number; ultimaLinhaDados: number } {
   const numCols = colunas.length;
   const rTitulo = ws.addRow([tituloSecao]);
   ws.mergeCells(rTitulo.number, 1, rTitulo.number, numCols);
@@ -297,6 +297,9 @@ function adicionarTabelaEstilizada(
     }
   });
 
+  const primeiraLinhaDados = rHeader.number + 1;
+  let ultimaLinhaDados = primeiraLinhaDados;
+
   if (linhas.length === 0) {
     const rVazio = ws.addRow(['Nenhum registro encontrado para este critério no período.']);
     ws.mergeCells(rVazio.number, 1, rVazio.number, numCols);
@@ -304,6 +307,7 @@ function adicionarTabelaEstilizada(
     cVazio.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF64748B' } };
     cVazio.alignment = { vertical: 'middle', horizontal: 'center' };
     aplicarBordasCelula(cVazio);
+    ultimaLinhaDados = rVazio.number;
   } else {
     linhas.forEach((dadosLinha, rowIdx) => {
       const r = ws.addRow(dadosLinha);
@@ -318,6 +322,7 @@ function adicionarTabelaEstilizada(
         cell.alignment = { vertical: 'middle', horizontal: col.align || 'left', wrapText: true };
         aplicarBordasCelula(cell);
       });
+      ultimaLinhaDados = r.number;
     });
   }
 
@@ -335,12 +340,13 @@ function adicionarTabelaEstilizada(
   }
 
   ws.addRow([]);
+  return { primeiraLinhaDados, ultimaLinhaDados };
 }
 
 function popularSecaoNaPlanilha(ws: Worksheet, secao: SecaoRelatorioExcelId, dados: DadosRelatorioExcelA4) {
   switch (secao) {
     case 'resumo_executivo': {
-      adicionarTabelaEstilizada(
+      const { primeiraLinhaDados: baseRow } = adicionarTabelaEstilizada(
         ws,
         '📊 RESUMO EXECUTIVO DO PERÍODO',
         [
@@ -363,12 +369,13 @@ function popularSecaoNaPlanilha(ws: Worksheet, secao: SecaoRelatorioExcelId, dad
           ['Margem Média (%)', `${dados.resumo.margemMediaPct.toFixed(1)}%`, 'Sobre o faturamento'],
         ]
       );
-      // Formatar linhas monetárias do resumo
-      const baseRow = ws.lastRow!.number - 9;
+      // Formatar linhas monetárias e inteiras do resumo com índice exato
       [0, 1, 4, 5, 6].forEach((offset) => {
         const cell = ws.getCell(baseRow + offset, 2);
         if (typeof cell.value === 'number') cell.numFmt = FORMATO_MOEDA;
       });
+      const cellVol = ws.getCell(baseRow + 3, 2);
+      if (typeof cellVol.value === 'number') cellVol.numFmt = '#,##0';
       break;
     }
 
@@ -563,7 +570,7 @@ function popularSecaoNaPlanilha(ws: Worksheet, secao: SecaoRelatorioExcelId, dad
     }
 
     case 'visao_estoque': {
-      adicionarTabelaEstilizada(
+      const { primeiraLinhaDados: baseRow } = adicionarTabelaEstilizada(
         ws,
         '📦 RESUMO FINANCEIRO DO ESTOQUE ATUAL',
         [
@@ -577,7 +584,6 @@ function popularSecaoNaPlanilha(ws: Worksheet, secao: SecaoRelatorioExcelId, dad
           ['Lucro Bruto Projetado', dados.estoqueResumo.lucroBrutoProjetado],
         ]
       );
-      const baseRow = ws.lastRow!.number - 5;
       [1, 2, 3].forEach((offset) => {
         ws.getCell(baseRow + offset, 2).numFmt = FORMATO_MOEDA;
       });
@@ -889,7 +895,7 @@ function popularSecaoGeralVendas(
 ) {
   switch (secao) {
     case 'resumo_kpis': {
-      adicionarTabelaEstilizada(
+      const { primeiraLinhaDados: baseRow } = adicionarTabelaEstilizada(
         ws,
         '📊 RESUMO FINANCEIRO DO RELATÓRIO DE VENDAS',
         [
@@ -905,7 +911,6 @@ function popularSecaoGeralVendas(
           ['Total em Estornos', dados.kpis.totalEstornos, `${dados.kpis.qtdEstornadas} venda(s) estornada(s)`],
         ]
       );
-      const baseRow = ws.lastRow!.number - 6;
       [0, 1, 2, 3, 4].forEach((offset) => {
         const cell = ws.getCell(baseRow + offset, 2);
         if (typeof cell.value === 'number') cell.numFmt = FORMATO_MOEDA;

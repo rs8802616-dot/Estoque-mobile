@@ -88,6 +88,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
   const [ordenacaoClientes, setOrdenacaoClientes] = useState<'nome' | 'maior_divida' | 'menor_divida' | 'limite'>('nome');
   const [modoVisualizacao, setModoVisualizacao] = useState<'cards' | 'lista'>('cards');
   const [clienteSelecionado, setClienteSelecionado] = useState<ClienteDevedor | null>(null);
+  const reciboPrintRef = useRef<HTMLDivElement | null>(null);
 
   // Mantém cliente selecionado em sincronia automática com a lista atualizada
   useEffect(() => {
@@ -188,9 +189,10 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
 
     const novoTotal = Number(itensValidos.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
     const valorPagoAtual = Number(compraEditando.valorPago || 0);
-    const novoSaldoRestante = Number(Math.max(0, novoTotal - valorPagoAtual).toFixed(2));
+    const valorPagoAjustado = Number(Math.min(valorPagoAtual, novoTotal).toFixed(2));
+    const novoSaldoRestante = Number(Math.max(0, novoTotal - valorPagoAjustado).toFixed(2));
     const novoStatus: CompraFiado['status'] =
-      novoSaldoRestante <= 0.009 ? 'quitada' : valorPagoAtual > 0 ? 'parcial' : 'pendente';
+      novoSaldoRestante <= 0.009 ? 'quitada' : valorPagoAjustado > 0 ? 'parcial' : 'pendente';
 
     const novasCompras = (clienteSelecionado.compras || []).map((c) =>
       c.id === compraEditando.id
@@ -198,6 +200,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
             ...c,
             itens: itensValidos,
             valorTotal: novoTotal,
+            valorPago: valorPagoAjustado,
             saldoRestante: novoSaldoRestante,
             status: novoStatus,
           }
@@ -754,7 +757,8 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
   };
 
   const alterarPrecoItem = (index: number, novoPrecoStr: string) => {
-    const preco = parseFloat(novoPrecoStr.replace(',', '.')) || 0;
+    const precoBruto = parseFloat(novoPrecoStr.replace(',', '.'));
+    const preco = Number.isFinite(precoBruto) && precoBruto >= 0 ? precoBruto : 0;
     setItensNovaCompra((prev) => {
       const novo = [...prev];
       if (!novo[index]) return prev;
@@ -872,7 +876,16 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
     const horaAtual = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const dataEscolhida = dataNovaCompra || obterDataLocalISO(agora);
 
-    // Se tiver itens bipados, utiliza os itens exatos com código, quantidade e preço
+    // Se tiver itens bipados, sincroniza valorTotal com a soma exata dos itens
+    const somaItensNovaCompra =
+      itensNovaCompra.length > 0
+        ? Number(
+            itensNovaCompra
+              .reduce((acc, it) => acc + Number(it.subtotal ?? Number(it.quantidade || 0) * Number(it.preco_unitario || 0)), 0)
+              .toFixed(2)
+          )
+        : valor;
+    const valorFinalCompra = somaItensNovaCompra > 0 ? somaItensNovaCompra : valor;
     const itensFinal: CompraFiadoItem[] =
       itensNovaCompra.length > 0
         ? itensNovaCompra
@@ -881,8 +894,8 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
               codigo: 'MANUAL_RETAGUARDA',
               nome: descricaoNovaCompra.trim() || 'Compras diversas / Itens da caderneta',
               quantidade: 1,
-              preco_unitario: valor,
-              subtotal: valor,
+              preco_unitario: valorFinalCompra,
+              subtotal: valorFinalCompra,
             },
           ];
 
@@ -892,16 +905,16 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
       data: dataEscolhida,
       hora: horaAtual,
       timestamp: Date.now(),
-      valorTotal: valor,
+      valorTotal: valorFinalCompra,
       valorPago: 0,
-      saldoRestante: valor,
+      saldoRestante: valorFinalCompra,
       operadorNome: operadorAtualNome || 'Administrador do Supermercado',
       status: 'pendente',
       itens: itensFinal,
       ...(obsNovaCompra.trim() ? { observacao: obsNovaCompra.trim() } : {}),
     };
 
-    const novoSaldo = Number(((clienteSelecionado.saldoDevedorTotal || 0) + valor).toFixed(2));
+    const novoSaldo = Number(((clienteSelecionado.saldoDevedorTotal || 0) + valorFinalCompra).toFixed(2));
     const comprasAtualizadas = [novaCompra, ...(clienteSelecionado.compras || [])];
 
     const clienteAtualizado: ClienteDevedor = {
@@ -936,14 +949,18 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
     }
 
     const numLimpo = cliente.telefone.replace(/\D/g, '');
-    const numComDDI = numLimpo.startsWith('55') ? numLimpo : `55${numLimpo}`;
+    const numComDDI = numLimpo.length >= 12 && numLimpo.startsWith('55') ? numLimpo : `55${numLimpo}`;
 
-    const texto = `Olá *${cliente.nome}*! 👋%0A%0APassando para informar o resumo da sua caderneta na loja *${nomeLoja}*:%0A%0A💰 *Saldo Devedor Atual:* R$ ${Number(cliente.saldoDevedorTotal || 0).toFixed(2).replace('.', ',')}%0A%0AQualquer dúvida sobre os itens ou se desejar realizar o pagamento via PIX, estamos à disposição! Obrigado! 🙏`;
+    const texto = `Olá *${cliente.nome}*! 👋\n\nPassando para informar o resumo da sua caderneta na loja *${nomeLoja}*:\n\n💰 *Saldo Devedor Atual:* R$ ${Number(cliente.saldoDevedorTotal || 0).toFixed(2).replace('.', ',')}\n\nQualquer dúvida sobre os itens ou se desejar realizar o pagamento via PIX, estamos à disposição! Obrigado! 🙏`;
 
-    window.open(`https://wa.me/${numComDDI}?text=${texto}`, '_blank');
+    window.open(`https://wa.me/${numComDDI}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
   };
 
   const handleVoltarOuFechar = () => {
+    if (compraEditando) {
+      setCompraEditando(null);
+      return;
+    }
     if (reciboVisualizar) {
       setReciboVisualizar(null);
       return;
@@ -3068,12 +3085,12 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
               </div>
 
               {/* SIMULAÇÃO DO NOVO SALDO */}
-              {valorNovaCompra && !isNaN(parseFloat(valorNovaCompra)) && (
+              {valorNovaCompra && !isNaN(parseFloat(valorNovaCompra.replace(',', '.'))) && (
                 <div style={{ background: '#fef2f2', padding: '10px', borderRadius: '6px', border: '1px solid #fecaca', fontSize: '0.82rem', color: '#991b1b' }}>
-                  Novo Saldo Devedor: <b>R$ {((clienteSelecionado.saldoDevedorTotal || 0) + parseFloat(valorNovaCompra)).toFixed(2).replace('.', ',')}</b>
-                  {clienteSelecionado.limiteFiado && clienteSelecionado.limiteFiado > 0 && ((clienteSelecionado.saldoDevedorTotal || 0) + parseFloat(valorNovaCompra) > clienteSelecionado.limiteFiado) ? (
+                  Novo Saldo Devedor: <b>R$ {((clienteSelecionado.saldoDevedorTotal || 0) + parseFloat(valorNovaCompra.replace(',', '.'))).toFixed(2).replace('.', ',')}</b>
+                  {clienteSelecionado.limiteFiado && clienteSelecionado.limiteFiado > 0 && ((clienteSelecionado.saldoDevedorTotal || 0) + parseFloat(valorNovaCompra.replace(',', '.')) > clienteSelecionado.limiteFiado) ? (
                     <div style={{ marginTop: '4px', fontWeight: 700, color: '#dc2626' }}>
-                      ⚠️ Atenção: Ultrapassará o limite estipulado de R$ {clienteSelecionado.limiteFiado.toFixed(2)}.
+                      ⚠️ Atenção: Ultrapassará o limite estipulado de R$ {Number(clienteSelecionado.limiteFiado).toFixed(2)}.
                     </div>
                   ) : null}
                 </div>
@@ -3094,7 +3111,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
                   type="submit"
                   style={{ flex: 1.5, padding: '10px', background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: 700 }}
                 >
-                  Confirmar Lançamento {valorNovaCompra ? `(R$ ${parseFloat(valorNovaCompra || '0').toFixed(2)})` : ''}
+                  Confirmar Lançamento {valorNovaCompra && !isNaN(parseFloat(valorNovaCompra.replace(',', '.'))) ? `(R$ ${parseFloat(valorNovaCompra.replace(',', '.')).toFixed(2)})` : ''}
                 </button>
               </div>
             </form>
@@ -3552,7 +3569,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
               <button className="btn-fechar-modal" onClick={() => setReciboVisualizar(null)}>&times;</button>
             </div>
 
-            <div id="area-impressao-termica" className="cupom-termico-box">
+            <div ref={reciboPrintRef} className="cupom-termico-box">
               <div className="cupom-header" style={{ textAlign: 'center' }}>
                 <h4 style={{ margin: '0 0 4px 0', fontSize: '1rem', fontWeight: 800 }}>{nomeLoja}</h4>
                 <p style={{ margin: '2px 0', fontSize: '0.74rem' }}>RECIBO DE PAGAMENTO DE CADERNETA / FIADO</p>
@@ -3609,7 +3626,7 @@ export const GestaoDevedoresModal: React.FC<GestaoDevedoresModalProps> = ({
                 style={{ flex: 1, padding: '10px', background: '#0284c7', color: '#ffffff', border: 'none', borderRadius: '6px', fontWeight: 700, cursor: 'pointer' }}
                 onClick={() => {
                   imprimirCupomTermico(
-                    'area-impressao-termica',
+                    reciboPrintRef.current || 'area-impressao-termica',
                     '80mm',
                     `Comprovante_Fiado_${reciboVisualizar.cliente.nome.replace(/\s+/g, '_')}`
                   );

@@ -54,6 +54,36 @@ export const CobrancaMaquininhaBox: React.FC<CobrancaMaquininhaBoxProps> = ({
   const onPagamentoAprovadoRef = useRef(onPagamentoAprovado);
   onPagamentoAprovadoRef.current = onPagamentoAprovado;
   const autoFinalizadaIdRef = useRef<string>('');
+  const pollSeqRef = useRef<number>(0);
+  const inFlightRef = useRef<boolean>(false);
+  const autoTimerRef = useRef<number | null>(null);
+  const valorAtualRef = useRef<number>(valor);
+  valorAtualRef.current = valor;
+  const formaAtualRef = useRef<string>(formaPagamento);
+  formaAtualRef.current = formaPagamento;
+
+  const limparAutoTimer = () => {
+    if (autoTimerRef.current !== null) {
+      window.clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      pollSeqRef.current += 1;
+      limparAutoTimer();
+    };
+  }, []);
+
+  // Reseta estado completo ao trocar de loja
+  useEffect(() => {
+    pollSeqRef.current += 1;
+    limparAutoTimer();
+    setCobranca(null);
+    setErro(null);
+    autoFinalizadaIdRef.current = '';
+  }, [lojaId]);
 
   const pronta = isMaquininhaPronta(configMaquininha);
   const suportaFormaAtual = suportaFormaNaMaquininha(configMaquininha, formaPagamento);
@@ -87,13 +117,23 @@ export const CobrancaMaquininhaBox: React.FC<CobrancaMaquininhaBoxProps> = ({
   const processarRetornoCobranca = (nova: CobrancaMaquininhaAtiva) => {
     setCobranca(nova);
     if (nova.status === 'aprovado') {
+      const valorBate = Math.abs(Number(nova.valor || 0) - Number(valorAtualRef.current || 0)) <= 0.009;
+      const formaBate = nova.formaPagamento === formaAtualRef.current;
+      if (!valorBate || !formaBate) {
+        setErro(
+          `Pagamento aprovado na máquina (R$ ${Number(nova.valor || 0).toFixed(2).replace('.', ',')}), mas o valor ou forma do carrinho mudou. Confira antes de finalizar.`
+        );
+        return;
+      }
       tocarSomSucessoVenda();
       if (
         configMaquininha?.finalizarAutoAoAprovar !== false &&
         autoFinalizadaIdRef.current !== nova.cobrancaId
       ) {
         autoFinalizadaIdRef.current = nova.cobrancaId;
-        window.setTimeout(() => {
+        limparAutoTimer();
+        autoTimerRef.current = window.setTimeout(() => {
+          autoTimerRef.current = null;
           void onPagamentoAprovadoRef.current();
         }, 120);
       }
@@ -106,14 +146,25 @@ export const CobrancaMaquininhaBox: React.FC<CobrancaMaquininhaBoxProps> = ({
   useEffect(() => {
     if (!cobranca || cobranca.status !== 'pendente' || !lojaId) return;
     const cobrancaIdAlvo = cobranca.cobrancaId;
+    const seqLocal = ++pollSeqRef.current;
     const interval = window.setInterval(() => {
-      void consultarCobrancaMaquininhaServidor(lojaId, cobrancaIdAlvo).then((res) => {
-        if (res.sucesso && res.cobranca) {
-          processarRetornoRef.current(res.cobranca);
-        }
-      });
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      void consultarCobrancaMaquininhaServidor(lojaId, cobrancaIdAlvo)
+        .then((res) => {
+          if (pollSeqRef.current !== seqLocal) return;
+          if (res.sucesso && res.cobranca) {
+            processarRetornoRef.current(res.cobranca);
+          }
+        })
+        .finally(() => {
+          inFlightRef.current = false;
+        });
     }, 2200);
     return () => {
+      if (pollSeqRef.current === seqLocal) {
+        pollSeqRef.current += 1;
+      }
       window.clearInterval(interval);
     };
   }, [cobranca?.cobrancaId, cobranca?.status, lojaId]);
@@ -220,6 +271,8 @@ export const CobrancaMaquininhaBox: React.FC<CobrancaMaquininhaBoxProps> = ({
 
   const handleCancelarNaMaquina = async () => {
     if (!lojaId || !cobranca?.cobrancaId || cancelando) return;
+    pollSeqRef.current += 1;
+    limparAutoTimer();
     setCancelando(true);
     setErro(null);
     try {

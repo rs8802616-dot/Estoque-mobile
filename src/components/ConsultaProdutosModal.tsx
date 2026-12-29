@@ -73,17 +73,10 @@ export const ConsultaProdutosModal: React.FC<ConsultaProdutosModalProps> = ({
   const [categoriasApi, setCategoriasApi] = useState<BomJawaKitCategoria[]>([]);
 
   useEffect(() => {
-    if (termoBusca && !termoBusca.toLowerCase().includes('rodrigo.souza')) {
+    if (termoBusca) {
       setTermoLocal(termoBusca);
     }
   }, [termoBusca]);
-
-  // Anti-autofill sanitization
-  useEffect(() => {
-    if (termoLocal && (termoLocal.toLowerCase().includes('rodrigo.souza') || termoLocal.toLowerCase() === 'rodrigo')) {
-      setTermoLocal('');
-    }
-  }, [termoLocal]);
 
   useEffect(() => {
     if (visivel && categoriasApi.length === 0) {
@@ -269,10 +262,9 @@ export const ConsultaProdutosModal: React.FC<ConsultaProdutosModalProps> = ({
                 data-form-type="other"
                 data-lpignore="true"
                 data-1p-ignore="true"
-                value={termoLocal.toLowerCase().includes('rodrigo.souza') ? '' : termoLocal}
+                value={termoLocal}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setTermoLocal(val.toLowerCase().includes('rodrigo.souza') ? '' : val);
+                  setTermoLocal(e.target.value);
                 }}
                 placeholder="Digite nome do produto (ex: cerveja, agua com gas) ou código de barras..."
                 style={{

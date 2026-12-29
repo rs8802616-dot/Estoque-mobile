@@ -971,6 +971,70 @@ export default async function handler(req, res) {
         erro: 'Sessão não autenticada no servidor.',
       });
     }
+    const firestoreCtx = await obterContextoFirestoreOpcional();
+    if (firestoreCtx && !dados.is_master) {
+      try {
+        if (dados.is_gestor_rede && dados.gestorRedeId) {
+          const gDoc = await lerDocFirestoreAdmin(
+            firestoreCtx.projectId,
+            firestoreCtx.accessToken,
+            `gestores_rede/${encodeURIComponent(String(dados.gestorRedeId))}`
+          );
+          if (!gDoc || gDoc.ativo === false) {
+            limparCookieHttpOnly(req, res, 'em_usuario_auth');
+            return res.status(403).json({
+              configurado: true,
+              autenticado: false,
+              erro: 'Conta de gestor de rede desativada ou removida.',
+            });
+          }
+        } else if (dados.lojaId) {
+          const lojaDoc = await lerDocFirestoreAdmin(
+            firestoreCtx.projectId,
+            firestoreCtx.accessToken,
+            `supermercados/${encodeURIComponent(String(dados.lojaId))}`
+          );
+          if (!lojaDoc || lojaDoc.status === 'bloqueado') {
+            limparCookieHttpOnly(req, res, 'em_usuario_auth');
+            return res.status(403).json({
+              configurado: true,
+              autenticado: false,
+              erro: 'Estabelecimento bloqueado ou removido.',
+            });
+          }
+          if (!dados.operadorId && lojaDoc.senha_revogada === true) {
+            limparCookieHttpOnly(req, res, 'em_usuario_auth');
+            return res.status(403).json({
+              configurado: true,
+              autenticado: false,
+              erro: 'Senha administrativa revogada. Faça login novamente.',
+            });
+          }
+          if (dados.operadorId) {
+            const opsLoja = await consultarColecaoPorCampoAdmin(
+              firestoreCtx.projectId,
+              firestoreCtx.accessToken,
+              'operadores',
+              'lojaId',
+              String(dados.lojaId)
+            );
+            const opDoc = opsLoja.find(
+              (o) => String(o.id || o._docId) === String(dados.operadorId)
+            );
+            if (!opDoc || opDoc.ativo === false) {
+              limparCookieHttpOnly(req, res, 'em_usuario_auth');
+              return res.status(403).json({
+                configurado: true,
+                autenticado: false,
+                erro: 'Operador desativado ou removido.',
+              });
+            }
+          }
+        }
+      } catch {
+        // Se houver falha transitória no Firestore, não derruba erroneamente sessão HMAC válida
+      }
+    }
     definirCookieHttpOnly(
       req,
       res,
@@ -1145,11 +1209,13 @@ export default async function handler(req, res) {
           });
         }
       } else if (sessaoUsuario?.lojaId) {
-        return res.status(403).json({
-          configurado: true,
-          autorizado: false,
-          erro: 'Sessão não corresponde a este painel.',
-        });
+        if (String(sessaoUsuario.lojaId) !== lojaId) {
+          return res.status(403).json({
+            configurado: true,
+            autorizado: false,
+            erro: 'Sessão não corresponde a este painel.',
+          });
+        }
       } else {
         return res.status(401).json({
           configurado: true,
@@ -2462,6 +2528,20 @@ export default async function handler(req, res) {
         return res.status(403).json({ configurado: true, autenticado: false, erro: 'Estabelecimento bloqueado pela administração.' });
       }
 
+      const ipRedef = sanitizarChaveLockout(getClientIp(req));
+      const safeLojaRedef = sanitizarChaveLockout(lojaId);
+      const lockoutKeyRedef = `${safeLojaRedef}__${ipRedef}`;
+      const lockEstadoRedef = await lerLockoutCombinado(lockoutKeyRedef, { projectId, accessToken });
+      if (lockEstadoRedef.bloqueado) {
+        return res.status(429).json({
+          configurado: true,
+          autenticado: false,
+          bloqueado: true,
+          segundosRestantes: lockEstadoRedef.segundosRestantes,
+          erro: 'Muitas tentativas incorretas. Aguarde antes de tentar redefinir a senha.',
+        });
+      }
+
       const podeRedefinir =
         lojaDoc.senha_revogada === true ||
         (senhaAtual.length > 0 &&
@@ -2473,10 +2553,15 @@ export default async function handler(req, res) {
           ).ok);
 
       if (!podeRedefinir) {
-        return res.status(403).json({
+        const falha = await registrarFalhaLockout(lockoutKeyRedef, lockEstadoRedef, { projectId, accessToken });
+        return res.status(falha.bloqueado ? 429 : 403).json({
           configurado: true,
           autenticado: false,
-          erro: 'A redefinição não está liberada ou a senha atual não confere.',
+          bloqueado: falha.bloqueado,
+          ...(falha.segundosRestantes > 0 ? { segundosRestantes: falha.segundosRestantes } : {}),
+          erro: falha.bloqueado
+            ? 'Limite de 5 tentativas excedido. Acesso bloqueado por 15 minutos.'
+            : 'A redefinição não está liberada ou a senha atual não confere.',
         });
       }
 
@@ -2636,7 +2721,7 @@ export default async function handler(req, res) {
 
       const userLower = usuario.toLowerCase();
       const userDigitos = usuario.replace(/\D/g, '');
-      const opEncontrado = opsLoja.find((op) => {
+      const opsCorrespondentes = opsLoja.filter((op) => {
         const opCpf = String(op.cpfOuUsuario || '').trim().toLowerCase();
         const opNome = String(op.nome || '').trim().toLowerCase();
         const opDigitos = String(op.cpfOuUsuario || '').replace(/\D/g, '');
@@ -2646,6 +2731,8 @@ export default async function handler(req, res) {
           (userDigitos.length >= 6 && opDigitos === userDigitos)
         );
       });
+      const opEncontrado =
+        opsCorrespondentes.find((op) => op.ativo !== false) || opsCorrespondentes[0];
 
       if (opEncontrado && opEncontrado.ativo === false) {
         return res.status(403).json({
@@ -2694,8 +2781,18 @@ export default async function handler(req, res) {
 
       const opId = String(opEncontrado.id || opDocId);
       const cargo = String(opEncontrado.cargo || 'Operador de Caixa');
+      const cargoNorm = cargo
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
       const role =
-        cargo === 'Administrador' || cargo === 'Supervisor' ? 'gerente' : 'caixa';
+        cargo === 'Administrador' || cargo === 'Supervisor'
+          ? 'gerente'
+          : cargoNorm.includes('garcom')
+            ? 'garcom'
+            : cargoNorm.includes('cozinha') || cargoNorm.includes('kds')
+              ? 'cozinha'
+              : 'caixa';
       const sessaoId = crypto.randomUUID();
       const uid = `${lojaId}_op_${opId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
 

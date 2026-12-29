@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { obterDataLocalISO } from '../lib/dateUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
 import { atualizarPagamentoPedidoServidor, registrarTokenMotoboyServidor } from '../lib/authClient';
@@ -193,10 +194,13 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   const [deliverySearch, setDeliverySearch] = useState<string>('');
   const [copiedDeliveryLink, setCopiedDeliveryLink] = useState(false);
 
-  // Modal de validação de PIN de 4 dígitos
+  // Modal de validação de PIN de 6 dígitos
   const [validandoPinPedido, setValidandoPinPedido] = useState<PedidoDelivery | null>(null);
   const [pinDigitado, setPinDigitado] = useState('');
   const [erroPin, setErroPin] = useState('');
+  const [validandoPin, setValidandoPin] = useState(false);
+  const pedidosRef = useRef(pedidos);
+  pedidosRef.current = pedidos;
 
   // Modal de Link do Motoboy com token exclusivo
   const [pedidoLinkMotoboy, setPedidoLinkMotoboy] = useState<PedidoDelivery | null>(null);
@@ -290,8 +294,15 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
     await registrarTokenComRetry(pedidoComToken, token, expiraEm);
 
-    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
-    onAtualizarPedido?.(pedidoComToken);
+    const pedidoMaisRecente = pedidosRef.current.find((p) => p.id === pedido.id) || pedido;
+    const pedidoMesclado: PedidoDelivery = {
+      ...pedidoMaisRecente,
+      motoboyToken: token,
+      motoboyTokenExpiraEm: expiraEm,
+    };
+
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoMesclado : prev));
+    onAtualizarPedido?.(pedidoMesclado);
 
     try {
       await salvarPedidoDeliveryFirestore(pedidoComToken);
@@ -328,9 +339,15 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
     const url = construirLinkMotoboyCompleto(pedido, token);
-    navigator.clipboard.writeText(url);
-    setCopiouLinkMotoboy(true);
-    setTimeout(() => setCopiouLinkMotoboy(false), 2500);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => {
+          setCopiouLinkMotoboy(true);
+          setTimeout(() => setCopiouLinkMotoboy(false), 2500);
+        })
+        .catch(() => {});
+    }
   };
 
   const handleDefinirPagamentoPix = async (pedido: PedidoDelivery, pago: boolean) => {
@@ -494,20 +511,28 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   // Confirmação de PIN
   const handleValidarPinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!validandoPinPedido) return;
+    if (!validandoPinPedido || validandoPin) return;
     if (pinDigitado.length < 4) {
       setErroPin('Digite o PIN de confirmação (mínimo 4 dígitos).');
       return;
     }
 
-    const res = await onConfirmarEntregaPin(validandoPinPedido.id, pinDigitado);
-    const ok = typeof res === 'boolean' ? res : Boolean(res?.ok);
-    if (ok) {
-      setValidandoPinPedido(null);
-      setPinDigitado('');
-      setErroPin('');
-    } else {
-      setErroPin((typeof res === 'object' && res?.erro) || 'PIN incorreto! Solicite o código ao cliente ou entregador.');
+    setValidandoPin(true);
+    setErroPin('');
+    try {
+      const res = await onConfirmarEntregaPin(validandoPinPedido.id, pinDigitado);
+      const ok = typeof res === 'boolean' ? res : Boolean(res?.ok);
+      if (ok) {
+        setValidandoPinPedido(null);
+        setPinDigitado('');
+        setErroPin('');
+      } else {
+        setErroPin((typeof res === 'object' && res?.erro) || 'PIN incorreto! Solicite o código ao cliente ou entregador.');
+      }
+    } catch (err: any) {
+      setErroPin(err?.message || 'Erro ao validar PIN. Tente novamente.');
+    } finally {
+      setValidandoPin(false);
     }
   };
 
@@ -521,7 +546,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
   }, [pedidos]);
 
   const countPreparoDelivery = useMemo(() => {
-    return pedidos.filter((p) => p.status === 'em_separacao').length;
+    return pedidos.filter((p) => p.status === 'em_separacao' || p.status === 'pronto').length;
   }, [pedidos]);
 
   const countACaminhoDelivery = useMemo(() => {
@@ -558,7 +583,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
       .filter((p) => {
         if (deliveryFilter === 'ativos') return p.status !== 'entregue' && p.status !== 'cancelado';
         if (deliveryFilter === 'novo') return p.status === 'pendente';
-        if (deliveryFilter === 'em_preparo') return p.status === 'em_separacao';
+        if (deliveryFilter === 'em_preparo') return p.status === 'em_separacao' || p.status === 'pronto';
         if (deliveryFilter === 'a_caminho') return p.status === 'saiu_para_entrega';
         if (deliveryFilter === 'cancelados') return p.status === 'cancelado';
         return true;
@@ -573,7 +598,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
         const qDigits = q.replace(/\D/g, '');
         const rua = (p.enderecoEntrega?.logradouro || '').toLowerCase();
         const bairro = (p.enderecoEntrega?.bairro || '').toLowerCase();
-        const id = p.numeroPedido.toString();
+        const id = String(p.numeroPedido ?? '');
 
         return (
           nome.includes(q) ||
@@ -587,13 +612,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
       .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
   }, [pedidos, deliveryFilter, deliverySearch]);
 
-  const hojeFormatado = useMemo(() => {
-    const agora = new Date();
-    const y = agora.getFullYear();
-    const m = String(agora.getMonth() + 1).padStart(2, '0');
-    const d = String(agora.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }, []);
+  const hojeFormatado = obterDataLocalISO();
 
   const bgColunaAnotaAi =
     deliveryFilter === 'novo'
@@ -1035,7 +1054,7 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
 
                   {/* Caixa de itens compacta */}
                   <div className="bg-slate-50 border border-slate-100 rounded-lg px-2 py-1.5 max-h-24 overflow-y-auto space-y-0.5 text-[11px]">
-                    {order.itens.map((it, idx) => (
+                    {(Array.isArray(order.itens) ? order.itens : []).map((it, idx) => (
                       <div key={idx} className="flex justify-between items-start gap-1.5 leading-snug">
                         <span
                           className="text-slate-700 flex-1 min-w-0 truncate"
@@ -1451,10 +1470,10 @@ export const CaixaDeliveryPanel: React.FC<CaixaDeliveryPanelProps> = ({
                 </button>
                 <button
                   type="submit"
-                  disabled={pinDigitado.length < 4}
+                  disabled={pinDigitado.length < 4 || validandoPin}
                   className="flex-1 py-2.5 bg-[#059669] hover:bg-[#047857] disabled:opacity-40 rounded-xl text-xs font-bold text-white shadow transition cursor-pointer"
                 >
-                  Confirmar Entrega
+                  {validandoPin ? 'Validando...' : 'Confirmar Entrega'}
                 </button>
               </div>
             </form>

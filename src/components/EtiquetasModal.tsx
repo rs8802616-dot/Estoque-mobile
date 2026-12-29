@@ -315,7 +315,7 @@ export const EtiquetasModal: React.FC<EtiquetasModalProps> = ({
       } catch {
         window.print();
       } finally {
-        setTimeout(limpar, 15000);
+        setTimeout(limpar, 60000);
       }
     }, 150);
   };

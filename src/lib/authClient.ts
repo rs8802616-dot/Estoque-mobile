@@ -600,7 +600,7 @@ export async function renovarSessaoFirebaseServidor(): Promise<{
       registrarErroFirebaseAuth(msg);
       return { autenticado: false, fallbackLocal: false, erro: msg };
     }
-    if (resp.status === 401) {
+    if (resp.status === 401 || resp.status === 403) {
       const msg = String(
         data?.customTokenErro || data?.erro || 'Sessão de servidor expirada. Faça login novamente.'
       );

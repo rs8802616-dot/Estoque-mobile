@@ -190,9 +190,7 @@ export const ConfigMaquininhaModal: React.FC<ConfigMaquininhaModalProps> = ({
         provedor,
         ...(mpTokenInput.trim() ? { mpAccessToken: mpTokenInput.trim() } : {}),
         ...(stoneKeyInput.trim() ? { stoneSecretKey: stoneKeyInput.trim() } : {}),
-        ...(stoneServiceRefererName.trim()
-          ? { stoneServiceRefererName: stoneServiceRefererName.trim() }
-          : {}),
+        stoneServiceRefererName: stoneServiceRefererName.trim(),
       });
       if (!res.sucesso) {
         setMensagemFeedback({

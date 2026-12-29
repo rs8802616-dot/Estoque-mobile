@@ -51,6 +51,18 @@ export function resolverRotaPersistidaPwa(
       return '?portal=rede';
     }
 
+    if (lojaSalva && localStore.getItem(`painel_token_sessao_${lojaSalva}`)) {
+      return `?loja=${encodeURIComponent(lojaSalva)}&painel=admin`;
+    }
+
+    if (masterTokenSalvo) {
+      return '?portal=master';
+    }
+
+    if (lojaSalva) {
+      return `?loja=${encodeURIComponent(lojaSalva)}&painel=admin`;
+    }
+
     let slugTokenLoja: string | null = null;
     for (let i = 0; i < localStore.length; i += 1) {
       const k = localStore.key(i);
@@ -63,16 +75,8 @@ export function resolverRotaPersistidaPwa(
       }
     }
 
-    if (slugTokenLoja && (!lojaSalva || !masterTokenSalvo)) {
+    if (slugTokenLoja) {
       return `?loja=${encodeURIComponent(slugTokenLoja)}&painel=admin`;
-    }
-
-    if (lojaSalva) {
-      return `?loja=${encodeURIComponent(lojaSalva)}&painel=admin`;
-    }
-
-    if (masterTokenSalvo) {
-      return '?portal=master';
     }
   } catch {
     return searchLimpo;

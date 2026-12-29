@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { obterDataLocalISO } from '../../lib/dateUtils';
 import {
   AlertTriangle,
   Banknote,
@@ -158,7 +159,7 @@ export interface FoodWorkspaceShellProps {
   configDelivery: ConfiguracaoDelivery;
   onSalvarConfigDelivery: (nova: ConfiguracaoDelivery) => void;
   onSalvarProdutoFood: (item: ItemEstoque, editandoCodigo?: string) => Promise<void> | void;
-  onExcluirProdutoFood: (item: ItemEstoque) => Promise<void> | void;
+  onExcluirProdutoFood: (item: ItemEstoque, pularConfirmacao?: boolean) => Promise<void> | void;
   onAbrirMesa: (numeroMesa: number, nomeCliente: string) => ComandaLocal;
   onAtualizarComanda: (comanda: ComandaLocal) => void;
   onCancelarComanda?: (comandaId: string) => void;
@@ -297,6 +298,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [faixaTempoInput, setFaixaTempoInput] = useState('');
   const prevChamadosPendentesIdsRef = useRef<Set<string> | null>(null);
   const pedidosAutoCanceladosRef = useRef<Set<string>>(new Set());
+  const pedidosDeliveryRef = useRef(pedidosDelivery);
+  pedidosDeliveryRef.current = pedidosDelivery;
+  const configDraftDirtyRef = useRef(false);
+  const lojaIdAnteriorDraftRef = useRef(loja?.id);
   const [agoraSlaMs, setAgoraSlaMs] = useState(() => Date.now());
   const [adminSidebarAberta, setAdminSidebarAberta] = useState(true);
   const podeFood = (acao: keyof PermissoesOperador): boolean => {
@@ -606,6 +611,32 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   }, []);
 
   useEffect(() => {
+    const abasPermitidas: Array<typeof subAbaAdmin> = [
+      ...(podeFood('cadastrar_produtos') ? (['cardapio', 'opcoes'] as const) : []),
+      ...(podeFood('configurar_mesas_food') ? (['mesas'] as const) : []),
+      ...(podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')
+        ? (['insumos'] as const)
+        : []),
+      ...(podeFood('cadastrar_produtos') ? (['cupons'] as const) : []),
+      ...(podeVerCaixa ? (['entregadores'] as const) : []),
+      ...(podeFood('ver_relatorios') ? (['clientes'] as const) : []),
+      ...(podeFood('ver_graficos') ? (['graficos'] as const) : []),
+      ...(podeFood('ver_relatorios') ? (['metricas', 'cancelamentos'] as const) : []),
+      ...(podeFood('gerenciar_aparencia_food') ? (['aparencia'] as const) : []),
+    ];
+    if (abasPermitidas.length > 0 && !abasPermitidas.includes(subAbaAdmin)) {
+      setSubAbaAdmin(abasPermitidas[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moduloAtivo, subAbaAdmin, perfilAtivo, cargoOperador, permissoesOperador]);
+
+  useEffect(() => {
+    if (lojaIdAnteriorDraftRef.current !== loja?.id) {
+      lojaIdAnteriorDraftRef.current = loja?.id;
+      configDraftDirtyRef.current = false;
+    } else if (configDraftDirtyRef.current) {
+      return;
+    }
     setLogoCardapioDraft(configDelivery.logoCardapioUrl || '');
     setCapaCardapioDraft(configDelivery.capaCardapioUrl || '');
     setTipoCapaDraft(
@@ -705,6 +736,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       repeticoesAlerta: Math.max(1, Math.round(parseNum(repeticoesAlertaDraft, 3))),
       ...(overrides || {}),
     });
+    configDraftDirtyRef.current = false;
     setAparenciaSalvaOk(true);
     window.setTimeout(() => setAparenciaSalvaOk(false), 2500);
   };
@@ -1017,22 +1049,30 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       }
     }
 
-    setPedidoLinkMotoboy((prev) => (prev && prev.id === ped.id ? pedidoComToken : prev));
-    onAtualizarPedidoDelivery?.(pedidoComToken);
+    const pedidoMaisRecente = pedidosDeliveryRef.current.find((p) => p.id === ped.id) || ped;
+    const pedidoMesclado: PedidoDelivery = {
+      ...pedidoMaisRecente,
+      lojaId: pedidoMaisRecente.lojaId || loja?.id || 'loja_matriz_01',
+      motoboyToken: token,
+      motoboyTokenExpiraEm: expiraEm,
+    };
+
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === ped.id ? pedidoMesclado : prev));
+    onAtualizarPedidoDelivery?.(pedidoMesclado);
 
     try {
-      await salvarPedidoDeliveryFirestore(pedidoComToken);
+      await salvarPedidoDeliveryFirestore(pedidoMesclado);
     } catch {}
     if (typeof window !== 'undefined') {
       try {
         localStorage.setItem(
-          `motoboy_pedido_${pedidoComToken.numeroPedido}`,
-          JSON.stringify(pedidoComToken)
+          `motoboy_pedido_${pedidoMesclado.numeroPedido}`,
+          JSON.stringify(pedidoMesclado)
         );
       } catch {}
     }
 
-    return { pedidoComToken, token, okServidor, erro: ultimoErro };
+    return { pedidoComToken: pedidoMesclado, token, okServidor, erro: ultimoErro };
   };
 
   const pedidoLinkMotoboyAtual = useMemo<PedidoDelivery | null>(() => {
@@ -1178,12 +1218,13 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   };
 
   const handleEnviarWhatsAppMotoboyModal = async (ped: PedidoDelivery) => {
-    const entObj = (configDelivery?.entregadores || []).find(
-      (e) =>
-        (entregadorSelMotoboyId && e.id === entregadorSelMotoboyId) ||
-        (ped.entregadorNome &&
-          e.nome.trim().toLowerCase() === ped.entregadorNome.trim().toLowerCase())
-    );
+    const entObj = entregadorSelMotoboyId
+      ? (configDelivery?.entregadores || []).find((e) => e.id === entregadorSelMotoboyId)
+      : (configDelivery?.entregadores || []).find(
+          (e) =>
+            ped.entregadorNome &&
+            e.nome.trim().toLowerCase() === ped.entregadorNome.trim().toLowerCase()
+        );
     const pedidoComEnt = entObj ? { ...ped, entregadorNome: entObj.nome } : ped;
     setGerandoLinkMotoboy(true);
     setErroLinkMotoboy(null);
@@ -1397,7 +1438,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
   // Resumo financeiro do caixa e KPIs (hoje)
   const { resumoCaixa, vendasDiaTotal, ticketMedio } = useMemo(() => {
-    const hojeStr = new Date().toISOString().slice(0, 10);
+    const hojeStr = obterDataLocalISO();
     const vendasHoje = vendas.filter(
       (v) => v.status !== 'estornada' && String(v.data || '').startsWith(hojeStr)
     );
@@ -1464,7 +1505,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       return;
     }
 
-    const cmd = alvo.destino.comanda;
+    const comandaAlvo = alvo.destino.comanda;
+    const cmd = comandas.find((c) => c.id === comandaAlvo.id) || comandaAlvo;
     const agoraHora = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const novoItem = {
       id: `itcmd_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -1564,7 +1606,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
   const comandaSelecionadaObj =
     selecionadoCaixa?.tipo === 'comanda'
-      ? comandasAbertas.find((c) => c.id === selecionadoCaixa.id) || null
+      ? comandasAbertas.find((c) => c.id === selecionadoCaixa.id) ||
+        comandas.find((c) => c.id === selecionadoCaixa.id) ||
+        null
       : null;
   const deliverySelecionadoObj =
     selecionadoCaixa?.tipo === 'delivery'
@@ -3061,7 +3105,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           formaPgtoFechamento === 'fiado'
                             ? clientesDevedores.find((c) => c.id === clienteFiadoSelecionadoId)?.nome
                             : pagadorDivisaoInput.trim() || undefined,
-                        data: agora.toISOString().slice(0, 10),
+                        data: obterDataLocalISO(agora),
                         hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
                       };
                       const novosPgtos = [...pagamentosCmd, novoPgto];
@@ -4864,15 +4908,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               {[
                 { id: 'cardapio', label: `🍕 Cardápio (${produtosUnicos.length})`, permitido: podeFood('cadastrar_produtos') },
                 { id: 'opcoes', label: '⚙️ Bordas & Opções', permitido: podeFood('cadastrar_produtos') },
-                { id: 'mesas', label: `🪑 Mesas & QR (${qtdMesasTotal})`, permitido: podeFood('configurar_mesas_food') || podeVerAdmin },
+                { id: 'mesas', label: `🪑 Mesas & QR (${qtdMesasTotal})`, permitido: podeFood('configurar_mesas_food') },
                 { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})`, permitido: podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos') },
-                { id: 'cupons', label: `🎟️ Cupons & Cashback (${(configDelivery?.cuponsDesconto || []).length})`, permitido: podeVerAdmin || podeFood('cadastrar_produtos') },
-                { id: 'entregadores', label: `🛵 Entregadores (${(configDelivery?.entregadores || []).length})`, permitido: podeVerAdmin || podeVerCaixa },
-                { id: 'clientes', label: `👥 Clientes & Notas (${(configDelivery?.avaliacoesDeliveryFood || []).length})`, permitido: podeVerAdmin || podeFood('ver_relatorios') },
+                { id: 'cupons', label: `🎟️ Cupons & Cashback (${(configDelivery?.cuponsDesconto || []).length})`, permitido: podeFood('cadastrar_produtos') },
+                { id: 'entregadores', label: `🛵 Entregadores (${(configDelivery?.entregadores || []).length})`, permitido: podeVerCaixa },
+                { id: 'clientes', label: `👥 Clientes & Notas (${(configDelivery?.avaliacoesDeliveryFood || []).length})`, permitido: podeFood('ver_relatorios') },
                 { id: 'graficos', label: '📊 Gráficos', permitido: podeFood('ver_graficos') },
                 { id: 'metricas', label: '📈 Métricas', permitido: podeFood('ver_relatorios') },
                 { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})`, permitido: podeFood('ver_relatorios') },
-                { id: 'aparencia', label: '🎨 Aparência & Config.', permitido: podeFood('gerenciar_aparencia_food') || podeVerAdmin },
+                { id: 'aparencia', label: '🎨 Aparência & Config.', permitido: podeFood('gerenciar_aparencia_food') },
               ].filter((t) => t.permitido).map((tab) => (
                 <button
                   key={tab.id}
@@ -4906,19 +4950,19 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 <optgroup label="Cardápio &amp; Salão">
                   {podeFood('cadastrar_produtos') && <option value="cardapio">🍕 Cardápio ({produtosUnicos.length} produtos)</option>}
                   {podeFood('cadastrar_produtos') && <option value="opcoes">⚙️ Bordas &amp; Opções</option>}
-                  {(podeFood('configurar_mesas_food') || podeVerAdmin) && <option value="mesas">🪑 Mesas &amp; QR ({qtdMesasTotal})</option>}
+                  {podeFood('configurar_mesas_food') && <option value="mesas">🪑 Mesas &amp; QR ({qtdMesasTotal})</option>}
                   {(podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')) && <option value="insumos">📦 Estoque de Insumos ({(configDelivery?.ingredientesFood || []).length})</option>}
                 </optgroup>
                 <optgroup label="Vendas &amp; Delivery">
-                  {(podeVerAdmin || podeFood('cadastrar_produtos')) && <option value="cupons">🎟️ Cupons &amp; Cashback</option>}
-                  {(podeVerAdmin || podeVerCaixa) && <option value="entregadores">🛵 Entregadores &amp; Acerto</option>}
-                  {(podeVerAdmin || podeFood('ver_relatorios')) && <option value="clientes">👥 Clientes &amp; Avaliações</option>}
+                  {podeFood('cadastrar_produtos') && <option value="cupons">🎟️ Cupons &amp; Cashback</option>}
+                  {podeVerCaixa && <option value="entregadores">🛵 Entregadores &amp; Acerto</option>}
+                  {podeFood('ver_relatorios') && <option value="clientes">👥 Clientes &amp; Avaliações</option>}
                 </optgroup>
                 <optgroup label="Gestão &amp; Configurações">
                   {podeFood('ver_graficos') && <option value="graficos">📊 Gráficos</option>}
                   {podeFood('ver_relatorios') && <option value="metricas">📈 Métricas &amp; Rankings</option>}
                   {podeFood('ver_relatorios') && <option value="cancelamentos">🚫 Cancelamentos ({(configDelivery?.cancelamentosAuditFood || []).length})</option>}
-                  {(podeFood('gerenciar_aparencia_food') || podeVerAdmin) && <option value="aparencia">🎨 Aparência &amp; Config.</option>}
+                  {podeFood('gerenciar_aparencia_food') && <option value="aparencia">🎨 Aparência &amp; Config.</option>}
                   {podeFood('gerenciar_equipe') && <option value="_equipe">👥 Abrir Equipe &amp; Acessos</option>}
                 </optgroup>
               </select>
@@ -5207,7 +5251,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
             {/* Conteúdo Principal à Direita — Preenche 100% da largura restante */}
             <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 lg:p-8 space-y-5">
-              {subAbaAdmin === 'graficos' && (
+              {subAbaAdmin === 'graficos' && podeFood('ver_graficos') && (
                 <div className="space-y-4">
                   <div className="flex justify-end">
                     <button
@@ -5222,7 +5266,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 </div>
               )}
 
-              {subAbaAdmin === 'metricas' && (() => {
+              {subAbaAdmin === 'metricas' && podeFood('ver_relatorios') && (() => {
                 const mapaProdutos = new Map<string, { nome: string; qtd: number; total: number }>();
                 const mapaGarcons = new Map<string, { nome: string; pedidos: number; total: number }>();
                 vendas.filter((v) => v.status !== 'estornada').forEach((v) => {
@@ -5235,7 +5279,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   const garcom = v.operadorNome || 'Caixa / Balcão';
                   const g = mapaGarcons.get(garcom) || { nome: garcom, pedidos: 0, total: 0 };
                   g.pedidos += 1;
-                  g.total += Number(v.total || 0);
+                  g.total += Number(v.valorTotal ?? v.total ?? 0);
                   mapaGarcons.set(garcom, g);
                 });
                 const topProdutos = Array.from(mapaProdutos.values()).sort((a, b) => b.total - a.total).slice(0, 15);
@@ -5319,7 +5363,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 );
               })()}
 
-              {subAbaAdmin === 'insumos' && (
+              {subAbaAdmin === 'insumos' && (podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos')) && (
                 <FoodIngredientesPanel
                   ingredientes={configDelivery?.ingredientesFood || []}
                   onSalvarIngredientes={(novos: IngredienteFood[]) =>
@@ -5328,7 +5372,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 />
               )}
 
-              {subAbaAdmin === 'cancelamentos' && (() => {
+              {subAbaAdmin === 'cancelamentos' && podeFood('ver_relatorios') && (() => {
                 const listaCanc: CancelamentoAuditFood[] = configDelivery?.cancelamentosAuditFood || [];
                 const totalEstornado = listaCanc.reduce((acc, c) => acc + Number(c.valorEstornado || 0), 0);
                 return (
@@ -5385,7 +5429,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 );
               })()}
 
-              {subAbaAdmin === 'cardapio' && (
+              {subAbaAdmin === 'cardapio' && podeFood('cadastrar_produtos') && (
                 <FoodCatalogoAdminPanel
                   estoque={estoque}
                   tamanhosLoja={tamanhosGlobais}
@@ -5406,14 +5450,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 />
               )}
 
-              {subAbaAdmin === 'cupons' && (
+              {subAbaAdmin === 'cupons' && podeFood('cadastrar_produtos') && (
                 <FoodCuponsFidelidadePanel
                   configDelivery={configDelivery}
                   onSalvarConfigDelivery={onSalvarConfigDelivery}
                 />
               )}
 
-              {subAbaAdmin === 'entregadores' && (
+              {subAbaAdmin === 'entregadores' && podeVerCaixa && (
                 <FoodEntregadoresPanel
                   configDelivery={configDelivery}
                   pedidosDelivery={pedidosDelivery}
@@ -5422,7 +5466,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 />
               )}
 
-              {subAbaAdmin === 'clientes' && (
+              {subAbaAdmin === 'clientes' && podeFood('ver_relatorios') && (
                 <FoodClientesAvaliacoesPanel
                   pedidosDelivery={pedidosDelivery}
                   vendas={vendas}
@@ -5436,7 +5480,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 />
               )}
 
-              {subAbaAdmin === 'opcoes' && (
+              {subAbaAdmin === 'opcoes' && podeFood('cadastrar_produtos') && (
                 <div className="space-y-4">
                   <div className="bg-white rounded-2xl border border-stone-200 p-5 shadow-2xs space-y-4">
                     <div>
@@ -5783,8 +5827,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 </div>
               )}
 
-              {subAbaAdmin === 'aparencia' && (
-                <div className="space-y-4">
+              {subAbaAdmin === 'aparencia' && podeFood('gerenciar_aparencia_food') && (
+                <div className="space-y-4" onChangeCapture={() => { configDraftDirtyRef.current = true; }}>
                   {/* Cabeçalho unificado Cardápio & Delivery */}
                   <div className="bg-white rounded-2xl border border-stone-200 p-4 sm:p-5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -7383,7 +7427,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 </div>
               )}
 
-              {subAbaAdmin === 'mesas' && (
+              {subAbaAdmin === 'mesas' && podeFood('configurar_mesas_food') && (
                 <div className="space-y-4">
                   <div className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
                     <div>

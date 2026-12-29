@@ -932,6 +932,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   // Agrupa produtos por código de barras e nome normalizado (nunca duplica por lote diferente),
   // desconta quantidades já reservadas em pedidos pendentes e oculta esgotados
+  const [minutoAtualTick, setMinutoAtualTick] = useState<number>(() => Math.floor(Date.now() / 60000));
+  const cfgAcrescimoAtivo = Boolean(resolverConfigAcrescimoHorario(loja, configDelivery)?.ativo);
+
+  useEffect(() => {
+    if (!cfgAcrescimoAtivo) return;
+    setMinutoAtualTick(Math.floor(Date.now() / 60000));
+    const timer = window.setInterval(() => {
+      setMinutoAtualTick(Math.floor(Date.now() / 60000));
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [cfgAcrescimoAtivo]);
+
   const estoqueAgrupado = useMemo(() => {
     const mapaPorCodigo = new Map<string, ItemEstoque>();
     const mapaNomeParaChave = new Map<string, string>();
@@ -1077,7 +1089,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       .sort((a, b) =>
         (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base', numeric: true })
       );
-  }, [estoque, pedidosExistentes, loja, configDelivery, obterFotoProduto, obterNomeProduto]);
+  }, [estoque, pedidosExistentes, loja, configDelivery, obterFotoProduto, obterNomeProduto, minutoAtualTick]);
 
   // Categorias únicas baseadas no estoque real (unificando maiúsculas/minúsculas e acentos)
   const categoriasDisponiveis = useMemo(

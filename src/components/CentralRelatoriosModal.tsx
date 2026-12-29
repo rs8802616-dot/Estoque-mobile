@@ -258,7 +258,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
 
       if (buscaVendas.trim()) {
         const b = buscaVendas.toLowerCase();
-        const idMatch = v.id.toLowerCase().includes(b);
+        const idMatch = String(v.id || '').toLowerCase().includes(b);
         const opMatch = (v.operadorNome || '').toLowerCase().includes(b);
         const itemMatch = (v.itens || []).some(
           (it) => it.nome?.toLowerCase().includes(b) || it.codigo?.toLowerCase().includes(b)
@@ -293,7 +293,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
 
     estoque.forEach((item) => {
       const qtd = Number(item.quantidade) || 0;
-      const custo = Number(item.preco_custo) || 0;
+      const custo = obterCustoUnitarioItem(item, mapaCusto).custo;
       const venda = Number(item.preco_venda) || 0;
       const ehIlimitado = ehProdutoEstoqueIlimitado(item);
 
@@ -694,7 +694,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                           </defs>
                           <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
                           <XAxis dataKey="dataFormatada" stroke="#64748B" fontSize={11} tick={{ fill: '#334155', fontWeight: 600 }} />
-                          <YAxis stroke="#64748B" fontSize={11} tick={{ fill: '#334155', fontWeight: 600 }} tickFormatter={(v) => `R${v}`} />
+                          <YAxis stroke="#64748B" fontSize={11} tick={{ fill: '#334155', fontWeight: 600 }} tickFormatter={(v) => `R$ ${v}`} />
                           <Tooltip
                             contentStyle={{ backgroundColor: '#141414', borderColor: '#292524', color: '#FFFFFF', borderRadius: '0.75rem', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.1)' }}
                             itemStyle={{ color: '#34D399', fontWeight: 700 }}
@@ -1196,7 +1196,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                   <tbody className="divide-y divide-slate-100">
                     {estoquePaginado.length > 0 ? (
                       estoquePaginado.map((it, idx) => {
-                        const custo = Number(it.preco_custo) || 0;
+                        const custo = obterCustoUnitarioItem(it, mapaCusto).custo;
                         const venda = Number(it.preco_venda) || 0;
                         const lucro = venda - custo;
                         const ehIlimitado = ehProdutoEstoqueIlimitado(it);
@@ -1239,8 +1239,14 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                             </td>
                             <td className="p-3 text-right text-rose-600">R$ {custo.toFixed(2)}</td>
                             <td className="p-3 text-right text-blue-600">R$ {venda.toFixed(2)}</td>
-                            <td className="p-3 text-right font-semibold text-emerald-400">
-                              +R$ {lucro.toFixed(2)}
+                            <td
+                              className={`p-3 text-right font-semibold ${
+                                lucro < 0 ? 'text-rose-600' : 'text-emerald-600'
+                              }`}
+                            >
+                              {lucro < 0
+                                ? `-R$ ${Math.abs(lucro).toFixed(2)}`
+                                : `+R$ ${lucro.toFixed(2)}`}
                             </td>
                           </tr>
                         );
@@ -1440,7 +1446,7 @@ export const CentralRelatoriosModal: React.FC<CentralRelatoriosModalProps> = ({
                 <h3 className="text-base font-bold">Estornar Venda #{String(vendaEstornar.id || '').slice(-6)}?</h3>
               </div>
               <p className="text-xs text-slate-600">
-                Ao estornar, o valor de <strong>R$ {vendaEstornar.valorTotal.toFixed(2)}</strong> será cancelado e todos os produtos voltarão automaticamente ao estoque da loja.
+                Ao estornar, o valor de <strong>R$ {Number(vendaEstornar.valorTotal || 0).toFixed(2)}</strong> será cancelado e todos os produtos voltarão automaticamente ao estoque da loja.
               </p>
 
               <div>

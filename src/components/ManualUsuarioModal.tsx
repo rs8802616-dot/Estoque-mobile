@@ -474,7 +474,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 badge: 'bg-amber-600',
                 titulo: 'Receba Pedidos no Delivery Próprio',
                 texto:
-                  'Compartilhe o Link do Cardápio com seus clientes. Quando entrar pedido, o sistema toca alerta, dá baixa FEFO no aceite, gera rota no Maps para o motoboy e confirma com PIN de 4 dígitos.',
+                  'Compartilhe o Link do Cardápio com seus clientes. Quando entrar pedido, o sistema toca alerta, dá baixa FEFO no aceite, gera rota no Maps para o motoboy e confirma com PIN de 6 dígitos.',
               },
               {
                 num: 5,
@@ -723,7 +723,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                     <strong>Link Motoboy:</strong> envia pedido, troco e link da rota no Google Maps pelo WhatsApp do entregador.
                   </li>
                   <li>
-                    <strong>PIN de 4 dígitos:</strong> confirme a entrega com o código exibido no celular do cliente.
+                    <strong>PIN de 6 dígitos:</strong> confirme a entrega com o código exibido no celular do cliente.
                   </li>
                 </ol>
               </div>
@@ -1079,9 +1079,9 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
 
   const indiceAtivo = useMemo(() => {
     if (!topicoAtivo) return 0;
-    const idx = topicos.findIndex((t) => t.id === topicoAtivo.id);
+    const idx = topicosFiltrados.findIndex((t) => t.id === topicoAtivo.id);
     return idx >= 0 ? idx : 0;
-  }, [topicos, topicoAtivo]);
+  }, [topicosFiltrados, topicoAtivo]);
 
   const categorias = useMemo(() => {
     const map = new Map<string, TopicoManual[]>();
@@ -1104,8 +1104,8 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
 
   if (!visivel) return null;
 
-  const progressoPct = topicos.length > 0 ? Math.round(((indiceAtivo + 1) / topicos.length) * 100) : 100;
-  const ehUltimoPasso = indiceAtivo >= topicos.length - 1;
+  const progressoPct = topicosFiltrados.length > 0 ? Math.round(((indiceAtivo + 1) / topicosFiltrados.length) * 100) : 100;
+  const ehUltimoPasso = indiceAtivo >= topicosFiltrados.length - 1;
 
   return (
     <div className="fixed inset-0 z-[999999] bg-slate-50 flex flex-col">
@@ -1330,7 +1330,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                   type="button"
                   disabled={indiceAtivo <= 0}
                   onClick={() => {
-                    if (indiceAtivo > 0) setTopicoSelecionadoId(topicos[indiceAtivo - 1].id);
+                    if (indiceAtivo > 0) setTopicoSelecionadoId(topicosFiltrados[indiceAtivo - 1].id);
                   }}
                   className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-extrabold border ${
                     indiceAtivo <= 0
@@ -1343,7 +1343,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 </button>
 
                 <span className="text-xs font-bold text-slate-500">
-                  Passo {indiceAtivo + 1} de {topicos.length}
+                  Passo {indiceAtivo + 1} de {topicosFiltrados.length}
                 </span>
 
                 {ehUltimoPasso ? (
@@ -1358,7 +1358,7 @@ export const ManualUsuarioModal: React.FC<ManualUsuarioModalProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setTopicoSelecionadoId(topicos[indiceAtivo + 1].id)}
+                    onClick={() => setTopicoSelecionadoId(topicosFiltrados[indiceAtivo + 1].id)}
                     className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black cursor-pointer shadow-xs"
                   >
                     <span>Próximo Passo</span>

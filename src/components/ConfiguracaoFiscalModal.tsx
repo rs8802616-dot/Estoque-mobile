@@ -656,7 +656,23 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                   <label style={labelStyle}>Regime Tributário (CRT):</label>
                   <select
                     value={form.regimeTributario || '1'}
-                    onChange={(e) => atualizarCampo('regimeTributario', e.target.value as ConfigFiscalLoja['regimeTributario'])}
+                    onChange={(e) => {
+                      const novoRegime = e.target.value as ConfigFiscalLoja['regimeTributario'];
+                      const csosnAtual = String(form.csosnPadrao || '').trim();
+                      const cstValidos = ['00', '20', '40', '41', '60', '90'];
+                      const csosnValidos = ['102', '103', '300', '400', '500', '900'];
+                      let novoCsosn = csosnAtual;
+                      if (novoRegime === '3' && !cstValidos.includes(csosnAtual)) {
+                        novoCsosn = '00';
+                      } else if (novoRegime !== '3' && !csosnValidos.includes(csosnAtual)) {
+                        novoCsosn = '500';
+                      }
+                      setForm((prev) => ({
+                        ...prev,
+                        regimeTributario: novoRegime,
+                        csosnPadrao: novoCsosn,
+                      }));
+                    }}
                     style={inputStyle}
                   >
                     <option value="1">1 - Simples Nacional</option>
@@ -755,6 +771,25 @@ export const ConfiguracaoFiscalModal: React.FC<ConfiguracaoFiscalModalProps> = (
                     ))}
                   </select>
                 </div>
+                {form.provedorFiscal === 'nuvem_fiscal' && (
+                  <div>
+                    <label style={labelStyle}>Código IBGE Município (7 dígitos):</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={7}
+                      value={(form as any).codigoMunicipioIbge || ''}
+                      onChange={(e) =>
+                        atualizarCampo(
+                          'codigoMunicipioIbge' as keyof ConfigFiscalLoja,
+                          e.target.value.replace(/\D/g, '').slice(0, 7)
+                        )
+                      }
+                      placeholder="Ex: 3550308"
+                      style={inputStyle}
+                    />
+                  </div>
+                )}
               </div>
             </div>
 

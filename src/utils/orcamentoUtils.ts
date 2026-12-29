@@ -126,7 +126,8 @@ function formatarReais(valor: number): string {
 }
 
 function formatarQuantidade(qtd: number): string {
-  return Number.isInteger(qtd) ? String(qtd) : String(Number(qtd.toFixed(3))).replace('.', ',');
+  const n = Number(qtd) || 0;
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))).replace('.', ',');
 }
 
 export function formatarDataIsoBr(iso?: string): string {
@@ -212,20 +213,39 @@ export function resolverItensOrcamentoNoEstoque(
       naoEncontrados.push(it.nome);
       continue;
     }
-    const totalDisponivel = estoque
+    const lotesDoProduto = estoque
       .filter((e) => e.codigo === lote.codigo)
-      .reduce((acc, e) => acc + (Number(e.quantidade) || 0), 0);
+      .sort((a, b) => {
+        const valA = a.validade || '9999-12-31';
+        const valB = b.validade || '9999-12-31';
+        return valA.localeCompare(valB);
+      });
+    const totalDisponivel = lotesDoProduto.reduce((acc, e) => acc + Math.max(0, Number(e.quantidade) || 0), 0);
     const ilimitado = ehProdutoEstoqueIlimitado(lote);
-    let quantidade = it.quantidade;
-    if (!ilimitado && !permitirVendaSemEstoque && quantidade > totalDisponivel) {
+    let quantidadeRestante = Number(it.quantidade) || 0;
+    if (!ilimitado && !permitirVendaSemEstoque && quantidadeRestante > totalDisponivel) {
       if (totalDisponivel <= 0) {
-        quantidadeReduzida.push({ nome: it.nome, pedido: it.quantidade, disponivel: 0 });
+        quantidadeReduzida.push({ nome: it.nome, pedido: quantidadeRestante, disponivel: 0 });
         continue;
       }
-      quantidadeReduzida.push({ nome: it.nome, pedido: it.quantidade, disponivel: totalDisponivel });
-      quantidade = totalDisponivel;
+      quantidadeReduzida.push({ nome: it.nome, pedido: quantidadeRestante, disponivel: totalDisponivel });
+      quantidadeRestante = totalDisponivel;
     }
-    encontrados.push({ itemEstoque: lote, quantidade, preco_unitario: it.preco_unitario });
+
+    if (ilimitado || permitirVendaSemEstoque) {
+      encontrados.push({ itemEstoque: lote, quantidade: quantidadeRestante, preco_unitario: it.preco_unitario });
+      continue;
+    }
+
+    // Distribui em ordem FEFO entre os lotes disponíveis para não bloquear checkout multi-lote
+    for (const l of lotesDoProduto) {
+      if (quantidadeRestante <= 0.0001) break;
+      const dispLote = Math.max(0, Number(l.quantidade) || 0);
+      if (dispLote <= 0) continue;
+      const alocada = Number(Math.min(quantidadeRestante, dispLote).toFixed(3));
+      encontrados.push({ itemEstoque: l, quantidade: alocada, preco_unitario: it.preco_unitario });
+      quantidadeRestante = Number((quantidadeRestante - alocada).toFixed(3));
+    }
   }
 
   return { encontrados, naoEncontrados, quantidadeReduzida };

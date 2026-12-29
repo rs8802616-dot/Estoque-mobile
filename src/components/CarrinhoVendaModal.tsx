@@ -142,6 +142,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
 }) => {
   const [formaPagamento, setFormaPagamento] = useState<'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'pix' | 'fiado'>('pix');
   const [clienteFiadoId, setClienteFiadoId] = useState<string>('');
+  const [qtdDraftPorItem, setQtdDraftPorItem] = useState<Record<string, string>>({});
   const [descontoAberto, setDescontoAberto] = useState<boolean>(false);
   const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
   const [descontoInput, setDescontoInput] = useState<string>('');
@@ -476,7 +477,10 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
     // 2. Produto Normal no Estoque
     const achou = localizarMelhorLoteEstoque(codLimpo, estoqueDisponivel);
     if (achou) {
-      onAdicionarItemRapido(achou, 1);
+      const adicionou = onAdicionarItemRapido(achou, 1);
+      if ((adicionou as unknown) === false) {
+        return;
+      }
       tocarBeepCaixa();
 
       if (navigator.vibrate) {
@@ -557,16 +561,7 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
         setErroMsg('Selecione um cliente cadastrado para registrar a compra em fiado.');
         return;
       }
-      const cli = clientesDevedores.find((c) => c.id === clienteFiadoId);
-      if (cli && cli.limiteFiado && cli.limiteFiado > 0) {
-        const saldoAtualCli = Number(cli.saldoDevedorTotal || 0);
-        if (saldoAtualCli + totalGeral > cli.limiteFiado) {
-          const confirma = window.confirm(
-            `⚠️ ATENÇÃO: O total desta compra (R$ ${totalGeral.toFixed(2)}) ultrapassa o limite de fiado do cliente ${cli.nome} (R$ ${Number(cli.limiteFiado || 0).toFixed(2)}).\n\nSaldo atual: R$ ${saldoAtualCli.toFixed(2)}\nDeseja continuar mesmo assim?`
-          );
-          if (!confirma) return;
-        }
-      }
+      // A confirmação de limite excedido é feita de forma centralizada em finalizarVendaCarrinho (App.tsx)
     }
 
     if (validacaoDesconto.exigeConfirmacao && validacaoDesconto.mensagemConfirmacao) {
@@ -1651,16 +1646,25 @@ export const CarrinhoVendaModal: React.FC<CarrinhoVendaModalProps> = ({
                           </button>
                           <input
                             type="number"
-                            value={item.quantidade}
+                            value={qtdDraftPorItem[item.id] !== undefined ? qtdDraftPorItem[item.id] : String(item.quantidade)}
                             min="0.001"
                             step="any"
                             max={semLimiteEstoqueCard ? undefined : item.estoqueDisponivel}
                             onChange={(e) => {
-                              const raw = e.target.value.replace(',', '.');
-                              const v = parseFloat(raw);
+                              const rawDigitado = e.target.value;
+                              setQtdDraftPorItem((prev) => ({ ...prev, [item.id]: rawDigitado }));
+                              const v = parseFloat(rawDigitado.replace(',', '.'));
                               if (!isNaN(v) && v > 0) {
                                 onAlterarQuantidade(item.id, v);
                               }
+                            }}
+                            onBlur={() => {
+                              setQtdDraftPorItem((prev) => {
+                                if (!(item.id in prev)) return prev;
+                                const next = { ...prev };
+                                delete next[item.id];
+                                return next;
+                              });
                             }}
                             style={{
                               width: '46px',

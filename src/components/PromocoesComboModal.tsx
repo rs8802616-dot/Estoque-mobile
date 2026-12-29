@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Check, Edit3, Package, Plus, Search, Trash2, X } from 'lucide-react';
 import {
   ConfiguracaoDelivery,
@@ -8,6 +8,7 @@ import {
   SegmentoLoja,
 } from '../types';
 import { comprimirImagemParaArmazenamento } from '../lib/imageCompressor';
+import { obterDataLocalISO } from '../lib/dateUtils';
 import {
   calcularCombosDisponiveis,
   obterRestantePromocao,
@@ -52,14 +53,21 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
   const [buscaPdv, setBuscaPdv] = useState<string>('');
   const [categoriaPdv, setCategoriaPdv] = useState<string>('todas');
 
+  const prevVisivelRef = useRef<boolean>(false);
+  const hojeIso = obterDataLocalISO();
+
   useEffect(() => {
-    if (visivel) {
+    const abriuAgora = visivel && !prevVisivelRef.current;
+    prevVisivelRef.current = visivel;
+    if (abriuAgora) {
       setPromocoes(configDelivery.promocoesBanner || []);
       setPromoEditando(null);
       setSeletorPdvAberto(false);
       setSeletorProdutoCarrosselAberto(false);
+    } else if (visivel && !promoEditando && !seletorPdvAberto && !seletorProdutoCarrosselAberto) {
+      setPromocoes(configDelivery.promocoesBanner || []);
     }
-  }, [visivel, configDelivery.promocoesBanner]);
+  }, [visivel, configDelivery.promocoesBanner, promoEditando, seletorPdvAberto, seletorProdutoCarrosselAberto]);
 
   const produtosUnicosEstoque = useMemo(() => {
     const mapa = new Map<
@@ -204,6 +212,10 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
       alert('Informe um Preço Promocional maior que zero!');
       return;
     }
+    if (promoEditando.dataInicio && promoEditando.dataFim && promoEditando.dataInicio > promoEditando.dataFim) {
+      alert('A data de início não pode ser posterior à data de fim da promoção!');
+      return;
+    }
 
     const limpa: PromocaoBannerDelivery = {
       ...promoEditando,
@@ -234,7 +246,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
 
   const combosPossiveisEditando =
     promoEditando && (promoEditando.itensCombo || []).length > 0
-      ? calcularCombosDisponiveis(promoEditando.itensCombo, estoque)
+      ? calcularCombosDisponiveis(promoEditando.itensCombo, estoque, hojeIso)
       : null;
 
   return (
@@ -394,7 +406,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                     const vigente = promocaoBannerEstaVigente(promo);
                     const restanteQtd = obterRestantePromocao(promo);
                     const temCombo = (promo.itensCombo || []).length > 0;
-                    const combosEst = temCombo ? calcularCombosDisponiveis(promo.itensCombo, estoque) : null;
+                    const combosEst = temCombo ? calcularCombosDisponiveis(promo.itensCombo, estoque, hojeIso) : null;
 
                     return (
                       <div
@@ -468,7 +480,12 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
                                 </span>
                               )}
                               {promo.dataFim && (
-                                <span>Até {new Date(promo.dataFim).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                                <span>
+                                  Até{' '}
+                                  {/^\d{4}-\d{2}-\d{2}$/.test(promo.dataFim)
+                                    ? promo.dataFim.split('-').reverse().join('/')
+                                    : new Date(promo.dataFim).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+                                </span>
                               )}
                             </div>
                           </div>
@@ -918,6 +935,12 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
           }
 
           const bannersExistentes = promocoes.filter((p) => p.exibicao !== 'carrossel');
+          const codsEstoqueSet = new Set(produtosUnicosEstoque.map((x) => x.codigo));
+          const carrosselNaoVinculadosOuForaEstoque = promocoes.filter(
+            (p) =>
+              p.exibicao === 'carrossel' &&
+              (!p.codigoProdutoVinculado || !codsEstoqueSet.has(String(p.codigoProdutoVinculado).trim()))
+          );
           const carrosselAtualPorCod = new Map(
             promocoes
               .filter((p) => p.exibicao === 'carrossel' && p.codigoProdutoVinculado)
@@ -948,7 +971,7 @@ export const PromocoesComboModal: React.FC<PromocoesComboModalProps> = ({
             });
           });
 
-          persistirListaPromocoes([...novosCarrossel, ...bannersExistentes]);
+          persistirListaPromocoes([...novosCarrossel, ...carrosselNaoVinculadosOuForaEstoque, ...bannersExistentes]);
           setSeletorProdutoCarrosselAberto(false);
         };
 

@@ -514,10 +514,11 @@ export async function consultarProdutoCosmosBluesoftPorCodigo(
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 6000);
 
+      const authHeaders = await headersSi5ComAuth();
       const resProxy = await fetch('/api/consultar-produto-codigo', {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ean: cleanCode,
           cosmosToken,
@@ -683,10 +684,11 @@ export async function consultarProdutoBomJawaKitPorCodigo(
     try {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 7000);
+      const authHeaders = await headersSi5ComAuth();
       const resFallback = await fetch('/api/consultar-produto-codigo', {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ean: cleanCode,
           onlyCosmos: false,
@@ -773,10 +775,11 @@ export async function buscarProdutosCosmosBluesoft(
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 6500);
 
+      const authHeaders = await headersSi5ComAuth();
       const resServer = await fetch('/api/buscar-produtos-externos', {
         method: 'POST',
         signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
+        headers: { ...authHeaders, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query: cleanQuery,
           page,

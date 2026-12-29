@@ -704,28 +704,10 @@ export default function App() {
       if (redeTokenUrlRaw) {
         sessionStorage.setItem('portal_rede_token_sessao', redeTokenUrlRaw);
         safeLocalStorageSet('portal_rede_token_sessao', redeTokenUrlRaw);
-        safeLocalStorageSet('ultimo_acesso_autorizado_v1', '?portal=rede');
       }
       if (tokenUrlRaw && chaveTokenSessao) {
         sessionStorage.setItem(chaveTokenSessao, tokenUrlRaw);
         safeLocalStorageSet(chaveTokenSessao, tokenUrlRaw);
-      }
-      if (
-        !isMotoboyUrlFlag &&
-        (portalParamAtivo === 'master' || portalParamAtivo === 'rede' || redeTokenUrlRaw || (publicLojaSlugAtivo && !isModoCliente && (painelParamAtivo || tokenUrlRaw || tokenParamAtivo)))
-      ) {
-        const paramsLimpos = new URLSearchParams();
-        if (redeTokenUrlRaw || portalParamAtivo === 'rede') {
-          paramsLimpos.set('portal', 'rede');
-        } else {
-          if (portalParamAtivo) paramsLimpos.set('portal', portalParamAtivo);
-          if (publicLojaSlugAtivo) paramsLimpos.set('loja', publicLojaSlugAtivo);
-          if (painelParamAtivo || (publicLojaSlugAtivo && portalParamAtivo !== 'master')) {
-            paramsLimpos.set('painel', painelParamAtivo || 'admin');
-          }
-        }
-        const searchSalvo = `?${paramsLimpos.toString()}`;
-        safeLocalStorageSet('ultimo_acesso_autorizado_v1', searchSalvo);
       }
       const urlAtual = new URL(window.location.href);
       if (urlAtual.searchParams.has('rede')) {
@@ -3783,14 +3765,23 @@ export default function App() {
 
     const agora = new Date();
 
-    // Suprimentos e Sangrias deste turno
-    const suprimentosSessao = movimentacoesCaixa
-      .filter((m) => m.sessaoId === sessaoCaixaAtiva.id && m.tipo === 'suprimento')
-      .reduce((a, b) => a + b.valor, 0);
+    // Suprimentos e Sangrias deste turno (separados por modalidade de pagamento)
+    const movsSuprimentoSessao = movimentacoesCaixa.filter(
+      (m) => m.sessaoId === sessaoCaixaAtiva.id && m.tipo === 'suprimento'
+    );
+    const suprimentosDinheiroSessao = movsSuprimentoSessao
+      .filter((m) => !m.formaPagamento || m.formaPagamento === 'dinheiro')
+      .reduce((a, b) => a + Number(b.valor || 0), 0);
+    const suprimentosPixSessao = movsSuprimentoSessao
+      .filter((m) => m.formaPagamento === 'pix')
+      .reduce((a, b) => a + Number(b.valor || 0), 0);
+    const suprimentosCartaoSessao = movsSuprimentoSessao
+      .filter((m) => m.formaPagamento === 'cartao_credito' || m.formaPagamento === 'cartao_debito')
+      .reduce((a, b) => a + Number(b.valor || 0), 0);
 
     const sangriasSessao = movimentacoesCaixa
       .filter((m) => m.sessaoId === sessaoCaixaAtiva.id && m.tipo === 'sangria')
-      .reduce((a, b) => a + b.valor, 0);
+      .reduce((a, b) => a + Number(b.valor || 0), 0);
 
     // Filtra todas as vendas concluídas do turno deste operador nesta loja
     const vendasTurnoSessao = vendas.filter((v) => {
@@ -3823,23 +3814,30 @@ export default function App() {
       .filter((v) => v.formaPagamento === 'fiado')
       .reduce((a, b) => a + (b.valorTotal || 0), 0);
 
-    const valorTotalVendasTurno = vendasDinheiroSessao + vendasPixSessao + vendasCartaoSessao + vendasFiadoSessao;
+    const round2 = (v: number) => Number((Number(v) || 0).toFixed(2));
+    const valorTotalVendasTurno = round2(
+      vendasDinheiroSessao + vendasPixSessao + vendasCartaoSessao + vendasFiadoSessao
+    );
 
-    // Cálculo dos valores esperados por modalidade
-    // 1. Dinheiro físico esperado na gaveta = Fundo inicial + Suprimentos + Vendas em Dinheiro - Sangrias
-    const dinheiroEsperado = sessaoCaixaAtiva.valorInicialSuprimento + suprimentosSessao + vendasDinheiroSessao - sangriasSessao;
-    const cartaoEsperado = vendasCartaoSessao;
-    const pixEsperado = vendasPixSessao;
+    // Cálculo dos valores esperados por modalidade (inclui recebimentos de fiado por forma)
+    const dinheiroEsperado = round2(
+      Number(sessaoCaixaAtiva.valorInicialSuprimento || 0) +
+        suprimentosDinheiroSessao +
+        vendasDinheiroSessao -
+        sangriasSessao
+    );
+    const cartaoEsperado = round2(vendasCartaoSessao + suprimentosCartaoSessao);
+    const pixEsperado = round2(vendasPixSessao + suprimentosPixSessao);
 
     // Total Geral Esperado (Dinheiro na gaveta + Cartão + Pix)
-    const totalEsperadoGeral = dinheiroEsperado + cartaoEsperado + pixEsperado;
-    const totalInformadoGeral = (dinheiroInformado || 0) + (cartaoInformado || 0) + (pixInformado || 0);
+    const totalEsperadoGeral = round2(dinheiroEsperado + cartaoEsperado + pixEsperado);
+    const totalInformadoGeral = round2((dinheiroInformado || 0) + (cartaoInformado || 0) + (pixInformado || 0));
 
     // Diferenças
-    const diferencaDinheiro = (dinheiroInformado || 0) - dinheiroEsperado;
-    const diferencaCartao = (cartaoInformado || 0) - cartaoEsperado;
-    const diferencaPix = (pixInformado || 0) - pixEsperado;
-    const diferencaTotalGeral = totalInformadoGeral - totalEsperadoGeral;
+    const diferencaDinheiro = round2((dinheiroInformado || 0) - dinheiroEsperado);
+    const diferencaCartao = round2((cartaoInformado || 0) - cartaoEsperado);
+    const diferencaPix = round2((pixInformado || 0) - pixEsperado);
+    const diferencaTotalGeral = round2(totalInformadoGeral - totalEsperadoGeral);
 
     const sessaoFechada: SessaoCaixaTurno = {
       ...sessaoCaixaAtiva,
@@ -4788,15 +4786,23 @@ export default function App() {
     setTimeout(() => setMsgRegLoja(''), 4500);
   };
 
-  const handleAtualizarLojaGerenciarSenha = (lojaAtualizada: Supermercado, resumoAcao: string) => {
+  const handleAtualizarLojaGerenciarSenha = async (
+    lojaAtualizada: Supermercado,
+    resumoAcao: string
+  ): Promise<boolean> => {
+    const resSave = await salvarSupermercadoComoMaster(lojaAtualizada);
+    if (!resSave.ok) {
+      setMsgRegLoja(renderizarErroSalvarLojaMaster(resSave));
+      return false;
+    }
     const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualizada.id ? lojaAtualizada : l));
     setListaSupermercados(novaLista);
     localStorage.setItem('lista_supermercados_app', JSON.stringify(novaLista));
     localStorage.setItem(`config_supermercado_${lojaAtualizada.id}`, JSON.stringify(lojaAtualizada));
-    salvarSupermercadoFirestore(lojaAtualizada);
     setLojaGerenciandoSenha(lojaAtualizada);
     setMsgRegLoja(<span style={{ color: '#059669', fontWeight: 700 }}>{resumoAcao}</span>);
     setTimeout(() => setMsgRegLoja(''), 4500);
+    return true;
   };
 
   const handleRedefinirSenhaLojaRevogada = (
@@ -5117,12 +5123,14 @@ export default function App() {
     setRegOpPermissoes(PERMISSOES_CAIXA_PADRAO);
     setMsgRegOp('');
 
-    // Load operators for current active store
-    const salvo = localStorage.getItem(`operadores_caixa_${supermercadoAtual}`);
-    if (salvo) {
-      try {
-        setListaOperadores(JSON.parse(salvo));
-      } catch (e) {}
+    // Mantém listaOperadores viva quando já carregada; só usa cache local se estiver vazia
+    if (listaOperadores.length === 0) {
+      const salvo = localStorage.getItem(`operadores_caixa_${supermercadoAtual}`);
+      if (salvo) {
+        try {
+          setListaOperadores(JSON.parse(salvo));
+        } catch (e) {}
+      }
     }
     setModalOperadoresVisivel(true);
   };
@@ -5634,7 +5642,15 @@ export default function App() {
     });
     setListaOperadores(novaLista);
     localStorage.setItem(`operadores_caixa_${supermercadoAtual}`, JSON.stringify(novaLista));
-    if (opAtualizado) salvarOperadorFirestore(opAtualizado);
+    if (opAtualizado) {
+      salvarOperadorFirestore(opAtualizado);
+      if (!(opAtualizado as OperadorCaixa).ativo) {
+        void invalidarSessaoPorSeguranca(
+          `operador_${supermercadoAtual}_${idOp}`,
+          'Seu acesso de operador foi desativado pelo administrador.'
+        );
+      }
+    }
   };
 
   const excluirOperador = (idOp: string) => {
@@ -5643,6 +5659,10 @@ export default function App() {
       setListaOperadores(novaLista);
       localStorage.setItem(`operadores_caixa_${supermercadoAtual}`, JSON.stringify(novaLista));
       excluirOperadorFirestore(idOp);
+      void invalidarSessaoPorSeguranca(
+        `operador_${supermercadoAtual}_${idOp}`,
+        'Seu cadastro de operador foi removido pelo administrador.'
+      );
     }
   };
 
@@ -5763,11 +5783,15 @@ export default function App() {
       );
     }
 
-    // Registra sessão ativa no Firestore - Isso invalida e desloga imediatamente qualquer outro aparelho que estava nesta mesma conta
-    const registradaOk = await registrarSessaoAtivaNoFirestore(sessao, novoToken, {
-      jaRegistradoNoServidor: Boolean(sessao.sessaoRegistradaNoServidor),
-    });
-    sessaoRegistradaFirestoreRef.current = registradaOk;
+    // Registra sessão ativa no Firestore (pula para Gestor de Rede para não desconectar a sessão da loja)
+    if (!sessao.gestorRedeId) {
+      const registradaOk = await registrarSessaoAtivaNoFirestore(sessao, novoToken, {
+        jaRegistradoNoServidor: Boolean(sessao.sessaoRegistradaNoServidor),
+      });
+      sessaoRegistradaFirestoreRef.current = registradaOk;
+    } else {
+      sessaoRegistradaFirestoreRef.current = false;
+    }
 
     try {
       localStorage.removeItem('credenciais_dono_app');
@@ -5832,7 +5856,7 @@ export default function App() {
     };
     const userKey = obterUserKey(sessaoAtual);
     const token = sessaoTokenAtivo || localStorage.getItem('sessao_ativa_token') || '';
-    if (userKey && token) {
+    if (userKey && token && !gestorRedeAtivo) {
       encerrarSessaoAtivaNoFirestore(userKey, token);
     }
 
@@ -6069,7 +6093,7 @@ export default function App() {
         const lojaAtualizada: Supermercado = { ...lojaAtualObj, chavePix: chaveLimpa };
         const novaLista = listaSupermercados.map((l) => (l.id === lojaAtualObj.id ? lojaAtualizada : l));
         setListaSupermercados(novaLista);
-        safeLocalStorageSet('listaSupermercados', JSON.stringify(novaLista));
+        safeLocalStorageSet('lista_supermercados_app', JSON.stringify(novaLista));
         try {
           await salvarSupermercadoFirestore(lojaAtualizada);
         } catch (err) {
@@ -6513,6 +6537,12 @@ export default function App() {
         setTimeout(() => setUltimoItemBipadoToast(''), 3500);
         return;
       }
+      if (!temPermissaoOperador('vender', 'caixa')) {
+        tocarSomAlerta();
+        setUltimoItemBipadoToast('⚠️ Seu perfil não possui permissão para lançar vendas no caixa.');
+        setTimeout(() => setUltimoItemBipadoToast(''), 3500);
+        return;
+      }
       if (!sessaoCaixaAtiva || sessaoCaixaAtiva.status !== 'aberto') {
         tocarSomAlerta();
         alert('⚠️ Caixa Fechado!\n\nAbra o turno de caixa antes de bipar etiquetas de balança.');
@@ -6537,6 +6567,12 @@ export default function App() {
         tocarBeepCaixa();
         const msg = `🍽️ +1 ${achou.nome} → Comanda #${String(comandaAbertaAlvo.numeroComanda).padStart(2, '0')} (${comandaAbertaAlvo.nomeCliente})`;
         setUltimoItemBipadoToast(msg);
+        setTimeout(() => setUltimoItemBipadoToast(''), 3500);
+        return;
+      }
+      if (!temPermissaoOperador('vender', 'caixa')) {
+        tocarSomAlerta();
+        setUltimoItemBipadoToast('⚠️ Seu perfil não possui permissão para lançar vendas no caixa.');
         setTimeout(() => setUltimoItemBipadoToast(''), 3500);
         return;
       }
@@ -6575,6 +6611,14 @@ export default function App() {
 
   const telaLoginVisivelRef = useRef<boolean>(telaLoginVisivel);
   telaLoginVisivelRef.current = telaLoginVisivel;
+
+  const ehLojaFoodServiceRef = useRef<boolean>(ehLojaFoodService);
+  ehLojaFoodServiceRef.current = ehLojaFoodService;
+
+  const leitorAtivoRef = useRef<boolean>(leitorAtivo);
+  leitorAtivoRef.current = leitorAtivo;
+
+  const decodificandoFrameRef = useRef<boolean>(false);
 
   const restaurarCampoPoluidoPeloBip = (
     targetId: string | null,
@@ -6616,6 +6660,7 @@ export default function App() {
   const processarAtalhoTecladoGlobal = (e: KeyboardEvent) => {
     if (telaLoginVisivel) return;
     if (e.key === 'F2') {
+      if (!temPermissaoOperador('vender', 'caixa') || ehLojaFoodService) return;
       e.preventDefault();
       setModalCarrinhoVisivel((prev) => !prev);
       return;
@@ -6682,6 +6727,9 @@ export default function App() {
       const isInput = Boolean(
         target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       );
+      if (ehLojaFoodServiceRef.current && isInput && !modalCadastroVisivelRef.current && !modalDespesasVisivelRef.current) {
+        return;
+      }
       const targetId = isInput && target ? (target.id || null) : null;
       const targetValue =
         isInput && target && 'value' in target
@@ -6892,11 +6940,14 @@ export default function App() {
           setModalCaixaVisivel(true);
           return;
         }
-        setProdAtual(resBalanca.itemEncontrado);
-        setQtdBaixa(resBalanca.quantidadeCalculada || 1);
+        const precoBalancaEfetivo = obterPrecoVendaEfetivo(resBalanca.itemEncontrado).precoFinal;
+        const qtdBal = resBalanca.quantidadeCalculada || 1;
+        const totalBalEfetivo = Number((precoBalancaEfetivo * qtdBal).toFixed(2));
+        setProdAtual({ ...resBalanca.itemEncontrado, preco_venda: precoBalancaEfetivo });
+        setQtdBaixa(qtdBal);
         setMsgVenda(
           <span style={{ color: 'var(--sucesso)', fontWeight: 'bold' }}>
-            ⚖️ Etiqueta de Balança Lida! Peso/Qtd: {resBalanca.quantidadeCalculada} un/kg (R$ {resBalanca.precoTotal?.toFixed(2)})
+            ⚖️ Etiqueta de Balança Lida! Peso/Qtd: {qtdBal} un/kg (R$ {totalBalEfetivo.toFixed(2)})
           </span>
         );
         setModalVendaVisivel(true);
@@ -6921,6 +6972,7 @@ export default function App() {
   processarCodigoScaneadoRef.current = processarCodigoScaneado;
 
   const iniciarLeitor = async () => {
+    leitorAtivoRef.current = true;
     setLeitorAtivo(true);
     setLanternaAtiva(false);
     setZoomNivel(1);
@@ -6932,11 +6984,20 @@ export default function App() {
 
     try {
       const stream = await obterStreamCameraOtimizado();
+      if (!leitorAtivoRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
       mediaStreamRef.current = stream;
 
       const videoEl = videoRef.current || (document.getElementById('video-webcam') as HTMLVideoElement);
       if (videoEl) {
         await prepararVideoElement(videoEl, stream);
+      }
+      if (!leitorAtivoRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        mediaStreamRef.current = null;
+        return;
       }
 
       let escaneou = false;
@@ -7015,7 +7076,9 @@ export default function App() {
 
       // 2. Loop Híbrido: Aceleração nativa por Hardware (BarcodeDetector) + Recorte Central com Rotação (iOS)
       frameScanIntervalRef.current = setInterval(async () => {
+        if (!leitorAtivoRef.current || decodificandoFrameRef.current) return;
         if (!videoRef.current || videoRef.current.readyState < 2) return;
+        decodificandoFrameRef.current = true;
         try {
           // 2.1 Tenta BarcodeDetector nativo da GPU do smartphone (ultra-rápido e preciso)
           const codNativo = await decodificarComDetectorNativo(videoRef.current);
@@ -7038,7 +7101,9 @@ export default function App() {
               onDetect(cod);
             }
           }
-        } catch {}
+        } catch {} finally {
+          decodificandoFrameRef.current = false;
+        }
       }, 90);
 
     } catch (err: any) {
@@ -7048,6 +7113,8 @@ export default function App() {
   };
 
   const fecharLeitor = () => {
+    leitorAtivoRef.current = false;
+    decodificandoFrameRef.current = false;
     setLeitorAtivo(false);
     setProcessandoOCR(false);
     setLanternaAtiva(false);
@@ -7120,17 +7187,22 @@ export default function App() {
 
     if (usarGemini) {
       try {
+        const headersOcr: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const idTok = await auth?.currentUser?.getIdToken?.();
+          if (idTok) headersOcr['Authorization'] = `Bearer ${idTok}`;
+        } catch {}
         const res = await fetch('/api/ocr-lote', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: headersOcr,
           body: JSON.stringify({ image: base64Image }),
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         setProcessandoOCR(false);
 
-        if (data.error) {
+        if (!res.ok || data?.error || data?.erro) {
           // Fallback to local if Gemini API has issue
-          console.warn('Erro Gemini API, tentando local:', data.error);
+          console.warn('Erro Gemini API, tentando local:', data?.error || data?.erro || `HTTP ${res.status}`);
           return await processarImagemOCR(base64Image, false);
         }
 
@@ -7403,9 +7475,14 @@ export default function App() {
     // 2. Fallback para endpoint do servidor local (se ainda não encontrou)
     if (!data || !data.nomeProduto) {
       try {
+        const headersCod: Record<string, string> = { 'Content-Type': 'application/json' };
+        try {
+          const idTok = await auth?.currentUser?.getIdToken?.();
+          if (idTok) headersCod['Authorization'] = `Bearer ${idTok}`;
+        } catch {}
         const res = await fetch('/api/consultar-produto-codigo', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: headersCod,
           body: JSON.stringify({ ean: codParaConsultar }),
         });
 
@@ -7434,7 +7511,7 @@ export default function App() {
       if (data.categoria) {
         setCadCategoria(data.categoria.trim());
       }
-      if (data.fotoUrl) {
+      if (data.fotoUrl && podeEditarFotoProduto) {
         setFotoTemp(data.fotoUrl);
       }
 
@@ -7462,7 +7539,7 @@ export default function App() {
     setCadNome(prod.nome || '');
     if (prod.marca) setCadMarca(prod.marca);
     if (prod.categoria) setCadCategoria(prod.categoria.trim());
-    if (prod.foto) setFotoTemp(prod.foto);
+    if (prod.foto && podeEditarFotoProduto) setFotoTemp(prod.foto);
 
     // Fecha o modal de pesquisa
     setModalPesquisaCatalogoVisivel(false);
@@ -7883,11 +7960,23 @@ export default function App() {
         .filter(Boolean)
         .map((l, idxT) => {
           const [nome, multStr, det, maxSabStr] = l.split('|').map((x) => x.trim());
+          const nomeLower = String(nome || l).toLowerCase();
+          const matchFatias = /(\d+)\s*f(?:atias?)?\b/i.exec(`${nome || ''} ${det || ''}`);
+          const idInferido = nomeLower.includes('broto') || nomeLower.includes('pequena')
+            ? 'P'
+            : nomeLower.includes('média') || nomeLower.includes('media')
+            ? 'M'
+            : nomeLower.includes('gigante') || nomeLower.includes('família') || nomeLower.includes('familia')
+            ? 'GG'
+            : nomeLower.includes('grande')
+            ? 'G'
+            : `T${idxT + 1}`;
           return {
-            id: `T${idxT + 1}`,
+            id: idInferido,
             nome: nome || l,
             multiplicador: Number(String(multStr || '1').replace(',', '.')) || 1,
             ...(det ? { detalhe: det } : {}),
+            ...(matchFatias ? { fatias: Number(matchFatias[1]) } : {}),
             ...(Number(maxSabStr) > 1 ? { maxSabores: Number(maxSabStr) } : {}),
           };
         });
@@ -8191,13 +8280,29 @@ export default function App() {
   };
 
   const handleSalvarProdutoFood = async (itemNovo: ItemEstoque, editandoCodigo?: string) => {
+    const codigoAlvo = String(editandoCodigo || itemNovo.codigo || '').trim();
+    const existente = estoque.find((p) => String(p.codigo || '').trim() === codigoAlvo);
+    const podeFotoFood = podeEditarFotoProdutoNoCadastro({
+      perfilAtivo,
+      modoCadastroItem: 'estoque',
+      tipoProdutoCadastro: itemNovo.tipoCadastro === 'interno' ? 'interno' : 'padrao',
+      lojaAtual: lojaAtualObj,
+      existeNoCatalogoGlobal: Boolean(
+        catalogoGlobal.find((c) => String(c.codigo || '').trim() === codigoAlvo)
+      ),
+      existeNoEstoqueLoja: Boolean(existente),
+      codigoProduto: codigoAlvo,
+    }).podeEditar;
+    const fotoAjustada = podeFotoFood ? itemNovo.foto : existente?.foto ?? '';
     const itemComLoja: ItemEstoque = {
+      ...(existente || {}),
       ...itemNovo,
-      lojaId: itemNovo.lojaId || supermercadoAtual,
+      foto: fotoAjustada,
+      lojaId: itemNovo.lojaId || existente?.lojaId || supermercadoAtual,
     };
     setEstoque((prev) => {
       const existeIdx = prev.findIndex(
-        (p) => String(p.codigo || '').trim() === String(editandoCodigo || itemComLoja.codigo).trim()
+        (p) => String(p.codigo || '').trim() === codigoAlvo
       );
       const atualizado =
         existeIdx >= 0
@@ -8210,8 +8315,12 @@ export default function App() {
     notificarSincronizacao();
   };
 
-  const handleExcluirProdutoFood = async (item: ItemEstoque) => {
-    if (!window.confirm(`Excluir "${item.nome}" do cardápio?`)) return;
+  const handleExcluirProdutoFood = async (item: ItemEstoque, pularConfirmacao = false) => {
+    if (!temPermissaoOperador('excluir_produtos')) {
+      alert('⚠️ Seu perfil não possui permissão para excluir produtos.');
+      return;
+    }
+    if (!pularConfirmacao && !window.confirm(`Excluir "${item.nome}" do cardápio?`)) return;
     setEstoque((prev) => {
       const atualizado = prev.filter(
         (p) =>
@@ -8226,8 +8335,8 @@ export default function App() {
     });
     await excluirItemEstoqueFirestore(
       item.codigo,
-      item.validade || '2099-12-31',
-      item.lote || 'PROD_INTERNA',
+      item.validade || '',
+      item.lote || '',
       supermercadoAtual
     ).catch(console.warn);
     notificarSincronizacao();
@@ -8854,12 +8963,31 @@ export default function App() {
       }
 
         // 2. Grava no Estoque da Loja Selecionada (atualização otimista imediata sem depender de closure antiga)
+        const alterouChavePrimariaEdicao = Boolean(
+          codigoEditando &&
+          (String(codigoEditando.codigo || '').trim() !== codigoFinal ||
+            String(codigoEditando.validade || '').trim() !== valDigitada ||
+            String(codigoEditando.lote || '').trim() !== loteDigitado)
+        );
+
         const aplicarAtualizacaoEstoque = (baseEstoque: ItemEstoque[]): ItemEstoque[] => {
           let lista = [...baseEstoque];
 
           const codOriginalAlvo = codigoEditando?.codigo ? String(codigoEditando.codigo).trim() : null;
           const valOriginalAlvo = codigoEditando?.validade ? String(codigoEditando.validade).trim() : '';
           const loteOriginalAlvo = codigoEditando?.lote ? String(codigoEditando.lote).trim() : '';
+
+          // Captura o item original completo ANTES de filtrar para preservar lojaId, fiscal, Food e firestoreDocId
+          const itemOriginalEditando =
+            codigoEditando && codOriginalAlvo
+              ? baseEstoque.find((p) => {
+                  if (String(p.codigo || '').trim() !== codOriginalAlvo) return false;
+                  const pVal = String(p.validade || '').trim();
+                  const pLote = String(p.lote || '').trim();
+                  if (pVal === valOriginalAlvo && pLote === loteOriginalAlvo) return true;
+                  return !valOriginalAlvo && !loteOriginalAlvo;
+                }) || null
+              : null;
 
           if (codigoEditando && codOriginalAlvo) {
             // Remove com segurança o item que estava sendo editado para impedir duplicação
@@ -8889,9 +9017,14 @@ export default function App() {
             return pCod === codigoFinal && pVal === valDigitada && pLote === loteDigitado;
           });
 
-          const itemBasePreservado = (idx !== -1 ? lista[idx] : null) || codigoEditando || null;
+          const itemBasePreservado = (idx !== -1 ? lista[idx] : null) || itemOriginalEditando || null;
+          const docIdPreservado = alterouChavePrimariaEdicao
+            ? undefined
+            : itemBasePreservado?.firestoreDocId;
           const itemMontado: ItemEstoque = {
             ...(itemBasePreservado || {}),
+            ...(docIdPreservado ? { firestoreDocId: docIdPreservado } : { firestoreDocId: undefined }),
+            lojaId: itemBasePreservado?.lojaId || supermercadoAtual,
             codigo_barras: isInterno
               ? undefined
               : /^\d{8,14}$/.test(codigoFinal)
@@ -8954,13 +9087,6 @@ export default function App() {
         };
 
         // Se estava editando e alterou chave primária (código, lote ou validade), remove o documento antigo do Firestore antes de salvar o novo
-        const alterouChavePrimariaEdicao = Boolean(
-          codigoEditando &&
-          (String(codigoEditando.codigo || '').trim() !== codigoFinal ||
-            String(codigoEditando.validade || '').trim() !== valDigitada ||
-            String(codigoEditando.lote || '').trim() !== loteDigitado)
-        );
-
         if (alterouChavePrimariaEdicao && codigoEditando) {
           await excluirItemEstoqueFirestore(
             codigoEditando.codigo,
@@ -8974,9 +9100,21 @@ export default function App() {
           (p) => p.codigo === codigoFinal && p.validade === valDigitada && p.lote === loteDigitado
         );
 
-        const itemBaseClosure = indexExistenteClosure !== -1 ? estoque[indexExistenteClosure] : null;
+        const itemOriginalClosure =
+          codigoEditando?.codigo
+            ? estoque.find(
+                (p) =>
+                  String(p.codigo || '').trim() === String(codigoEditando.codigo || '').trim() &&
+                  String(p.validade || '').trim() === String(codigoEditando.validade || '').trim() &&
+                  String(p.lote || '').trim() === String(codigoEditando.lote || '').trim()
+              ) || null
+            : null;
+        const itemBaseClosure =
+          (indexExistenteClosure !== -1 ? estoque[indexExistenteClosure] : null) ||
+          itemOriginalClosure;
         const dadosItemEstoque: ItemEstoque = {
           ...(itemBaseClosure || {}),
+          ...(alterouChavePrimariaEdicao ? { firestoreDocId: undefined } : {}),
           lojaId: itemBaseClosure?.lojaId || supermercadoAtual,
           codigo_barras: isInterno
             ? undefined
@@ -9222,9 +9360,36 @@ export default function App() {
       } catch {}
     }
 
-    let estoqueAtualizado = [...estoque];
+    // Pré-materializa todas as fotos externas antes da mutação otimista para evitar sobrescrever vendas concorrentes
+    const fotosMaterializadasPorIdx = new Map<number, string>();
     const hojeIso = obterDataLocalISO();
     const lotePadraoNF = `NF-${dadosNF.numeroNF || 'ENTRADA'}`;
+
+    for (let idxNf = 0; idxNf < itensEntrada.length; idxNf += 1) {
+      const item = itensEntrada[idxNf];
+      const codItem = String(item.codigo || '').trim();
+      const eanItem = String(item.codigo_barras || '').trim();
+      const codExistente = String(item.produtoExistente?.codigo || '').trim();
+      const baseExistente = estoque.find(
+        (e) =>
+          (codExistente !== '' && String(e.codigo || '').trim() === codExistente) ||
+          (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem) ||
+          (!eanItem && codItem.length >= 4 && String(e.codigo || '').trim() === codItem)
+      );
+      const eanCatalogo = (eanItem || (/^\d{8,14}$/.test(codItem) ? codItem : '')).replace(/\D/g, '');
+      const precisaMaterializarFotoNota = Boolean(
+        item.foto &&
+          (ehUrlImagemExternaTerceiro(item.foto) ||
+            (item.foto.startsWith('data:') && item.foto.length > 500)) &&
+          (!baseExistente?.foto || ehUrlImagemExternaTerceiro(baseExistente.foto))
+      );
+      const fotoItemMaterializada = item.foto
+        ? precisaMaterializarFotoNota
+          ? await materializarFotoProdutoParaBanco(item.foto, eanCatalogo || codItem)
+          : item.foto
+        : '';
+      fotosMaterializadasPorIdx.set(idxNf, fotoItemMaterializada);
+    }
 
     const codigosExistentesCat = new Set<string>();
     catalogoGlobal.forEach((c) => {
@@ -9235,150 +9400,146 @@ export default function App() {
       if (semZero) codigosExistentesCat.add(semZero);
     });
     const novosNoCatalogoLocal: ProdutoCatalogo[] = [];
+    const lotesParaSalvarFirestore: ItemEstoque[] = [];
 
-    for (const item of itensEntrada) {
-      const codItem = String(item.codigo || '').trim();
-      const eanItem = String(item.codigo_barras || '').trim();
-      const codExistente = String(item.produtoExistente?.codigo || '').trim();
-      const loteEntrada = item.lote || lotePadraoNF;
-      const validadeEntrada = item.validade || '';
+    const aplicarItensNf = (baseEstoque: ItemEstoque[]): ItemEstoque[] => {
+      const estoqueAtualizado = [...baseEstoque];
+      for (let idxNf = 0; idxNf < itensEntrada.length; idxNf += 1) {
+        const item = itensEntrada[idxNf];
+        const codItem = String(item.codigo || '').trim();
+        const eanItem = String(item.codigo_barras || '').trim();
+        const codExistente = String(item.produtoExistente?.codigo || '').trim();
+        const loteEntrada = item.lote || lotePadraoNF;
+        const validadeEntrada = String(item.validade || '').trim();
+        const fotoItemMaterializada = fotosMaterializadasPorIdx.get(idxNf) || '';
 
-      // Propaga atualização de custo/venda/NCM para os lotes válidos do produto existente (sem misturar estoque novo em lote vencido)
-      const indicesMesmoProduto: number[] = [];
-      let idxMesmoLote = -1;
-      estoqueAtualizado.forEach((e, i) => {
-        const bate =
-          (codExistente !== '' && String(e.codigo || '').trim() === codExistente) ||
-          (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem) ||
-          (!eanItem && codItem.length >= 4 && String(e.codigo || '').trim() === codItem);
-        if (bate) {
-          indicesMesmoProduto.push(i);
-          if (
-            String(e.lote || '').trim() === loteEntrada &&
-            (!e.validade || e.validade === validadeEntrada) &&
-            (!e.validade || e.validade >= hojeIso)
-          ) {
-            idxMesmoLote = i;
+        const indicesMesmoProduto: number[] = [];
+        let idxMesmoLote = -1;
+        estoqueAtualizado.forEach((e, i) => {
+          const bate =
+            (codExistente !== '' && String(e.codigo || '').trim() === codExistente) ||
+            (eanItem !== '' && String(e.codigo_barras || '').trim() === eanItem) ||
+            (!eanItem && codItem.length >= 4 && String(e.codigo || '').trim() === codItem);
+          if (bate) {
+            indicesMesmoProduto.push(i);
+            if (
+              String(e.lote || '').trim() === loteEntrada &&
+              String(e.validade || '').trim() === validadeEntrada &&
+              (!e.validade || e.validade >= hojeIso)
+            ) {
+              idxMesmoLote = i;
+            }
           }
-        }
-      });
+        });
 
-      const baseExistente = indicesMesmoProduto.length > 0 ? estoqueAtualizado[indicesMesmoProduto[0]] : null;
-      const eanCatalogo = (eanItem || (/^\d{8,14}$/.test(codItem) ? codItem : '')).replace(/\D/g, '');
-      const precisaMaterializarFotoNota = Boolean(
-        item.foto &&
-        (ehUrlImagemExternaTerceiro(item.foto) ||
-          (item.foto.startsWith('data:') && item.foto.length > 500)) &&
-        (!baseExistente?.foto || ehUrlImagemExternaTerceiro(baseExistente.foto))
-      );
-      const fotoItemMaterializada = item.foto
-        ? precisaMaterializarFotoNota
-          ? await materializarFotoProdutoParaBanco(item.foto, eanCatalogo || codItem)
-          : item.foto
-        : '';
+        const baseExistente = indicesMesmoProduto.length > 0 ? estoqueAtualizado[indicesMesmoProduto[0]] : null;
 
-      for (const idxProd of indicesMesmoProduto) {
-        const ant = estoqueAtualizado[idxProd];
-        const fotoAtualizadaExistente =
-          (!ant.foto || ehUrlImagemExternaTerceiro(ant.foto)) &&
-          fotoItemMaterializada &&
-          !ehUrlImagemExternaTerceiro(fotoItemMaterializada)
-            ? fotoItemMaterializada
-            : ant.foto;
-        estoqueAtualizado[idxProd] = {
-          ...ant,
-          foto: fotoAtualizadaExistente,
-          preco_custo: item.precoCusto > 0 ? item.precoCusto : ant.preco_custo,
-          preco_venda: item.precoVenda > 0 ? item.precoVenda : ant.preco_venda,
-          ncm: item.ncm || ant.ncm,
-          unidade_medida: item.uCom || ant.unidade_medida,
-        };
-        if (idxProd !== idxMesmoLote) {
-          try {
-            await salvarItemEstoqueFirestore(estoqueAtualizado[idxProd], supermercadoAtual);
-          } catch {}
-        }
-      }
-
-      if (idxMesmoLote >= 0) {
-        const antigo = estoqueAtualizado[idxMesmoLote];
-        estoqueAtualizado[idxMesmoLote] = {
-          ...antigo,
-          foto:
-            (!antigo.foto || ehUrlImagemExternaTerceiro(antigo.foto)) &&
+        for (const idxProd of indicesMesmoProduto) {
+          const ant = estoqueAtualizado[idxProd];
+          const fotoAtualizadaExistente =
+            (!ant.foto || ehUrlImagemExternaTerceiro(ant.foto)) &&
             fotoItemMaterializada &&
             !ehUrlImagemExternaTerceiro(fotoItemMaterializada)
               ? fotoItemMaterializada
-              : antigo.foto,
-          quantidade: Number(((antigo.quantidade || 0) + item.quantidadeEntrada).toFixed(3)),
-        };
-        try {
-          await salvarItemEstoqueFirestore(estoqueAtualizado[idxMesmoLote], supermercadoAtual);
-        } catch {}
-      } else {
-        const fotoLoteNovo =
-          baseExistente?.foto && !ehUrlImagemExternaTerceiro(baseExistente.foto)
-            ? baseExistente.foto
-            : fotoItemMaterializada || baseExistente?.foto || undefined;
-        const novoLote: ItemEstoque = {
-          lojaId: supermercadoAtual,
-          codigo: baseExistente?.codigo || item.codigo,
-          codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || (codItem.length >= 8 ? codItem : undefined),
-          nome: baseExistente?.nome || item.nome,
-          marca: baseExistente?.marca || item.marca || undefined,
-          foto: fotoLoteNovo,
-          quantidade: item.quantidadeEntrada,
-          preco_custo: item.precoCusto,
-          preco_venda: item.precoVenda > 0 ? item.precoVenda : baseExistente?.preco_venda || 0,
-          validade: validadeEntrada,
-          lote: loteEntrada,
-          categoria: baseExistente?.categoria || item.categoria || 'Geral',
-          tipoCadastro: baseExistente?.tipoCadastro || 'padrao',
-          ncm: item.ncm || baseExistente?.ncm || undefined,
-          unidade_medida: item.uCom || baseExistente?.unidade_medida || 'UN',
-        };
-        estoqueAtualizado.push(novoLote);
-        try {
-          await salvarItemEstoqueFirestore(novoLote, supermercadoAtual);
-        } catch {}
-      }
-
-      const eanCatalogoSemZero = eanCatalogo.replace(/^0+/, '');
-      if (
-        !baseExistente &&
-        /^\d{8,14}$/.test(eanCatalogo) &&
-        !/^0+$/.test(eanCatalogo) &&
-        !codigosExistentesCat.has(eanCatalogo) &&
-        (!eanCatalogoSemZero || !codigosExistentesCat.has(eanCatalogoSemZero))
-      ) {
-        codigosExistentesCat.add(eanCatalogo);
-        if (eanCatalogoSemZero) codigosExistentesCat.add(eanCatalogoSemZero);
-
-        const dadosGlobal: ProdutoCatalogo = {
-          codigo: eanCatalogo,
-          nome: item.nome,
-          marca: item.marca || undefined,
-          categoria: item.categoria || 'Geral',
-          unidade_medida: item.uCom || 'UN',
-          imagem: fotoItemMaterializada || undefined,
-          foto: fotoItemMaterializada || undefined,
-          ncm: item.ncm || undefined,
-          descricao: item.nome,
-          origem: item.origemEnriquecimento || 'nfe',
-        };
-        novosNoCatalogoLocal.push(dadosGlobal);
-
-        if (fotoItemMaterializada && fotoItemMaterializada.length > 10) {
-          salvarImagemIndexedDB(eanCatalogo, fotoItemMaterializada).catch(() => {});
+              : ant.foto;
+          estoqueAtualizado[idxProd] = {
+            ...ant,
+            foto: fotoAtualizadaExistente,
+            preco_custo: item.precoCusto > 0 ? item.precoCusto : ant.preco_custo,
+            preco_venda: item.precoVenda > 0 ? item.precoVenda : ant.preco_venda,
+            ncm: item.ncm || ant.ncm,
+            unidade_medida: item.uCom || ant.unidade_medida,
+          };
+          if (idxProd !== idxMesmoLote) {
+            lotesParaSalvarFirestore.push(estoqueAtualizado[idxProd]);
+          }
         }
-        if (item.origemEnriquecimento !== 'catalogo_banco') {
-          salvarProdutoCatalogoFirestore(dadosGlobal, false).catch(() => {});
+
+        if (idxMesmoLote >= 0) {
+          const antigo = estoqueAtualizado[idxMesmoLote];
+          estoqueAtualizado[idxMesmoLote] = {
+            ...antigo,
+            foto:
+              (!antigo.foto || ehUrlImagemExternaTerceiro(antigo.foto)) &&
+              fotoItemMaterializada &&
+              !ehUrlImagemExternaTerceiro(fotoItemMaterializada)
+                ? fotoItemMaterializada
+                : antigo.foto,
+            quantidade: Number(((Number(antigo.quantidade) || 0) + item.quantidadeEntrada).toFixed(3)),
+          };
+          lotesParaSalvarFirestore.push(estoqueAtualizado[idxMesmoLote]);
+        } else {
+          const fotoLoteNovo =
+            baseExistente?.foto && !ehUrlImagemExternaTerceiro(baseExistente.foto)
+              ? baseExistente.foto
+              : fotoItemMaterializada || baseExistente?.foto || undefined;
+          const novoLote: ItemEstoque = {
+            lojaId: supermercadoAtual,
+            codigo: baseExistente?.codigo || item.codigo,
+            codigo_barras: baseExistente?.codigo_barras || item.codigo_barras || (codItem.length >= 8 ? codItem : undefined),
+            nome: baseExistente?.nome || item.nome,
+            marca: baseExistente?.marca || item.marca || undefined,
+            foto: fotoLoteNovo,
+            quantidade: item.quantidadeEntrada,
+            preco_custo: item.precoCusto,
+            preco_venda: item.precoVenda > 0 ? item.precoVenda : baseExistente?.preco_venda || 0,
+            validade: validadeEntrada,
+            lote: loteEntrada,
+            categoria: baseExistente?.categoria || item.categoria || 'Geral',
+            tipoCadastro: baseExistente?.tipoCadastro || 'padrao',
+            ncm: item.ncm || baseExistente?.ncm || undefined,
+            unidade_medida: item.uCom || baseExistente?.unidade_medida || 'UN',
+          };
+          estoqueAtualizado.push(novoLote);
+          lotesParaSalvarFirestore.push(novoLote);
+        }
+
+        const eanCatalogo = (eanItem || (/^\d{8,14}$/.test(codItem) ? codItem : '')).replace(/\D/g, '');
+        const eanCatalogoSemZero = eanCatalogo.replace(/^0+/, '');
+        if (
+          !baseExistente &&
+          /^\d{8,14}$/.test(eanCatalogo) &&
+          !/^0+$/.test(eanCatalogo) &&
+          !codigosExistentesCat.has(eanCatalogo) &&
+          (!eanCatalogoSemZero || !codigosExistentesCat.has(eanCatalogoSemZero))
+        ) {
+          codigosExistentesCat.add(eanCatalogo);
+          if (eanCatalogoSemZero) codigosExistentesCat.add(eanCatalogoSemZero);
+
+          const dadosGlobal: ProdutoCatalogo = {
+            codigo: eanCatalogo,
+            nome: item.nome,
+            marca: item.marca || undefined,
+            categoria: item.categoria || 'Geral',
+            unidade_medida: item.uCom || 'UN',
+            imagem: fotoItemMaterializada || undefined,
+            foto: fotoItemMaterializada || undefined,
+            ncm: item.ncm || undefined,
+            descricao: item.nome,
+            origem: item.origemEnriquecimento || 'nfe',
+          };
+          novosNoCatalogoLocal.push(dadosGlobal);
+          if (fotoItemMaterializada && fotoItemMaterializada.length > 10) {
+            salvarImagemIndexedDB(eanCatalogo, fotoItemMaterializada).catch(() => {});
+          }
+          if (item.origemEnriquecimento !== 'catalogo_banco') {
+            salvarProdutoCatalogoFirestore(dadosGlobal, false).catch(() => {});
+          }
         }
       }
+      return estoqueAtualizado;
+    };
+
+    setEstoque((prev) => {
+      const atualizado = aplicarItensNf(prev);
+      safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(atualizado));
+      return atualizado;
+    });
+    for (const loteSalvar of lotesParaSalvarFirestore) {
+      try {
+        await salvarItemEstoqueFirestore(loteSalvar, supermercadoAtual);
+      } catch {}
     }
-
-    setEstoque(estoqueAtualizado);
-    safeLocalStorageSet(`estoque_${supermercadoAtual}`, JSON.stringify(estoqueAtualizado));
 
     if (novosNoCatalogoLocal.length > 0) {
       setCatalogoGlobal((prev) => {
@@ -9508,15 +9669,16 @@ export default function App() {
 
     handleSalvarClienteDevedor(clienteAtualizado);
 
-    // Se o pagamento foi em dinheiro físico e há caixa aberto, registra a entrada na gaveta
-    if (sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto' && formaPagamento === 'dinheiro') {
+    // Se há caixa aberto, registra o recebimento do fiado com a forma de pagamento para bater no fechamento
+    if (sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto') {
       const novaMov: MovimentacaoCaixa = {
         id: `mov_fiado_${Date.now()}`,
         lojaId: supermercadoAtual,
         sessaoId: sessaoCaixaAtiva.id,
         tipo: 'suprimento',
-        valor: valorPagamento,
-        descricao: `Recebimento Fiado: ${cliente.nome} (Dinheiro)`,
+        formaPagamento,
+        valor: Number(Number(valorPagamento || 0).toFixed(2)),
+        descricao: `Recebimento Fiado: ${cliente.nome} (${formaPagamento.toUpperCase()})`,
         operadorId: operadorAtivoId || 'admin',
         operadorNome: nomeOperador,
         dataHora: new Date().toISOString(),
@@ -9717,7 +9879,7 @@ export default function App() {
         return;
       }
 
-      const valorTotalCompra = Number(prodAtual.preco_venda || 0) * qtdNumerica;
+      const valorTotalCompra = Number((obterPrecoVendaEfetivo(prodAtual).precoFinal * qtdNumerica).toFixed(2));
       if (
         clienteFiadoEncontrado.limiteFiado &&
         clienteFiadoEncontrado.limiteFiado > 0 &&
@@ -9756,6 +9918,8 @@ export default function App() {
     const nomeOperador = opAtivo ? opAtivo.nome : 'Administrador do Supermercado';
 
     // Create Sale Object
+    const precoEfetivoBaixa = obterPrecoVendaEfetivo(prodAtual).precoFinal;
+    const totalBaixaArredondado = Number((precoEfetivoBaixa * qtdNumerica).toFixed(2));
     const novaVenda: Venda = {
       id: 'ven_' + Date.now(),
       lojaId: supermercadoAtual,
@@ -9769,9 +9933,9 @@ export default function App() {
           codigo: prodAtual.codigo,
           nome: prodAtual.nome,
           quantidade: qtdNumerica,
-          preco_unitario: prodAtual.preco_venda,
+          preco_unitario: precoEfetivoBaixa,
           preco_custo: prodAtual.preco_custo,
-          subtotal: prodAtual.preco_venda * qtdNumerica,
+          subtotal: totalBaixaArredondado,
           lote: prodAtual.lote,
           validade: prodAtual.validade,
           foto: prodAtual.foto,
@@ -9779,7 +9943,7 @@ export default function App() {
           estoqueIlimitado: prodAtual.estoqueIlimitado,
         },
       ],
-      valorTotal: prodAtual.preco_venda * qtdNumerica,
+      valorTotal: totalBaixaArredondado,
       formaPagamento: formaPagamento,
       status: 'concluida',
     };
@@ -9789,7 +9953,7 @@ export default function App() {
       novaVenda.clienteFiadoId = clienteFiadoEncontrado.id;
       novaVenda.clienteFiadoNome = clienteFiadoEncontrado.nome;
 
-      const valorTotalCompra = prodAtual.preco_venda * qtdNumerica;
+      const valorTotalCompra = totalBaixaArredondado;
       const novaCompraFiado: CompraFiado = {
         id: 'comp_' + Date.now(),
         vendaId: novaVenda.id,
@@ -9980,7 +10144,7 @@ export default function App() {
           alert(
             `⚠️ Quantidade limite atingida!\nO estoque disponível deste produto "${itemAlvo.nome}" é de ${estoqueTotalProduto} un. Você já colocou ${totalJaNoCarrinho} un no carrinho.`
           );
-          return;
+          return false;
         }
       }
 
@@ -9995,7 +10159,7 @@ export default function App() {
     } else {
       if (!isIlimitado && !permitirVendaSemEstoque && quantidade > itemAlvo.quantidade) {
         alert(`⚠️ Quantidade solicitada (${quantidade}) é maior que o estoque disponível (${itemAlvo.quantidade} un).`);
-        return;
+        return false;
       }
 
       const catRel = catalogoGlobal.find((c) => c.codigo === itemAlvo.codigo);
@@ -10021,6 +10185,7 @@ export default function App() {
     }
 
     salvarCarrinho(novoCarrinho);
+    return true;
     tocarBeepCaixa();
   };
 
@@ -10114,23 +10279,36 @@ export default function App() {
   };
 
   const atualizarNfceNaVenda = (vendaAlvo: Venda, nfceRegistro: NfceRegistro, cpfNaNota?: string) => {
-    const vendaAtualizada: Venda = {
+    let vendaPersistida: Venda = {
       ...vendaAlvo,
       cpfNaNota: cpfNaNota ?? vendaAlvo.cpfNaNota,
       nfce: nfceRegistro,
     };
 
     setVendas((prev) => {
-      const prox = prev.map((v) => (v.id === vendaAlvo.id ? vendaAtualizada : v));
+      const existente = prev.find((v) => v.id === vendaAlvo.id);
+      if (existente) {
+        // Nunca sobrescreve valorTotal/itens da venda real (ex.: comanda mista cuja NFC-e usa valor consolidado)
+        vendaPersistida = {
+          ...existente,
+          cpfNaNota: cpfNaNota ?? existente.cpfNaNota,
+          nfce: nfceRegistro,
+        };
+      }
+      const prox = prev.map((v) => (v.id === vendaAlvo.id ? vendaPersistida : v));
       safeLocalStorageSet(`vendas_${supermercadoAtual}`, JSON.stringify(prox));
       return prox;
     });
-    setVendaCupomVer((prev) => (prev && prev.id === vendaAlvo.id ? vendaAtualizada : prev));
+    setVendaCupomVer((prev) =>
+      prev && prev.id === vendaAlvo.id
+        ? { ...prev, cpfNaNota: cpfNaNota ?? prev.cpfNaNota, nfce: nfceRegistro }
+        : prev
+    );
 
     if (navigator.onLine) {
-      salvarVendaFirestore(vendaAtualizada).catch(() => {});
+      salvarVendaFirestore(vendaPersistida).catch(() => {});
     }
-    return vendaAtualizada;
+    return vendaPersistida;
   };
 
   const handleEmitirNfceParaVenda = async (vendaAlvo: Venda, cpfNaNota?: string) => {
@@ -10839,10 +11017,12 @@ export default function App() {
         ? [...pagamentosComanda].sort((a, b) => (b.valor || 0) - (a.valor || 0))[0].formaPagamento
         : formaPagamentoFinal;
 
-    const clienteFiadoCmd =
-      opcoesFiscais?.clienteFiadoId
-        ? clientesDevedores.find((c) => c.id === opcoesFiscais.clienteFiadoId)
-        : undefined;
+    const clienteFiadoIdResolvido =
+      opcoesFiscais?.clienteFiadoId ||
+      pagamentosComanda?.find((p) => p.formaPagamento === 'fiado' && p.clienteFiadoId)?.clienteFiadoId;
+    const clienteFiadoCmd = clienteFiadoIdResolvido
+      ? clientesDevedores.find((c) => c.id === clienteFiadoIdResolvido)
+      : undefined;
 
     const taxaServicoCmdValor =
       comandaQuitada.aplicarTaxaServico && Number(comandaQuitada.taxaServico || 0) > 0
@@ -10859,10 +11039,12 @@ export default function App() {
       }
       let idxForma = 0;
       const baseTs = agora.getTime();
+      const comandaGrupoId = `grp_${comandaQuitada.id}_${baseTs}`;
       for (const [forma, valorForma] of totaisPorForma.entries()) {
         if (valorForma <= 0) continue;
         vendasGeradas.push({
           id: `ven_${baseTs}_${idxForma}`,
+          comandaGrupoId,
           lojaId: supermercadoAtual,
           data: dataLocalAgora,
           hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
@@ -10918,6 +11100,18 @@ export default function App() {
     // Se houver venda em FIADO na comanda, lança automaticamente na Caderneta (Devedores) do cliente
     const vendaFiadoGerada = vendasGeradas.find((vg) => vg.formaPagamento === 'fiado');
     if (vendaFiadoGerada && clienteFiadoCmd) {
+      const itensFiado =
+        vendasGeradas.length > 1
+          ? [
+              {
+                codigo: `CMD_${comandaQuitada.numeroComanda}`,
+                nome: `Saldo Fiado Comanda #${comandaQuitada.numeroComanda} (${itensVendaCmd.length} itens)`,
+                quantidade: 1,
+                preco_unitario: vendaFiadoGerada.valorTotal,
+                subtotal: vendaFiadoGerada.valorTotal,
+              },
+            ]
+          : itensVendaCmd;
       const novaCompraFiado: CompraFiado = {
         id: `comp_${Date.now()}`,
         vendaId: vendaFiadoGerada.id,
@@ -10927,7 +11121,7 @@ export default function App() {
         valorTotal: vendaFiadoGerada.valorTotal,
         valorPago: 0,
         saldoRestante: vendaFiadoGerada.valorTotal,
-        itens: itensVendaCmd,
+        itens: itensFiado,
         operadorNome: nomeOperador,
         status: 'pendente',
       };
@@ -11275,78 +11469,144 @@ export default function App() {
     const nomeOperadorEstorno = opAtivo ? opAtivo.nome : 'Administrador do Supermercado';
     const dataHoraEstorno = `${new Date().toLocaleDateString('pt-BR')} ${new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
 
-    // 1. Mark sale as estornada
+    // 1. Mark sale (and sibling sales sharing comandaGrupoId) as estornada
+    const grupoIdAlvo = venda.comandaGrupoId;
+    const indicesAlvo = grupoIdAlvo
+      ? vendas.map((v, i) => (v.comandaGrupoId === grupoIdAlvo && v.status !== 'estornada' ? i : -1)).filter((i) => i >= 0)
+      : [vendaIndex];
+    const vendasAlvoEstorno = indicesAlvo.map((i) => vendas[i]);
+
     const novasVendas = [...vendas];
-    novasVendas[vendaIndex] = {
-      ...venda,
-      status: 'estornada',
-      dataEstorno: dataHoraEstorno,
-      operadorEstornoNome: nomeOperadorEstorno,
-      motivoEstorno: motivo,
-    };
-
-    // 2. Return sold items back to inventory (pulando itens ilimitados/internos)
-    const novoEstoque = [...estoque];
-    const itensAtualizadosParaSync: ItemEstoque[] = [];
-    venda.itens.forEach((itemVenda) => {
-      if (ehProdutoEstoqueIlimitado(itemVenda)) return;
-      const idxEst = novoEstoque.findIndex((p) => {
-        if (String(p.codigo || '').trim() !== String(itemVenda.codigo || '').trim()) return false;
-        if (itemVenda.lote && String(p.lote || '').trim() !== String(itemVenda.lote || '').trim()) return false;
-        if (itemVenda.validade && String(p.validade || '').trim() !== String(itemVenda.validade || '').trim()) return false;
-        return true;
-      });
-
-      if (idxEst !== -1) {
-        if (ehProdutoEstoqueIlimitado(novoEstoque[idxEst])) {
-          return;
-        }
-        novoEstoque[idxEst] = {
-          ...novoEstoque[idxEst],
-          quantidade: Number((Number(novoEstoque[idxEst].quantidade || 0) + Number(itemVenda.quantidade || 0)).toFixed(3)),
-        };
-        itensAtualizadosParaSync.push(novoEstoque[idxEst]);
-      } else {
-        const isInternoRestaurado = itemVenda.tipoCadastro === 'interno';
-        const novoItem: ItemEstoque = {
-          lojaId: supermercadoAtual,
-          codigo: itemVenda.codigo,
-          codigo_barras: isInternoRestaurado ? undefined : itemVenda.codigo,
-          nome: itemVenda.nome,
-          quantidade: itemVenda.quantidade,
-          lote: itemVenda.lote || 'LOTE_ESTORNO',
-          validade: itemVenda.validade || '',
-          preco_custo: itemVenda.preco_custo || 0,
-          preco_venda: itemVenda.preco_unitario,
-          categoria: isInternoRestaurado ? '🍢 Balcão / Adega' : 'Geral',
-          tipoCadastro: isInternoRestaurado ? 'interno' : 'padrao',
-          estoqueIlimitado: itemVenda.estoqueIlimitado ?? false,
-          exclusivoLoja: isInternoRestaurado,
-          unidade_medida: 'UN',
-          foto: itemVenda.foto,
-        };
-        novoEstoque.push(novoItem);
-        itensAtualizadosParaSync.push(novoItem);
-      }
+    indicesAlvo.forEach((idxAlvo) => {
+      novasVendas[idxAlvo] = {
+        ...novasVendas[idxAlvo],
+        status: 'estornada',
+        dataEstorno: dataHoraEstorno,
+        operadorEstornoNome: nomeOperadorEstorno,
+        motivoEstorno: motivo,
+      };
     });
 
-    // 3. Se a venda foi no Fiado, estorna também a compra na caderneta do cliente devedor
-    if (venda.formaPagamento === 'fiado' && venda.clienteFiadoId) {
-      const novosClientes = clientesDevedores.map((c) => {
-        if (c.id !== venda.clienteFiadoId) return c;
-        let removeuFallback = false;
-        const comprasFiltradas = (c.compras || []).filter((comp) => {
-          if (comp.vendaId) return comp.vendaId !== venda.id;
-          if (
-            !removeuFallback &&
-            comp.data === venda.data &&
-            comp.hora === venda.hora &&
-            Math.abs((comp.valorTotal || 0) - (venda.valorTotal || 0)) < 0.01
-          ) {
-            removeuFallback = true;
-            return false;
+    // 2. Return sold items back to inventory (pulando itens ilimitados/internos e expandindo combos reais)
+    const novoEstoque = [...estoque];
+    const itensAtualizadosParaSync: ItemEstoque[] = [];
+    const promosEstornadas = new Map<string, number>();
+
+    vendasAlvoEstorno.forEach((vAlvo) => {
+      (vAlvo.itens || []).forEach((itemVenda) => {
+        if (ehProdutoEstoqueIlimitado(itemVenda)) return;
+        const pId =
+          itemVenda.promoId ||
+          (String(itemVenda.codigo || '').startsWith('COMBO_')
+            ? String(itemVenda.codigo).slice('COMBO_'.length)
+            : '');
+        if (pId) {
+          promosEstornadas.set(pId, (promosEstornadas.get(pId) || 0) + Math.max(1, Number(itemVenda.quantidade) || 1));
+        }
+
+        const temCombo = Array.isArray(itemVenda.itensCombo) && itemVenda.itensCombo.length > 0;
+        const alvosRetorno = temCombo
+          ? itemVenda.itensCombo!.map((ic) => ({
+              codigo: ic.codigo,
+              nome: ic.nome,
+              quantidade: Math.max(1, Number(ic.quantidade) || 1) * Math.max(0, Number(itemVenda.quantidade) || 0),
+              lote: undefined as string | undefined,
+              validade: undefined as string | undefined,
+              preco_custo: 0,
+              preco_unitario: 0,
+              foto: undefined as string | undefined,
+              tipoCadastro: undefined as 'padrao' | 'interno' | undefined,
+              estoqueIlimitado: undefined as boolean | undefined,
+            }))
+          : [itemVenda];
+
+        alvosRetorno.forEach((alvoRet) => {
+          // Nunca cria produto fantasma COMBO_* no estoque se não tiver itensCombo detalhados
+          if (String(alvoRet.codigo || '').startsWith('COMBO_')) return;
+
+          const idxEst = novoEstoque.findIndex((p) => {
+            if (String(p.codigo || '').trim() !== String(alvoRet.codigo || '').trim()) return false;
+            if (alvoRet.lote && String(p.lote || '').trim() !== String(alvoRet.lote || '').trim()) return false;
+            if (alvoRet.validade && String(p.validade || '').trim() !== String(alvoRet.validade || '').trim()) return false;
+            return true;
+          });
+
+          if (idxEst !== -1) {
+            if (ehProdutoEstoqueIlimitado(novoEstoque[idxEst])) {
+              return;
+            }
+            novoEstoque[idxEst] = {
+              ...novoEstoque[idxEst],
+              quantidade: Number((Number(novoEstoque[idxEst].quantidade || 0) + Number(alvoRet.quantidade || 0)).toFixed(3)),
+            };
+            itensAtualizadosParaSync.push(novoEstoque[idxEst]);
+          } else {
+            const isInternoRestaurado = alvoRet.tipoCadastro === 'interno';
+            const novoItem: ItemEstoque = {
+              lojaId: supermercadoAtual,
+              codigo: alvoRet.codigo,
+              codigo_barras: isInternoRestaurado ? undefined : alvoRet.codigo,
+              nome: alvoRet.nome,
+              quantidade: alvoRet.quantidade,
+              lote: alvoRet.lote || 'LOTE_ESTORNO',
+              validade: alvoRet.validade || '',
+              preco_custo: alvoRet.preco_custo || 0,
+              preco_venda: alvoRet.preco_unitario || 0,
+              categoria: isInternoRestaurado ? '🍢 Balcão / Adega' : 'Geral',
+              tipoCadastro: isInternoRestaurado ? 'interno' : 'padrao',
+              estoqueIlimitado: alvoRet.estoqueIlimitado ?? false,
+              exclusivoLoja: isInternoRestaurado,
+              unidade_medida: 'UN',
+              foto: alvoRet.foto,
+            };
+            novoEstoque.push(novoItem);
+            itensAtualizadosParaSync.push(novoItem);
           }
-          return true;
+        });
+      });
+    });
+
+    if (promosEstornadas.size > 0 && Array.isArray(configDelivery.promocoesBanner) && configDelivery.promocoesBanner.length > 0) {
+      let alterouPromo = false;
+      const novasPromos = configDelivery.promocoesBanner.map((p) => {
+        const qtdEstornada = promosEstornadas.get(p.id);
+        if (!qtdEstornada) return p;
+        alterouPromo = true;
+        return {
+          ...p,
+          quantidadeVendida: Math.max(0, (Number(p.quantidadeVendida) || 0) - qtdEstornada),
+        };
+      });
+      if (alterouPromo) {
+        handleSalvarConfigDelivery({
+          ...configDelivery,
+          promocoesBanner: novasPromos,
+        });
+      }
+    }
+
+    // 3. Se alguma venda estornada foi no Fiado, estorna também a compra na caderneta do cliente devedor
+    const vendasFiadoEstornadas = vendasAlvoEstorno.filter((v) => v.formaPagamento === 'fiado' && v.clienteFiadoId);
+    if (vendasFiadoEstornadas.length > 0) {
+      const novosClientes = clientesDevedores.map((c) => {
+        const vendasDesteCliente = vendasFiadoEstornadas.filter((v) => v.clienteFiadoId === c.id);
+        if (vendasDesteCliente.length === 0) return c;
+        let comprasFiltradas = [...(c.compras || [])];
+        vendasDesteCliente.forEach((vFiado) => {
+          let removeuFallback = false;
+          comprasFiltradas = comprasFiltradas.filter((comp) => {
+            if (comp.vendaId) return comp.vendaId !== vFiado.id;
+            if (
+              !removeuFallback &&
+              comp.data === vFiado.data &&
+              comp.hora === vFiado.hora &&
+              Math.abs((comp.valorTotal || 0) - (vFiado.valorTotal || 0)) < 0.01
+            ) {
+              removeuFallback = true;
+              return false;
+            }
+            return true;
+          });
         });
         const novoSaldo = Number(
           comprasFiltradas.reduce((acc, comp) => acc + Math.max(0, (comp.valorTotal || 0) - (comp.valorPago || 0)), 0).toFixed(2)
@@ -11369,12 +11629,12 @@ export default function App() {
     setVendas(novasVendas);
     safeLocalStorageSet(`vendas_${supermercadoAtual}`, JSON.stringify(novasVendas));
 
-    // Vendas marcadas como 'estornada' já são excluídas automaticamente dos cálculos do turno/caixa (status === 'concluida'),
-    // portanto não geram sangria duplicada na gaveta de dinheiro.
-
-    salvarVendaFirestore(novasVendas[vendaIndex]).catch(() => {
-      adicionarVendaFilaOffline(novasVendas[vendaIndex]);
-      setVendasPendentesCount(obterVendasPendentesOffline().length);
+    indicesAlvo.forEach((idxAlvo) => {
+      const vAtualizada = novasVendas[idxAlvo];
+      salvarVendaFirestore(vAtualizada).catch(() => {
+        adicionarVendaFilaOffline(vAtualizada);
+        setVendasPendentesCount(obterVendasPendentesOffline().length);
+      });
     });
     if (venda.nfce?.status === 'autorizado' && venda.nfce?.ref) {
       void handleCancelarNfceParaVenda(
@@ -11708,6 +11968,8 @@ export default function App() {
             lote: loteReal?.lote || it.lote,
             validade: loteReal?.validade || it.validade,
             foto: it.foto,
+            ...(Array.isArray(it.itensCombo) && it.itensCombo.length > 0 ? { itensCombo: it.itensCombo } : {}),
+            ...(it.promoId ? { promoId: it.promoId } : {}),
           };
         }),
         valorTotal: pedidoAlvo.valorTotal,
@@ -11747,7 +12009,7 @@ export default function App() {
       }
 
       // Se houver sessão de caixa aberta, registra a movimentação
-      if (sessaoCaixaAtiva) {
+      if (sessaoCaixaAtiva && sessaoCaixaAtiva.status === 'aberto') {
         const novaMov: MovimentacaoCaixa = {
           id: `mov_del_${Date.now()}`,
           lojaId: storeId,
@@ -11779,31 +12041,71 @@ export default function App() {
         handleEstornarVenda(vendaCorrespondente.id, motivo || 'Cancelamento no painel de delivery', true);
       } else {
         const novoEstoque = [...estoque];
+        const promosEstornoDel = new Map<string, number>();
         pedidoAlvo.itens.forEach((it) => {
-          const idx = novoEstoque.findIndex(
-            (e) => e.codigo === it.codigo && (!it.lote || e.lote === it.lote)
-          );
-          if (idx !== -1) {
-            if (!ehProdutoEstoqueIlimitado(novoEstoque[idx])) {
-              novoEstoque[idx] = { ...novoEstoque[idx], quantidade: (Number(novoEstoque[idx].quantidade) || 0) + (Number(it.quantidade) || 0) };
-              salvarItemEstoqueFirestore(novoEstoque[idx], storeId);
-            }
-          } else {
-            const loteRestaurado: ItemEstoque = {
-              codigo: it.codigo,
-              nome: it.nome,
-              quantidade: Number(it.quantidade) || 1,
-              lote: it.lote || 'L-DEV',
-              validade: it.validade || '2027-12-31',
-              preco_custo: Number(it.preco_custo) || 0,
-              preco_venda: Number(it.preco_unitario) || 0,
-              foto: it.foto,
-              tipoCadastro: 'padrao',
-            };
-            novoEstoque.push(loteRestaurado);
-            salvarItemEstoqueFirestore(loteRestaurado, storeId);
+          const pId =
+            it.promoId ||
+            (String(it.codigo || '').startsWith('COMBO_')
+              ? String(it.codigo).slice('COMBO_'.length)
+              : '');
+          if (pId) {
+            promosEstornoDel.set(pId, (promosEstornoDel.get(pId) || 0) + Math.max(1, Number(it.quantidade) || 1));
           }
+          const alvosDevolucao =
+            Array.isArray(it.itensCombo) && it.itensCombo.length > 0
+              ? it.itensCombo.map((ic) => ({
+                  codigo: ic.codigo,
+                  nome: ic.nome,
+                  quantidade: Math.max(1, Number(ic.quantidade) || 1) * Math.max(0, Number(it.quantidade) || 0),
+                  lote: undefined as string | undefined,
+                  validade: undefined as string | undefined,
+                  preco_custo: 0,
+                  preco_unitario: 0,
+                  foto: undefined as string | undefined,
+                }))
+              : [it];
+          alvosDevolucao.forEach((alvoDev) => {
+            if (String(alvoDev.codigo || '').startsWith('COMBO_')) return;
+            const idx = novoEstoque.findIndex(
+              (e) => e.codigo === alvoDev.codigo && (!alvoDev.lote || e.lote === alvoDev.lote)
+            );
+            if (idx !== -1) {
+              if (!ehProdutoEstoqueIlimitado(novoEstoque[idx])) {
+                novoEstoque[idx] = {
+                  ...novoEstoque[idx],
+                  quantidade: Number(((Number(novoEstoque[idx].quantidade) || 0) + (Number(alvoDev.quantidade) || 0)).toFixed(3)),
+                };
+                salvarItemEstoqueFirestore(novoEstoque[idx], storeId);
+              }
+            } else {
+              const loteRestaurado: ItemEstoque = {
+                codigo: alvoDev.codigo,
+                nome: alvoDev.nome,
+                quantidade: Number(alvoDev.quantidade) || 1,
+                lote: alvoDev.lote || 'L-DEV',
+                validade: alvoDev.validade || '',
+                preco_custo: Number(alvoDev.preco_custo) || 0,
+                preco_venda: Number(alvoDev.preco_unitario) || 0,
+                foto: alvoDev.foto,
+                tipoCadastro: 'padrao',
+              };
+              novoEstoque.push(loteRestaurado);
+              salvarItemEstoqueFirestore(loteRestaurado, storeId);
+            }
+          });
         });
+        if (promosEstornoDel.size > 0 && Array.isArray(configDelivery.promocoesBanner) && configDelivery.promocoesBanner.length > 0) {
+          let alterouPromo = false;
+          const novasPromos = configDelivery.promocoesBanner.map((p) => {
+            const q = promosEstornoDel.get(p.id);
+            if (!q) return p;
+            alterouPromo = true;
+            return { ...p, quantidadeVendida: Math.max(0, (Number(p.quantidadeVendida) || 0) - q) };
+          });
+          if (alterouPromo) {
+            handleSalvarConfigDelivery({ ...configDelivery, promocoesBanner: novasPromos });
+          }
+        }
         setEstoque(novoEstoque);
         safeLocalStorageSet(`estoque_${storeId}`, JSON.stringify(novoEstoque));
       }
@@ -11841,6 +12143,8 @@ export default function App() {
           const parsed = JSON.parse(raw) as PedidoDelivery;
           if (
             parsed?.motoboyToken &&
+            parsed.id === pedidoAlvo.id &&
+            (!parsed.lojaId || parsed.lojaId === storeId) &&
             (!parsed.motoboyTokenExpiraEm || parsed.motoboyTokenExpiraEm > Date.now())
           ) {
             return parsed;
@@ -14840,7 +15144,11 @@ export default function App() {
           }
           onTrocarLojaMaster={
             perfilAtivo === 'dona_app'
-              ? (novaLojaId) => setSupermercadoAtual(novaLojaId)
+              ? (novaLojaId) => {
+                  const lojaSel = listaSupermercados.find((l) => l.id === novaLojaId);
+                  if (lojaSel) alternarLojaAtiva(lojaSel);
+                  else setSupermercadoAtual(novaLojaId);
+                }
               : gestorRedeAtivo
               ? (novaLojaId) => {
                   void handleTrocarLojaGestorRede(novaLojaId);
@@ -14950,7 +15258,10 @@ export default function App() {
                   const prod = codIt ? estoque.find((p) => String(p.codigo || '').trim() === codIt) : undefined;
                   return {
                     codigo: it.codigo,
-                    nome: it.detalhe ? `${it.nome} (${it.detalhe})` : it.nome,
+                    nome:
+                      it.detalhe && !String(it.nome || '').includes(`(${it.detalhe})`)
+                        ? `${it.nome} (${it.detalhe})`
+                        : it.nome,
                     quantidade: it.quantidade,
                     preco_unitario: it.preco_unitario,
                     preco_custo: Number(prod?.preco_custo || 0),
@@ -16872,6 +17183,7 @@ export default function App() {
                           onAbrirConfigMaquininha={() => setModalConfigMaquininhaVisivel(true)}
                           configPixOnline={configPixOnline}
                           onAbrirConfigPixOnline={() => setModalConfigPixOnlineVisivel(true)}
+                          configDelivery={configDelivery}
                         />
                       ) : (
                         <CaixaDeliveryPanel
@@ -24165,6 +24477,7 @@ export default function App() {
             setModalComandasVisivel(false);
             setModalConfigMaquininhaVisivel(true);
           }}
+          configDelivery={configDelivery}
           configPixOnline={configPixOnline}
           onAbrirConfigPixOnline={() => {
             setModalComandasVisivel(false);

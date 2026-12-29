@@ -12,7 +12,7 @@ import { invalidarSessoesLojaPorTrocaSenha } from '../lib/sessionManager';
 interface GerenciarSenhaLojaModalProps {
   loja: Supermercado | null;
   onFechar: () => void;
-  onAtualizarLoja: (lojaAtualizada: Supermercado, resumoAcao: string) => void;
+  onAtualizarLoja: (lojaAtualizada: Supermercado, resumoAcao: string) => Promise<boolean> | boolean | void;
 }
 
 export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = ({
@@ -68,38 +68,52 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
   };
 
   // Opção 2: Revogar Senha Atual do Lojista (senha_revogada: true)
-  const handleRevogarSenhaAtual = () => {
+  const handleRevogarSenhaAtual = async () => {
+    if (salvando) return;
     setErro('');
-    const lojaAtualizada: Supermercado = {
-      ...loja,
-      senha: '',
-      senhaAdmin: '',
-      senhaHash: '',
-      senhaSalt: '',
-      senhaAlgo: 'sha256',
-      senhaHashPbkdf2: '',
-      senhaSaltPbkdf2: '',
-      senhaPbkdf2RefSalt: '',
-      senha_revogada: true,
-    };
-    revogarLockoutLoja(loja.id);
-    void revogarLockoutLojaServidor(loja.id);
-    void invalidarSessoesLojaPorTrocaSenha(
-      loja.id,
-      [],
-      'A senha da sua loja foi revogada pelo administrador. Faça login novamente para cadastrar uma nova senha.'
-    );
-    onAtualizarLoja(lojaAtualizada, `🔑 Senha revogada para "${loja.nome}" (redefinição obrigatória ativada)`);
+    setSucessoMsg('');
+    setSalvando(true);
+    try {
+      const lojaAtualizada: Supermercado = {
+        ...loja,
+        senha: '',
+        senhaAdmin: '',
+        senhaHash: '',
+        senhaSalt: '',
+        senhaAlgo: 'sha256',
+        senhaHashPbkdf2: '',
+        senhaSaltPbkdf2: '',
+        senhaPbkdf2RefSalt: '',
+        senha_revogada: true,
+      };
+      const ok = await onAtualizarLoja(
+        lojaAtualizada,
+        `🔑 Senha revogada para "${loja.nome}" (redefinição obrigatória ativada)`
+      );
+      if (ok === false) {
+        setErro('Não foi possível salvar a revogação da senha no servidor.');
+        return;
+      }
+      revogarLockoutLoja(loja.id);
+      void revogarLockoutLojaServidor(loja.id);
+      void invalidarSessoesLojaPorTrocaSenha(
+        loja.id,
+        [],
+        'A senha da sua loja foi revogada pelo administrador. Faça login novamente para cadastrar uma nova senha.'
+      );
 
-    const msgWpp =
-      `Olá! A senha de acesso da loja *${loja.nome}* foi liberada para recadastramento.\n\n` +
-      `🔗 Acesse o Link Oficial da sua loja para cadastrar sua *Nova Senha* (mínimo 6 caracteres):\n` +
-      `${links.admin}`;
+      const msgWpp =
+        `Olá! A senha de acesso da loja *${loja.nome}* foi liberada para recadastramento.\n\n` +
+        `🔗 Acesse o Link Oficial da sua loja para cadastrar sua *Nova Senha* (mínimo ${MIN_CARACTERES_SENHA} caracteres):\n` +
+        `${links.admin}`;
 
-    setMensagemWhatsAppPronta(msgWpp);
-    setSucessoMsg(
-      '✅ Senha atual revogada! Ao abrir o link da loja, o lojista verá automaticamente a tela "Cadastrar Nova Senha".'
-    );
+      setMensagemWhatsAppPronta(msgWpp);
+      setSucessoMsg(
+        '✅ Senha atual revogada! Ao abrir o link da loja, o lojista verá automaticamente a tela "Cadastrar Nova Senha".'
+      );
+    } finally {
+      setSalvando(false);
+    }
   };
 
   // Opção 3: Definir Nova Senha Diretamente (SHA-256 + Salt)
@@ -131,6 +145,14 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
         senhaPbkdf2RefSalt: '',
         senha_revogada: false,
       };
+      const ok = await onAtualizarLoja(
+        lojaAtualizada,
+        `✍️ Nova senha criptografada (SHA-256 + Salt) definida para "${loja.nome}"`
+      );
+      if (ok === false) {
+        setErro('Não foi possível salvar a nova senha no servidor.');
+        return;
+      }
       revogarLockoutLoja(loja.id);
       void revogarLockoutLojaServidor(loja.id);
       void invalidarSessoesLojaPorTrocaSenha(
@@ -138,7 +160,6 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
         [],
         'A senha da loja foi alterada. Por segurança, sua sessão foi encerrada automaticamente. Faça login novamente com a nova senha.'
       );
-      onAtualizarLoja(lojaAtualizada, `✍️ Nova senha criptografada (SHA-256 + Salt) definida para "${loja.nome}"`);
 
       const msgWpp =
         `Olá! Seguem os dados de acesso atualizados da loja *${loja.nome}*:\n\n` +
@@ -160,8 +181,14 @@ export const GerenciarSenhaLojaModal: React.FC<GerenciarSenhaLojaModalProps> = (
   const abrirWhatsAppComMensagem = () => {
     if (!mensagemWhatsAppPronta) return;
     const foneLimpo = (loja.telefone || '').replace(/\D/g, '');
-    const url = foneLimpo
-      ? `https://wa.me/55${foneLimpo}?text=${encodeURIComponent(mensagemWhatsAppPronta)}`
+    const foneComDdi =
+      foneLimpo.length >= 12 && foneLimpo.startsWith('55')
+        ? foneLimpo
+        : foneLimpo
+        ? `55${foneLimpo}`
+        : '';
+    const url = foneComDdi
+      ? `https://wa.me/${foneComDdi}?text=${encodeURIComponent(mensagemWhatsAppPronta)}`
       : `https://wa.me/?text=${encodeURIComponent(mensagemWhatsAppPronta)}`;
     window.open(url, '_blank', 'noopener,noreferrer');
   };

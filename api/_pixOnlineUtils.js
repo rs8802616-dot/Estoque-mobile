@@ -181,6 +181,8 @@ export function montarPayloadCobrancaPixOnline({
   }
 
   if (prov === PROVEDORES_PIX_ONLINE.ASAAS) {
+    const expiraBrt = new Date(Date.now() + expSeg * 1000 - 3 * 60 * 60 * 1000);
+    const expirationDate = `${expiraBrt.getUTCFullYear()}-${String(expiraBrt.getUTCMonth() + 1).padStart(2, '0')}-${String(expiraBrt.getUTCDate()).padStart(2, '0')} ${String(expiraBrt.getUTCHours()).padStart(2, '0')}:${String(expiraBrt.getUTCMinutes()).padStart(2, '0')}:${String(expiraBrt.getUTCSeconds()).padStart(2, '0')}`;
     return {
       addressKey: String(asaasChavePix || '').trim(),
       description: descLimpa.slice(0, 100),
@@ -188,7 +190,7 @@ export function montarPayloadCobrancaPixOnline({
       format: 'ALL',
       allowsMultiplePayments: false,
       externalReference: refLimpa,
-      expirationSeconds: expSeg,
+      expirationDate,
     };
   }
 
@@ -426,8 +428,18 @@ export function normalizarStatusPixOnline(provedor, respJson, opcoes = {}) {
     if (bruto === 'DECLINED') {
       return { status: STATUS_PIX_ONLINE.RECUSADO, statusBruto: bruto, valorPagoConfirmado: 0 };
     }
+    if (bruto === 'EXPIRED') {
+      return { status: STATUS_PIX_ONLINE.EXPIRADO, statusBruto: bruto, valorPagoConfirmado: 0 };
+    }
     if (bruto === 'CANCELED' || bruto === 'CANCELLED') {
       return { status: STATUS_PIX_ONLINE.CANCELADO, statusBruto: bruto, valorPagoConfirmado: 0 };
+    }
+    const qrExpRaw = Array.isArray(respJson.qr_codes) ? respJson.qr_codes[0]?.expiration_date : '';
+    if (qrExpRaw) {
+      const expMs = Date.parse(String(qrExpRaw));
+      if (Number.isFinite(expMs) && expMs < Date.now()) {
+        return { status: STATUS_PIX_ONLINE.EXPIRADO, statusBruto: 'EXPIRED', valorPagoConfirmado: 0 };
+      }
     }
     return { status: STATUS_PIX_ONLINE.PENDENTE, statusBruto: bruto, valorPagoConfirmado: 0 };
   }
@@ -509,8 +521,7 @@ export function validarValorPagoConfirmado(valorEsperado, valorPagoConfirmado) {
   const pago = Number(valorPagoConfirmado || 0);
   if (!Number.isFinite(esperado) || esperado <= 0) return false;
   if (!Number.isFinite(pago) || pago <= 0) {
-    // Alguns retornos resumidos podem omitir o valor na consulta; nesse caso permite apenas se não houver valor inválido
-    return true;
+    return false;
   }
   return pago + 0.01 >= esperado;
 }

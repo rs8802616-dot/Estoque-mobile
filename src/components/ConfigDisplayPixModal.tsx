@@ -200,7 +200,7 @@ export const ConfigDisplayPixModal: React.FC<ConfigDisplayPixModalProps> = ({
     });
     setEnviandoTesteDisplay(true);
     try {
-      await publicarPixNoDisplay({
+      const res = await publicarPixNoDisplay({
         lojaId,
         valor: 1.0,
         payloadPix: payload,
@@ -209,12 +209,19 @@ export const ConfigDisplayPixModal: React.FC<ConfigDisplayPixModalProps> = ({
         usarNuvem: true,
         forcar: true,
       });
-      setMensagemFeedback({
-        tipo: 'ok',
-        texto: String(chavePixLoja || '').trim()
-          ? 'QR Code de teste (R$ 1,00) enviado ao Display CYD!'
-          : 'QR Code de exemplo enviado (cadastre a Chave PIX da Loja para cobranças reais).',
-      });
+      setMensagemFeedback(
+        res.ok
+          ? {
+              tipo: 'ok',
+              texto: String(chavePixLoja || '').trim()
+                ? 'QR Code de teste (R$ 1,00) enviado ao Display CYD!'
+                : 'QR Code de exemplo enviado (cadastre a Chave PIX da Loja para cobranças reais).',
+            }
+          : {
+              tipo: 'erro',
+              texto: res.erro || 'Não foi possível enviar o QR Code de teste ao Display CYD.',
+            }
+      );
     } finally {
       setEnviandoTesteDisplay(false);
     }
@@ -224,16 +231,23 @@ export const ConfigDisplayPixModal: React.FC<ConfigDisplayPixModalProps> = ({
     if (!lojaId) return;
     setEnviandoTesteDisplay(true);
     try {
-      await publicarPagoNoDisplay({
+      const res = await publicarPagoNoDisplay({
         lojaId,
         valor: 1.0,
         nomeLoja: nomeExibicao.trim() || loja?.marca || loja?.nome || 'Loja',
         usarNuvem: true,
       });
-      setMensagemFeedback({
-        tipo: 'ok',
-        texto: 'Tela verde "Pagamento Confirmado ✓" enviada para o Display CYD!',
-      });
+      setMensagemFeedback(
+        res.ok
+          ? {
+              tipo: 'ok',
+              texto: 'Tela verde "Pagamento Confirmado ✓" enviada para o Display CYD!',
+            }
+          : {
+              tipo: 'erro',
+              texto: res.erro || 'Não foi possível enviar o teste PAGO ao Display CYD.',
+            }
+      );
     } finally {
       setEnviandoTesteDisplay(false);
     }
@@ -243,13 +257,17 @@ export const ConfigDisplayPixModal: React.FC<ConfigDisplayPixModalProps> = ({
     if (!lojaId) return;
     setEnviandoTesteDisplay(true);
     try {
-      await limparDisplayPix({
+      const res = await limparDisplayPix({
         lojaId,
         nomeLoja: nomeExibicao.trim() || loja?.marca || loja?.nome || 'Loja',
         usarNuvem: true,
         forcar: true,
       });
-      setMensagemFeedback({ tipo: 'ok', texto: 'Display CYD retornou para a tela inicial.' });
+      setMensagemFeedback(
+        res.ok
+          ? { tipo: 'ok', texto: 'Display CYD retornou para a tela inicial.' }
+          : { tipo: 'erro', texto: res.erro || 'Não foi possível limpar a tela do Display CYD.' }
+      );
     } finally {
       setEnviandoTesteDisplay(false);
     }

@@ -123,21 +123,19 @@ export function adicionarItemFilaOffline(
   const fila = obterFilaOfflinePrioritaria();
 
   // Deduplicação inteligente: mantém a versão mais recente da venda (ex.: estorno ou NFC-e offline) ou do produto/lote
+  const chaveDeduplicacao = (op: string, lId: string, p: any): string | null => {
+    if (op === 'VENDA' && p?.id) return `VENDA:${p.id}`;
+    if ((op === 'ESTOQUE_UPDATE' || op === 'ESTOQUE_DELETE') && p?.codigo) {
+      return `ESTOQUE:${lId}:${String(p.codigo).trim()}:${String(p.validade || '').trim()}:${String(p.lote || '').trim()}`;
+    }
+    if (op === 'DEVEDOR_UPDATE' && p?.id) return `DEVEDOR:${p.id}`;
+    if (op === 'CATALOGO_UPDATE' && p?.codigo) return `CATALOGO:${String(p.codigo).trim()}`;
+    return null;
+  };
   let novaFila = [...fila];
-  if (tipoOperacao === 'VENDA' && payload?.id) {
-    novaFila = novaFila.filter((it) => !(it.tipoOperacao === 'VENDA' && it.payload?.id === payload.id));
-  }
-  if (tipoOperacao === 'ESTOQUE_UPDATE' && payload?.codigo && payload?.validade) {
-    novaFila = novaFila.filter(
-      (it) =>
-        !(
-          it.tipoOperacao === 'ESTOQUE_UPDATE' &&
-          it.lojaId === lojaId &&
-          it.payload?.codigo === payload.codigo &&
-          it.payload?.validade === payload.validade &&
-          it.payload?.lote === payload.lote
-        )
-    );
+  const chaveNovo = chaveDeduplicacao(tipoOperacao, lojaId || 'loja_padrao', payload);
+  if (chaveNovo) {
+    novaFila = novaFila.filter((it) => chaveDeduplicacao(it.tipoOperacao, it.lojaId || 'loja_padrao', it.payload) !== chaveNovo);
   }
 
   const novoItem: ItemFilaOffline = {
@@ -261,98 +259,118 @@ export async function sincronizarFilaOfflinePrioritaria(): Promise<{
   }
 
   isSincronizando = true;
-  const fila = obterFilaOfflinePrioritaria();
-
-  if (fila.length === 0) {
-    isSincronizando = false;
-    return { sincronizados: 0, erros: 0, restantes: 0 };
-  }
-
   let sincronizados = 0;
   let erros = 0;
-  const restantes: ItemFilaOffline[] = [];
+  let filaFinal: ItemFilaOffline[] = [];
 
-  const agora = Date.now();
-  for (const item of fila) {
-    if (item.proximaTentativaEm && agora < item.proximaTentativaEm) {
-      restantes.push(item);
-      continue;
+  try {
+    const fila = obterFilaOfflinePrioritaria();
+
+    if (fila.length === 0) {
+      return { sincronizados: 0, erros: 0, restantes: 0 };
     }
-    try {
-      switch (item.tipoOperacao) {
-        case 'VENDA': {
-          await salvarVendaFirestore(item.payload as Venda);
-          break;
-        }
 
-        case 'ESTOQUE_UPDATE': {
-          await salvarItemEstoqueFirestore(item.payload as ItemEstoque, item.lojaId);
-          break;
-        }
-
-        case 'ESTOQUE_DELETE': {
-          const { codigo, validade, lote } = item.payload;
-          await excluirItemEstoqueFirestore(codigo, validade, lote, item.lojaId);
-          break;
-        }
-
-        case 'DEVEDOR_UPDATE': {
-          await salvarClienteDevedorFirestore(item.payload as ClienteDevedor);
-          break;
-        }
-
-        case 'CATALOGO_UPDATE': {
-          await salvarProdutoCatalogoFirestore(item.payload as ProdutoCatalogo);
-          break;
-        }
-
-        case 'CAIXA_SESSAO': {
-          const sessao = item.payload as SessaoCaixaTurno;
-          const safeId = sanitizarIdDoc(sessao.id);
-          await setDoc(doc(db, 'sessoes_caixa', safeId), JSON.parse(JSON.stringify(sessao)), { merge: true });
-          break;
-        }
-
-        case 'LOG_AUDITORIA': {
-          const logItem = item.payload as LogAuditoria;
-          const safeId = sanitizarIdDoc(logItem.id);
-          await setDoc(doc(db, 'logs_auditoria', safeId), JSON.parse(JSON.stringify(logItem)), { merge: true });
-          break;
-        }
-
-        default:
-          console.warn('Tipo de operação desconhecido na fila:', item.tipoOperacao);
-      }
-
-      sincronizados++;
-    } catch (err: any) {
-      console.error(`Erro ao sincronizar item prioritário (${item.tipoOperacao}):`, err);
-      erros++;
-      item.tentativas = (item.tentativas || 0) + 1;
-      item.ultimoErro = err?.message || 'Falha de rede/permissão';
-
-      if (item.tentativas >= MAX_TENTATIVAS_SYNC) {
-        try {
-          const salvoErros = localStorage.getItem(CHAVE_FILA_OFFLINE_ERROS);
-          const listaErros = salvoErros ? JSON.parse(salvoErros) : [];
-          listaErros.unshift({ ...item, arquivadoEm: Date.now() });
-          safeLocalStorageSet(CHAVE_FILA_OFFLINE_ERROS, JSON.stringify(listaErros.slice(0, 50)));
-        } catch {}
-      } else {
-        const backoffMs = Math.min(5 * 60 * 1000, 3000 * Math.pow(2, item.tentativas - 1));
-        item.proximaTentativaEm = Date.now() + backoffMs;
+    const restantes: ItemFilaOffline[] = [];
+    const agora = Date.now();
+    for (const item of fila) {
+      if (item.proximaTentativaEm && agora < item.proximaTentativaEm) {
         restantes.push(item);
+        continue;
+      }
+      try {
+        switch (item.tipoOperacao) {
+          case 'VENDA': {
+            await salvarVendaFirestore(item.payload as Venda);
+            break;
+          }
+
+          case 'ESTOQUE_UPDATE': {
+            await salvarItemEstoqueFirestore(item.payload as ItemEstoque, item.lojaId, true);
+            break;
+          }
+
+          case 'ESTOQUE_DELETE': {
+            const { codigo, validade, lote } = item.payload;
+            await excluirItemEstoqueFirestore(codigo, validade, lote, item.lojaId, true);
+            break;
+          }
+
+          case 'DEVEDOR_UPDATE': {
+            await salvarClienteDevedorFirestore(item.payload as ClienteDevedor, true);
+            break;
+          }
+
+          case 'CATALOGO_UPDATE': {
+            await salvarProdutoCatalogoFirestore(item.payload as ProdutoCatalogo, false, true);
+            break;
+          }
+
+          case 'CAIXA_SESSAO': {
+            const sessao = item.payload as SessaoCaixaTurno;
+            const safeId = sanitizarIdDoc(sessao.id);
+            await setDoc(doc(db, 'sessoes_caixa', safeId), JSON.parse(JSON.stringify(sessao)), { merge: true });
+            break;
+          }
+
+          case 'LOG_AUDITORIA': {
+            const logItem = item.payload as LogAuditoria;
+            const safeId = sanitizarIdDoc(logItem.id);
+            await setDoc(doc(db, 'logs_auditoria', safeId), JSON.parse(JSON.stringify(logItem)), { merge: true });
+            break;
+          }
+
+          default:
+            console.warn('Tipo de operação desconhecido na fila:', item.tipoOperacao);
+        }
+
+        sincronizados++;
+      } catch (err: any) {
+        console.error(`Erro ao sincronizar item prioritário (${item.tipoOperacao}):`, err);
+        erros++;
+        item.tentativas = (item.tentativas || 0) + 1;
+        item.ultimoErro = err?.message || 'Falha de rede/permissão';
+
+        if (item.tentativas >= MAX_TENTATIVAS_SYNC) {
+          try {
+            const salvoErros = localStorage.getItem(CHAVE_FILA_OFFLINE_ERROS);
+            const listaErros = salvoErros ? JSON.parse(salvoErros) : [];
+            listaErros.unshift({ ...item, arquivadoEm: Date.now() });
+            safeLocalStorageSet(CHAVE_FILA_OFFLINE_ERROS, JSON.stringify(listaErros.slice(0, 50)));
+          } catch {}
+        } else {
+          const backoffMs = Math.min(5 * 60 * 1000, 3000 * Math.pow(2, item.tentativas - 1));
+          item.proximaTentativaEm = Date.now() + backoffMs;
+          restantes.push(item);
+        }
       }
     }
+
+    const chaveEntidade = (it: ItemFilaOffline): string | null => {
+      if (it.tipoOperacao === 'VENDA' && it.payload?.id) return `VENDA:${it.payload.id}`;
+      if ((it.tipoOperacao === 'ESTOQUE_UPDATE' || it.tipoOperacao === 'ESTOQUE_DELETE') && it.payload?.codigo) {
+        return `ESTOQUE:${it.lojaId || 'loja_padrao'}:${String(it.payload.codigo).trim()}:${String(it.payload.validade || '').trim()}:${String(it.payload.lote || '').trim()}`;
+      }
+      if (it.tipoOperacao === 'DEVEDOR_UPDATE' && it.payload?.id) return `DEVEDOR:${it.payload.id}`;
+      if (it.tipoOperacao === 'CATALOGO_UPDATE' && it.payload?.codigo) return `CATALOGO:${String(it.payload.codigo).trim()}`;
+      return null;
+    };
+
+    const idsProcessados = new Set(fila.map((it) => it.id));
+    const filaAtualizadaPosSync = obterFilaOfflinePrioritaria();
+    const novosEnquantoSincronizava = filaAtualizadaPosSync.filter((it) => !idsProcessados.has(it.id));
+    const chavesMaisNovas = new Set(
+      novosEnquantoSincronizava.map((it) => chaveEntidade(it)).filter(Boolean) as string[]
+    );
+    const restantesSemObsoletos = restantes.filter((it) => {
+      const k = chaveEntidade(it);
+      return !k || !chavesMaisNovas.has(k);
+    });
+    filaFinal = [...restantesSemObsoletos, ...novosEnquantoSincronizava];
+
+    safeLocalStorageSet(CHAVE_FILA_OFFLINE_PRIORITARIA, JSON.stringify(filaFinal));
+  } finally {
+    isSincronizando = false;
   }
-
-  const idsProcessados = new Set(fila.map((it) => it.id));
-  const filaAtualizadaPosSync = obterFilaOfflinePrioritaria();
-  const novosEnquantoSincronizava = filaAtualizadaPosSync.filter((it) => !idsProcessados.has(it.id));
-  const filaFinal = [...restantes, ...novosEnquantoSincronizava];
-
-  safeLocalStorageSet(CHAVE_FILA_OFFLINE_PRIORITARIA, JSON.stringify(filaFinal));
-  isSincronizando = false;
 
   return {
     sincronizados,

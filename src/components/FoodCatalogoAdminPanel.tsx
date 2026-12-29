@@ -252,7 +252,7 @@ export interface FoodCatalogoAdminPanelProps {
   onFecharModalExterno?: () => void;
   onAbrirModalExterno?: () => void;
   onSalvarProdutoFood: (item: ItemEstoque, editandoCodigo?: string) => Promise<void> | void;
-  onExcluirProdutoFood: (item: ItemEstoque) => Promise<void> | void;
+  onExcluirProdutoFood: (item: ItemEstoque, pularConfirmacao?: boolean) => Promise<void> | void;
 }
 
 export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
@@ -372,7 +372,18 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     if (item.promocaoFoodInicio) {
       setQuickPromoTipo('periodo');
     } else if (item.promocaoFoodAte) {
+      const diffHoras = Math.max(
+        1,
+        Math.round((new Date(item.promocaoFoodAte).getTime() - Date.now()) / 3600000)
+      );
+      if (diffHoras >= 24 && diffHoras % 24 === 0) {
+        setQuickPromoTipo('dias');
+        setQuickPromoValor(String(Math.round(diffHoras / 24)));
+        return;
+      }
       setQuickPromoTipo('horas');
+      setQuickPromoValor(String(diffHoras));
+      return;
     } else if (ativo) {
       setQuickPromoTipo('indeterminada');
     } else {
@@ -607,9 +618,12 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setImprimeCozinha(produtoVaiParaCozinha(item));
     setStatusBuscaEan(null);
     setDestaqueFood(Boolean(item.destaqueFood));
-    setEmPromocaoForm(Boolean(item.emPromocaoFood && Number(item.precoPromocionalFood) > 0));
+    const promoAtivaEdicao = isPromocaoFoodAtiva(item);
+    setEmPromocaoForm(promoAtivaEdicao);
     setPrecoPromocionalForm(
-      item.precoPromocionalFood ? String(item.precoPromocionalFood).replace('.', ',') : ''
+      promoAtivaEdicao && item.precoPromocionalFood
+        ? String(item.precoPromocionalFood).replace('.', ',')
+        : ''
     );
 
     const ilimitado = ehProdutoEstoqueIlimitado(item);
@@ -694,6 +708,36 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       setCest('03.010.00');
       setCfop('5405');
       setCsosn('500');
+    } else if (catLower.includes('porç') || catLower.includes('porc') || catLower.includes('petisc')) {
+      setPermitirTamanhos(false);
+      setTamanhosSel([]);
+      setPermitirBordas(false);
+      setBordasSel([]);
+      setPermitirMassas(false);
+      setMassasSel([]);
+      setPermitirMeioAMeio(false);
+      setPermitirAdicionais(false);
+      setAdicionaisSel([]);
+      setImprimeCozinha(true);
+      setControlarEstoque(false);
+      setCest('');
+      setCfop('5102');
+      setCsosn('102');
+    } else {
+      setPermitirTamanhos(false);
+      setTamanhosSel([]);
+      setPermitirBordas(false);
+      setBordasSel([]);
+      setPermitirMassas(false);
+      setMassasSel([]);
+      setPermitirMeioAMeio(false);
+      setPermitirAdicionais(false);
+      setAdicionaisSel([]);
+      setImprimeCozinha(true);
+      setControlarEstoque(false);
+      setCest('');
+      setCfop('5102');
+      setCsosn('102');
     }
   };
 
@@ -929,6 +973,13 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
 
     const precoPromoNum = Number(String(precoPromocionalForm || '').replace(',', '.'));
     const ativarPromoForm = emPromocaoForm && Number.isFinite(precoPromoNum) && precoPromoNum > 0;
+    const promoEstavaExpirada = Boolean(
+      editandoItem &&
+        editandoItem.promocaoFoodAte &&
+        !Number.isNaN(new Date(editandoItem.promocaoFoodAte).getTime()) &&
+        new Date(editandoItem.promocaoFoodAte).getTime() <= Date.now()
+    );
+    const manterJanelaPromo = ativarPromoForm && !promoEstavaExpirada;
 
     const itemFinal: ItemEstoque = {
       ...(editandoItem || {}),
@@ -952,8 +1003,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       ativoFood: editandoItem ? editandoItem.ativoFood !== false : true,
       emPromocaoFood: ativarPromoForm,
       precoPromocionalFood: ativarPromoForm ? Number(precoPromoNum.toFixed(2)) : 0,
-      promocaoFoodInicio: ativarPromoForm ? editandoItem?.promocaoFoodInicio || '' : '',
-      promocaoFoodAte: ativarPromoForm ? editandoItem?.promocaoFoodAte || '' : '',
+      promocaoFoodInicio: manterJanelaPromo ? editandoItem?.promocaoFoodInicio || '' : '',
+      promocaoFoodAte: manterJanelaPromo ? editandoItem?.promocaoFoodAte || '' : '',
       isCustomizavel:
         tamanhosSelecionados.length > 0 ||
         bordasSelecionadas.length > 0 ||
@@ -1067,7 +1118,14 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     onAtualizarConfigCatalogoFood({ ordemCategoriasFood: lista });
   };
 
+  const filtroTabelaAtivo = filtroSemFoto || filtroCategoriaTabela !== 'todas';
+
+  useEffect(() => {
+    setSelecionadosLote([]);
+  }, [filtroSemFoto, filtroCategoriaTabela]);
+
   const moverItemOrdem = async (item: ItemEstoque, direcao: -1 | 1) => {
+    if (filtroTabelaAtivo) return;
     const lista = [...estoqueOrdenadoEFiltrado];
     const idx = lista.findIndex((x) => x.codigo === item.codigo);
     const dest = idx + direcao;
@@ -1080,7 +1138,10 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
   const executarAcaoLote = async (
     acao: 'pausar' | 'ativar' | 'esgotar' | 'ilimitado' | 'preco_pct' | 'excluir'
   ) => {
-    const itensAlvo = estoque.filter((p) => selecionadosLote.includes(p.codigo));
+    const codigosVisiveis = new Set(estoqueOrdenadoEFiltrado.map((p) => p.codigo));
+    const itensAlvo = estoqueOrdenadoEFiltrado.filter(
+      (p) => codigosVisiveis.has(p.codigo) && selecionadosLote.includes(p.codigo)
+    );
     if (itensAlvo.length === 0) return;
     if (acao === 'excluir' && !window.confirm(`Excluir ${itensAlvo.length} produto(s) selecionado(s)?`)) {
       return;
@@ -1106,7 +1167,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
           const novoPreco = Math.max(0.01, Number((Number(it.preco_venda || 0) * (1 + pct / 100)).toFixed(2)));
           await onSalvarProdutoFood({ ...it, preco_venda: novoPreco }, it.codigo);
         } else if (acao === 'excluir') {
-          await onExcluirProdutoFood(it);
+          await onExcluirProdutoFood(it, true);
         }
       }
       setMsgLote(`Ação em lote aplicada em ${itensAlvo.length} produto(s).`);
@@ -1229,7 +1290,10 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         <button
           type="button"
           onClick={() => {
-            if (selecionadosLote.length === estoqueOrdenadoEFiltrado.length && estoqueOrdenadoEFiltrado.length > 0) {
+            const todosSelecionados =
+              estoqueOrdenadoEFiltrado.length > 0 &&
+              estoqueOrdenadoEFiltrado.every((p) => selecionadosLote.includes(p.codigo));
+            if (todosSelecionados) {
               setSelecionadosLote([]);
             } else {
               setSelecionadosLote(estoqueOrdenadoEFiltrado.map((p) => p.codigo));
@@ -1239,7 +1303,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
         >
           <CheckSquare className="w-3.5 h-3.5" />
           <span>
-            {selecionadosLote.length === estoqueOrdenadoEFiltrado.length && estoqueOrdenadoEFiltrado.length > 0
+            {estoqueOrdenadoEFiltrado.length > 0 &&
+            estoqueOrdenadoEFiltrado.every((p) => selecionadosLote.includes(p.codigo))
               ? 'Limpar seleção'
               : 'Selecionar visíveis'}
           </span>
@@ -1544,12 +1609,12 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                     type="checkbox"
                     checked={
                       estoqueOrdenadoEFiltrado.length > 0 &&
-                      selecionadosLote.length === estoqueOrdenadoEFiltrado.length
+                      estoqueOrdenadoEFiltrado.every((p) => selecionadosLote.includes(p.codigo))
                     }
                     onChange={() => {
                       if (
                         estoqueOrdenadoEFiltrado.length > 0 &&
-                        selecionadosLote.length === estoqueOrdenadoEFiltrado.length
+                        estoqueOrdenadoEFiltrado.every((p) => selecionadosLote.includes(p.codigo))
                       ) {
                         setSelecionadosLote([]);
                       } else {
@@ -1811,19 +1876,27 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={idx === 0}
+                            disabled={filtroTabelaAtivo || idx === 0}
                             onClick={() => void moverItemOrdem(p, -1)}
                             className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500 disabled:opacity-30 cursor-pointer"
-                            title="Subir na ordem do cardápio"
+                            title={
+                              filtroTabelaAtivo
+                                ? 'Limpe os filtros para reordenar o cardápio'
+                                : 'Subir na ordem do cardápio'
+                            }
                           >
                             <ArrowUp className="w-3.5 h-3.5" />
                           </button>
                           <button
                             type="button"
-                            disabled={idx === estoqueOrdenadoEFiltrado.length - 1}
+                            disabled={filtroTabelaAtivo || idx === estoqueOrdenadoEFiltrado.length - 1}
                             onClick={() => void moverItemOrdem(p, 1)}
                             className="p-1.5 rounded-lg hover:bg-stone-100 text-stone-500 disabled:opacity-30 cursor-pointer"
-                            title="Descer na ordem do cardápio"
+                            title={
+                              filtroTabelaAtivo
+                                ? 'Limpe os filtros para reordenar o cardápio'
+                                : 'Descer na ordem do cardápio'
+                            }
                           >
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
@@ -1994,6 +2067,9 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
                     onChange={(e) => handleCategoriaChange(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-stone-50 border border-stone-200 rounded-xl text-xs font-semibold text-stone-900 focus:outline-hidden focus:border-stone-400 focus:bg-white transition"
                   >
+                    {prodCategoria && !CATEGORIAS_FOOD.includes(prodCategoria) && (
+                      <option value={prodCategoria}>{prodCategoria}</option>
+                    )}
                     {CATEGORIAS_FOOD.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}

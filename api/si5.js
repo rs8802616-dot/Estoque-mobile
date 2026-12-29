@@ -3,6 +3,8 @@
 import { exigirSessaoApi, checarRateLimitSimples } from './_authGuard.js';
 
 const TIMEOUT_MS = 8500;
+const COOLDOWN_429_MS = 60_000;
+const tokensCooldownAte = new Map();
 
 function getTokensServidor() {
   const raw = process.env.SI5_TOKENS || '';
@@ -53,7 +55,13 @@ export default async function handler(req, res) {
     ? `https://global.si5.com.br/api/produtos/${encodeURIComponent(ean)}`
     : `https://global.si5.com.br/api/produtos?q=${encodeURIComponent(termo)}&page=${page}`;
 
-  for (let i = 0; i < tokens.length; i++) {
+  const agora = Date.now();
+  const indicesOrdenados = [
+    ...tokens.map((_, idx) => idx).filter((idx) => (tokensCooldownAte.get(tokens[idx]) || 0) <= agora),
+    ...tokens.map((_, idx) => idx).filter((idx) => (tokensCooldownAte.get(tokens[idx]) || 0) > agora),
+  ];
+
+  for (const i of indicesOrdenados) {
     const token = tokens[i];
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
@@ -68,7 +76,11 @@ export default async function handler(req, res) {
       });
       clearTimeout(timer);
 
-      if (resp.status === 429 || resp.status === 401) {
+      if (resp.status === 429) {
+        tokensCooldownAte.set(token, Date.now() + COOLDOWN_429_MS);
+        continue;
+      }
+      if (resp.status === 401 || resp.status === 403 || resp.status >= 500) {
         continue;
       }
 
@@ -76,8 +88,11 @@ export default async function handler(req, res) {
         return res.status(resp.status).json({ erro: 'Produto não encontrado na SI5 Global.' });
       }
 
-      const json = await resp.json();
-      res.setHeader('Cache-Control', 's-maxage=300, stale-while-revalidate=900');
+      const json = await resp.json().catch(() => null);
+      if (!json) {
+        continue;
+      }
+      res.setHeader('Cache-Control', 'private, no-store');
 
       if (ean) {
         if (json && (json.produto || json.codbar)) {

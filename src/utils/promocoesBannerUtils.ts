@@ -1,4 +1,5 @@
 import type { CorBannerPromoId, ItemComboPromocao, ItemEstoque, PromocaoBannerDelivery } from '../types';
+import { ehProdutoEstoqueIlimitado } from './relatoriosFinanceiros';
 
 export interface EstiloBannerPromo {
   id: CorBannerPromoId;
@@ -97,7 +98,10 @@ export function obterRestantePromocao(promo: PromocaoBannerDelivery): number | n
 
 export function calcularCombosDisponiveis(
   itensCombo: ItemComboPromocao[] | undefined,
-  estoque: Pick<ItemEstoque, 'codigo' | 'codigo_barras' | 'quantidade' | 'estoqueIlimitado'>[],
+  estoque: Array<
+    Pick<ItemEstoque, 'codigo' | 'quantidade'> &
+      Partial<Pick<ItemEstoque, 'codigo_barras' | 'validade' | 'estoqueIlimitado' | 'tipoCadastro'>>
+  >,
   hojeIso?: string
 ): number {
   if (!Array.isArray(itensCombo) || itensCombo.length === 0) return 0;
@@ -112,11 +116,11 @@ export function calcularCombosDisponiveis(
       const codE = String(e.codigo || '').trim();
       const barE = String(e.codigo_barras || '').trim();
       if (codE !== codAlvo && barE !== codAlvo) return false;
-      if (hojeIso && !e.estoqueIlimitado && (e as any).validade && (e as any).validade < hojeIso) return false;
+      if (hojeIso && !ehProdutoEstoqueIlimitado(e as ItemEstoque) && e.validade && e.validade < hojeIso) return false;
       return true;
     });
 
-    if (lotes.some((e) => Boolean(e.estoqueIlimitado) || Number(e.quantidade) >= 999999)) {
+    if (lotes.some((e) => ehProdutoEstoqueIlimitado(e as ItemEstoque) || Number(e.quantidade) >= 999999)) {
       continue;
     }
 

@@ -308,7 +308,7 @@ async function resolverTokenMercadoPago(projectId, accessToken, lojaId, cfgDoc) 
   return { token: '', origem: 'nenhum' };
 }
 
-function sanitizarConfigParaFrontend(cfgDoc, infoMp, req, lojaId) {
+function sanitizarConfigParaFrontend(cfgDoc, infoMp, req, lojaId, incluirSegredos = false) {
   const tokenMp = String(infoMp?.token || '').trim();
   const stoneKey = String(cfgDoc?.stoneSecretKey || '').trim();
   const webhookToken = String(cfgDoc?.webhookToken || '').trim();
@@ -329,8 +329,12 @@ function sanitizarConfigParaFrontend(cfgDoc, infoMp, req, lojaId) {
     stoneKeyMascarada: stoneKey ? mascararSegredo(stoneKey) : '',
     stoneSerialDispositivo: String(cfgDoc?.stoneSerialDispositivo || ''),
     stoneServiceRefererName: String(cfgDoc?.stoneServiceRefererName || ''),
-    webhookMercadoPagoUrl: montarWebhookUrl(req, 'mercadopago', lojaId, webhookToken),
-    webhookStoneUrl: montarWebhookUrl(req, 'stone', lojaId, webhookToken),
+    ...(incluirSegredos
+      ? {
+          webhookMercadoPagoUrl: montarWebhookUrl(req, 'mercadopago', lojaId, webhookToken),
+          webhookStoneUrl: montarWebhookUrl(req, 'stone', lojaId, webhookToken),
+        }
+      : {}),
     atualizadoEm: Number(cfgDoc?.atualizadoEm || 0),
   };
 }
@@ -618,7 +622,7 @@ export default async function handler(req, res) {
     }
 
     const podeConfigurarAvancado = Boolean(
-      sessao.is_master || ['admin_loja', 'admin', 'gerente'].includes(String(sessao.role || ''))
+      sessao.is_master || ['admin_loja', 'admin', 'gerente', 'dona_app', 'master'].includes(String(sessao.role || '').toLowerCase())
     );
 
     // -------------------------------------------------------------------------
@@ -630,7 +634,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         configurado: true,
         sucesso: true,
-        config: sanitizarConfigParaFrontend(cfgDoc, infoMp, req, lojaId),
+        config: sanitizarConfigParaFrontend(cfgDoc, infoMp, req, lojaId, podeConfigurarAvancado),
       });
     }
 
@@ -721,7 +725,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         configurado: true,
         sucesso: true,
-        config: sanitizarConfigParaFrontend(novaCfg, infoMp, req, lojaId),
+        config: sanitizarConfigParaFrontend(novaCfg, infoMp, req, lojaId, true),
       });
     }
 
@@ -746,7 +750,9 @@ export default async function handler(req, res) {
       if (provedor === 'stone_connect') {
         const keyTeste = String(body.stoneSecretKey || cfgDoc.stoneSecretKey || '').trim();
         const referer = String(
-          body.stoneServiceRefererName ?? cfgDoc.stoneServiceRefererName ?? ''
+          body.stoneServiceRefererName !== undefined
+            ? body.stoneServiceRefererName
+            : (cfgDoc.stoneServiceRefererName ?? '')
         ).trim();
         if (!keyTeste) {
           return res.status(400).json({
@@ -1179,27 +1185,34 @@ export default async function handler(req, res) {
       }
 
       const agora = Date.now();
+      const correspondeDocAtual = Boolean(
+        cobrancaAtual && String(cobrancaAtual.cobrancaId || '') === cobrancaId
+      );
       const atualizada = {
-        ...(cobrancaAtual || {
-          lojaId,
-          cobrancaId,
-          provedor,
-          formaPagamento: 'cartao_credito',
-          valor: 0,
-          parcelas: 1,
-          criadoEm: agora,
-        }),
+        ...(correspondeDocAtual
+          ? cobrancaAtual
+          : {
+              lojaId,
+              cobrancaId,
+              provedor,
+              formaPagamento: 'cartao_credito',
+              valor: 0,
+              parcelas: 1,
+              criadoEm: agora,
+            }),
         status: consulta.normalizado.status,
         detalheStatus: consulta.normalizado.detalheStatus,
         statusBruto: String(consulta.order?.status || ''),
         atualizadoEm: agora,
       };
-      await gravarDocFirestoreAdmin(projectId, accessToken, cobrancaPath, {
-        status: atualizada.status,
-        detalheStatus: atualizada.detalheStatus,
-        statusBruto: atualizada.statusBruto,
-        atualizadoEm: agora,
-      }).catch(() => {});
+      if (correspondeDocAtual) {
+        await gravarDocFirestoreAdmin(projectId, accessToken, cobrancaPath, {
+          status: atualizada.status,
+          detalheStatus: atualizada.detalheStatus,
+          statusBruto: atualizada.statusBruto,
+          atualizadoEm: agora,
+        }).catch(() => {});
+      }
 
       return res.status(200).json({
         configurado: true,
@@ -1293,25 +1306,32 @@ export default async function handler(req, res) {
         }
       }
 
+      const correspondeDocAtual = Boolean(
+        cobrancaAtual && String(cobrancaAtual.cobrancaId || '') === cobrancaId
+      );
       const atualizada = {
-        ...(cobrancaAtual || {
-          lojaId,
-          cobrancaId,
-          provedor,
-          formaPagamento: 'cartao_credito',
-          valor: 0,
-          parcelas: 1,
-          criadoEm: agora,
-        }),
+        ...(correspondeDocAtual
+          ? cobrancaAtual
+          : {
+              lojaId,
+              cobrancaId,
+              provedor,
+              formaPagamento: 'cartao_credito',
+              valor: 0,
+              parcelas: 1,
+              criadoEm: agora,
+            }),
         status: 'cancelado',
         detalheStatus: 'Cobrança cancelada pelo operador do caixa.',
         atualizadoEm: agora,
       };
-      await gravarDocFirestoreAdmin(projectId, accessToken, cobrancaPath, {
-        status: 'cancelado',
-        detalheStatus: atualizada.detalheStatus,
-        atualizadoEm: agora,
-      }).catch(() => {});
+      if (correspondeDocAtual) {
+        await gravarDocFirestoreAdmin(projectId, accessToken, cobrancaPath, {
+          status: 'cancelado',
+          detalheStatus: atualizada.detalheStatus,
+          atualizadoEm: agora,
+        }).catch(() => {});
+      }
 
       return res.status(200).json({
         configurado: true,

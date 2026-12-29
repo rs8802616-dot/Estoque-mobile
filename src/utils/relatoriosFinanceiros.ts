@@ -279,7 +279,7 @@ export function calcularMetricasVenda(
   venda: Venda,
   mapaCusto?: Map<string, number>
 ): MetricasVendaCalculadas {
-  const valorTotal = Number(venda?.valorTotal) || 0;
+  const valorTotal = Number(venda?.valorTotal ?? venda?.total) || 0;
   const statusStr = String(venda?.status || '').toLowerCase();
   const estornada = statusStr === 'estornada' || statusStr === 'cancelada';
 

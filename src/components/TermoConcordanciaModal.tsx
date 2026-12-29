@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { TermoConcordanciaRegistro } from '../types';
 
 interface TermoConcordanciaModalProps {
@@ -27,6 +27,10 @@ export const TermoConcordanciaModal: React.FC<TermoConcordanciaModalProps> = ({
   onFechar,
 }) => {
   const [concordo, setConcordo] = useState<boolean>(false);
+
+  useEffect(() => {
+    setConcordo(false);
+  }, [visivel]);
 
   if (!visivel) return null;
 
@@ -365,26 +369,47 @@ export const TermoConcordanciaModal: React.FC<TermoConcordanciaModalProps> = ({
                 Fechar Visualização
               </button>
             ) : (
-              <button
-                type="button"
-                disabled={!concordo}
-                onClick={handleConfirmar}
-                style={{
-                  background: concordo ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' : '#94a3b8',
-                  color: '#ffffff',
-                  border: 'none',
-                  padding: '14px 20px',
-                  borderRadius: '10px',
-                  fontWeight: 800,
-                  fontSize: '0.96rem',
-                  cursor: concordo ? 'pointer' : 'not-allowed',
-                  boxShadow: concordo ? '0 4px 14px rgba(22, 163, 74, 0.35)' : 'none',
-                  transition: 'all 0.2s ease',
-                  width: '100%',
-                }}
-              >
-                {concordo ? '✅ Aceitar e Iniciar Sessão' : 'Marque a caixa acima para continuar'}
-              </button>
+              <>
+                {onRecusar && (
+                  <button
+                    type="button"
+                    onClick={onRecusar}
+                    style={{
+                      background: '#f1f5f9',
+                      color: '#dc2626',
+                      border: '1px solid #fecaca',
+                      padding: '14px 16px',
+                      borderRadius: '10px',
+                      fontWeight: 700,
+                      fontSize: '0.88rem',
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                    }}
+                  >
+                    Recusar e Sair
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={!concordo}
+                  onClick={handleConfirmar}
+                  style={{
+                    background: concordo ? 'linear-gradient(135deg, #16a34a 0%, #15803d 100%)' : '#94a3b8',
+                    color: '#ffffff',
+                    border: 'none',
+                    padding: '14px 20px',
+                    borderRadius: '10px',
+                    fontWeight: 800,
+                    fontSize: '0.96rem',
+                    cursor: concordo ? 'pointer' : 'not-allowed',
+                    boxShadow: concordo ? '0 4px 14px rgba(22, 163, 74, 0.35)' : 'none',
+                    transition: 'all 0.2s ease',
+                    flex: 1,
+                  }}
+                >
+                  {concordo ? '✅ Aceitar e Iniciar Sessão' : 'Marque a caixa acima para continuar'}
+                </button>
+              </>
             )}
           </div>
         </div>

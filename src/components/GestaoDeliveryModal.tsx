@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { obterDataLocalISO } from '../lib/dateUtils';
 import { salvarPedidoDeliveryFirestore } from '../lib/firestoreSync';
 import { atualizarPagamentoPedidoServidor, registrarTokenMotoboyServidor } from '../lib/authClient';
 import {
@@ -254,6 +255,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   const [pedidoParaValidarPin, setPedidoParaValidarPin] = useState<PedidoDelivery | null>(null);
   const [pinDigitado, setPinDigitado] = useState('');
   const [erroPin, setErroPin] = useState('');
+  const [validandoPin, setValidandoPin] = useState(false);
+  const pedidosRef = useRef(pedidos);
+  pedidosRef.current = pedidos;
+  const modalConfigEraAbertaRef = useRef(false);
 
   // Notificação toast para NFC-e
   const [toastNfce, setToastNfce] = useState<string | null>(null);
@@ -363,6 +368,11 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   }, [visivel]);
 
   useEffect(() => {
+    const acabouDeAbrir = modalConfigAberta && !modalConfigEraAbertaRef.current;
+    modalConfigEraAbertaRef.current = modalConfigAberta;
+    if (modalConfigAberta && !acabouDeAbrir) {
+      return;
+    }
     setFormConfig({
       ...configDelivery,
       taxasBairro: configDelivery.taxasBairro ?? lojaAtual?.taxas_bairro ?? [],
@@ -375,7 +385,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
         cep: '',
       },
     });
-  }, [configDelivery, lojaAtual]);
+  }, [configDelivery, lojaAtual, modalConfigAberta]);
 
   useEffect(() => {
     if (!pedidoLinkMotoboy) {
@@ -395,13 +405,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     setEntregadorSelecionadoId('');
   }, [pedidoLinkMotoboy?.id, configDelivery.entregadores]);
 
-  const hojeFormatado = useMemo(() => {
-    const agora = new Date();
-    const y = agora.getFullYear();
-    const m = String(agora.getMonth() + 1).padStart(2, '0');
-    const d = String(agora.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }, []);
+  const hojeFormatado = obterDataLocalISO();
 
   const handleVoltarOuFechar = () => {
     if (clienteContatoModal) {
@@ -527,9 +531,15 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     const links = lojaAtual
       ? obterLinksExclusivosLoja(lojaAtual)
       : { cardapio: `${window.location.origin}/?loja=loja-centro` };
-    navigator.clipboard.writeText(links.cardapio);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2500);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(links.cardapio)
+        .then(() => {
+          setCopiedLink(true);
+          setTimeout(() => setCopiedLink(false), 2500);
+        })
+        .catch(() => {});
+    }
   };
 
   // Obter ou gerar token único criptográfico mto_... para o link exclusivo do motoboy (somente sob ação/clique, nunca no render)
@@ -587,17 +597,23 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
       console.warn('[Motoboy] Registro no servidor indisponível (usando link autossuficiente #d=):', registro.erro);
     }
 
-    // 2) Propaga para o estado do App (evita que "Despachar" sobrescreva com outro token)
-    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoComToken : prev));
-    onAtualizarPedido?.(pedidoComToken);
+    // 2) Mescla apenas os campos de token no pedido mais recente (evita sobrescrever status/itens/pagamento)
+    const pedidoMaisRecente = pedidosRef.current.find((p) => p.id === pedido.id) || pedido;
+    const pedidoMesclado: PedidoDelivery = {
+      ...pedidoMaisRecente,
+      motoboyToken: token,
+      motoboyTokenExpiraEm: expiraEm,
+    };
+    setPedidoLinkMotoboy((prev) => (prev && prev.id === pedido.id ? pedidoMesclado : prev));
+    onAtualizarPedido?.(pedidoMesclado);
 
     // 3) Persiste sempre no Firestore e cache local (auto-cura caso o documento tenha perdido o token)
     try {
-      await salvarPedidoDeliveryFirestore(pedidoComToken);
+      await salvarPedidoDeliveryFirestore(pedidoMesclado);
     } catch {}
     if (typeof window !== 'undefined') {
       try {
-        localStorage.setItem(`motoboy_pedido_${pedidoComToken.numeroPedido}`, JSON.stringify(pedidoComToken));
+        localStorage.setItem(`motoboy_pedido_${pedidoMesclado.numeroPedido}`, JSON.stringify(pedidoMesclado));
       } catch {}
     }
     return token;
@@ -622,9 +638,15 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   const handleCopiarLinkMotoboy = async (pedido: PedidoDelivery) => {
     const token = await obterOuGerarTokenMotoboy(pedido);
     const url = construirLinkMotoboyCompleto(pedido, token);
-    navigator.clipboard.writeText(url);
-    setCopiouLinkMotoboy(true);
-    setTimeout(() => setCopiouLinkMotoboy(false), 2500);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => {
+          setCopiouLinkMotoboy(true);
+          setTimeout(() => setCopiouLinkMotoboy(false), 2500);
+        })
+        .catch(() => {});
+    }
   };
 
   const handleDefinirPagamentoPix = async (pedido: PedidoDelivery, pago: boolean) => {
@@ -1733,12 +1755,14 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                           const StatusIcon = statusMeta.Icon;
                           const enderecoTexto = formatarEnderecoResumo(order);
                           const itensSemSaldo = isNovo ? calcularItensSemSaldo(order) : [];
-                          const primeiroItem = order.itens[0];
-                          const qtdExtra = Math.max(0, order.itens.length - 1);
-                          const resumoItensTooltip = order.itens
+                          const isRetiradaOuMesa = order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa';
+                          const itensSeguros = Array.isArray(order.itens) ? order.itens : [];
+                          const primeiroItem = itensSeguros[0];
+                          const qtdExtra = Math.max(0, itensSeguros.length - 1);
+                          const resumoItensTooltip = itensSeguros
                             .map((i) => `${i.quantidade}x ${i.nome}`)
                             .join(' • ');
-                          const mostrarLinkMotoboy = !isNovo && !isEntregue && !isCancelado;
+                          const mostrarLinkMotoboy = !isRetiradaOuMesa && !isNovo && !isEntregue && !isCancelado;
 
                           return (
                             <div
@@ -2168,23 +2192,38 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     <span>{formatCurrency(comandaImpressao.taxaEntrega)}</span>
                   </div>
                 )}
-                <div className="flex justify-between font-bold text-sm pt-1 border-t border-slate-200">
-                  <span>TOTAL A COBRAR:</span>
-                  <span>{formatCurrency(comandaImpressao.valorTotal)}</span>
-                </div>
-                <p>
-                  <strong>Forma:</strong> {(comandaImpressao.formaPagamento || '').toUpperCase()}
-                </p>
-                {comandaImpressao.trocoPara && (
-                  <p>
-                    <strong>Levar troco para:</strong> {formatCurrency(comandaImpressao.trocoPara)}
-                  </p>
-                )}
-                {comandaImpressao.codigoEntregaPin && (
-                  <p className="pt-2 text-center font-bold text-sm text-emerald-800">
-                    PIN DE CONFIRMAÇÃO: {comandaImpressao.codigoEntregaPin}
-                  </p>
-                )}
+                {(() => {
+                  const pixPago =
+                    comandaImpressao.formaPagamento === 'pix' &&
+                    Boolean(
+                      comandaImpressao.pagamentoConfirmado ||
+                        (comandaImpressao as any).statusPagamentoPix === 'pago' ||
+                        (comandaImpressao as any).pagoOnline
+                    );
+                  return (
+                    <>
+                      <div className="flex justify-between font-bold text-sm pt-1 border-t border-slate-200">
+                        <span>{pixPago ? 'TOTAL A COBRAR:' : 'TOTAL A COBRAR:'}</span>
+                        <span>
+                          {pixPago ? 'R$ 0,00' : formatCurrency(comandaImpressao.valorTotal)}
+                        </span>
+                      </div>
+                      <p>
+                        <strong>Forma:</strong> {(comandaImpressao.formaPagamento || '').toUpperCase()}
+                      </p>
+                      {pixPago && (
+                        <p className="pt-1 text-center font-bold text-xs text-emerald-700 border border-emerald-300 bg-emerald-50 rounded px-2 py-1">
+                          PIX JÁ PAGO (NÃO COBRAR)
+                        </p>
+                      )}
+                      {comandaImpressao.trocoPara && (
+                        <p>
+                          <strong>Levar troco para:</strong> {formatCurrency(comandaImpressao.trocoPara)}
+                        </p>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="flex gap-2 pt-3 border-t border-slate-200 no-print">
@@ -2260,25 +2299,37 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={validandoPin}
                   onClick={async () => {
+                    if (validandoPin) return;
                     if (pinDigitado.length < 4) {
                       setErroPin('Digite o PIN de confirmação (mínimo 4 dígitos).');
                       return;
                     }
-                    const res = await onConfirmarEntregaPin(pedidoParaValidarPin.id, pinDigitado);
-                    const sucesso = typeof res === 'boolean' ? res : Boolean(res?.ok);
-                    if (sucesso) {
-                      setPedidoParaValidarPin(null);
-                    } else {
+                    setValidandoPin(true);
+                    setErroPin('');
+                    try {
+                      const res = await onConfirmarEntregaPin(pedidoParaValidarPin.id, pinDigitado);
+                      const sucesso = typeof res === 'boolean' ? res : Boolean(res?.ok);
+                      if (sucesso) {
+                        setPedidoParaValidarPin(null);
+                      } else {
+                        setErroPin(
+                          (typeof res === 'object' && res?.erro) ||
+                            'PIN incorreto! Verifique com o cliente.'
+                        );
+                      }
+                    } catch (err: any) {
                       setErroPin(
-                        (typeof res === 'object' && res?.erro) ||
-                          'PIN incorreto! Verifique com o cliente.'
+                        err?.message || 'Erro ao validar PIN. Tente novamente.'
                       );
+                    } finally {
+                      setValidandoPin(false);
                     }
                   }}
-                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl shadow-md cursor-pointer"
+                  className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md cursor-pointer"
                 >
-                  Validar &amp; Concluir
+                  {validandoPin ? 'Validando...' : 'Validar & Concluir'}
                 </button>
               </div>
             </div>
@@ -2426,14 +2477,11 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                           onClick={() => {
                             const proximaConfig: ConfiguracaoDelivery = (() => {
                               if (!estaAberta) {
-                                const agora = new Date();
-                                const hhmm = formatarHoraMinutoLocal(agora);
-                                const inicio = formConfig.horarioAbertura || '08:00';
-                                const fim = formConfig.horarioFechamento || '23:00';
-                                const dentroJanela =
-                                  inicio <= fim
-                                    ? hhmm >= inicio && hhmm <= fim
-                                    : hhmm >= inicio || hhmm <= fim;
+                                const dentroJanela = verificarStatusFuncionamentoDelivery({
+                                  ...formConfig,
+                                  ativo: true,
+                                  aberturaForcadaAte: undefined,
+                                }).aberta;
                                 return {
                                   ...formConfig,
                                   ativo: true,

@@ -38,7 +38,10 @@ interface OrcamentosModalProps {
 type FiltroOrcamento = 'aberto' | 'convertido' | 'cancelado';
 
 const moeda = (v: number) => `R$ ${(Number(v) || 0).toFixed(2).replace('.', ',')}`;
-const qtd = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(3))).replace('.', ','));
+const qtd = (n: number) => {
+  const v = Number(n) || 0;
+  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(3))).replace('.', ',');
+};
 
 const OPCOES_VALIDADE = [3, 7, 15, 30];
 

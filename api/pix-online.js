@@ -554,6 +554,11 @@ async function reconsultarCobrancaNoProvedor(cfgDoc, cobrancaDoc, extraPaymentId
 
 async function cancelarCobrancaNoProvedor(cfgDoc, cobrancaDoc) {
   const prov = normalizarProvedorPixOnline(cobrancaDoc.provedor || cfgDoc.provedor);
+  const provCfg = normalizarProvedorPixOnline(cfgDoc.provedor);
+  if (prov !== provCfg) {
+    // Não envia o token de um banco para endpoints de outro provedor
+    return;
+  }
   const amb = normalizarAmbientePixOnline(cobrancaDoc.ambiente || cfgDoc.ambiente);
   const baseUrl = obterBaseUrlProvedorPix(prov, amb);
   const token = String(cfgDoc.apiToken || '').trim();
@@ -578,6 +583,9 @@ async function cancelarCobrancaNoProvedor(cfgDoc, cobrancaDoc) {
         method: 'DELETE',
         headers: obterHeadersProvedor(prov, token),
       });
+    } else if (prov === PROVEDORES_PIX_ONLINE.PAGBANK) {
+      // PagBank não expõe endpoint de cancelamento para QR Code PIX em aberto; mantém cancelamento local.
+      return;
     }
   } catch {
     // Falha no cancelamento remoto não deve impedir cancelamento local na loja
@@ -618,7 +626,15 @@ async function aplicarConfirmacaoPagamentoPix({
 }) {
   const agora = Date.now();
   const jaEstavaPago = cobrancaDoc.status === STATUS_PIX_ONLINE.PAGO;
-  let statusFinal = jaEstavaPago ? STATUS_PIX_ONLINE.PAGO : statusNormalizado;
+  const jaEstavaCancelado = cobrancaDoc.status === STATUS_PIX_ONLINE.CANCELADO;
+  if (jaEstavaCancelado && !viaWebhook) {
+    return cobrancaDoc;
+  }
+  let statusFinal = jaEstavaPago
+    ? STATUS_PIX_ONLINE.PAGO
+    : jaEstavaCancelado
+      ? STATUS_PIX_ONLINE.CANCELADO
+      : statusNormalizado;
 
   if (statusFinal === STATUS_PIX_ONLINE.PAGO && !jaEstavaPago) {
     if (!validarValorPagoConfirmado(cobrancaDoc.valor, valorPagoConfirmado)) {
@@ -657,7 +673,16 @@ async function aplicarConfirmacaoPagamentoPix({
       ).catch(() => null);
       if (pedidoDoc && !pedidoDoc.pagamentoConfirmado) {
         const lojaDoPedido = sanitizarIdDoc(pedidoDoc.supermercadoId || pedidoDoc.lojaId);
-        if (!lojaDoPedido || lojaDoPedido === lojaId) {
+        let slugLojaCanonico = '';
+        if (lojaDoPedido && lojaDoPedido !== lojaId) {
+          const lojaDoc = await lerDocFirestoreAdmin(
+            projectId,
+            accessToken,
+            `supermercados/${encodeURIComponent(lojaId)}`
+          ).catch(() => null);
+          slugLojaCanonico = sanitizarIdDoc(lojaDoc?.slug || '');
+        }
+        if (!lojaDoPedido || lojaDoPedido === lojaId || (slugLojaCanonico && lojaDoPedido === slugLojaCanonico)) {
           await gravarDocFirestoreAdmin(
             projectId,
             accessToken,
@@ -683,8 +708,8 @@ async function aplicarConfirmacaoPagamentoPix({
       const mesmaCobrancaNoDisplay =
         estadoAtual &&
         (String(estadoAtual.cobrancaId || '') === cobrancaDoc.id ||
-          String(estadoAtual.cobrancaId || '') === String(cobrancaDoc.provedorId || '') ||
-          estadoAtual.status === 'aguardando_pix');
+          (cobrancaDoc.provedorId &&
+            String(estadoAtual.cobrancaId || '') === String(cobrancaDoc.provedorId)));
       if (mesmaCobrancaNoDisplay) {
         await publicarEstadoDisplaySeAtivo(projectId, accessToken, lojaId, {
           status: 'pago',
@@ -1150,7 +1175,10 @@ export default async function handler(req, res) {
         });
       }
       const cfgAtual = await garantirConfigPixOnlineLoja(projectId, accessToken, lojaId);
-      let apiTokenFinal = String(cfgAtual.apiToken || '');
+      const provedorAnterior = normalizarProvedorPixOnline(cfgAtual.provedor);
+      const provedorNovo = normalizarProvedorPixOnline(body.provedor ?? cfgAtual.provedor);
+      const trocouProvedor = provedorNovo !== provedorAnterior;
+      let apiTokenFinal = trocouProvedor ? '' : String(cfgAtual.apiToken || '');
       if (body.limparToken) {
         apiTokenFinal = '';
       } else if (typeof body.apiToken === 'string' && body.apiToken.trim()) {
@@ -1166,7 +1194,7 @@ export default async function handler(req, res) {
         ativo: Boolean(body.ativo),
         ativoNoDelivery:
           body.ativoNoDelivery !== undefined ? Boolean(body.ativoNoDelivery) : cfgAtual.ativoNoDelivery !== false,
-        provedor: normalizarProvedorPixOnline(body.provedor ?? cfgAtual.provedor),
+        provedor: provedorNovo,
         ambiente: normalizarAmbientePixOnline(body.ambiente ?? cfgAtual.ambiente),
         finalizarAutoAoAprovar:
           body.finalizarAutoAoAprovar !== undefined
@@ -1203,9 +1231,11 @@ export default async function handler(req, res) {
         });
       }
       const cfgAtual = await garantirConfigPixOnlineLoja(projectId, accessToken, lojaId);
+      const provedorAnterior = normalizarProvedorPixOnline(cfgAtual.provedor);
       const provedor = normalizarProvedorPixOnline(body.provedor ?? cfgAtual.provedor);
       const ambiente = normalizarAmbientePixOnline(body.ambiente ?? cfgAtual.ambiente);
-      const tokenTeste = String(body.apiToken || cfgAtual.apiToken || '').trim();
+      const tokenInformado = typeof body.apiToken === 'string' ? body.apiToken.trim() : '';
+      const tokenTeste = tokenInformado || (provedor === provedorAnterior ? String(cfgAtual.apiToken || '').trim() : '');
       if (!tokenTeste) {
         return res.status(400).json({
           configurado: true,
@@ -1401,7 +1431,7 @@ export default async function handler(req, res) {
         payloadPix: criada.qrCode.slice(0, 600),
         nomeLoja: String(body.nomeLoja || '').slice(0, 60),
         txid: externalRef.slice(0, 40),
-        modoCobranca: valid.provedor,
+        modoCobranca: 'pix_online',
         cobrancaId: cobrancaDocId,
         rev: agora,
         atualizadoEm: agora,

@@ -48,6 +48,7 @@ export const ModalPesquisaCatalogo: React.FC<ModalPesquisaCatalogoProps> = ({
   const [erroMensagem, setErroMensagem] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const requestIdRef = useRef(0);
+  const [imagensComErro, setImagensComErro] = useState<Record<string, boolean>>({});
 
   // Executa busca direta na API Oficial SI5 Global com guarda contra respostas fora de ordem
   const executarBuscaAPI = async (termoParaBuscar: string, pagina: number = 1, anexar: boolean = false) => {
@@ -415,7 +416,7 @@ export const ModalPesquisaCatalogo: React.FC<ModalPesquisaCatalogoProps> = ({
               '⏳ Consultando API Oficial SI5 Global (https://global.si5.com.br)...'
             ) : jaPesquisou ? (
               <>
-                🌐 <b>{totalItens}</b> produtos encontrados na API para "<b>{termo}</b>" (Página {paginaAtual} de {totalPaginas})
+                🌐 <b>{totalItens}</b> produtos encontrados na API para "<b>{ultimoTermoBuscado || termo}</b>" (Página {paginaAtual} de {totalPaginas})
               </>
             ) : (
               '💡 Digite o nome do produto e clique em Buscar para consultar a base nacional'
@@ -443,7 +444,7 @@ export const ModalPesquisaCatalogo: React.FC<ModalPesquisaCatalogoProps> = ({
                 Consultando API Oficial SI5 Global...
               </div>
               <p style={{ fontSize: '0.82rem', margin: 0, color: '#64748B' }}>
-                Buscando cadastros nacionais oficiais para "<b>{termo}</b>". Aguarde um instante...
+                Buscando cadastros nacionais oficiais para "<b>{ultimoTermoBuscado || termo}</b>". Aguarde um instante...
               </p>
             </div>
           ) : !jaPesquisou ? (
@@ -463,7 +464,7 @@ export const ModalPesquisaCatalogo: React.FC<ModalPesquisaCatalogoProps> = ({
                 Nenhum produto retornado pela API
               </div>
               <p style={{ fontSize: '0.82rem', maxWidth: '380px', margin: '0 auto', lineHeight: 1.4 }}>
-                {erroMensagem || `Não encontramos produtos com "${termo}" na API oficial. Tente palavras mais simples como "picanha", "cerveja" ou "leite".`}
+                {erroMensagem || `Não encontramos produtos com "${ultimoTermoBuscado || termo}" na API oficial. Tente palavras mais simples como "picanha", "cerveja" ou "leite".`}
               </p>
             </div>
           ) : (
@@ -526,27 +527,20 @@ export const ModalPesquisaCatalogo: React.FC<ModalPesquisaCatalogoProps> = ({
                         position: 'relative',
                       }}
                     >
-                      {prod.fotoUrl ? (
+                      {prod.fotoUrl && !imagensComErro[`${prod.ean}_${prod.fotoUrl}`] ? (
                         <img
                           src={prod.fotoUrl}
                           alt={prod.nomeProduto}
+                          referrerPolicy="no-referrer"
                           style={{
                             maxWidth: '100%',
                             maxHeight: '132px',
                             objectFit: 'contain',
                           }}
                           loading="lazy"
-                          onError={(e) => {
-                            const target = e.target as HTMLImageElement;
-                            target.style.display = 'none';
-                            const parent = target.parentElement;
-                            if (parent && !parent.querySelector('.fallback-icon')) {
-                              const span = document.createElement('span');
-                              span.className = 'fallback-icon';
-                              span.style.fontSize = '2.8rem';
-                              span.innerText = '📦';
-                              parent.appendChild(span);
-                            }
+                          onError={() => {
+                            const chaveImg = `${prod.ean}_${prod.fotoUrl}`;
+                            setImagensComErro((prev) => (prev[chaveImg] ? prev : { ...prev, [chaveImg]: true }));
                           }}
                         />
                       ) : (

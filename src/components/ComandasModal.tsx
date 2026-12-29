@@ -3,7 +3,7 @@ import { correspondeBusca } from '../utils/buscaUtils';
 import { ehProdutoEstoqueIlimitado } from '../utils/relatoriosFinanceiros';
 import { mascaraTelefone, mascaraCpfCnpj } from '../lib/mascaras';
 import { sanitizarEntradaDecimal } from '../lib/entradaNotaFiscalUtils';
-import { ClienteDevedor, ComandaLocal, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
+import { ClienteDevedor, ComandaLocal, ConfiguracaoDelivery, ItemComanda, ItemEstoque, PagamentoComanda, Supermercado } from '../types';
 import { imprimirCupomTermico } from '../utils/impressaoTermica';
 import { obterDataLocalISO } from '../lib/dateUtils';
 import { useVoltarHierarquico } from '../hooks/useVoltarHierarquico';
@@ -65,6 +65,7 @@ export interface ComandasPanelProps {
   onAbrirConfigMaquininha?: () => void;
   configPixOnline?: ConfigPixOnline | null;
   onAbrirConfigPixOnline?: () => void;
+  configDelivery?: ConfiguracaoDelivery | null;
 }
 
 interface ComandasModalProps extends Omit<ComandasPanelProps, 'modoLateral' | 'onExpandir'> {
@@ -112,6 +113,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   onAbrirConfigMaquininha,
   configPixOnline,
   onAbrirConfigPixOnline,
+  configDelivery,
 }) => {
   const [filtroStatus, setFiltroStatus] = useState<'aberta' | 'fechada'>('aberta');
   const [buscaComanda, setBuscaComanda] = useState<string>('');
@@ -146,6 +148,8 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
   // Impressão térmica
   const [larguraBobina] = useState<'80mm' | '58mm'>('80mm');
+  const comandaPrintRef = useRef<HTMLDivElement | null>(null);
+  const fechandoComandaRef = useRef<boolean>(false);
   const [mostrarPagParcial, setMostrarPagParcial] = useState<boolean>(false);
   const [descontoAberto, setDescontoAberto] = useState<boolean>(false);
   const [tipoDesconto, setTipoDesconto] = useState<TipoDescontoVenda>('valor');
@@ -269,7 +273,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       }
       const precoComandaEfetivo = calcularPrecoComAcrescimoHorario(
         prod.preco_venda || 0,
-        resolverConfigAcrescimoHorario(loja),
+        resolverConfigAcrescimoHorario(loja, configDelivery),
         prod.codigo
       ).precoFinal;
       novosItens.push({
@@ -299,8 +303,10 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     const novaQtd = Number((alvo.quantidade + delta).toFixed(3));
     if (novaQtd <= 0) {
       const filtrados = comandaAtiva.itens.filter((i) => i.id !== itemId);
-      const novoTotal = Number(filtrados.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
-      if ((comandaAtiva.valorPago || 0) > novoTotal) {
+      const subtotalFiltrado = Number(filtrados.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
+      const descontoFiltrado = Math.min(subtotalFiltrado, Math.max(0, Number(comandaAtiva.desconto || 0)));
+      const novoTotal = Number((subtotalFiltrado - descontoFiltrado).toFixed(2));
+      if ((comandaAtiva.valorPago || 0) > novoTotal + 0.009) {
         alert(
           `Não é possível remover este item porque já existem R$ ${(comandaAtiva.valorPago || 0).toFixed(2)} pagos na comanda (ficaria maior que o novo total de R$ ${novoTotal.toFixed(2)}).`
         );
@@ -323,8 +329,10 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
         ? { ...i, quantidade: novaQtd, subtotal: Number((novaQtd * i.preco_unitario).toFixed(2)) }
         : i
     );
-    const novoTotal = Number(atualizados.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
-    if ((comandaAtiva.valorPago || 0) > novoTotal) {
+    const subtotalAtualizado = Number(atualizados.reduce((acc, it) => acc + it.subtotal, 0).toFixed(2));
+    const descontoAtualizado = Math.min(subtotalAtualizado, Math.max(0, Number(comandaAtiva.desconto || 0)));
+    const novoTotal = Number((subtotalAtualizado - descontoAtualizado).toFixed(2));
+    if ((comandaAtiva.valorPago || 0) > novoTotal + 0.009) {
       alert(
         `Não é possível reduzir este item porque já existem R$ ${(comandaAtiva.valorPago || 0).toFixed(2)} pagos na comanda.`
       );
@@ -345,7 +353,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   const handleImprimirComanda = () => {
     if (!comandaAtiva) return;
     imprimirCupomTermico(
-      'area-impressao-comanda',
+      comandaPrintRef.current || 'area-impressao-comanda',
       larguraBobina,
       `Comanda_${comandaAtiva.numeroComanda}_${comandaAtiva.nomeCliente.replace(/\s+/g, '_')}`
     );
@@ -475,6 +483,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
   ]);
 
   const handleRegistrarPagamento = () => {
+    if (fechandoComandaRef.current) return;
     if (!comandaAtiva || comandaAtiva.status !== 'aberta') return;
     if (comandaAtiva.itens.length === 0) {
       alert('Adicione pelo menos 1 produto na comanda antes de fechar.');
@@ -483,6 +492,33 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     if (!sessaoCaixaAberta) {
       alert('⚠️ Caixa fechado! Abra o turno de caixa para dar baixa na comanda.');
       onAbrirCaixaModal();
+      return;
+    }
+
+    // Se já está quitada (ex.: 100% desconto ou saldo zerado após reduzir item), permite fechar diretamente
+    if (saldoRestante <= 0.009) {
+      fechandoComandaRef.current = true;
+      try {
+        const fiadoPrevio = (comandaAtiva.pagamentos || []).find(
+          (p) => p.formaPagamento === 'fiado' && p.clienteFiadoId
+        )?.clienteFiadoId;
+        onFecharComandaComVenda(
+          comandaAtiva,
+          formaPagamento,
+          {
+            ...(loja?.configFiscal?.habilitado ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
+            ...(fiadoPrevio ? { clienteFiadoId: fiadoPrevio } : {}),
+          }
+        );
+        setCpfNaNota('');
+        if (modoLateral) {
+          setVisaoLateral('lista');
+        }
+      } finally {
+        window.setTimeout(() => {
+          fechandoComandaRef.current = false;
+        }, 400);
+      }
       return;
     }
 
@@ -522,6 +558,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
       pagador: nomePagador.trim() || undefined,
       valor: Number(valorAReceber.toFixed(2)),
       formaPagamento,
+      ...(formaPagamento === 'fiado' && clienteFiadoId ? { clienteFiadoId } : {}),
       data: obterDataLocalISO(agora),
       hora: agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
     };
@@ -548,21 +585,31 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
     }
 
     if (quitouTudo) {
-      onFecharComandaComVenda(
-        comandaAtualizada,
-        formaPagamento,
-        {
-          ...(loja?.configFiscal?.habilitado ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
-          ...(formaPagamento === 'fiado' && clienteFiadoId ? { clienteFiadoId } : {}),
+      fechandoComandaRef.current = true;
+      try {
+        const fiadoQualquerId =
+          comandaAtualizada.pagamentos.find((p) => p.formaPagamento === 'fiado' && p.clienteFiadoId)?.clienteFiadoId ||
+          (formaPagamento === 'fiado' && clienteFiadoId ? clienteFiadoId : undefined);
+        onFecharComandaComVenda(
+          comandaAtualizada,
+          formaPagamento,
+          {
+            ...(loja?.configFiscal?.habilitado ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
+            ...(fiadoQualquerId ? { clienteFiadoId: fiadoQualquerId } : {}),
+          }
+        );
+        setCpfNaNota('');
+        if (formaPagamento === 'fiado') {
+          setFormaPagamento('pix');
+          setClienteFiadoId('');
         }
-      );
-      setCpfNaNota('');
-      if (formaPagamento === 'fiado') {
-        setFormaPagamento('pix');
-        setClienteFiadoId('');
-      }
-      if (modoLateral) {
-        setVisaoLateral('lista');
+        if (modoLateral) {
+          setVisaoLateral('lista');
+        }
+      } finally {
+        window.setTimeout(() => {
+          fechandoComandaRef.current = false;
+        }, 400);
       }
     } else {
       onAtualizarComanda(comandaAtualizada);
@@ -1201,7 +1248,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                                 <span style={{ fontSize: '0.8rem', fontWeight: 800, color: '#15803d' }}>
                                   R$ {calcularPrecoComAcrescimoHorario(
                                     prod.preco_venda || 0,
-                                    resolverConfigAcrescimoHorario(loja),
+                                    resolverConfigAcrescimoHorario(loja, configDelivery),
                                     prod.codigo
                                   ).precoFinal.toFixed(2).replace('.', ',')}
                                 </span>
@@ -1245,7 +1292,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                             <div style={{ minWidth: 0, flex: 1 }}>
                               <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a' }}>{it.nome}</div>
                               <div style={{ fontSize: '0.7rem', color: '#64748b' }}>
-                                R$ {it.preco_unitario.toFixed(2).replace('.', ',')} un{horaLimpa ? ` • ${horaLimpa}` : ''}
+                                R$ {Number(it.preco_unitario || 0).toFixed(2).replace('.', ',')} un{horaLimpa ? ` • ${horaLimpa}` : ''}
                               </div>
                             </div>
                             {comandaAtiva.status === 'aberta' ? (
@@ -1270,7 +1317,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                               <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#475569' }}>{it.quantidade}x</span>
                             )}
                             <div style={{ minWidth: '68px', textAlign: 'right', fontWeight: 800, fontSize: '0.84rem', color: '#0f172a' }}>
-                              R$ {it.subtotal.toFixed(2).replace('.', ',')}
+                              R$ {Number(it.subtotal || 0).toFixed(2).replace('.', ',')}
                             </div>
                           </div>
                         );
@@ -1289,7 +1336,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                           {p.pagador ? `${p.pagador} • ` : ''}
                           {p.formaPagamento.toUpperCase()} ({p.hora})
                         </span>
-                        <b>R$ {p.valor.toFixed(2).replace('.', ',')}</b>
+                        <b>R$ {Number(p.valor || 0).toFixed(2).replace('.', ',')}</b>
                       </div>
                     ))}
                   </div>
@@ -1302,7 +1349,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                     <div>
                       <div style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 700 }}>
                         {(comandaAtiva.valorPago || 0) > 0
-                          ? `Total R$ ${comandaAtiva.valorTotal.toFixed(2).replace('.', ',')} • Pago R$ ${(comandaAtiva.valorPago || 0).toFixed(2).replace('.', ',')}`
+                          ? `Total R$ ${Number(comandaAtiva.valorTotal || 0).toFixed(2).replace('.', ',')} • Pago R$ ${Number(comandaAtiva.valorPago || 0).toFixed(2).replace('.', ',')}`
                           : 'Total da Comanda'}
                       </div>
                       {(comandaAtiva.desconto || 0) > 0 && (
@@ -1727,7 +1774,7 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
 
                 {/* ÁREA OCULTA PARA IMPRESSÃO TÉRMICA DA COMANDA */}
                 <div style={{ position: 'absolute', left: '-9999px', top: 0 }}>
-                  <div id="area-impressao-comanda" style={{ width: larguraBobina === '58mm' ? '260px' : '320px', fontFamily: 'monospace', fontSize: '12px', color: '#000' }}>
+                  <div ref={comandaPrintRef} style={{ width: larguraBobina === '58mm' ? '260px' : '320px', fontFamily: 'monospace', fontSize: '12px', color: '#000' }}>
                     <div style={{ textAlign: 'center', fontWeight: 'bold', fontSize: '14px' }}>{loja?.nome || 'ESTABELECIMENTO'}</div>
                     <div style={{ textAlign: 'center', marginBottom: '6px' }}>CONFERÊNCIA DE COMANDA</div>
                     <hr />
@@ -1739,13 +1786,13 @@ export const ComandasPanel: React.FC<ComandasPanelProps> = ({
                     {comandaAtiva.itens.map((it) => (
                       <div key={it.id} style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '3px' }}>
                         <span>{it.quantidade}x {it.nome}</span>
-                        <span>R$ {it.subtotal.toFixed(2)}</span>
+                        <span>R$ {Number(it.subtotal || 0).toFixed(2)}</span>
                       </div>
                     ))}
                     <hr />
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 'bold', fontSize: '14px' }}>
                       <span>TOTAL:</span>
-                      <span>R$ {comandaAtiva.valorTotal.toFixed(2)}</span>
+                      <span>R$ {Number(comandaAtiva.valorTotal || 0).toFixed(2)}</span>
                     </div>
                     {(comandaAtiva.valorPago || 0) > 0 && (
                       <>

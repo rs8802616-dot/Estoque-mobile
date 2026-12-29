@@ -245,6 +245,15 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
   // Enriquecimento assíncrono de produtos novos via Catálogo Global / Banco / APIs
   const [enriquecendoProgresso, setEnriquecendoProgresso] = useState<{ atual: number; total: number } | null>(null);
   const enriquecimentoRunIdRef = useRef(0);
+  const montadoRef = useRef(true);
+  const processarChaveAcessoRef = useRef<(chaveRaw: string) => Promise<void> | void>(() => {});
+
+  useEffect(() => {
+    montadoRef.current = true;
+    return () => {
+      montadoRef.current = false;
+    };
+  }, []);
 
   // Adicionar produto avulso à nota em revisão
   const [buscaProdAvulso, setBuscaProdAvulso] = useState('');
@@ -387,11 +396,11 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       const onDetect = (rawText: string) => {
         if (!rawText) return;
         const limpo = rawText.replace(/\D/g, '');
-        if (limpo.length === 44) {
+        if (limpo.length === 44 || limpo.length === 50) {
           tocarBeepCaixa();
           setChaveDigitada(limpo);
           pararCamera();
-          processarChaveAcesso(limpo);
+          void processarChaveAcessoRef.current(limpo);
         }
       };
 
@@ -651,6 +660,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
 
       if (resp.ok) {
         const xmlTexto = await resp.text();
+        if (!montadoRef.current) return;
         if (xmlTexto && xmlTexto.includes('<infNFe')) {
           setStatusConsultaChave('XML completo encontrado! Carregando produtos...');
           processarTextoXML(xmlTexto, 'chave_acesso');
@@ -661,6 +671,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
       // Falha na API pública de consulta online direta
     }
 
+    if (!montadoRef.current) return;
     setCarregando(false);
     setStatusConsultaChave(null);
     setErroMsg(
@@ -684,6 +695,7 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
     setDadosNota(notaInicial);
     setEtapa('revisao');
   };
+  processarChaveAcessoRef.current = processarChaveAcesso;
 
   // Upload via arquivo .xml ou .pdf (DANFE / NFS-e)
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1011,12 +1023,20 @@ export const EntradaNotaFiscalModal: React.FC<EntradaNotaFiscalModalProps> = ({
 
     setConfirmandoEntrada(true);
     try {
+      const valorTotalCalculado =
+        Number(dadosNota.valorTotalNF || 0) > 0
+          ? Number(dadosNota.valorTotalNF)
+          : Number(
+              itensParaEntrada
+                .reduce((acc, it) => acc + Number(it.precoCusto || 0) * Number(it.quantidadeEntrada || 0), 0)
+                .toFixed(2)
+            );
       const resultado = await onConfirmarEntradaEstoque(itensParaEntrada, {
         numeroNF: dadosNota.numeroNF,
         fornecedorNome: dadosNota.fornecedorNome,
         chaveAcesso: dadosNota.chaveAcesso,
         dataEmissao: dadosNota.dataEmissao,
-        valorTotal: dadosNota.valorTotalNF,
+        valorTotal: valorTotalCalculado,
       });
 
       if (resultado === false) {

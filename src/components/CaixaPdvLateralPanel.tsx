@@ -192,6 +192,8 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
   const [erroMp, setErroMp] = useState<string | null>(null);
   const cobrancaAutoFinalizadaRef = useRef<string>('');
   const handleFinalizarRef = useRef<() => Promise<void>>(async () => {});
+  const finalizandoRef = useRef<boolean>(false);
+  const [finalizando, setFinalizando] = useState<boolean>(false);
 
   const valorEntradaDesconto =
     podeDarDesconto && descontoAberto ? parseValorDescontoEntrada(descontoInput) : 0;
@@ -237,6 +239,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
     (formaPagamento !== 'fiado' || Boolean(clienteFiadoId));
 
   const handleFinalizar = async () => {
+    if (finalizandoRef.current) return;
     if (!sessaoCaixaAberta) {
       onAbrirCaixaModal();
       return;
@@ -265,29 +268,36 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
       formaPagamento === 'dinheiro' && trocoCalculado > 0
         ? Number(trocoCalculado.toFixed(2))
         : 0;
-    const resultado = await onFinalizarVenda(
-      formaPagamento,
-      formaPagamento === 'fiado' ? clienteFiadoId : undefined,
-      {
-        ...(nfceHabilitada ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
-        ...(valorRecebidoFinal !== undefined ? { valorRecebido: valorRecebidoFinal, troco: trocoFinal } : {}),
-        ...(descontoAplicado > 0 ? { desconto: descontoAplicado } : {}),
+    finalizandoRef.current = true;
+    setFinalizando(true);
+    try {
+      const resultado = await onFinalizarVenda(
+        formaPagamento,
+        formaPagamento === 'fiado' ? clienteFiadoId : undefined,
+        {
+          ...(nfceHabilitada ? { emitirNfce, cpfNaNota: cpfNaNota.trim() || undefined } : {}),
+          ...(valorRecebidoFinal !== undefined ? { valorRecebido: valorRecebidoFinal, troco: trocoFinal } : {}),
+          ...(descontoAplicado > 0 ? { desconto: descontoAplicado } : {}),
+        }
+      );
+      if (resultado !== false) {
+        if (formaPagamento === 'fiado') {
+          setFormaPagamento('pix');
+          setClienteFiadoId('');
+          setBuscaClienteFiado('');
+        }
+        setValorRecebidoDinheiro('');
+        setDescontoInput('');
+        setDescontoAberto(false);
+        setDivisaoAberta(false);
+        setPessoasDivisaoInput('2');
+        setCpfNaNota('');
+        setCobrancaMp(null);
+        setErroMp(null);
       }
-    );
-    if (resultado !== false) {
-      if (formaPagamento === 'fiado') {
-        setFormaPagamento('pix');
-        setClienteFiadoId('');
-        setBuscaClienteFiado('');
-      }
-      setValorRecebidoDinheiro('');
-      setDescontoInput('');
-      setDescontoAberto(false);
-      setDivisaoAberta(false);
-      setPessoasDivisaoInput('2');
-      setCpfNaNota('');
-      setCobrancaMp(null);
-      setErroMp(null);
+    } finally {
+      finalizandoRef.current = false;
+      setFinalizando(false);
     }
   };
   handleFinalizarRef.current = handleFinalizar;
@@ -803,7 +813,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
                     {item.nome}
                   </div>
                   <div style={{ fontSize: '11.5px', color: '#64748b', marginTop: '2px' }}>
-                    R$ {item.preco_unitario.toFixed(2).replace('.', ',')} un
+                    R$ {Number(item.preco_unitario || 0).toFixed(2).replace('.', ',')} un
                   </div>
                 </div>
 
@@ -837,7 +847,7 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
                       color: '#0f172a',
                     }}
                   >
-                    {Number.isInteger(item.quantidade) ? item.quantidade : item.quantidade.toFixed(2)}
+                    {Number.isInteger(Number(item.quantidade || 0)) ? Number(item.quantidade || 0) : Number(item.quantidade || 0).toFixed(2)}
                   </span>
                   <button
                     type="button"
@@ -1728,21 +1738,21 @@ export const CaixaPdvLateralPanel: React.FC<CaixaPdvLateralPanelProps> = ({
           <button
             type="button"
             onClick={handleFinalizar}
-            disabled={!podeFinalizar}
+            disabled={!podeFinalizar || finalizando}
             style={{
               width: '100%',
               padding: '12px',
               borderRadius: '10px',
               border: 'none',
-              background: podeFinalizar ? '#16a34a' : '#cbd5e1',
-              color: podeFinalizar ? '#ffffff' : '#64748b',
+              background: podeFinalizar && !finalizando ? '#16a34a' : '#cbd5e1',
+              color: podeFinalizar && !finalizando ? '#ffffff' : '#64748b',
               fontSize: '14.5px',
               fontWeight: 800,
-              cursor: podeFinalizar ? 'pointer' : 'not-allowed',
-              boxShadow: podeFinalizar ? '0 4px 12px rgba(22, 163, 74, 0.25)' : 'none',
+              cursor: podeFinalizar && !finalizando ? 'pointer' : 'not-allowed',
+              boxShadow: podeFinalizar && !finalizando ? '0 4px 12px rgba(22, 163, 74, 0.25)' : 'none',
             }}
           >
-            ✅ Finalizar Venda
+            {finalizando ? '⏳ Finalizando...' : '✅ Finalizar Venda'}
           </button>
         )}
       </div>

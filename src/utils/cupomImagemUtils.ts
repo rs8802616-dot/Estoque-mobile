@@ -259,7 +259,7 @@ export function montarLayoutCupomImagem(dados: DadosCupomImagem): LayoutCupomIma
       tipo: 'itemTabela',
       linhasNome: linhasNome.length > 0 ? linhasNome : ['Produto'],
       codigo: temCodigo ? String(item.codigo).trim() : undefined,
-      qtdTexto: String(item.quantidade),
+      qtdTexto: String(Number(Number(item.quantidade || 0).toFixed(3))),
       unitTexto: formatarNumeroBr(item.preco_unitario),
       totalTexto: formatarNumeroBr(item.subtotal),
       altura: alturaItem,
@@ -272,7 +272,7 @@ export function montarLayoutCupomImagem(dados: DadosCupomImagem): LayoutCupomIma
   linhas.push({
     tipo: 'linhaTotal',
     rotulo: 'QTD TOTAL DE ITENS:',
-    valor: `${totalUnidades} un`,
+    valor: `${Number(Number(totalUnidades || 0).toFixed(3))} un`,
     boldValor: true,
     altura: 23,
   });
@@ -797,7 +797,7 @@ export async function compartilharImagemCupom(params: {
   if (copiouImg) {
     const foneLimpo = String(telefoneCliente || '').replace(/\D/g, '');
     if (foneLimpo.length >= 10 && typeof window !== 'undefined') {
-      const foneComDdi = foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
+      const foneComDdi = foneLimpo.length >= 12 && foneLimpo.startsWith('55') ? foneLimpo : `55${foneLimpo}`;
       window.open(
         `https://api.whatsapp.com/send?phone=${encodeURIComponent(foneComDdi)}`,
         '_blank',

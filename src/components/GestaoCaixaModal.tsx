@@ -50,6 +50,7 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
   const [mostrarSenhaFechar, setMostrarSenhaFechar] = useState<boolean>(false);
   const [valorInicialStr, setValorInicialStr] = useState<string>('100.00');
   const [msgErroAbertura, setMsgErroAbertura] = useState<string>('');
+  const [submetendoAbertura, setSubmetendoAbertura] = useState<boolean>(false);
 
   // Form Movimentação (Sangria/Suprimento)
   const [tipoMov, setTipoMov] = useState<'sangria' | 'suprimento'>('sangria');
@@ -64,13 +65,14 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
   const [loginFechar, setLoginFechar] = useState<string>(operadorAtivo?.cpfOuUsuario || '');
   const [senhaFechar, setSenhaFechar] = useState<string>('');
   const [msgErroFechamento, setMsgErroFechamento] = useState<string>('');
+  const [submetendoFechamento, setSubmetendoFechamento] = useState<boolean>(false);
 
   React.useEffect(() => {
-    if (operadorAtivo?.cpfOuUsuario) {
-      setLoginAbrir((prev) => (prev ? prev : operadorAtivo.cpfOuUsuario));
-      setLoginFechar((prev) => (prev ? prev : operadorAtivo.cpfOuUsuario));
+    if (visivel && operadorAtivo?.cpfOuUsuario) {
+      setLoginAbrir(operadorAtivo.cpfOuUsuario);
+      setLoginFechar(operadorAtivo.cpfOuUsuario);
     }
-  }, [operadorAtivo?.cpfOuUsuario]);
+  }, [visivel, operadorAtivo?.cpfOuUsuario]);
 
   useVoltarHierarquico(visivel, onFechar);
 
@@ -88,45 +90,48 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
     (m) => !sessaoAtiva?.id || !m.sessaoId || m.sessaoId === sessaoAtiva.id
   );
 
-  const totalSuprimentos = movimentacoesSessao
-    .filter((m) => m.tipo === 'suprimento')
-    .reduce((acc, m) => acc + m.valor, 0);
+  const suprimentosMovs = movimentacoesSessao.filter((m) => m.tipo === 'suprimento');
+  const totalSuprimentos = suprimentosMovs.reduce((acc, m) => acc + Number(m.valor || 0), 0);
+  const totalSuprimentosDinheiro = suprimentosMovs
+    .filter((m) => !m.formaPagamento || m.formaPagamento === 'dinheiro')
+    .reduce((acc, m) => acc + Number(m.valor || 0), 0);
 
   const totalSangrias = movimentacoesSessao
     .filter((m) => m.tipo === 'sangria')
-    .reduce((acc, m) => acc + m.valor, 0);
+    .reduce((acc, m) => acc + Number(m.valor || 0), 0);
 
   const totalVendasDinheiro = vendasConcluidas
     .filter((v) => v.formaPagamento === 'dinheiro')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + Number(v.valorTotal || 0), 0);
 
   const totalVendasCredito = vendasConcluidas
     .filter((v) => v.formaPagamento === 'cartao_credito')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + Number(v.valorTotal || 0), 0);
 
   const totalVendasDebito = vendasConcluidas
     .filter((v) => v.formaPagamento === 'cartao_debito')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + Number(v.valorTotal || 0), 0);
 
   const totalVendasCartao = totalVendasCredito + totalVendasDebito;
 
   const totalVendasPix = vendasConcluidas
     .filter((v) => v.formaPagamento === 'pix')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + Number(v.valorTotal || 0), 0);
 
   const totalVendasFiado = vendasConcluidas
     .filter((v) => v.formaPagamento === 'fiado')
-    .reduce((acc, v) => acc + (v.valorTotal || 0), 0);
+    .reduce((acc, v) => acc + Number(v.valorTotal || 0), 0);
 
   const totalFaturadoNesteTurno = totalVendasDinheiro + totalVendasCartao + totalVendasPix + totalVendasFiado;
 
   const saldoDinheiroEmEspecieEsperado =
-    (sessaoAtiva?.valorInicialSuprimento || 0) + totalSuprimentos + totalVendasDinheiro - totalSangrias;
+    Number(sessaoAtiva?.valorInicialSuprimento || 0) + totalSuprimentosDinheiro + totalVendasDinheiro - totalSangrias;
 
   const fmtBRL = (v: number) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;
 
   const handleSubmeterAbertura = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submetendoAbertura) return;
     setMsgErroAbertura('');
     const val = parseFloat(valorInicialStr.replace(',', '.')) || 0;
     if (val < 0 || !Number.isFinite(val)) {
@@ -139,12 +144,17 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
       return;
     }
 
-    const resultado = await onAbrirCaixa(val, loginAbrir, senhaAbrir);
-    if (resultado.sucesso) {
-      setSenhaAbrir('');
-      setMsgErroAbertura('');
-    } else {
-      setMsgErroAbertura(resultado.mensagem || 'Usuário ou senha incorretos! Verifique suas credenciais.');
+    setSubmetendoAbertura(true);
+    try {
+      const resultado = await onAbrirCaixa(val, loginAbrir, senhaAbrir);
+      if (resultado.sucesso) {
+        setSenhaAbrir('');
+        setMsgErroAbertura('');
+      } else {
+        setMsgErroAbertura(resultado.mensagem || 'Usuário ou senha incorretos! Verifique suas credenciais.');
+      }
+    } finally {
+      setSubmetendoAbertura(false);
     }
   };
 
@@ -167,6 +177,7 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
 
   const handleSubmeterFechamento = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submetendoFechamento) return;
     setMsgErroFechamento('');
     const din = parseFloat(dinheiroInfStr.replace(',', '.')) || 0;
     const car = parseFloat(cartaoInfStr.replace(',', '.')) || 0;
@@ -181,13 +192,18 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
       return;
     }
 
-    const resultado = await onFecharCaixa(din, car, pix, obsFechamento, loginFechar, senhaFechar);
-    if (resultado.sucesso) {
-      setSenhaFechar('');
-      setMsgErroFechamento('');
-      setAba('status');
-    } else {
-      setMsgErroFechamento(resultado.mensagem || 'Usuário ou senha incorretos para autorizar o fechamento!');
+    setSubmetendoFechamento(true);
+    try {
+      const resultado = await onFecharCaixa(din, car, pix, obsFechamento, loginFechar, senhaFechar);
+      if (resultado.sucesso) {
+        setSenhaFechar('');
+        setMsgErroFechamento('');
+        setAba('status');
+      } else {
+        setMsgErroFechamento(resultado.mensagem || 'Usuário ou senha incorretos para autorizar o fechamento!');
+      }
+    } finally {
+      setSubmetendoFechamento(false);
     }
   };
 
@@ -290,8 +306,9 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
 
               <button
                 type="submit"
+                disabled={submetendoAbertura}
                 className="btn btn-salvar"
-                style={{ width: '100%', padding: '12px', fontSize: '1rem', fontWeight: 700, marginTop: '6px' }}
+                style={{ width: '100%', padding: '12px', fontSize: '1rem', fontWeight: 700, marginTop: '6px', opacity: submetendoAbertura ? 0.65 : 1 }}
               >
                 🔓 Autenticar & Abrir Turno de Caixa
               </button>
@@ -786,8 +803,9 @@ export const GestaoCaixaModal: React.FC<GestaoCaixaModalProps> = ({
 
                 <button
                   type="submit"
+                  disabled={submetendoFechamento}
                   className="btn"
-                  style={{ width: '100%', padding: '12px', background: '#dc2626', color: '#fff', fontWeight: 700, fontSize: '0.95rem' }}
+                  style={{ width: '100%', padding: '12px', background: '#dc2626', color: '#fff', fontWeight: 700, fontSize: '0.95rem', opacity: submetendoFechamento ? 0.65 : 1 }}
                 >
                   🔒 Encerrar Turno e Finalizar Caixa
                 </button>

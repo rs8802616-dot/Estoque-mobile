@@ -369,11 +369,7 @@ export async function testarConexaoMercadoPagoServidor(
 function deveIgnorarPorDuplicidade(lojaId: string, assinatura: string, ttlMs = 15_000): boolean {
   const anterior = ultimoEstadoEnviadoPorLoja.get(lojaId);
   const agora = Date.now();
-  if (anterior && anterior.assinatura === assinatura && agora - anterior.ts < ttlMs) {
-    return true;
-  }
-  ultimoEstadoEnviadoPorLoja.set(lojaId, { assinatura, ts: agora });
-  return false;
+  return Boolean(anterior && anterior.assinatura === assinatura && agora - anterior.ts < ttlMs);
 }
 
 export async function publicarPixNoDisplay(params: {
@@ -384,33 +380,48 @@ export async function publicarPixNoDisplay(params: {
   txid?: string;
   usarNuvem?: boolean;
   forcar?: boolean;
-}): Promise<void> {
+}): Promise<{ ok: boolean; erro?: string }> {
   const { lojaId, valor, payloadPix, nomeLoja, txid, usarNuvem = true, forcar = false } = params;
-  if (!payloadPix || valor <= 0) return;
+  if (!payloadPix || valor <= 0) return { ok: false, erro: 'Payload ou valor inválido.' };
 
   const assinatura = `aguardando_pix|${Number(valor).toFixed(2)}|${payloadPix}|${nomeLoja || ''}`;
   if (!forcar && deveIgnorarPorDuplicidade(lojaId, assinatura, 15_000)) {
-    return;
+    return { ok: true };
   }
 
+  let okFinal = true;
+  let erroFinal: string | undefined;
+
   if (isDisplayUsbConectado()) {
-    void enviarComandoDisplayUsb({
+    const resUsb = await enviarComandoDisplayUsb({
       cmd: 'pix',
       valor,
       payload: payloadPix,
       loja: nomeLoja,
       txid,
     });
+    if (!resUsb) {
+      okFinal = false;
+      erroFinal = 'Falha ao enviar para o Display USB.';
+    }
   }
   if (usarNuvem && lojaId) {
-    void atualizarDisplayPixServidor(lojaId, {
+    const resSrv = await atualizarDisplayPixServidor(lojaId, {
       status: 'aguardando_pix',
       valor,
       payloadPix,
       nomeLoja,
       txid,
     });
+    if (!resSrv?.sucesso) {
+      okFinal = false;
+      erroFinal = resSrv?.erro || erroFinal || 'Falha ao atualizar Display na nuvem.';
+    }
   }
+  if (okFinal) {
+    ultimoEstadoEnviadoPorLoja.set(lojaId, { assinatura, ts: Date.now() });
+  }
+  return okFinal ? { ok: true } : { ok: false, erro: erroFinal };
 }
 
 export async function publicarPagoNoDisplay(params: {
@@ -418,27 +429,40 @@ export async function publicarPagoNoDisplay(params: {
   valor: number;
   nomeLoja?: string;
   usarNuvem?: boolean;
-}): Promise<void> {
+}): Promise<{ ok: boolean; erro?: string }> {
   const { lojaId, valor, nomeLoja, usarNuvem = true } = params;
-  ultimoEstadoEnviadoPorLoja.set(lojaId, {
-    assinatura: `pago|${Number(valor).toFixed(2)}`,
-    ts: Date.now(),
-  });
+  let okFinal = true;
+  let erroFinal: string | undefined;
 
   if (isDisplayUsbConectado()) {
-    void enviarComandoDisplayUsb({
+    const resUsb = await enviarComandoDisplayUsb({
       cmd: 'pago',
       valor,
       loja: nomeLoja,
     });
+    if (!resUsb) {
+      okFinal = false;
+      erroFinal = 'Falha ao enviar para o Display USB.';
+    }
   }
   if (usarNuvem && lojaId) {
-    void atualizarDisplayPixServidor(lojaId, {
+    const resSrv = await atualizarDisplayPixServidor(lojaId, {
       status: 'pago',
       valor,
       nomeLoja,
     });
+    if (!resSrv?.sucesso) {
+      okFinal = false;
+      erroFinal = resSrv?.erro || erroFinal || 'Falha ao atualizar Display na nuvem.';
+    }
   }
+  if (okFinal) {
+    ultimoEstadoEnviadoPorLoja.set(lojaId, {
+      assinatura: `pago|${Number(valor).toFixed(2)}`,
+      ts: Date.now(),
+    });
+  }
+  return okFinal ? { ok: true } : { ok: false, erro: erroFinal };
 }
 
 export async function limparDisplayPix(params: {
@@ -446,27 +470,40 @@ export async function limparDisplayPix(params: {
   nomeLoja?: string;
   usarNuvem?: boolean;
   forcar?: boolean;
-}): Promise<void> {
+}): Promise<{ ok: boolean; erro?: string }> {
   const { lojaId, nomeLoja, usarNuvem = true, forcar = false } = params;
   const anterior = ultimoEstadoEnviadoPorLoja.get(lojaId);
   if (!forcar) {
     if (!anterior || anterior.assinatura.startsWith('livre|')) {
-      return;
+      return { ok: true };
     }
     // Mantém a tela verde de "Pagamento Confirmado" visível após finalizar venda PIX e zerar o carrinho
     if (anterior.assinatura.startsWith('pago|') && Date.now() - anterior.ts < 8000) {
-      return;
+      return { ok: true };
     }
   }
-  ultimoEstadoEnviadoPorLoja.set(lojaId, {
-    assinatura: `livre|${nomeLoja || ''}`,
-    ts: Date.now(),
-  });
 
+  let okFinal = true;
+  let erroFinal: string | undefined;
   if (isDisplayUsbConectado()) {
-    void enviarComandoDisplayUsb({ cmd: 'livre', loja: nomeLoja });
+    const resUsb = await enviarComandoDisplayUsb({ cmd: 'livre', loja: nomeLoja });
+    if (!resUsb) {
+      okFinal = false;
+      erroFinal = 'Falha ao limpar Display USB.';
+    }
   }
   if (usarNuvem && lojaId) {
-    void atualizarDisplayPixServidor(lojaId, { status: 'livre', nomeLoja });
+    const resSrv = await atualizarDisplayPixServidor(lojaId, { status: 'livre', nomeLoja });
+    if (!resSrv?.sucesso) {
+      okFinal = false;
+      erroFinal = resSrv?.erro || erroFinal || 'Falha ao limpar Display na nuvem.';
+    }
   }
+  if (okFinal) {
+    ultimoEstadoEnviadoPorLoja.set(lojaId, {
+      assinatura: `livre|${nomeLoja || ''}`,
+      ts: Date.now(),
+    });
+  }
+  return okFinal ? { ok: true } : { ok: false, erro: erroFinal };
 }

@@ -101,8 +101,9 @@ function formatarMoeda(valor: number): string {
 
 function parseValorMonetario(entrada: string): number {
   const limpo = String(entrada || '')
+    .replace(/R\$/gi, '')
+    .replace(/[^\d.,-]/g, '')
     .trim()
-    .replace(/\s+/g, '')
     .replace(/\.(?=\d{3}(?:[,.]|$))/g, '')
     .replace(',', '.');
   const num = Number(limpo);
@@ -974,29 +975,44 @@ export const DespesasBoletosModal: React.FC<DespesasBoletosModalProps> = ({
   };
 
   const handleConfirmarBaixa = async () => {
-    if (!despesaBaixando) return;
-    const atualizada: DespesaLoja = {
-      ...despesaBaixando,
-      status: 'pago',
-      dataPagamento: dataBaixa || obterDataLocalISO(new Date()),
-      formaPagamento: formaBaixa,
-      pagoPor: operadorNome || 'Operador',
-      atualizadoEm: Date.now(),
-    };
-    setDespesaBaixando(null);
-    await onSalvarDespesas([atualizada]);
+    if (!despesaBaixando || salvando) return;
+    setSalvando(true);
+    try {
+      const atualizada: DespesaLoja = {
+        ...despesaBaixando,
+        status: 'pago',
+        dataPagamento: dataBaixa || obterDataLocalISO(new Date()),
+        formaPagamento: formaBaixa,
+        pagoPor: operadorNome || 'Operador',
+        atualizadoEm: Date.now(),
+      };
+      await onSalvarDespesas([atualizada]);
+      setDespesaBaixando(null);
+    } catch (err: any) {
+      alert(err?.message || 'Não foi possível dar baixa na despesa. Tente novamente.');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const handleReabrirDespesa = async (despesa: DespesaLoja) => {
-    const atualizada: DespesaLoja = {
-      ...despesa,
-      status: 'pendente',
-      atualizadoEm: Date.now(),
-    };
-    delete atualizada.dataPagamento;
-    delete atualizada.formaPagamento;
-    delete atualizada.pagoPor;
-    await onSalvarDespesas([atualizada]);
+    if (salvando) return;
+    setSalvando(true);
+    try {
+      const atualizada: DespesaLoja = {
+        ...despesa,
+        status: 'pendente',
+        atualizadoEm: Date.now(),
+      };
+      delete atualizada.dataPagamento;
+      delete atualizada.formaPagamento;
+      delete atualizada.pagoPor;
+      await onSalvarDespesas([atualizada]);
+    } catch (err: any) {
+      alert(err?.message || 'Não foi possível reabrir a despesa. Tente novamente.');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const handleCopiarCodigo = async (despesa: DespesaLoja) => {

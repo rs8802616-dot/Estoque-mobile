@@ -1179,9 +1179,9 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                       )}
 
                       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '2px' }}>
-                        {venda.nfce.danfeUrl && (
+                        {venda.nfce.danfeUrl && /^https?:\/\//i.test(String(venda.nfce.danfeUrl).trim()) && (
                           <a
-                            href={venda.nfce.danfeUrl}
+                            href={String(venda.nfce.danfeUrl).trim()}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{
@@ -1203,9 +1203,9 @@ export const CupomVendaModal: React.FC<CupomVendaModalProps> = ({
                             <span>Abrir DANFE NFC-e (SEFAZ)</span>
                           </a>
                         )}
-                        {venda.nfce.xmlUrl && (
+                        {venda.nfce.xmlUrl && /^https?:\/\//i.test(String(venda.nfce.xmlUrl).trim()) && (
                           <a
-                            href={venda.nfce.xmlUrl}
+                            href={String(venda.nfce.xmlUrl).trim()}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{

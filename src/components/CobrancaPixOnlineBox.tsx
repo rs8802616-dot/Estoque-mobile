@@ -8,7 +8,7 @@ import {
   descreverProvedorPixOnline,
   isPixOnlinePronto,
 } from '../lib/pixOnlineClient';
-import { publicarPagoNoDisplay, publicarPixNoDisplay } from '../lib/displayPixClient';
+import { limparDisplayPix, publicarPagoNoDisplay, publicarPixNoDisplay } from '../lib/displayPixClient';
 import { gerarQrCodeSvgDataUrl } from '../utils/pixUtils';
 import { tocarSomSucessoVenda } from '../lib/soundUtils';
 
@@ -63,27 +63,64 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
   const onPagamentoAprovadoRef = useRef(onPagamentoAprovado);
   onPagamentoAprovadoRef.current = onPagamentoAprovado;
   const cobrancaFinalizadaRef = useRef<string>('');
+  const pollSeqRef = useRef<number>(0);
+  const inFlightRef = useRef<boolean>(false);
+  const autoTimerRef = useRef<number | null>(null);
+  const valorAtualRef = useRef<number>(valor);
+  valorAtualRef.current = valor;
+
+  const limparAutoTimer = () => {
+    if (autoTimerRef.current !== null) {
+      window.clearTimeout(autoTimerRef.current);
+      autoTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      pollSeqRef.current += 1;
+      limparAutoTimer();
+    };
+  }, []);
 
   const pronta = isPixOnlinePronto(configPixOnline);
   const provedorNome = descreverProvedorPixOnline(configPixOnline?.provedor);
 
-  // Limpa cobrança se o carrinho zerar ou valor mudar
+  // Limpa cobrança se o carrinho zerar ou valor mudar (cancelando QR antigo no servidor e no Display CYD)
   useEffect(() => {
     if (valor <= 0) {
+      if (cobranca && cobranca.status === 'pendente' && lojaId) {
+        void cancelarCobrancaPixOnlineServidor(lojaId, cobranca.cobrancaId).catch(() => {});
+        if (displayHabilitado) {
+          void limparDisplayPix({ lojaId, usarNuvem: usarNuvemDisplay });
+        }
+      }
+      pollSeqRef.current += 1;
+      limparAutoTimer();
       setCobranca(null);
       setErro(null);
       cobrancaFinalizadaRef.current = '';
       return;
     }
     if (cobranca && Math.abs(cobranca.valor - valor) > 0.009) {
+      if (cobranca.status === 'pendente' && lojaId) {
+        void cancelarCobrancaPixOnlineServidor(lojaId, cobranca.cobrancaId).catch(() => {});
+        if (displayHabilitado) {
+          void limparDisplayPix({ lojaId, usarNuvem: usarNuvemDisplay });
+        }
+      }
+      pollSeqRef.current += 1;
+      limparAutoTimer();
       setCobranca(null);
       setErro(null);
       cobrancaFinalizadaRef.current = '';
     }
-  }, [valor, cobranca]);
+  }, [valor, cobranca, lojaId, displayHabilitado, usarNuvemDisplay]);
 
   // Limpa se trocar de loja
   useEffect(() => {
+    pollSeqRef.current += 1;
+    limparAutoTimer();
     setCobranca(null);
     setErro(null);
     cobrancaFinalizadaRef.current = '';
@@ -92,6 +129,13 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
   const processarRetorno = (nova: CobrancaPixOnlineAtiva) => {
     setCobranca(nova);
     if (nova.status === 'pago') {
+      const valorBate = Math.abs(Number(nova.valor || 0) - Number(valorAtualRef.current || 0)) <= 0.009;
+      if (!valorBate) {
+        setErro(
+          `PIX confirmado (R$ ${Number(nova.valor || 0).toFixed(2).replace('.', ',')}), mas o valor do carrinho mudou. Confira antes de finalizar.`
+        );
+        return;
+      }
       tocarSomSucessoVenda();
       if (displayHabilitado && lojaId) {
         void publicarPagoNoDisplay({
@@ -106,7 +150,9 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
         cobrancaFinalizadaRef.current !== nova.cobrancaId
       ) {
         cobrancaFinalizadaRef.current = nova.cobrancaId;
-        window.setTimeout(() => {
+        limparAutoTimer();
+        autoTimerRef.current = window.setTimeout(() => {
+          autoTimerRef.current = null;
           void onPagamentoAprovadoRef.current();
         }, 150);
       }
@@ -115,25 +161,41 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
   const processarRetornoRef = useRef(processarRetorno);
   processarRetornoRef.current = processarRetorno;
 
-  // Polling automático enquanto houver cobrança pendente
+  // Polling automático enquanto houver cobrança pendente e não expirada
   useEffect(() => {
     if (!cobranca || cobranca.status !== 'pendente' || !lojaId) return;
+    if (cobranca.expiraEm && Date.now() >= cobranca.expiraEm) return;
     const cobrancaAlvoId = cobranca.cobrancaId;
+    const seqLocal = ++pollSeqRef.current;
     const poll = window.setInterval(() => {
-      void consultarCobrancaPixOnlineServidor(lojaId, cobrancaAlvoId).then((res) => {
-        if (res.sucesso && res.cobranca) {
-          processarRetornoRef.current(res.cobranca);
-        }
-      });
+      if (cobranca.expiraEm && Date.now() >= cobranca.expiraEm) {
+        window.clearInterval(poll);
+        return;
+      }
+      if (inFlightRef.current) return;
+      inFlightRef.current = true;
+      void consultarCobrancaPixOnlineServidor(lojaId, cobrancaAlvoId)
+        .then((res) => {
+          if (pollSeqRef.current !== seqLocal) return;
+          if (res.sucesso && res.cobranca) {
+            processarRetornoRef.current(res.cobranca);
+          }
+        })
+        .finally(() => {
+          inFlightRef.current = false;
+        });
     }, 2200);
     const tick = window.setInterval(() => {
       setAgoraMs(Date.now());
     }, 1000);
     return () => {
+      if (pollSeqRef.current === seqLocal) {
+        pollSeqRef.current += 1;
+      }
       window.clearInterval(poll);
       window.clearInterval(tick);
     };
-  }, [cobranca?.cobrancaId, cobranca?.status, lojaId]);
+  }, [cobranca?.cobrancaId, cobranca?.status, cobranca?.expiraEm, lojaId]);
 
   const qrSvgUrl = useMemo(() => {
     if (!cobranca?.qrCode) return '';
@@ -239,11 +301,16 @@ export const CobrancaPixOnlineBox: React.FC<CobrancaPixOnlineBoxProps> = ({
 
   const handleCancelar = async () => {
     if (!lojaId || !cobranca || cancelando) return;
+    pollSeqRef.current += 1;
+    limparAutoTimer();
     setCancelando(true);
     setErro(null);
     try {
       const res = await cancelarCobrancaPixOnlineServidor(lojaId, cobranca.cobrancaId);
       if (res.sucesso) {
+        if (displayHabilitado) {
+          void limparDisplayPix({ lojaId, usarNuvem: usarNuvemDisplay });
+        }
         setCobranca(null);
       } else if (res.erro) {
         setErro(res.erro);

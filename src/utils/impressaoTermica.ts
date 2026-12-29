@@ -165,7 +165,7 @@ export function imprimirCupomTermico(
       window.print();
     } finally {
       // Fallback de segurança caso onafterprint não dispare em algum navegador/spooler
-      setTimeout(limparIframe, 12000);
+      setTimeout(limparIframe, 60000);
     }
   }, 150);
 }
@@ -199,16 +199,18 @@ export function imprimirComandaPedidoDelivery(
       <p style="margin: 1px 0;"><strong>Cliente:</strong> ${esc(pedido.cliente?.nome || 'Consumidor')}</p>
       <p style="margin: 1px 0;"><strong>WhatsApp:</strong> ${esc(pedido.cliente?.telefone || '-')}</p>
       ${
-        pedido.tipo_pedido !== 'retirada' && pedido.tipo_pedido !== 'mesa' && pedido.enderecoEntrega
+        pedido.tipo_pedido === 'retirada'
+          ? `<p style="margin: 1px 0; font-weight: bold;">MODALIDADE: RETIRADA NA LOJA</p>`
+          : pedido.tipo_pedido === 'mesa'
+          ? `<p style="margin: 1px 0; font-weight: bold;">MODALIDADE: CONSUMO LOCAL / MESA</p>`
+          : pedido.enderecoEntrega && (pedido.enderecoEntrega.logradouro || pedido.enderecoEntrega.bairro)
           ? `
         <p style="margin: 1px 0;"><strong>Endereço:</strong> ${esc(pedido.enderecoEntrega.logradouro || '')}, ${esc(pedido.enderecoEntrega.numero || 'S/N')}</p>
         <p style="margin: 1px 0;"><strong>Bairro:</strong> ${esc(pedido.enderecoEntrega.bairro || '')}</p>
         ${pedido.enderecoEntrega.complemento ? `<p style="margin: 1px 0;"><strong>Compl:</strong> ${esc(pedido.enderecoEntrega.complemento)}</p>` : ''}
         ${pedido.enderecoEntrega.referencia ? `<p style="margin: 1px 0;"><strong>Ref:</strong> ${esc(pedido.enderecoEntrega.referencia)}</p>` : ''}
       `
-          : `
-        <p style="margin: 1px 0; font-weight: bold;">MODALIDADE: ${pedido.tipo_pedido === 'retirada' ? 'RETIRADA NA LOJA' : 'CONSUMO LOCAL / MESA'}</p>
-      `
+          : `<p style="margin: 1px 0; font-weight: bold;">MODALIDADE: ENTREGA (ENDEREÇO NÃO INFORMADO)</p>`
       }
     </div>
 
@@ -252,16 +254,12 @@ export function imprimirComandaPedidoDelivery(
         <span>${formatarMoeda(pedido.valorTotal)}</span>
       </div>
       <p style="margin-top: 4px;"><strong>Pagamento:</strong> ${esc(String(pedido.formaPagamento || 'N/A').toUpperCase())}</p>
-      ${pedido.trocoPara ? `<p style="margin: 1px 0;"><strong>Troco para:</strong> ${formatarMoeda(pedido.trocoPara)}</p>` : ''}
       ${
-        pedido.codigoEntregaPin
-          ? `
-        <div style="margin-top: 6px; padding: 4px; border: 1.5px solid #000; text-align: center; font-weight: 900; font-size: 13px;">
-          PIN DE ENTREGA: ${esc(pedido.codigoEntregaPin)}
-        </div>
-      `
-          : ''
+        pedido.formaPagamento === 'pix' && pedido.pagamentoConfirmado
+          ? `<div style="margin-top: 5px; padding: 4px; border: 1.5px solid #000; text-align: center; font-weight: 900; font-size: 12px;">PIX JÁ PAGO (NÃO COBRAR)</div>`
+          : `<p style="margin: 2px 0; font-weight: 900;">TOTAL A COBRAR: ${formatarMoeda(pedido.valorTotal)}</p>`
       }
+      ${pedido.trocoPara ? `<p style="margin: 1px 0;"><strong>Troco para:</strong> ${formatarMoeda(pedido.trocoPara)}</p>` : ''}
     </div>
 
     <div class="cupom-divisor" style="border-bottom: 1px dashed #000; margin: 5px 0;"></div>

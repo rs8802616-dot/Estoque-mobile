@@ -54,6 +54,30 @@ export function validarChecksumUPCA(codigo: string): boolean {
   return digitoEsperado === parseInt(codigo[11], 10);
 }
 
+// Validação de Checksum UPC-E (8 dígitos numéricos: expande para UPC-A de 12 dígitos)
+export function validarChecksumUPCE(codigo: string): boolean {
+  if (!/^[01]\d{7}$/.test(codigo)) return false;
+  const ns = codigo[0];
+  const d1 = codigo[1];
+  const d2 = codigo[2];
+  const d3 = codigo[3];
+  const d4 = codigo[4];
+  const d5 = codigo[5];
+  const d6 = codigo[6];
+  const check = codigo[7];
+  let upca = '';
+  if (d6 === '0' || d6 === '1' || d6 === '2') {
+    upca = `${ns}${d1}${d2}${d6}0000${d3}${d4}${d5}${check}`;
+  } else if (d6 === '3') {
+    upca = `${ns}${d1}${d2}${d3}00000${d4}${d5}${check}`;
+  } else if (d6 === '4') {
+    upca = `${ns}${d1}${d2}${d3}${d4}00000${d5}${check}`;
+  } else {
+    upca = `${ns}${d1}${d2}${d3}${d4}${d5}0000${d6}${check}`;
+  }
+  return validarChecksumUPCA(upca);
+}
+
 // Filtro rigoroso para descartar leituras aleatórias / ruídos de imagem
 export function validarCodigoBarrasConfiavel(codigo: string): boolean {
   if (!codigo) return false;
@@ -65,9 +89,9 @@ export function validarCodigoBarrasConfiavel(codigo: string): boolean {
     return validarChecksumEAN13(limpo);
   }
 
-  // Se tem 8 dígitos numéricos (EAN-8 padrão latas/garrafas pequenas)
+  // Se tem 8 dígitos numéricos (EAN-8 ou UPC-E)
   if (limpo.length === 8 && /^\d+$/.test(limpo)) {
-    return validarChecksumEAN8(limpo);
+    return validarChecksumEAN8(limpo) || validarChecksumUPCE(limpo);
   }
 
   // Se tem 12 dígitos numéricos (UPC-A)
