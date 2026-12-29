@@ -163,18 +163,18 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[100140] flex items-center justify-center p-3 sm:p-4 bg-stone-950/75 backdrop-blur-xs overflow-y-auto"
+      className="fixed inset-0 z-[100140] flex items-center justify-center p-2 sm:p-4 bg-stone-950/75 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onFechar();
       }}
     >
-      <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 my-4 flex flex-col max-h-[92vh]">
+      <div className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 flex flex-col max-h-[92dvh]">
         {/* Cabeçalho do Modal */}
-        <div className="px-5 py-3.5 bg-stone-900 text-white border-b border-stone-800 flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2.5">
+        <div className="px-4 sm:px-5 py-3.5 bg-stone-900 text-white border-b border-stone-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Printer className="w-4 h-4 text-amber-400 shrink-0" />
-            <div>
-              <h3 className="font-bold text-xs sm:text-sm tracking-tight m-0">
+            <div className="min-w-0">
+              <h3 className="font-bold text-xs sm:text-sm tracking-tight m-0 truncate">
                 {modo === 'cozinha' ? 'Comanda de Produção (Cozinha)' : 'Conferência de Conta'}
               </h3>
               <p className="text-[10px] text-stone-400 m-0">
@@ -185,7 +185,7 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
           <button
             type="button"
             onClick={onFechar}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-white hover:bg-stone-800 cursor-pointer"
+            className="p-2 rounded-lg text-stone-400 hover:text-white hover:bg-stone-800 cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -217,9 +217,10 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
         </div>
 
         {/* Prévia Térmica */}
-        <div className="flex-1 overflow-y-auto p-4 bg-stone-200/70 flex justify-center">
+        <div className="flex-1 overflow-auto p-2.5 sm:p-4 bg-stone-200/70">
           <div
             ref={containerRef}
+            className="mx-auto shrink-0"
             style={{
               width: paperSize === '58mm' ? '220px' : '305px',
               background: '#ffffff',
@@ -230,6 +231,7 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
               borderRadius: '6px',
               fontSize: paperSize === '58mm' ? '10px' : '11.5px',
               lineHeight: 1.35,
+              overflowWrap: 'anywhere',
             }}
           >
             {/* Topo */}

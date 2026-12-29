@@ -425,18 +425,18 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
     return (
       <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
         {/* Header edge-to-edge full-width */}
-        <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
-          <div className="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="p-2 bg-red-600 text-white rounded-xl shadow-xs flex items-center justify-center">
+        <header className="sm:sticky sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-3 sm:px-6 py-2.5">
+          <div className="max-w-[1920px] mx-auto flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+              <div className="p-2 bg-red-600 text-white rounded-xl shadow-xs flex items-center justify-center shrink-0">
                 <ChefHat className="w-5 h-5" />
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight m-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight m-0 truncate">
                     KDS — Painel da Cozinha
                   </h1>
-                  <span className="flex items-center gap-1.5 text-[10px] font-bold bg-emerald-950/80 text-emerald-400 border border-emerald-500/40 px-2.5 py-0.5 rounded-full uppercase">
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold bg-emerald-950/80 text-emerald-400 border border-emerald-500/40 px-2 py-0.5 rounded-full uppercase shrink-0">
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
                     Ao Vivo
                   </span>
@@ -468,7 +468,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             </div>
 
             {/* Right: Som + Sistema Online + Filter Tabs */}
-            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+            <div className="flex items-center gap-2 w-full lg:w-auto min-w-0 flex-wrap">
               <button
                 type="button"
                 onClick={alternarSomKds}
@@ -488,7 +488,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 <span>Sistema Online</span>
               </span>
 
-              <div className="flex bg-stone-800/90 p-1 rounded-xl border border-stone-700/70 overflow-x-auto text-xs font-semibold shrink-0 gap-1">
+              <div className="flex flex-1 lg:flex-initial min-w-0 max-w-full bg-stone-800/90 p-1 rounded-xl border border-stone-700/70 overflow-x-auto no-scrollbar text-xs font-semibold gap-1">
                 <button
                   type="button"
                   onClick={() => setFiltroKds('ativos')}
@@ -1026,7 +1026,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
           </div>
         </header>
 
-        <div className="max-w-[1920px] mx-auto w-full p-4 sm:p-6 space-y-4 flex-1">
+        <div className="max-w-[1920px] mx-auto w-full p-3 sm:p-6 pb-24 sm:pb-6 space-y-4 flex-1">
           <div className="bg-stone-900 rounded-2xl p-3.5 space-y-3">
             <div className="relative">
               <Search className="w-4 h-4 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -1065,9 +1065,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 return (
                   <div
                     key={p.codigo}
-                    className="bg-white rounded-2xl border border-stone-200 p-3.5 flex items-center gap-3.5 shadow-2xs hover:shadow-md transition"
+                    className="bg-white rounded-2xl border border-stone-200 p-2.5 sm:p-3.5 flex items-center gap-2.5 sm:gap-3.5 shadow-2xs hover:shadow-md transition"
                   >
-                    <div className="w-24 h-24 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 relative flex items-center justify-center">
+                    <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-xl bg-stone-100 border border-stone-200 overflow-hidden shrink-0 relative flex items-center justify-center">
                       {p.foto ? (
                         <img src={p.foto} alt={p.nome} className="w-full h-full object-cover" />
                       ) : (
@@ -1096,7 +1096,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                           </p>
                         )}
                       </div>
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
                         <div>
                           <div className="flex items-baseline gap-1.5">
                             <span className="text-base font-black text-amber-600 font-mono leading-none">
@@ -1305,7 +1305,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                         const obsAberta = itemObsAbertaCodigo === c.produto.codigo;
                         return (
                           <div key={c.produto.codigo} className="py-2.5 space-y-2">
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="font-bold text-stone-900 truncate">{c.produto.nome}</span>
@@ -1455,7 +1455,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   </>
                 )}
               </div>
-              <div className="p-4 border-t border-stone-200 bg-stone-50 flex items-center justify-between gap-3">
+              <div className="p-3.5 sm:p-4 border-t border-stone-200 bg-stone-50 flex flex-wrap items-center justify-between gap-2.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] shrink-0">
                 <div>
                   <div className="text-[10px] font-bold text-stone-500 uppercase">Total</div>
                   <div className="text-lg font-black font-mono text-stone-900">
@@ -1466,7 +1466,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   type="button"
                   disabled={carrinhoGarcom.length === 0}
                   onClick={enviarCarrinhoParaCozinha}
-                  className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                  className="px-4 sm:px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   {temItemCozinhaNoCarrinho ? '🍳 ENVIAR P/ COZINHA' : '✓ LANÇAR NA MESA'}
                 </button>
@@ -1487,18 +1487,20 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
     const podeLiberarMesa = !possuiPagamentosParciais && (itensAtivosMesa.length === 0 || podeCancelarItem);
     return (
       <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
-        <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
-          <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
+        <header className="sm:sticky sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-2.5 sm:px-6 py-2.5">
+          <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => {
                 limparCarrinhoGarcom();
                 setMesaSelecionadaNum(null);
               }}
-              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Voltar / Mesas</span>
+              <span>
+                Voltar<span className="hidden sm:inline"> / Mesas</span>
+              </span>
             </button>
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-md bg-red-600 text-white text-xs font-black uppercase">
@@ -1525,7 +1527,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
           </div>
         </header>
 
-        <div className="max-w-[1920px] mx-auto w-full p-4 sm:p-6 space-y-4 flex-1">
+        <div className="max-w-[1920px] mx-auto w-full p-3 sm:p-6 pb-24 sm:pb-6 space-y-4 flex-1">
           {cmd.statusCozinha === 'pronto' && (
             <div className="p-3.5 rounded-2xl bg-emerald-50 border-2 border-emerald-400 text-emerald-950 flex flex-wrap items-center justify-between gap-2 shadow-xs">
               <div className="text-xs sm:text-sm font-black flex items-center gap-2">
@@ -1684,7 +1686,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   setMotivoCancelMesaTexto('');
                   setMesaCancelarModal(true);
                 }}
-                className="py-3.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer col-span-1 lg:col-span-2"
+                className="py-3.5 px-4 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs sm:text-sm font-black inline-flex items-center justify-center gap-2 cursor-pointer col-span-2"
                 title={
                   itensAtivosMesa.length === 0
                     ? 'Liberar esta mesa aberta por engano'
@@ -1705,7 +1707,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
           <button
             type="button"
             onClick={() => setLancandoPedidoMesa(true)}
-            className="sm:hidden fixed bottom-5 right-5 z-[100040] px-4 py-3.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow-2xl flex items-center gap-1.5 cursor-pointer"
+            className="sm:hidden fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-[100040] px-4 py-3.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow-2xl flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>NOVO PEDIDO</span>
@@ -1745,7 +1747,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   return (
                     <div
                       key={it.id}
-                      className={`py-2.5 flex items-center justify-between gap-2 text-sm ${
+                      className={`py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-sm ${
                         it.cancelado ? 'opacity-65 bg-rose-50/40 px-2 rounded-lg' : ''
                       }`}
                     >
@@ -1974,13 +1976,13 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
 
           return (
             <div
-              className="fixed inset-0 z-[100075] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+              className="fixed inset-0 z-[100075] flex items-center justify-center p-2.5 sm:p-4 bg-stone-950/70 backdrop-blur-xs"
               onClick={(e) => {
                 if (e.target === e.currentTarget) setItemEditarModal(null);
               }}
             >
-              <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 text-stone-900">
-                <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between">
+              <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 text-stone-900">
+                <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-stone-900 text-white flex items-center justify-between gap-2 shrink-0">
                   <div className="min-w-0">
                     <h3 className="font-bold text-sm m-0 truncate">Editar Item da Comanda</h3>
                     <p className="text-[11px] text-stone-400 m-0 truncate">{alvoItem.nome}</p>
@@ -1988,7 +1990,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => setItemEditarModal(null)}
-                    className="p-1 rounded-md text-stone-400 hover:text-white cursor-pointer"
+                    className="p-2 rounded-md text-stone-400 hover:text-white cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
@@ -2012,7 +2014,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                     onAtualizarComanda(recalcularComanda(novosItens));
                     setItemEditarModal(null);
                   }}
-                  className="p-5 space-y-4 text-xs"
+                  className="p-4 sm:p-5 space-y-4 text-xs flex-1 overflow-y-auto overscroll-contain"
                 >
                   <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-stone-50 border border-stone-200">
                     <div>
@@ -2131,16 +2133,16 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         {/* Modal Liberar Mesa / Cancelar Comanda */}
         {mesaCancelarModal && (
           <div
-            className="fixed inset-0 z-[100070] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+            className="fixed inset-0 z-[100070] flex items-center justify-center p-2.5 sm:p-4 bg-stone-950/70 backdrop-blur-xs"
             onClick={(e) => {
               if (e.target === e.currentTarget) setMesaCancelarModal(false);
             }}
           >
-            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 text-stone-900">
-              <div className="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
-                <h3 className="font-bold text-sm m-0 inline-flex items-center gap-2">
-                  <Trash2 className="w-4 h-4" />
-                  <span>
+            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 text-stone-900">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-rose-700 text-white flex items-center justify-between gap-2 shrink-0">
+                <h3 className="font-bold text-sm m-0 inline-flex items-center gap-2 min-w-0">
+                  <Trash2 className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
                     {itensAtivosMesa.length === 0
                       ? `Liberar ${mesaAtivaObj.rotulo}`
                       : `Cancelar Comanda da ${mesaAtivaObj.rotulo}`}
@@ -2149,7 +2151,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => setMesaCancelarModal(false)}
-                  className="p-1 rounded-md text-rose-100 hover:text-white cursor-pointer"
+                  className="p-2 rounded-md text-rose-100 hover:text-white cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2196,7 +2198,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   setMotivoCancelMesaTexto('');
                   setMesaSelecionadaNum(null);
                 }}
-                className="p-5 space-y-4"
+                className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto overscroll-contain"
               >
                 {itensAtivosMesa.length === 0 ? (
                   <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-950 leading-relaxed">
@@ -2277,18 +2279,18 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
         {/* Modal Cancelar Item com Motivo Obrigatório e Auditoria */}
         {itemCancelarModal && (
           <div
-            className="fixed inset-0 z-[100070] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+            className="fixed inset-0 z-[100070] flex items-center justify-center p-2.5 sm:p-4 bg-stone-950/70 backdrop-blur-xs"
             onClick={(e) => {
               if (e.target === e.currentTarget) setItemCancelarModal(null);
             }}
           >
-            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-stone-200 text-stone-900">
-              <div className="px-5 py-4 bg-rose-700 text-white flex items-center justify-between">
-                <h3 className="font-bold text-sm m-0">Cancelar Item da Comanda</h3>
+            <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 text-stone-900">
+              <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-rose-700 text-white flex items-center justify-between gap-2 shrink-0">
+                <h3 className="font-bold text-sm m-0 truncate">Cancelar Item da Comanda</h3>
                 <button
                   type="button"
                   onClick={() => setItemCancelarModal(null)}
-                  className="p-1 rounded-md text-rose-100 hover:text-white cursor-pointer"
+                  className="p-2 rounded-md text-rose-100 hover:text-white cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2348,7 +2350,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                   setItemCancelarModal(null);
                   setMotivoCancelamentoItem('');
                 }}
-                className="p-5 space-y-4"
+                className="p-4 sm:p-5 space-y-4 flex-1 overflow-y-auto overscroll-contain"
               >
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs">
                   <div className="font-bold text-rose-950">
@@ -2424,11 +2426,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   const qtdReservadas = mesasLista.filter((m) => m.statusMesa === 'reservada').length;
   const gridColsClass =
     colsDensity === '3'
-      ? 'grid-cols-3'
+      ? 'grid-cols-2 sm:grid-cols-3'
       : colsDensity === '4'
-      ? 'grid-cols-4'
+      ? 'grid-cols-2 sm:grid-cols-4'
       : viewModeMesas === 'compacto'
-      ? 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8'
+      ? 'grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8'
       : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6';
 
   return (
@@ -2839,23 +2841,23 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
       {/* Modal Abertura de Comanda */}
       {mesaParaAbrir && (
         <div
-          className="fixed inset-0 z-[100060] flex items-center justify-center p-4 bg-stone-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-[100060] flex items-center justify-center p-2.5 sm:p-4 bg-stone-950/70 backdrop-blur-xs"
           onClick={(e) => {
             if (e.target === e.currentTarget) setMesaParaAbrir(null);
           }}
         >
-          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden border border-stone-200 text-stone-900">
-            <div className="px-5 py-4 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono text-red-400 font-bold">01</span>
-                <h3 className="font-bold text-sm tracking-wide m-0">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-sm w-full max-h-[92dvh] flex flex-col overflow-hidden border border-stone-200 text-stone-900">
+            <div className="px-4 sm:px-5 py-3.5 sm:py-4 bg-stone-900 text-white flex items-center justify-between gap-2 border-b border-stone-800 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-xs font-mono text-red-400 font-bold shrink-0">01</span>
+                <h3 className="font-bold text-sm tracking-wide m-0 truncate">
                   {mesaParaAbrir.reservada ? 'Abertura de Comanda (Reserva)' : 'Abertura de Comanda'} — {mesaParaAbrir.rotulo}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setMesaParaAbrir(null)}
-                className="p-1 rounded-md text-stone-400 hover:text-white hover:bg-stone-800 transition cursor-pointer"
+                className="p-2 rounded-md text-stone-400 hover:text-white hover:bg-stone-800 transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>

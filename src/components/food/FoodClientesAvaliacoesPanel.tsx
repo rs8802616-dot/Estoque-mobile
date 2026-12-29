@@ -106,7 +106,7 @@ export const FoodClientesAvaliacoesPanel: React.FC<FoodClientesAvaliacoesPanelPr
             Acompanhe clientes VIP, recupere clientes sumidos no WhatsApp e veja as notas dos pedidos entregues.
           </p>
         </div>
-        <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setAba('crm')}
@@ -139,9 +139,9 @@ export const FoodClientesAvaliacoesPanel: React.FC<FoodClientesAvaliacoesPanelPr
               { label: 'Sumidos (15+ dias)', val: String(resumoCrm.sumidos), cls: 'text-amber-700' },
               { label: 'Ticket Médio', val: formatarBRL(resumoCrm.ticketMedio), cls: 'text-sky-700' },
             ].map((k) => (
-              <div key={k.label} className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
-                <div className="text-[10px] font-bold uppercase text-stone-500">{k.label}</div>
-                <div className={`text-xl font-black font-mono mt-1 ${k.cls}`}>{k.val}</div>
+              <div key={k.label} className="bg-white rounded-2xl border border-stone-200 p-3 sm:p-4 shadow-2xs min-w-0">
+                <div className="text-[10px] font-bold uppercase text-stone-500 truncate">{k.label}</div>
+                <div className={`text-base sm:text-xl font-black font-mono tabular-nums mt-1 leading-tight ${k.cls}`}>{k.val}</div>
               </div>
             ))}
           </div>
@@ -235,7 +235,55 @@ export const FoodClientesAvaliacoesPanel: React.FC<FoodClientesAvaliacoesPanelPr
               </div>
             </div>
 
-            <div className="overflow-x-auto">
+            <div className="md:hidden space-y-2.5">
+              {clientesFiltrados.length === 0 ? (
+                <div className="p-6 text-center text-xs text-stone-500">Nenhum cliente encontrado.</div>
+              ) : (
+                clientesFiltrados.map((c) => (
+                  <div key={`mob-${c.chave}`} className="border border-stone-200 rounded-xl p-3 space-y-2 text-xs bg-stone-50/40">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-bold text-stone-900 truncate">{c.nome}</div>
+                        <div className="text-[11px] text-stone-500 font-mono">{c.telefone || 'Sem telefone'}</div>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                          c.tag === 'VIP'
+                            ? 'bg-amber-100 text-amber-800'
+                            : c.tag === 'Recorrente'
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : c.tag === 'Sumido'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-stone-100 text-stone-600'
+                        }`}
+                      >
+                        {c.tag}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-stone-600">
+                      <span>{c.totalPedidos} ped. • Ticket {formatarBRL(c.ticketMedio)}</span>
+                      <span className="font-mono font-black text-stone-900">{formatarBRL(c.totalGasto)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-100">
+                      <span className="text-[11px] text-stone-500">
+                        {c.diasSemPedir === 0 ? 'Hoje' : `Há ${c.diasSemPedir} dia(s)`}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={!c.telefone}
+                        onClick={() => abrirWhatsappCliente(c.nome, c.telefone)}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WhatsApp</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-stone-50 text-stone-500 text-[10px] uppercase border-b border-stone-200">
                   <tr>
@@ -363,14 +411,14 @@ export const FoodClientesAvaliacoesPanel: React.FC<FoodClientesAvaliacoesPanelPr
             ) : (
               avaliacoesFiltradas.map((a) => (
                 <div key={a.id} className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black text-stone-900">{a.clienteNome}</span>
-                      <span className="text-[10px] font-mono text-stone-400">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1">
+                      <span className="text-xs font-black text-stone-900 truncate">{a.clienteNome}</span>
+                      <span className="text-[10px] font-mono text-stone-400 shrink-0">
                         Pedido #{String(a.numeroPedido || 0).padStart(4, '0')}
                       </span>
                     </div>
-                    <div className="flex items-center gap-0.5 text-amber-400">
+                    <div className="flex items-center gap-0.5 text-amber-400 shrink-0">
                       {[1, 2, 3, 4, 5].map((n) => (
                         <Star
                           key={n}

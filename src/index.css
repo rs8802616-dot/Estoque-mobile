@@ -100,6 +100,26 @@ body:has(.food-workspace-root) {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  .food-workspace-root input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  .food-workspace-root select,
+  .food-workspace-root textarea,
+  .food-cardapio-mobile-inputs input:not([type="checkbox"]):not([type="radio"]):not([type="color"]),
+  .food-cardapio-mobile-inputs select,
+  .food-cardapio-mobile-inputs textarea {
+    font-size: 16px !important;
+  }
+}
+
 .topo-fixo-sistema {
     position: sticky;
     top: 0;

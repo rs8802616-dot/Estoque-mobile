@@ -301,24 +301,24 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
 
       {/* 4 KPIs Executivos */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white border border-stone-200 rounded-2xl p-3">
-          <div className="text-[11px] font-bold text-stone-500">Faturamento Total</div>
-          <div className="text-xl font-black text-emerald-700 mt-0.5">
+        <div className="bg-white border border-stone-200 rounded-2xl p-3 min-w-0">
+          <div className="text-[11px] font-bold text-stone-500 truncate">Faturamento Total</div>
+          <div className="text-base sm:text-xl font-black text-emerald-700 mt-0.5 tabular-nums truncate">
             R$ {kpis.faturamento.toFixed(2).replace('.', ',')}
           </div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3">
-          <div className="text-[11px] font-bold text-stone-500">Volume de Pedidos</div>
-          <div className="text-xl font-black text-stone-900 mt-0.5">{kpis.qtdPedidos}</div>
+        <div className="bg-white border border-stone-200 rounded-2xl p-3 min-w-0">
+          <div className="text-[11px] font-bold text-stone-500 truncate">Volume de Pedidos</div>
+          <div className="text-base sm:text-xl font-black text-stone-900 mt-0.5 tabular-nums">{kpis.qtdPedidos}</div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3">
-          <div className="text-[11px] font-bold text-stone-500">Ticket Médio</div>
-          <div className="text-xl font-black text-sky-700 mt-0.5">
+        <div className="bg-white border border-stone-200 rounded-2xl p-3 min-w-0">
+          <div className="text-[11px] font-bold text-stone-500 truncate">Ticket Médio</div>
+          <div className="text-base sm:text-xl font-black text-sky-700 mt-0.5 tabular-nums truncate">
             R$ {kpis.ticketMedio.toFixed(2).replace('.', ',')}
           </div>
         </div>
-        <div className="bg-white border border-stone-200 rounded-2xl p-3">
-          <div className="text-[11px] font-bold text-stone-500">Produto Mais Vendido</div>
+        <div className="bg-white border border-stone-200 rounded-2xl p-3 min-w-0">
+          <div className="text-[11px] font-bold text-stone-500 truncate">Produto Mais Vendido</div>
           <div className="text-sm font-black text-stone-900 mt-0.5 truncate" title={kpis.topNome}>
             {kpis.topNome}
           </div>
@@ -356,26 +356,26 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               {tipoCurva === 'area' ? (
-                <AreaChart data={serieCurva}>
+                <AreaChart data={serieCurva} margin={{ top: 4, right: 6, left: -12, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={18} />
+                  <YAxis width={42} tick={{ fontSize: 10 }} />
                   <Tooltip formatter={(val: any) => `R$ ${Number(val).toFixed(2)}`} />
                   <Area type="monotone" dataKey="faturamento" stroke="#b91c1c" fill="#fecaca" strokeWidth={2} />
                 </AreaChart>
               ) : tipoCurva === 'bar' ? (
-                <BarChart data={serieCurva}>
+                <BarChart data={serieCurva} margin={{ top: 4, right: 6, left: -12, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={18} />
+                  <YAxis width={42} tick={{ fontSize: 10 }} />
                   <Tooltip formatter={(val: any) => `R$ ${Number(val).toFixed(2)}`} />
                   <Bar dataKey="faturamento" fill="#b91c1c" radius={[6, 6, 0, 0]} />
                 </BarChart>
               ) : (
-                <LineChart data={serieCurva}>
+                <LineChart data={serieCurva} margin={{ top: 4, right: 6, left: -12, bottom: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
-                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                  <YAxis tick={{ fontSize: 11 }} />
+                  <XAxis dataKey="label" tick={{ fontSize: 10 }} minTickGap={18} />
+                  <YAxis width={42} tick={{ fontSize: 10 }} />
                   <Tooltip formatter={(val: any) => `R$ ${Number(val).toFixed(2)}`} />
                   <Line type="monotone" dataKey="faturamento" stroke="#b91c1c" strokeWidth={2.5} dot={{ r: 3 }} />
                 </LineChart>
@@ -387,16 +387,16 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
 
       {/* Grid: Top Produtos + Categorias */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3">
+        <div className="bg-white border border-stone-200 rounded-2xl p-4 space-y-3 min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-black uppercase tracking-wider text-stone-800">
               Top Produtos Mais Vendidos
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <select
                 value={filtroCatTop}
                 onChange={(e) => setFiltroCatTop(e.target.value)}
-                className="px-2 py-1 rounded-lg border border-stone-200 text-[11px] font-bold"
+                className="px-2 py-1 rounded-lg border border-stone-200 text-[11px] font-bold max-w-[170px] sm:max-w-none min-w-0"
               >
                 <option value="todas">Todas Cat.</option>
                 {categoriasDisponiveis.map((c) => (
@@ -421,11 +421,17 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
               <div className="h-full flex items-center justify-center text-xs text-stone-400">Sem dados</div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topProdutosGrafico} layout="vertical" margin={{ left: 10 }}>
+                <BarChart data={topProdutosGrafico} layout="vertical" margin={{ left: 0, right: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
                   <XAxis type="number" tick={{ fontSize: 10 }} />
-                  <YAxis type="category" dataKey="nomeCurto" width={115} tick={{ fontSize: 10 }} />
-                  <Tooltip />
+                  <YAxis type="category" dataKey="nomeCurto" width={88} tick={{ fontSize: 10 }} />
+                  <Tooltip
+                    formatter={(val: any) =>
+                      modoTopProdutos === 'faturamento'
+                        ? `R$ ${Number(val).toFixed(2)}`
+                        : `${Number(val)} un`
+                    }
+                  />
                   <Bar
                     dataKey={modoTopProdutos === 'faturamento' ? 'faturamento' : 'qtd'}
                     fill="#d97706"
@@ -477,10 +483,10 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
           </span>
           <div className="h-48 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dadosHorariosPico}>
+              <BarChart data={dadosHorariosPico} margin={{ top: 4, right: 4, left: -12, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
-                <XAxis dataKey="faixa" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                <XAxis dataKey="faixa" tick={{ fontSize: 9 }} interval={0} />
+                <YAxis width={32} tick={{ fontSize: 10 }} allowDecimals={false} />
                 <Tooltip />
                 <Bar dataKey="pedidos" fill="#0284c7" radius={[6, 6, 0, 0]} />
               </BarChart>
@@ -520,7 +526,7 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
           <span className="text-xs font-black uppercase tracking-wider text-stone-800">
             Performance Analítica do Cardápio
           </span>
-          <div className="relative w-56">
+          <div className="relative w-full sm:w-56">
             <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -531,7 +537,33 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
             />
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <div className="md:hidden space-y-2">
+          {tabelaPerformance.slice(0, 25).map((row) => (
+            <div key={`mob-${row.nome}`} className="border border-stone-200 rounded-xl p-3 space-y-1.5 bg-stone-50/40">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-black text-stone-900 truncate">
+                    <span className="text-stone-400 mr-1.5">{row.rank}º</span>
+                    {row.nome}
+                  </div>
+                  <div className="text-[11px] text-stone-500">{row.categoria}</div>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 text-[10px] font-black shrink-0">
+                  {row.pctTotal}%
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-xs pt-1 border-t border-stone-100">
+                <span className="text-stone-600 font-semibold">
+                  {row.qtd} un • Médio R$ {row.precoMedio.toFixed(2).replace('.', ',')}
+                </span>
+                <span className="font-mono font-black text-emerald-700">
+                  R$ {row.faturamento.toFixed(2).replace('.', ',')}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-black text-stone-600 uppercase">

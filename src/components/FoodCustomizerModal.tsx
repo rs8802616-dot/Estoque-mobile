@@ -399,7 +399,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
       <div
         className={`bg-white w-full ${
           temColunaEsquerda ? 'sm:max-w-lg lg:max-w-4xl xl:max-w-5xl' : 'sm:max-w-lg lg:max-w-2xl'
-        } max-h-[94vh] lg:max-h-[88vh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden`}
+        } max-h-[92dvh] lg:max-h-[88dvh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden`}
       >
         {/* Header compacto estilo app de delivery */}
         <div className="bg-stone-900 text-white px-3.5 sm:px-4 lg:px-6 py-2.5 lg:py-3.5 shrink-0 border-b border-stone-800">
@@ -557,18 +557,18 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setMeioAMeio(false)}
-                  className={`p-2.5 rounded-xl border text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`p-2 sm:p-2.5 rounded-xl border text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
                     !meioAMeio
                       ? 'border-red-600 bg-red-600 text-white shadow-xs'
                       : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
                   }`}
                 >
-                  <span>🍕 1 Sabor (Inteira)</span>
+                  <span>🍕 1 Sabor</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setMeioAMeio(true)}
-                  className={`p-2.5 rounded-xl border text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                  className={`p-2 sm:p-2.5 rounded-xl border text-[11px] sm:text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
                     meioAMeio
                       ? 'border-red-600 bg-red-600 text-white shadow-xs'
                       : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-50'
@@ -613,7 +613,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                     />
                   </div>
 
-                  <div className="max-h-56 lg:max-h-72 overflow-y-auto space-y-1.5 pr-0.5">
+                  <div className="lg:max-h-72 lg:overflow-y-auto space-y-1.5 pr-0.5">
                     {saboresFiltradosMeio.map((sab) => {
                       const ativo = segundoSabor === sab;
                       const prodSab = encontrarProdutoSabor(sab);
@@ -843,7 +843,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                               <button
                                 type="button"
                                 onClick={() => alterarOpcaoGrupo(grp, op, -1)}
-                                className="w-6 h-6 rounded-md bg-white border border-stone-300 flex items-center justify-center text-stone-800 cursor-pointer"
+                                className="w-8 h-8 sm:w-6 sm:h-6 rounded-md bg-white border border-stone-300 flex items-center justify-center text-stone-800 cursor-pointer"
                               >
                                 <Minus className="w-3 h-3" />
                               </button>
@@ -852,7 +852,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
                                 type="button"
                                 disabled={bloqueadoMais}
                                 onClick={() => alterarOpcaoGrupo(grp, op, 1)}
-                                className="w-6 h-6 rounded-md bg-red-600 text-white disabled:opacity-40 flex items-center justify-center cursor-pointer"
+                                className="w-8 h-8 sm:w-6 sm:h-6 rounded-md bg-red-600 text-white disabled:opacity-40 flex items-center justify-center cursor-pointer"
                               >
                                 <Plus className="w-3 h-3" />
                               </button>
@@ -981,7 +981,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
         </div>
 
         {/* Footer fixo */}
-        <div className="px-4 sm:px-5 lg:px-6 py-3.5 bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-3 sm:px-5 lg:px-6 py-3 sm:py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] bg-stone-50 border-t border-stone-200 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-2xl p-1 shrink-0">
             <button
               type="button"
@@ -1015,7 +1015,7 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
             type="button"
             disabled={gruposInvalidos.length > 0}
             onClick={handleConfirmar}
-            className={`flex-1 lg:flex-none lg:min-w-[250px] py-3 px-4 lg:px-5 rounded-2xl text-white text-xs sm:text-sm font-black flex items-center justify-between gap-2 shadow-sm transition ${
+            className={`flex-1 lg:flex-none lg:min-w-[250px] py-3 px-3 sm:px-4 lg:px-5 rounded-2xl text-white text-xs sm:text-sm font-black flex items-center justify-between gap-2 shadow-sm transition ${
               gruposInvalidos.length > 0
                 ? 'bg-stone-400 cursor-not-allowed'
                 : 'bg-red-600 hover:bg-red-700 active:bg-red-800 cursor-pointer'

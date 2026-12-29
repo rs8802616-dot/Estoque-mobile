@@ -346,9 +346,9 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
           <div className="text-[11px] font-bold text-red-700">Zerados / Ruptura</div>
           <div className="text-xl font-black text-red-900 mt-0.5">{kpis.zerados}</div>
         </div>
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3">
-          <div className="text-[11px] font-bold text-emerald-700">Custo em Estoque</div>
-          <div className="text-xl font-black text-emerald-900 mt-0.5">
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 min-w-0">
+          <div className="text-[11px] font-bold text-emerald-700 truncate">Custo em Estoque</div>
+          <div className="text-base sm:text-xl font-black text-emerald-900 mt-0.5 tabular-nums leading-tight truncate">
             R$ {kpis.valorTotal.toFixed(2).replace('.', ',')}
           </div>
         </div>
@@ -356,7 +356,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
 
       {/* Filtros e Ordenação */}
       <div className="flex flex-wrap items-center gap-2 bg-stone-50 border border-stone-200 rounded-2xl p-2.5">
-        <div className="relative flex-1 min-w-[200px]">
+        <div className="relative flex-1 min-w-[200px] w-full sm:w-auto">
           <Search className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -369,7 +369,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
         <select
           value={filtroStatus}
           onChange={(e) => setFiltroStatus(e.target.value as any)}
-          className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700"
+          className="w-full sm:w-auto min-w-0 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700"
         >
           <option value="todos">Status: Todos</option>
           <option value="critico">Críticos / Baixo</option>
@@ -379,7 +379,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
         <select
           value={filtroCategoria}
           onChange={(e) => setFiltroCategoria(e.target.value)}
-          className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700"
+          className="w-full sm:w-auto min-w-0 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700"
         >
           <option value="todas">Categoria: Todas</option>
           {categoriasDisponiveis.map((cat) => (
@@ -391,7 +391,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
         <select
           value={ordenacao}
           onChange={(e) => setOrdenacao(e.target.value as any)}
-          className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700"
+          className="w-full sm:w-auto min-w-0 px-2.5 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-bold text-stone-700"
         >
           <option value="menor_estoque">Menor Estoque</option>
           <option value="maior_estoque">Maior Estoque</option>
@@ -416,7 +416,129 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
           </button>
         </div>
       ) : (
-        <div className="overflow-x-auto bg-white border border-stone-200 rounded-2xl">
+        <>
+          <div className="md:hidden space-y-2.5">
+            {listaFiltrada.map((ing) => {
+              const zerado = Number(ing.quantidade || 0) <= 0;
+              const crit = isCritico(ing);
+              return (
+                <div
+                  key={`mob-${ing.id}`}
+                  className={`rounded-2xl border p-3 space-y-2.5 ${
+                    zerado
+                      ? 'bg-red-50/50 border-red-200'
+                      : crit
+                      ? 'bg-amber-50/40 border-amber-200'
+                      : 'bg-white border-stone-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-black text-stone-900 text-sm flex items-center gap-1.5 flex-wrap">
+                        <span className="break-words">{ing.nome}</span>
+                        {ing.codigo && (
+                          <span className="text-[10px] font-mono bg-stone-100 text-stone-500 px-1.5 py-0.5 rounded">
+                            {ing.codigo}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-stone-500 mt-0.5">
+                        <span className="font-bold text-stone-700">{ing.categoria}</span>
+                        {' • '}
+                        {ing.localArmazenamento ? `Local: ${ing.localArmazenamento}` : 'Sem local'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => abrirModalEditar(ing)}
+                        className="min-h-9 min-w-9 p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 cursor-pointer flex items-center justify-center"
+                        title="Editar"
+                      >
+                        <Edit3 className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleExcluir(ing.id)}
+                        className="min-h-9 min-w-9 p-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 cursor-pointer flex items-center justify-center"
+                        title="Excluir"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-100">
+                    <div>
+                      {editingQtyId === ing.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <input
+                            type="text"
+                            value={editingQtyVal}
+                            onChange={(e) => setEditingQtyVal(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && handleSaveInlineQty(ing.id)}
+                            autoFocus
+                            className="w-20 px-2 py-1 border border-red-500 rounded-lg text-center font-black text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => handleSaveInlineQty(ing.id)}
+                            className="min-h-9 min-w-9 p-2 rounded-lg bg-emerald-600 text-white cursor-pointer flex items-center justify-center"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingQtyId(ing.id);
+                            setEditingQtyVal(String(ing.quantidade));
+                          }}
+                          className={`px-2.5 py-1.5 rounded-lg font-black text-xs cursor-pointer ${
+                            zerado
+                              ? 'bg-red-100 text-red-800'
+                              : crit
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {ing.quantidade} {ing.unidade}
+                        </button>
+                      )}
+                      <span className="text-[10px] text-stone-400 ml-2">
+                        Mín: {ing.estoqueMinimo} {ing.unidade}
+                      </span>
+                    </div>
+                    <div className="text-xs font-mono font-bold text-stone-700">
+                      {Number(ing.custoUnitario || 0) > 0
+                        ? `R$ ${Number(ing.custoUnitario || 0).toFixed(2).replace('.', ',')}`
+                        : '—'}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-5 gap-1">
+                    {[-5, -1, 1, 5, 10].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleQuickAdjust(ing.id, d)}
+                        className={`min-h-9 py-1.5 rounded-xl font-black text-xs cursor-pointer ${
+                          d < 0
+                            ? 'bg-red-50 text-red-700 hover:bg-red-100'
+                            : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                        }`}
+                      >
+                        {d > 0 ? `+${d}` : d}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="hidden md:block overflow-x-auto bg-white border border-stone-200 rounded-2xl">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-stone-50 border-b border-stone-200 text-[11px] font-black text-stone-600 uppercase">
@@ -543,7 +665,8 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
               })}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Modal Cadastro / Edição */}
@@ -551,7 +674,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
         <div className="fixed inset-0 z-[100060] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSalvarModal}
-            className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+            className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
           >
             <div className="bg-stone-900 text-white px-5 py-3.5 flex items-center justify-between">
               <span className="font-black text-sm">

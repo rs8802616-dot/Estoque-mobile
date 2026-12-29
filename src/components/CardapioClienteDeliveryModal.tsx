@@ -2180,7 +2180,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         className={
           modoTelaCheia
             ? `${ehFoodService ? 'bg-[#FAF7F2]' : 'bg-[#f1f5f9]'} w-full h-full flex flex-col overflow-hidden text-stone-900`
-            : `${ehFoodService ? 'bg-[#FAF7F2]' : 'bg-[#f1f5f9]'} border border-stone-200 rounded-3xl max-w-7xl w-full h-[94vh] max-h-[940px] flex flex-col shadow-2xl overflow-hidden text-stone-900`
+            : `${ehFoodService ? 'bg-[#FAF7F2]' : 'bg-[#f1f5f9]'} border border-stone-200 rounded-3xl max-w-7xl w-full h-[94dvh] max-h-[940px] flex flex-col shadow-2xl overflow-hidden text-stone-900`
         }
       >
         
@@ -4394,7 +4394,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             className="fixed inset-0 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4"
             style={{ zIndex: 10000010 }}
           >
-            <div className="bg-white rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-stone-200">
+            <div className="bg-white rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 space-y-4 shadow-2xl border border-stone-200">
               <div className="flex items-center justify-between pb-2 border-b border-stone-100">
                 <div>
                   <h3 className="font-black text-sm text-stone-900">
@@ -4475,7 +4475,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
             className="fixed inset-0 flex items-center justify-center bg-black/65 backdrop-blur-xs p-3 sm:p-4"
             style={{ zIndex: 10000010 }}
           >
-            <div className="bg-white rounded-3xl max-w-lg w-full max-h-[88vh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
+            <div className="bg-white rounded-3xl max-w-lg w-full max-h-[88dvh] flex flex-col shadow-2xl border border-stone-200 overflow-hidden">
               <div className="px-5 py-3.5 border-b border-stone-200 flex items-center justify-between bg-stone-50 shrink-0">
                 <div className="flex items-center gap-2">
                   <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />

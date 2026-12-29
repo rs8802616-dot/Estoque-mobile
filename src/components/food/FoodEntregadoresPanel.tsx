@@ -183,7 +183,7 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
             Cadastre sua equipe de entrega, centrais, diárias e faça o acerto de dinheiro e cartão na rua.
           </p>
         </div>
-        <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setAba('equipe')}
@@ -413,11 +413,11 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
               <button type="button" onClick={() => aplicarPeriodoRapido(6)} className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 font-bold cursor-pointer">7 dias</button>
               <button type="button" onClick={() => aplicarPeriodoRapido(29)} className="px-2.5 py-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 font-bold cursor-pointer">30 dias</button>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={() => void handleCopiarAcertoWhatsapp()}
-                className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Copy className="w-3.5 h-3.5" />
                 <span>Copiar p/ WhatsApp</span>
@@ -425,7 +425,7 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
               <button
                 type="button"
                 onClick={handleImprimirAcerto}
-                className="px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                className="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>Imprimir</span>
@@ -440,14 +440,59 @@ export const FoodEntregadoresPanel: React.FC<FoodEntregadoresPanelProps> = ({
               { label: 'Cartão na Entrega', val: formatarBRL(totais.cartao), cls: 'text-sky-700' },
               { label: 'Pagar aos Motoboys', val: formatarBRL(totais.pagar), cls: 'text-emerald-700' },
             ].map((k) => (
-              <div key={k.label} className="bg-white rounded-2xl border border-stone-200 p-4 shadow-2xs">
-                <div className="text-[10px] font-bold uppercase text-stone-500">{k.label}</div>
-                <div className={`text-xl font-black font-mono mt-1 ${k.cls}`}>{k.val}</div>
+              <div key={k.label} className="bg-white rounded-2xl border border-stone-200 p-3 sm:p-4 shadow-2xs min-w-0">
+                <div className="text-[10px] font-bold uppercase text-stone-500 truncate">{k.label}</div>
+                <div className={`text-base sm:text-xl font-black font-mono tabular-nums mt-1 leading-tight ${k.cls}`}>{k.val}</div>
               </div>
             ))}
           </div>
 
-          <div className="bg-white rounded-2xl border border-stone-200 shadow-2xs overflow-hidden">
+          <div className="md:hidden space-y-2.5">
+            {acerto.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-stone-200 p-6 text-center text-xs text-stone-500">
+                Nenhuma entrega concluída ou em rota neste período.
+              </div>
+            ) : (
+              acerto.map((r) => (
+                <div key={`mob-${r.nome}`} className="bg-white rounded-2xl border border-stone-200 p-3.5 space-y-2 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-black text-stone-900 truncate">{r.nome}</div>
+                      {r.centralNome && (
+                        <div className="text-[10px] text-stone-400 truncate">{r.centralNome}</div>
+                      )}
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full bg-stone-100 text-stone-700 font-mono font-bold text-[11px] shrink-0">
+                      {r.qtdEntregas} entr.
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] bg-stone-50 rounded-xl p-2">
+                    <div><span className="text-stone-500">Dinheiro:</span> <strong className="font-mono">{formatarBRL(r.totalDinheiro)}</strong></div>
+                    <div><span className="text-stone-500">Cartão:</span> <strong className="font-mono">{formatarBRL(r.totalCartao)}</strong></div>
+                    <div><span className="text-stone-500">PIX:</span> <strong className="font-mono">{formatarBRL(r.totalPix)}</strong></div>
+                    <div><span className="text-stone-500">Diária:</span> <strong className="font-mono">{formatarBRL(r.diaria)}</strong></div>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-stone-100">
+                    <div>
+                      <span className="text-[10px] text-stone-500 block">Pagar Motoboy</span>
+                      <span className="font-mono font-black text-emerald-700">{formatarBRL(r.valorPagarMotoboy)}</span>
+                    </div>
+                    {r.valorRepassarCaixa >= 0 ? (
+                      <span className="px-2 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-mono font-black">
+                        Devolve {formatarBRL(r.valorRepassarCaixa)}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-1 rounded-full bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-mono font-black">
+                        Loja paga {formatarBRL(Math.abs(r.valorRepassarCaixa))}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div className="hidden md:block bg-white rounded-2xl border border-stone-200 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-stone-50 text-stone-500 text-[10px] uppercase border-b border-stone-200">

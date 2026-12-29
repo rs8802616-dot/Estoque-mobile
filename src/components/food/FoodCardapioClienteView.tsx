@@ -754,7 +754,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     const imgSize =
       variante === 'inicio'
         ? 'w-20 h-20 sm:w-22 sm:h-22 rounded-xl'
-        : 'w-24 h-24 sm:w-28 sm:h-28 rounded-2xl';
+        : 'w-20 h-20 sm:w-28 sm:h-28 rounded-2xl';
 
     return (
       <div
@@ -861,9 +861,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             )}
           </div>
 
-          <div className="flex items-center justify-between pt-1.5 gap-2">
+          <div className="flex items-center justify-between flex-wrap pt-1.5 gap-2">
             {isPromo && !esgotado ? (
-              <div className="flex items-baseline gap-1.5 min-w-0">
+              <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
                 <span className="text-[#FF8A00] font-black text-sm sm:text-base font-mono">
                   {formatBRL(prodEfetivo.preco_venda)}
                 </span>
@@ -889,17 +889,17 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 <button
                   type="button"
                   onClick={() => onRemoverDoCarrinho(obterChaveItemCarrinho(prodEfetivo))}
-                  className="w-6 h-6 rounded-lg bg-white text-stone-900 flex items-center justify-center cursor-pointer shadow-2xs"
+                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-white text-stone-900 flex items-center justify-center cursor-pointer shadow-2xs"
                 >
-                  <Minus className="w-3 h-3" />
+                  <Minus className="w-3.5 h-3.5" />
                 </button>
                 <span className={`text-xs font-black font-mono px-1 ${textTitle}`}>{qtdNaSacola}</span>
                 <button
                   type="button"
                   onClick={() => onAdicionarAoCarrinho(prodEfetivo)}
-                  className="w-6 h-6 rounded-lg bg-[#FF8A00] hover:bg-[#E07A00] text-white flex items-center justify-center cursor-pointer"
+                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-[#FF8A00] hover:bg-[#E07A00] text-white flex items-center justify-center cursor-pointer"
                 >
-                  <Plus className="w-3 h-3" />
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
             ) : (
@@ -910,7 +910,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   acionarProduto(prod, prodEfetivo);
                 }}
                 disabled={!podePedirOuAgendar}
-                className={`w-8 h-8 rounded-xl font-bold flex items-center justify-center transition shadow-xs active:scale-90 shrink-0 ${
+                className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl font-bold flex items-center justify-center transition shadow-xs active:scale-90 shrink-0 ${
                   !podePedirOuAgendar
                     ? isDarkMode
                       ? 'bg-stone-700 text-stone-400 cursor-not-allowed'
@@ -982,7 +982,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   }
 
   return (
-    <div className={`relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
+    <div className={`food-cardapio-mobile-inputs relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
       {/* 1. CORPO ROLÁVEL PRINCIPAL */}
       <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24">
         {ehVitrinePrincipal ? (
@@ -1041,14 +1041,14 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 </div>
 
                 {/* Ícones laterais no topo do card */}
-                <div className="absolute top-2.5 left-2 sm:left-5 flex items-center gap-0.5 sm:gap-1.5">
+                <div className="absolute top-2.5 left-1.5 sm:left-5 flex items-center gap-0.5 sm:gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       setBusca('');
                       setAbaAtiva('pedidos');
                     }}
-                    className={`p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
+                    className={`p-1.5 sm:p-2 rounded-xl transition relative cursor-pointer ${iconHover}`}
                     title="Meus Pedidos"
                   >
                     <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1098,7 +1098,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </button>
                 </div>
 
-                <div className="absolute top-2.5 right-2 sm:right-5 flex items-center gap-0.5 sm:gap-1.5">
+                <div className="absolute top-2.5 right-1.5 sm:right-5 flex items-center gap-0 sm:gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -1106,7 +1106,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       setAbaAtiva('cardapio');
                       window.setTimeout(() => buscaInputRef.current?.focus(), 100);
                     }}
-                    className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                    className={`p-1.5 sm:p-2 rounded-xl transition cursor-pointer ${iconHover}`}
                     title="Buscar produto"
                   >
                     <Search className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1115,7 +1115,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <button
                     type="button"
                     onClick={toggleDarkMode}
-                    className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                    className={`p-1.5 sm:p-2 rounded-xl transition cursor-pointer ${iconHover}`}
                     title={isDarkMode ? 'Mudar para Tema Claro' : 'Mudar para Tema Escuro'}
                   >
                     {isDarkMode ? (
@@ -1128,7 +1128,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <button
                     type="button"
                     onClick={() => void handleCompartilharCardapio()}
-                    className={`p-2 rounded-xl transition cursor-pointer relative ${iconHover}`}
+                    className={`p-1.5 sm:p-2 rounded-xl transition cursor-pointer relative ${iconHover}`}
                     title="Compartilhar Cardápio"
                   >
                     <Share2 className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1143,7 +1143,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     <button
                       type="button"
                       onClick={onFechar}
-                      className={`p-2 rounded-xl transition cursor-pointer ${iconHover}`}
+                      className={`p-1.5 sm:p-2 rounded-xl transition cursor-pointer ${iconHover}`}
                       title="Fechar Prévia do Cardápio"
                     >
                       <X className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1152,7 +1152,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 </div>
 
                 {/* Nome da loja */}
-                <h1 className={`text-base sm:text-lg font-black tracking-wide uppercase text-center px-20 truncate m-0 mb-2 ${textTitle}`}>
+                <h1 className={`text-base sm:text-lg font-black tracking-wide uppercase text-center px-4 sm:px-20 truncate m-0 mb-2 ${textTitle}`}>
                   {loja?.marca || loja?.nome || 'ALPHA LANCHES'}
                 </h1>
 
@@ -1337,8 +1337,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                readOnly
-                onFocus={(e) => e.currentTarget.removeAttribute('readonly')}
                 data-lpignore="true"
                 data-1p-ignore="true"
                 value={busca}
@@ -1364,7 +1362,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
           {/* Banner Pedido Ativo em Andamento */}
           {pedidoAtivoVitrine && !busca.trim() && (
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#FF8A00]/10 border border-[#FF8A00]/30 flex items-center justify-between gap-3 shadow-2xs">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#FF8A00]/10 border border-[#FF8A00]/30 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#FF8A00] animate-ping shrink-0" />
                 <div className="min-w-0">
@@ -1542,7 +1540,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </div>
 
                     {fotoBanner && (
-                      <div className="relative w-28 sm:w-52 md:w-64 shrink-0 overflow-hidden bg-stone-900">
+                      <div className="relative w-24 sm:w-52 md:w-64 shrink-0 overflow-hidden bg-stone-900">
                         <img
                           src={fotoBanner}
                           alt={ofertaHeroAtual.titulo}
@@ -1600,7 +1598,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 sm:gap-4 max-w-full sm:max-w-3xl">
+                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 no-scrollbar sm:grid sm:grid-cols-3 sm:gap-4 max-w-full sm:max-w-3xl">
                     {topSellingProducts.map(({ produto: prod, totalPedidos }, idx) => {
                       const { prodEfetivo, isPromo } = resolverProdutoEfetivo(prod);
                       const srcFoto = obterSrcFoto(prod);
@@ -1609,7 +1607,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         <div
                           key={`top_${prod.codigo}_${idx}`}
                           onClick={() => acionarProduto(prod, prodEfetivo)}
-                          className={`rounded-2xl p-2 sm:p-3 border shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between min-w-0 ${bgCard}`}
+                          className={`w-[44vw] min-w-[140px] shrink-0 snap-start sm:w-auto sm:min-w-0 rounded-2xl p-2 sm:p-3 border shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between ${bgCard}`}
                         >
                           <div className={`relative w-full aspect-square rounded-xl overflow-hidden flex items-center justify-center ${isDarkMode ? 'bg-stone-800' : 'bg-stone-100'}`}>
                             {srcFoto ? (
@@ -2129,7 +2127,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
       {/* 3. BARRA FLUTUANTE DE SACOLA (#FF8A00) */}
       {totalItensQtd > 0 && !modalSacolaAberto && etapa !== 'rastreio' && (
         <>
-          <div className="md:hidden absolute bottom-16 left-4 right-4 max-w-md mx-auto z-40">
+          <div className="md:hidden absolute bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 max-w-md mx-auto z-40">
             <button
               type="button"
               onClick={() => setEtapa('carrinho')}
@@ -2168,7 +2166,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
       {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Fixo na base sem vazar conteúdo por baixo) */}
       <nav
-        className={`md:hidden shrink-0 border-t py-1.5 px-2 flex justify-around items-center z-40 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] ${
+        className={`md:hidden shrink-0 border-t py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] px-1 flex justify-around items-center z-40 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] ${
           isDarkMode
             ? 'bg-[#1A1A22] border-stone-800'
             : 'bg-white border-stone-200'
@@ -2195,7 +2193,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 setAbaAtiva(item.id);
                 scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className={`flex flex-col items-center justify-center py-1 px-2.5 rounded-2xl transition cursor-pointer relative ${
+              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 min-[360px]:px-2.5 rounded-2xl transition cursor-pointer relative ${
                 ativo ? 'text-[#FF8A00]' : isDarkMode ? 'text-stone-500 hover:text-stone-300' : 'text-stone-400 hover:text-stone-600'
               }`}
             >
@@ -2487,9 +2485,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             if (e.target === e.currentTarget) setEtapa('vitrine');
           }}
         >
-          <div className={`h-full max-h-full rounded-none border-0 sm:h-auto sm:max-h-[94%] sm:rounded-3xl sm:border shadow-2xl max-w-md w-full overflow-hidden flex flex-col ${bgModalCard}`}>
+          <div className={`h-full max-h-full rounded-none border-0 sm:h-auto sm:max-h-[94dvh] sm:rounded-3xl sm:border shadow-2xl max-w-md w-full overflow-hidden flex flex-col ${bgModalCard}`}>
             {/* Cabeçalho Escuro Compacto */}
-            <div className="px-3.5 py-2 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
+            <div className="px-3.5 py-2 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-2 bg-stone-900 text-white flex items-center justify-between border-b border-stone-800 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-sm font-black text-white m-0 truncate">
                   Finalizar Pedido — {loja?.marca || loja?.nome || 'Loja'}
@@ -2566,28 +2564,28 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                   {formatBRL((Number(item.preco_venda) || 0) * qtd)}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-1 shrink-0">
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoverDoCarrinho(chave)}
-                                  className={`w-6 h-6 rounded-lg flex items-center justify-center cursor-pointer border ${bgMutedBox}`}
-                                  title="Diminuir quantidade"
-                                >
-                                  <Minus className="w-3 h-3" />
-                                </button>
-                                <span className="w-4 text-center font-mono font-bold text-[11px]">{qtd}</span>
-                                <button
-                                  type="button"
-                                  onClick={() => onAdicionarAoCarrinho(item)}
-                                  className="w-6 h-6 rounded-lg bg-[#FF8A00] text-white flex items-center justify-center cursor-pointer"
-                                  title="Aumentar quantidade"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onRemoverLinhaCarrinho(chave)}
-                                  className={`p-1 rounded-lg text-red-500 cursor-pointer ml-0.5 transition ${
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoverDoCarrinho(chave)}
+                                    className={`w-8 h-8 sm:w-6 sm:h-6 rounded-lg flex items-center justify-center cursor-pointer border ${bgMutedBox}`}
+                                    title="Diminuir quantidade"
+                                  >
+                                    <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                                  </button>
+                                  <span className="w-5 text-center font-mono font-bold text-xs sm:text-[11px]">{qtd}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onAdicionarAoCarrinho(item)}
+                                    className="w-8 h-8 sm:w-6 sm:h-6 rounded-lg bg-[#FF8A00] text-white flex items-center justify-center cursor-pointer"
+                                    title="Aumentar quantidade"
+                                  >
+                                    <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onRemoverLinhaCarrinho(chave)}
+                                    className={`p-1.5 sm:p-1 rounded-lg text-red-500 cursor-pointer ml-0.5 transition ${
                                     isDarkMode ? 'hover:bg-red-950/60' : 'hover:bg-red-50'
                                   }`}
                                   title="Remover item"
@@ -2749,8 +2747,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
                     {tipoPedido === 'delivery' && (
                       <>
-                        <div className="grid grid-cols-4 gap-2">
-                          <div className="col-span-3">
+                        <div className="grid grid-cols-[1fr_84px] gap-2">
+                          <div>
                             <label className="block text-[11px] font-bold mb-0.5">
                               Rua / Avenida <span className="text-red-500">*</span>
                             </label>
@@ -2776,7 +2774,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           </div>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <div>
                             <label className="block text-[11px] font-bold mb-0.5">
                               {temTaxasPorBairro ? 'Bairro / Taxa' : 'Bairro'} <span className="text-red-500">*</span>
@@ -3050,9 +3048,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     <div className={`rounded-xl border ${bgMutedBox}`}>
                       {cupomAplicado ? (
                         <div className="flex items-center justify-between gap-2 text-xs bg-emerald-50 border border-emerald-200 text-emerald-900 px-3 py-2 rounded-xl">
-                          <span className="font-mono font-black inline-flex items-center gap-1.5">
-                            <Tag className="w-3.5 h-3.5 text-emerald-700" />
-                            <span>
+                          <span className="font-mono font-black inline-flex items-center gap-1.5 min-w-0">
+                            <Tag className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span className="truncate">
                               {cupomAplicado.codigo}{' '}
                               {cupomFreteGratis ? '(Frete Grátis)' : `(-${formatBRL(descontoCupomValor)})`}
                             </span>
@@ -3060,7 +3058,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           <button
                             type="button"
                             onClick={onRemoverCupom}
-                            className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                            className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer shrink-0"
                           >
                             Remover
                           </button>
@@ -3098,12 +3096,12 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                               value={cupomInput}
                               onChange={(e) => setCupomInput?.(e.target.value.toUpperCase())}
                               placeholder="Digite o código"
-                              className={`flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono uppercase ${bgInput}`}
+                              className={`flex-1 min-w-0 px-2.5 py-1.5 rounded-lg text-xs font-mono uppercase ${bgInput}`}
                             />
                             <button
                               type="button"
                               onClick={onAplicarCupom}
-                              className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg bg-stone-900 text-white text-xs font-black cursor-pointer shrink-0"
                             >
                               Aplicar
                             </button>
@@ -3178,13 +3176,13 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                             type="date"
                             value={dataAgendamento}
                             onChange={(e) => setDataAgendamento?.(e.target.value)}
-                            className={`px-2 py-1.5 rounded-lg text-xs ${bgInput}`}
+                            className={`w-full min-w-0 px-2 py-1.5 rounded-lg text-xs ${bgInput}`}
                           />
                           <input
                             type="time"
                             value={horaAgendamento}
                             onChange={(e) => setHoraAgendamento?.(e.target.value)}
-                            className={`px-2 py-1.5 rounded-lg text-xs font-mono ${bgInput}`}
+                            className={`w-full min-w-0 px-2 py-1.5 rounded-lg text-xs font-mono ${bgInput}`}
                           />
                         </div>
                       )}
@@ -3219,13 +3217,13 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
             {itensCarrinho.length > 0 && (
               <div
-                className={`shrink-0 border-t px-3.5 py-2.5 space-y-2 ${
+                className={`shrink-0 border-t px-3.5 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] space-y-2 ${
                   isDarkMode
                     ? 'bg-[#1A1A22] border-stone-800'
                     : 'bg-white border-stone-200'
                 }`}
               >
-                <div className="flex items-center justify-between gap-2 text-[11px]">
+                <div className="flex items-center justify-between flex-wrap gap-x-2 gap-y-1 text-[11px]">
                   <div className={`flex items-center gap-2 min-w-0 truncate ${textSub}`}>
                     <span>
                       Sub: <strong className="font-mono">{formatBRL(subtotalCarrinho)}</strong>
@@ -3330,23 +3328,23 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
         return (
           <div className="absolute inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-            <div className="bg-[#121216] border border-stone-800 text-white rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl my-auto max-h-[94%] overflow-y-auto space-y-4">
+            <div className="bg-[#121216] border border-stone-800 text-white rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl my-auto max-h-[94dvh] overflow-y-auto space-y-4">
               {/* Header */}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
                     onClick={() => setEtapa('vitrine')}
-                    className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer"
+                    className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer shrink-0"
                     title="Voltar"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
-                  <h2 className="text-lg font-black text-white m-0 font-mono">
+                  <h2 className="text-base sm:text-lg font-black text-white m-0 font-mono truncate">
                     Pedido #{formatarNumeroPedido(pedidoRastreioAtual.numeroPedido)}
                   </h2>
                 </div>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={onSincronizarPedidos}

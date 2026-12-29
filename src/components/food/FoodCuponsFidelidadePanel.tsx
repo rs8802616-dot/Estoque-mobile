@@ -192,7 +192,7 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
             Aumente o ticket médio e traga clientes de volta com cupons, saldo de cashback e brindes progressivos.
           </p>
         </div>
-        <div className="flex items-center gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 bg-stone-100 p-1 rounded-xl border border-stone-200 max-w-full">
           {[
             { id: 'cupons', label: `Cupons (${cupons.length})`, icon: Ticket },
             { id: 'cashback', label: 'Cashback', icon: Wallet },
@@ -549,14 +549,14 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
               <h3 className="text-xs font-black uppercase text-stone-900 m-0">
                 Saldos dos Clientes ({saldosLista.length})
               </h3>
-              <div className="relative">
+              <div className="relative w-full sm:w-auto">
                 <Search className="w-3.5 h-3.5 text-stone-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={buscaSaldo}
                   onChange={(e) => setBuscaSaldo(e.target.value)}
                   placeholder="Buscar nome ou telefone..."
-                  className="pl-8 pr-3 py-1.5 rounded-lg border border-stone-200 text-xs"
+                  className="w-full sm:w-56 pl-8 pr-3 py-1.5 rounded-lg border border-stone-200 text-xs"
                 />
               </div>
             </div>
@@ -565,7 +565,28 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
                 Nenhum cliente acumulou saldo ainda. O saldo é creditado automaticamente pelo telefone ao finalizar pedidos.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                <div className="md:hidden space-y-2">
+                  {saldosLista.map((s) => (
+                    <div key={`mob-${s.tel}`} className="border border-stone-200 rounded-xl p-3 flex items-center justify-between gap-2 bg-stone-50/50">
+                      <div className="min-w-0">
+                        <div className="font-bold text-stone-900 text-xs truncate">{s.nome || 'Cliente'}</div>
+                        <div className="text-[11px] font-mono text-stone-600">{s.tel} • {s.totalPedidos || 0} pedido(s)</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="font-mono font-black text-emerald-700 text-xs">{formatarBRL(s.saldo)}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleZerarSaldo(s.tel)}
+                          className="px-2.5 py-1.5 rounded-lg bg-rose-50 text-[11px] font-bold text-rose-600 cursor-pointer"
+                        >
+                          Zerar
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-stone-50 text-stone-500 text-[10px] uppercase border-b border-stone-200">
                     <tr>
@@ -598,7 +619,8 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
                     ))}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </div>
