@@ -87,7 +87,7 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
     });
     obterTemaLoginServidor()
       .then((res) => {
-        if (ativo && res?.tema) {
+        if (ativo && res?.ok && res?.tema) {
           setTemaLogin(res.tema);
         }
       })

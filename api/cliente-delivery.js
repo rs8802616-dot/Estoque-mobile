@@ -8,11 +8,24 @@ const MAX_CONSULTAS_POR_JANELA = 150;
 const rateLimitMemoria = new Map();
 
 function obterIpRequisicao(req) {
+  const xvf = req.headers?.['x-vercel-forwarded-for'];
+  if (typeof xvf === 'string' && xvf.trim()) {
+    return xvf.split(',')[0].trim();
+  }
   const xff = req.headers?.['x-forwarded-for'];
   if (typeof xff === 'string' && xff.trim()) {
     return xff.split(',')[0].trim();
   }
   return req.socket?.remoteAddress || 'ip_desconhecido';
+}
+
+function obterDataHoraBRT(agora = new Date()) {
+  const utcMinus3 = new Date(agora.getTime() - 3 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, '0');
+  return {
+    data: `${utcMinus3.getUTCFullYear()}-${pad(utcMinus3.getUTCMonth() + 1)}-${pad(utcMinus3.getUTCDate())}`,
+    hora: `${pad(utcMinus3.getUTCHours())}:${pad(utcMinus3.getUTCMinutes())}`,
+  };
 }
 
 function checarRateLimit(req, acao = '') {
@@ -438,16 +451,26 @@ export default async function handler(req, res) {
       }
 
       const pedidoId = sanitizarIdSeguro(pedidoBruto.id || `del_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`);
+      const pedidoDocPath = `pedidos_delivery/${encodeURIComponent(pedidoId)}`;
+      const existentePedido = await lerDocFirestoreAdmin(projectId, accessToken, pedidoDocPath).catch(() => null);
+      if (existentePedido) {
+        return res.status(409).json({
+          configurado: true,
+          sucesso: false,
+          erro: 'ID de pedido já utilizado.',
+        });
+      }
       const numeroSequencial = await alocarProximoNumeroPedidoLoja(projectId, accessToken, lojaId);
       const agora = new Date();
+      const agoraBrt = obterDataHoraBRT(agora);
       const dataIso =
         typeof pedidoBruto.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(pedidoBruto.data)
           ? pedidoBruto.data
-          : agora.toISOString().slice(0, 10);
+          : agoraBrt.data;
       const horaStr =
         typeof pedidoBruto.hora === 'string' && pedidoBruto.hora.trim()
           ? String(pedidoBruto.hora).trim().slice(0, 10)
-          : agora.toTimeString().slice(0, 5);
+          : agoraBrt.hora;
 
       const pedidoParaGravar = {
         id: pedidoId,
@@ -530,8 +553,9 @@ export default async function handler(req, res) {
       await gravarDocFirestoreAdmin(
         projectId,
         accessToken,
-        `pedidos_delivery/${encodeURIComponent(pedidoId)}`,
-        pedidoParaGravar
+        pedidoDocPath,
+        pedidoParaGravar,
+        'currentDocument.exists=false'
       );
 
       // Atualiza ranking real de "Mais Pedidos", usos de cupom e saldo de cashback em config_delivery (best-effort)
@@ -621,12 +645,13 @@ export default async function handler(req, res) {
               : { saldo: 0, totalPedidos: 0 };
             const saldoAnterior = Math.max(0, Number(atual.saldo || 0));
             const subtotalPedido = Math.max(0, Number(pedidoParaGravar.subtotal || 0));
+            const baseElegivelCashback = Math.max(0, Math.min(subtotalPedido, valorTotal));
             const pctMaxUso = Math.min(100, Math.max(1, Number(cashbackCfg.percentualMaximoUsoPedido ?? 50)));
             const tetoUso = Number(((subtotalPedido * pctMaxUso) / 100).toFixed(2));
             const cashbackUsadoEfetivo = Number(
               Math.min(Math.max(0, Number(metaPromocao.cashbackUsado || 0)), saldoAnterior, tetoUso).toFixed(2)
             );
-            const baseGerar = Math.max(0, Number((subtotalPedido - cashbackUsadoEfetivo).toFixed(2)));
+            const baseGerar = Math.max(0, Number((baseElegivelCashback - cashbackUsadoEfetivo).toFixed(2)));
             const minPedCashback = Math.max(0, Number(cashbackCfg.valorMinimoPedido || 0));
             const cashbackGeradoTeto =
               baseGerar >= minPedCashback && baseGerar > 0
@@ -757,12 +782,13 @@ export default async function handler(req, res) {
       }
 
       const agora = new Date();
+      const agoraBrt = obterDataHoraBRT(agora);
       const motivoFinal = `Cancelado pelo cliente: ${motivoBruto || 'Solicitado antes do aceite'}`.slice(0, 500);
       const patchCancelamento = {
         status: 'cancelado',
         motivoCancelamento: motivoFinal,
-        dataFinalizacao: agora.toISOString().slice(0, 10),
-        horaFinalizacao: agora.toTimeString().slice(0, 5),
+        dataFinalizacao: agoraBrt.data,
+        horaFinalizacao: agoraBrt.hora,
       };
 
       const atualizado = await gravarDocFirestoreAdmin(projectId, accessToken, docPath, patchCancelamento);
@@ -811,15 +837,27 @@ export default async function handler(req, res) {
 
       let anonimizados = 0;
       const agora = new Date();
+      const agoraBrt = obterDataHoraBRT(agora);
+      const telefonesAnonimizados = new Set();
+      const pedidoIdsAnonimizados = new Set();
       for (const doc of docsVerificados) {
-        const docPath = `pedidos_delivery/${encodeURIComponent(doc.id)}`;
+        const docIdReal = doc._docId || doc.id;
+        const docPath = `pedidos_delivery/${encodeURIComponent(docIdReal)}`;
+        const telDigitosBruto = String(doc.cliente?.telefone || '').replace(/\D/g, '');
+        if (telDigitosBruto.length >= 8) {
+          telefonesAnonimizados.add(telDigitosBruto);
+          if (telDigitosBruto.length > 11 && telDigitosBruto.startsWith('55')) {
+            telefonesAnonimizados.add(telDigitosBruto.slice(2));
+          }
+        }
+        pedidoIdsAnonimizados.add(String(docIdReal));
         const patchAnonimizacao = {
           ...(doc.status === 'pendente'
             ? {
                 status: 'cancelado',
                 motivoCancelamento: 'Cancelado pelo cliente (exclusão de dados LGPD)',
-                dataFinalizacao: agora.toISOString().slice(0, 10),
-                horaFinalizacao: agora.toTimeString().slice(0, 5),
+                dataFinalizacao: agoraBrt.data,
+                horaFinalizacao: agoraBrt.hora,
               }
             : {}),
           cliente: {
@@ -839,6 +877,47 @@ export default async function handler(req, res) {
         };
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, patchAnonimizacao);
         anonimizados += 1;
+      }
+
+      if (anonimizados > 0) {
+        try {
+          const cfgPath = `config_delivery/${encodeURIComponent(lojaId)}`;
+          const cfgAtual = await lerDocFirestoreAdmin(projectId, accessToken, cfgPath).catch(() => null);
+          if (cfgAtual) {
+            const patchLgpdCfg = {};
+            if (cfgAtual.saldosCashbackClientes && typeof cfgAtual.saldosCashbackClientes === 'object') {
+              const mapaCopia = { ...cfgAtual.saldosCashbackClientes };
+              let alterouSaldo = false;
+              for (const telKey of Object.keys(mapaCopia)) {
+                const keyNorm = String(telKey || '').replace(/\D/g, '');
+                if (telefonesAnonimizados.has(keyNorm)) {
+                  delete mapaCopia[telKey];
+                  alterouSaldo = true;
+                }
+              }
+              if (alterouSaldo) patchLgpdCfg.saldosCashbackClientes = mapaCopia;
+            }
+            if (Array.isArray(cfgAtual.avaliacoesDeliveryFood)) {
+              let alterouAval = false;
+              const avsAtualizadas = cfgAtual.avaliacoesDeliveryFood.map((a) => {
+                if (a && pedidoIdsAnonimizados.has(String(a.pedidoId || ''))) {
+                  alterouAval = true;
+                  return {
+                    ...a,
+                    clienteNome: 'Cliente (Dados Excluídos LGPD)',
+                    clienteTelefone: '',
+                    comentario: '',
+                  };
+                }
+                return a;
+              });
+              if (alterouAval) patchLgpdCfg.avaliacoesDeliveryFood = avsAtualizadas;
+            }
+            if (Object.keys(patchLgpdCfg).length > 0) {
+              await gravarDocFirestoreAdmin(projectId, accessToken, cfgPath, patchLgpdCfg);
+            }
+          }
+        } catch {}
       }
 
       return res.status(200).json({

@@ -260,6 +260,13 @@ function sanitizarPedidoParaMotoboy(pedidoDoc) {
   if (!pedidoDoc) return null;
   const clone = { ...pedidoDoc };
   delete clone._docId;
+  delete clone.motoboyToken;
+  delete clone.motoboyTokenExpiraEm;
+  if (clone.cliente && typeof clone.cliente === 'object') {
+    const cli = { ...clone.cliente };
+    delete cli.cpf;
+    clone.cliente = cli;
+  }
   const pinLen = String(pedidoDoc.codigoEntregaPin || '').trim().length || 6;
   return {
     ...clone,
@@ -366,14 +373,16 @@ export default async function handler(req, res) {
           ...(autorizadoSessao && statusPermitidoToken.includes(statusCompleto)
             ? { status: statusCompleto }
             : {}),
-          ...(typeof pedidoCompleto?.entregadorNome === 'string' && pedidoCompleto.entregadorNome.trim()
+          ...(autorizadoSessao && body.entregadorNome === ''
+            ? { entregadorNome: '' }
+            : typeof pedidoCompleto?.entregadorNome === 'string' && pedidoCompleto.entregadorNome.trim()
             ? { entregadorNome: pedidoCompleto.entregadorNome.trim().slice(0, 80) }
             : typeof body.entregadorNome === 'string' && body.entregadorNome.trim()
             ? { entregadorNome: body.entregadorNome.trim().slice(0, 80) }
             : {}),
-          ...(typeof pedidoCompleto?.pagamentoConfirmado === 'boolean'
+          ...(autorizadoSessao && typeof pedidoCompleto?.pagamentoConfirmado === 'boolean'
             ? { pagamentoConfirmado: pedidoCompleto.pagamentoConfirmado }
-            : typeof body.pagamentoConfirmado === 'boolean'
+            : autorizadoSessao && typeof body.pagamentoConfirmado === 'boolean'
             ? { pagamentoConfirmado: body.pagamentoConfirmado }
             : {}),
         };
@@ -400,7 +409,13 @@ export default async function handler(req, res) {
             return res.status(403).json({ configurado: true, sucesso: false, erro: 'Loja não localizada para registrar entrega.' });
           }
         }
-        const payloadLimpo = { ...pedidoCompleto, lojaId: lojaPedido, motoboyToken, motoboyTokenExpiraEm };
+        const payloadLimpo = {
+          ...pedidoCompleto,
+          lojaId: lojaPedido,
+          motoboyToken,
+          motoboyTokenExpiraEm,
+          pagamentoConfirmado: autorizadoSessao ? Boolean(pedidoCompleto.pagamentoConfirmado) : false,
+        };
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, payloadLimpo);
       } else {
         return res.status(404).json({ configurado: true, sucesso: false, erro: 'Pedido não encontrado.' });
@@ -455,11 +470,7 @@ export default async function handler(req, res) {
         const autorizadoSessao = Boolean(
           sessao?.is_master || (sessao?.lojaId && String(existente.lojaId || '') === String(sessao.lojaId))
         );
-        const pinExistente = String(existente.codigoEntregaPin || '').trim();
-        const autorizadoPorPin = Boolean(
-          pinProva && pinExistente && compararTempoConstante(pinProva, pinExistente)
-        );
-        if (!autorizadoSessao && !autorizadoPorPin) {
+        if (!autorizadoSessao) {
           return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sem permissão para alterar pagamento deste pedido.' });
         }
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, { pagamentoConfirmado });
@@ -472,17 +483,7 @@ export default async function handler(req, res) {
           sessao?.is_master || (sessao?.lojaId && lojaPedido === String(sessao.lojaId))
         );
         if (!autorizadoSessao) {
-          if (pinProva.length < 4) {
-            return res.status(401).json({ configurado: true, sucesso: false, erro: 'Sessão ou PIN do pedido obrigatório.' });
-          }
-          const lojaDoc = await lerDocFirestoreAdmin(
-            projectId,
-            accessToken,
-            `supermercados/${encodeURIComponent(lojaPedido)}`
-          ).catch(() => null);
-          if (!isDocumentoLojaValido(lojaDoc)) {
-            return res.status(403).json({ configurado: true, sucesso: false, erro: 'Loja não localizada.' });
-          }
+          return res.status(403).json({ configurado: true, sucesso: false, erro: 'Sessão autenticada da loja obrigatória para alterar pagamento.' });
         }
         await gravarDocFirestoreAdmin(projectId, accessToken, docPath, {
           ...pedidoCompleto,

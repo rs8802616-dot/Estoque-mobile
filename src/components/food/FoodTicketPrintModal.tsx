@@ -3,6 +3,7 @@ import { BrowserQRCodeSvgWriter } from '@zxing/library';
 import { Printer, X } from 'lucide-react';
 import type { ComandaLocal, PedidoDelivery, Supermercado } from '../../types';
 import { imprimirCupomTermico } from '../../utils/impressaoTermica';
+import { gerarPayloadPix } from '../../utils/pixUtils';
 
 export interface FoodTicketPrintModalProps {
   visivel: boolean;
@@ -51,16 +52,63 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
     }
   });
 
+  // Valores financeiros para pré-conta e QR Code PIX BR Code válido
+  const itensAtivosComanda = comanda ? comanda.itens.filter((it) => !it.cancelado) : [];
+  const subtotalComanda = comanda
+    ? itensAtivosComanda.reduce((acc, it) => acc + Number(it.subtotal || it.preco_unitario * it.quantidade), 0)
+    : 0;
+  const taxaServicoComanda = comanda?.aplicarTaxaServico
+    ? Number((comanda.taxaServico || subtotalComanda * 0.1).toFixed(2))
+    : 0;
+  const descontoComanda = comanda ? Math.max(0, Number(comanda.desconto || 0)) : 0;
+  const totalComanda = comanda
+    ? typeof comanda.valorTotal === 'number' && Number.isFinite(comanda.valorTotal)
+      ? comanda.valorTotal
+      : Math.max(0, subtotalComanda + taxaServicoComanda - descontoComanda)
+    : 0;
+  const pagamentosComanda = comanda && Array.isArray(comanda.pagamentos) ? comanda.pagamentos : [];
+  const totalPagoComanda = pagamentosComanda.reduce((acc, p) => acc + Number(p.valor || 0), 0);
+  const saldoRestanteComanda = Math.max(0, Number((totalComanda - totalPagoComanda).toFixed(2)));
+
+  const subtotalPedido = pedidoDelivery
+    ? pedidoDelivery.itens.reduce((acc, it) => acc + Number(it.subtotal || it.preco_unitario * it.quantidade), 0)
+    : 0;
+  const taxaPedido = pedidoDelivery ? Number(pedidoDelivery.taxaEntrega || 0) : 0;
+  const totalPedido = pedidoDelivery
+    ? typeof pedidoDelivery.valorTotal === 'number' && Number.isFinite(pedidoDelivery.valorTotal)
+      ? pedidoDelivery.valorTotal
+      : subtotalPedido + taxaPedido
+    : 0;
+  const descontoPedido = pedidoDelivery
+    ? Math.max(0, Number((subtotalPedido + taxaPedido - totalPedido).toFixed(2)))
+    : 0;
+  const valorQrPix = pedidoDelivery
+    ? totalPedido
+    : saldoRestanteComanda > 0
+    ? saldoRestanteComanda
+    : totalComanda;
+
   const qrSvgHtml = useMemo(() => {
     if (!chavePix || modo !== 'conta') return '';
     try {
+      const payloadPix = gerarPayloadPix({
+        chavePix: String(chavePix).trim(),
+        nomeRecebedor: loja?.marca || loja?.nome || 'LOJA',
+        cidadeRecebedor: loja?.cidade || 'SAO PAULO',
+        valor: valorQrPix,
+        txid: pedidoDelivery
+          ? `PED${pedidoDelivery.numeroPedido || ''}`
+          : comanda
+          ? `CMD${comanda.numeroComanda || ''}`
+          : '***',
+      });
       const writer = new BrowserQRCodeSvgWriter();
-      const svgEl = writer.write(String(chavePix).trim(), 120, 120);
+      const svgEl = writer.write(payloadPix || String(chavePix).trim(), 120, 120);
       return svgEl.outerHTML;
     } catch {
       return '';
     }
-  }, [chavePix, modo]);
+  }, [chavePix, modo, loja?.marca, loja?.nome, loja?.cidade, valorQrPix, pedidoDelivery, comanda]);
 
   useEffect(() => {
     if (!visivel) {
@@ -112,28 +160,6 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
       imprimirCupomTermico(containerRef.current, paperSize, tituloImpressao);
     }
   };
-
-  // Valores financeiros para pré-conta
-  const itensAtivosComanda = comanda ? comanda.itens.filter((it) => !it.cancelado) : [];
-  const subtotalComanda = comanda
-    ? itensAtivosComanda.reduce((acc, it) => acc + Number(it.subtotal || it.preco_unitario * it.quantidade), 0)
-    : 0;
-  const taxaServicoComanda = comanda?.aplicarTaxaServico
-    ? Number((comanda.taxaServico || subtotalComanda * 0.1).toFixed(2))
-    : 0;
-  const descontoComanda = comanda ? Math.max(0, Number(comanda.desconto || 0)) : 0;
-  const totalComanda = comanda
-    ? Number(comanda.valorTotal || Math.max(0, subtotalComanda + taxaServicoComanda - descontoComanda))
-    : 0;
-  const pagamentosComanda = comanda && Array.isArray(comanda.pagamentos) ? comanda.pagamentos : [];
-  const totalPagoComanda = pagamentosComanda.reduce((acc, p) => acc + Number(p.valor || 0), 0);
-  const saldoRestanteComanda = Math.max(0, Number((totalComanda - totalPagoComanda).toFixed(2)));
-
-  const subtotalPedido = pedidoDelivery
-    ? pedidoDelivery.itens.reduce((acc, it) => acc + Number(it.subtotal || it.preco_unitario * it.quantidade), 0)
-    : 0;
-  const taxaPedido = pedidoDelivery ? Number(pedidoDelivery.taxaEntrega || 0) : 0;
-  const totalPedido = pedidoDelivery ? Number(pedidoDelivery.valorTotal || subtotalPedido + taxaPedido) : 0;
 
   return (
     <div
@@ -370,6 +396,12 @@ export const FoodTicketPrintModal: React.FC<FoodTicketPrintModalProps> = ({
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                       <span>Taxa de Entrega:</span>
                       <span>+ {fmtBRL(taxaPedido)}</span>
+                    </div>
+                  )}
+                  {descontoPedido > 0 && (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}>
+                      <span>Desconto:</span>
+                      <span>- {fmtBRL(descontoPedido)}</span>
                     </div>
                   )}
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '13px', borderTop: '2px solid #000', marginTop: '4px', paddingTop: '4px' }}>

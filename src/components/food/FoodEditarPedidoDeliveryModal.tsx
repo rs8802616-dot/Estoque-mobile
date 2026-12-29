@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Minus, Plus, Search, Trash2, X } from 'lucide-react';
 import type { ItemEstoque, ItemPedidoDelivery, PedidoDelivery } from '../../types';
+import { obterPrecoEfetivoFood } from '../FoodCatalogoAdminPanel';
 
 function formatarBRL(valor: number): string {
   return `R$ ${Number(valor || 0).toFixed(2).replace('.', ',')}`;
@@ -91,15 +92,16 @@ export const FoodEditarPedidoDeliveryModal: React.FC<FoodEditarPedidoDeliveryMod
           };
         });
       }
+      const precoEfetivo = Number(obterPrecoEfetivoFood(prod) || 0);
       return [
         ...prev,
         {
           codigo: prod.codigo,
           nome: prod.nome,
           quantidade: 1,
-          preco_unitario: Number(prod.preco_venda || 0),
+          preco_unitario: precoEfetivo,
           preco_custo: Number(prod.preco_custo || 0),
-          subtotal: Number(prod.preco_venda || 0),
+          subtotal: precoEfetivo,
           foto: prod.foto,
         },
       ];
@@ -115,6 +117,7 @@ export const FoodEditarPedidoDeliveryModal: React.FC<FoodEditarPedidoDeliveryMod
       taxaEntrega: taxaNova,
       valorTotal: totalNovo,
       formaPagamento,
+      trocoPara: formaPagamento === 'dinheiro' ? pedido.trocoPara : undefined,
       observacao: observacao.trim().slice(0, 1000),
     });
     onFechar();
@@ -218,7 +221,7 @@ export const FoodEditarPedidoDeliveryModal: React.FC<FoodEditarPedidoDeliveryMod
                 >
                   <span className="font-bold text-stone-800 truncate">{prod.nome}</span>
                   <span className="font-mono font-black text-emerald-700 shrink-0">
-                    + {formatarBRL(prod.preco_venda)}
+                    + {formatarBRL(obterPrecoEfetivoFood(prod))}
                   </span>
                 </button>
               ))}

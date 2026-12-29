@@ -74,8 +74,17 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
   const [modalLoteAberto, setModalLoteAberto] = useState(false);
   const [qtdLote, setQtdLote] = useState<string>('10');
 
+  const parseNumeroBr = (raw: string): number => {
+    const s = String(raw || '').trim();
+    if (!s) return NaN;
+    if (s.includes(',')) {
+      return parseFloat(s.replace(/\./g, '').replace(',', '.'));
+    }
+    return parseFloat(s);
+  };
+
   const isCritico = (ing: IngredienteFood) =>
-    Number(ing.quantidade || 0) <= Math.max(Number(ing.estoqueMinimo || 0), 9);
+    Number(ing.quantidade || 0) <= Math.max(0, Number(ing.estoqueMinimo || 0));
 
   const ingredientesCriticos = useMemo(
     () => ingredientes.filter((ing) => isCritico(ing)),
@@ -107,10 +116,10 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
       if (filtroCategoria !== 'todas' && ing.categoria !== filtroCategoria) return false;
       if (q) {
         const match =
-          ing.nome.toLowerCase().includes(q) ||
+          String(ing.nome || '').toLowerCase().includes(q) ||
           String(ing.codigo || '').toLowerCase().includes(q) ||
           String(ing.localArmazenamento || '').toLowerCase().includes(q) ||
-          ing.categoria.toLowerCase().includes(q);
+          String(ing.categoria || '').toLowerCase().includes(q);
         if (!match) return false;
       }
       return true;
@@ -119,8 +128,9 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
     return [...list].sort((a, b) => {
       if (ordenacao === 'menor_estoque') return Number(a.quantidade || 0) - Number(b.quantidade || 0);
       if (ordenacao === 'maior_estoque') return Number(b.quantidade || 0) - Number(a.quantidade || 0);
-      if (ordenacao === 'categoria') return a.categoria.localeCompare(b.categoria, 'pt-BR');
-      return a.nome.localeCompare(b.nome, 'pt-BR');
+      if (ordenacao === 'categoria')
+        return String(a.categoria || '').localeCompare(String(b.categoria || ''), 'pt-BR');
+      return String(a.nome || '').localeCompare(String(b.nome || ''), 'pt-BR');
     });
   }, [ingredientes, busca, filtroStatus, filtroCategoria, ordenacao]);
 
@@ -139,7 +149,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
   };
 
   const handleSaveInlineQty = async (id: string) => {
-    const val = parseFloat(editingQtyVal.replace(',', '.'));
+    const val = parseNumeroBr(editingQtyVal);
     if (!Number.isNaN(val) && val >= 0) {
       const agora = new Date().toISOString();
       const atualizados = ingredientes.map((ing) =>
@@ -199,9 +209,9 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
   const handleSalvarModal = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formNome.trim()) return;
-    const qtd = Math.max(0, parseFloat(formQuantidade.replace(',', '.')) || 0);
-    const min = Math.max(0, parseFloat(formMinimo.replace(',', '.')) || 0);
-    const custo = Math.max(0, parseFloat(formCusto.replace(',', '.')) || 0);
+    const qtd = Math.max(0, parseNumeroBr(formQuantidade) || 0);
+    const min = Math.max(0, parseNumeroBr(formMinimo) || 0);
+    const custo = Math.max(0, parseNumeroBr(formCusto) || 0);
     const agora = new Date().toISOString();
 
     const novo: IngredienteFood = {
@@ -231,7 +241,7 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
   };
 
   const handleBatchRestockCritical = async () => {
-    const add = Math.max(1, parseFloat(qtdLote.replace(',', '.')) || 10);
+    const add = Math.max(1, parseNumeroBr(qtdLote) || 10);
     const agora = new Date().toISOString();
     const atualizados = ingredientes.map((ing) =>
       isCritico(ing)
@@ -504,7 +514,9 @@ export const FoodIngredientesPanel: React.FC<FoodIngredientesPanelProps> = ({
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-stone-700">
-                      {ing.custoUnitario ? `R$ ${ing.custoUnitario.toFixed(2).replace('.', ',')}` : '—'}
+                      {Number(ing.custoUnitario || 0) > 0
+                        ? `R$ ${Number(ing.custoUnitario || 0).toFixed(2).replace('.', ',')}`
+                        : '—'}
                     </td>
                     <td className="py-2.5 px-3 text-right">
                       <div className="inline-flex items-center gap-1">

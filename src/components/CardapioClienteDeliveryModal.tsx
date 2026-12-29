@@ -742,8 +742,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   const taxaEntregaBaseCalculada = useMemo(() => {
     if (tipoPedido === 'retirada' || tipoPedido === 'mesa') return 0;
-    if (infoTaxaKm && infoTaxaKm.dentroDoRaio && infoTaxaKm.taxa !== null) {
-      return infoTaxaKm.taxa;
+    if (infoTaxaKm && infoTaxaKm.dentroDoRaio) {
+      if (infoTaxaKm.taxa !== null) {
+        return infoTaxaKm.taxa;
+      }
+      if (Number(configDelivery?.taxaPorKm || 0) > 0 && infoTaxaKm.distanciaKm >= 0) {
+        return Number((infoTaxaKm.distanciaKm * Number(configDelivery.taxaPorKm)).toFixed(2));
+      }
     }
     if (!temTaxasPorBairro) {
       return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 5.0) || 0;
@@ -1262,35 +1267,31 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
 
   const handleRepetirPedido = (pedido: PedidoDelivery) => {
     if (!pedido || !Array.isArray(pedido.itens) || pedido.itens.length === 0) return;
+    const indisponiveis: string[] = [];
+    let adicionados = 0;
     setCarrinho((prev) => {
       const proximo = { ...prev };
       pedido.itens.forEach((it, idx) => {
         const cod = String(it.codigo || '').trim();
         const encontrado = estoqueAgrupado.find((p) => String(p.codigo || '').trim() === cod);
-        const ehCustomizado =
-          Boolean(encontrado) &&
-          (it.nome !== encontrado!.nome || Number(it.preco_unitario) !== Number(encontrado!.preco_venda));
-        const itemBase: ItemEstoque = encontrado
-          ? {
-              ...encontrado,
-              ...(ehCustomizado
-                ? {
-                    nome: it.nome,
-                    preco_venda: Number(it.preco_unitario || encontrado.preco_venda),
-                  }
-                : {}),
-            }
-          : {
-              codigo: cod || `REP_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-              nome: it.nome,
-              preco_custo: Number(it.preco_custo || 0),
-              preco_venda: Number(it.preco_unitario || 0),
-              quantidade: 99999,
-              estoqueIlimitado: true,
-              lote: it.lote || 'PROD_INTERNA',
-              validade: it.validade || '2099-12-31',
-              foto: it.foto,
-            };
+        if (!encontrado || encontrado.ativoFood === false) {
+          indisponiveis.push(it.nome || cod || 'Item');
+          return;
+        }
+        const isIlim = ehProdutoEstoqueIlimitado(encontrado);
+        if (!isIlim && Number(encontrado.quantidade || 0) <= 0) {
+          indisponiveis.push(it.nome || encontrado.nome);
+          return;
+        }
+        const ehCustomizado = it.nome !== encontrado.nome;
+        const precoAtualEfetivo = obterPrecoEfetivoFood(encontrado);
+        const itemBase: ItemEstoque = {
+          ...encontrado,
+          preco_venda: ehCustomizado
+            ? Math.max(Number(it.preco_unitario || 0), precoAtualEfetivo)
+            : precoAtualEfetivo,
+          ...(ehCustomizado ? { nome: it.nome } : {}),
+        };
         if (ehCustomizado) {
           (itemBase as ItemEstoque & { chaveCarrinho?: string }).chaveCarrinho = `food_rep_${cod}_${idx}_${Date.now()}`;
         }
@@ -1298,10 +1299,18 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
         const qtdAdd = Math.max(1, Number(it.quantidade) || 1);
         const atual = proximo[chave]?.qtd || 0;
         proximo[chave] = { item: itemBase, qtd: atual + qtdAdd };
+        adicionados += 1;
       });
       return proximo;
     });
-    setEtapa('carrinho');
+    if (indisponiveis.length > 0) {
+      alert(
+        `Os seguintes itens não estão mais disponíveis e foram ignorados:\n• ${indisponiveis.join('\n• ')}`
+      );
+    }
+    if (adicionados > 0) {
+      setEtapa('carrinho');
+    }
   };
 
   // Cálculos do carrinho (Cupom + Compre Mais Ganhe Mais + Cashback)
@@ -1455,7 +1464,8 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
   const handleFinalizarPedido = async () => {
     if (enviandoPedido) return;
     const statusAgora = verificarStatusFuncionamentoDelivery(configDelivery);
-    if (!statusAgora.aberta) {
+    const podeAgendarAgora = Boolean(configDelivery?.permitirAgendamentoPedido && modoAgendamento === 'agendar');
+    if (!statusAgora.aberta && !podeAgendarAgora) {
       alert(statusAgora.motivo || 'A loja está fechada para delivery no momento!');
       return;
     }
@@ -1468,7 +1478,13 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       alert('Por favor, informe seu nome e WhatsApp para contato.');
       return;
     }
-    if (tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId) {
+    if (
+      tipoPedido === 'delivery' &&
+      temTaxasPorBairro &&
+      !bairroSelecionadoId &&
+      !(infoTaxaKm?.dentroDoRaio && infoTaxaKm.taxa !== null) &&
+      !cupomFreteGratis
+    ) {
       alert('Por favor, selecione o seu bairro para calcular a taxa de entrega.');
       return;
     }
@@ -1480,9 +1496,16 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       alert('Informe o número da mesa para consumo no local.');
       return;
     }
-    if (modoAgendamento === 'agendar' && (!dataAgendamento || !horaAgendamento)) {
-      alert('Selecione a data e o horário para agendar seu pedido.');
-      return;
+    if (modoAgendamento === 'agendar') {
+      if (!dataAgendamento || !horaAgendamento) {
+        alert('Selecione a data e o horário para agendar seu pedido.');
+        return;
+      }
+      const tsAgendado = new Date(`${dataAgendamento}T${horaAgendamento}:00`).getTime();
+      if (!Number.isFinite(tsAgendado) || tsAgendado <= Date.now() + 5 * 60_000) {
+        alert('Escolha uma data e horário futuros (mínimo 5 minutos à frente) para o agendamento.');
+        return;
+      }
     }
     if (tipoPedido === 'delivery' && (!endereco.logradouro.trim() || !endereco.numero.trim() || !endereco.bairro.trim())) {
       alert('Por favor, preencha o endereço completo de entrega (Rua, Número e Bairro).');
@@ -3348,10 +3371,22 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
                     </div>
                     <div className="flex justify-between text-stone-600">
                       <span>Taxa de Entrega:</span>
-                      <span className={`font-mono font-bold ${tipoPedido === 'retirada' ? 'text-emerald-700' : 'text-stone-800'}`}>
-                        {tipoPedido === 'retirada' ? 'Grátis (Retirada)' : `+ R$ ${taxaEntregaCalculada.toFixed(2)}`}
+                      <span className={`font-mono font-bold ${tipoPedido === 'retirada' || tipoPedido === 'mesa' || cupomFreteGratis ? 'text-emerald-700' : 'text-stone-800'}`}>
+                        {tipoPedido === 'retirada'
+                          ? 'Grátis (Retirada)'
+                          : tipoPedido === 'mesa'
+                          ? 'Grátis (Mesa)'
+                          : cupomFreteGratis
+                          ? 'Grátis (Cupom)'
+                          : `+ R$ ${taxaEntregaEfetiva.toFixed(2)}`}
                       </span>
                     </div>
+                    {resumoCompreGanhe.descontoProgressivo > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-bold">
+                        <span>Desconto progressivo:</span>
+                        <span className="font-mono">- R$ {resumoCompreGanhe.descontoProgressivo.toFixed(2)}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between font-black text-base text-stone-900 pt-2 border-t border-stone-100">
                       <span>Total do Pedido:</span>
                       <span className="text-emerald-700 font-mono">R$ {valorTotalFinal.toFixed(2)}</span>

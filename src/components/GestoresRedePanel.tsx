@@ -49,10 +49,15 @@ function obterMetaSegmento(seg?: SegmentoLoja): { label: string; badgeClass: str
         label: 'Lar & Utilidades',
         badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200',
       };
-    default:
+    case 'mercado_mercearia':
       return {
         label: 'Mercado / Mercearia',
         badgeClass: 'bg-sky-50 text-sky-700 border-sky-200',
+      };
+    default:
+      return {
+        label: 'Adega / Bebidas',
+        badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
       };
   }
 }

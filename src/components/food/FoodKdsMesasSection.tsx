@@ -201,10 +201,18 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   const [motivoCancelMesaPreset, setMotivoCancelMesaPreset] = useState<string>(MOTIVOS_CANCELAMENTO[0]);
   const [motivoCancelMesaTexto, setMotivoCancelMesaTexto] = useState('');
 
+  const limparCarrinhoGarcom = () => {
+    setCarrinhoGarcom([]);
+    setObsGeralCarrinho('');
+    setItemObsAbertaCodigo(null);
+    setCarrinhoModalAberto(false);
+  };
+
   useEffect(() => {
     if (!mesaFocoExterna) return;
     setMesaSelecionadaNum(mesaFocoExterna.num);
     setLancandoPedidoMesa(false);
+    limparCarrinhoGarcom();
   }, [mesaFocoExterna?.seq, mesaFocoExterna?.num]);
 
   useEffect(() => {
@@ -241,11 +249,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
     return baseConfigs.map((cfg) => {
       const num = cfg.numero;
       const rotulo = `Mesa ${String(num).padStart(2, '0')}`;
-      const comandaAtiva = comandasAbertas.find(
-        (c) =>
-          (c.mesaOuReferencia || '').toLowerCase().includes(rotulo.toLowerCase()) ||
-          String(c.mesaOuReferencia || '').trim() === String(num)
-      );
+      const comandaAtiva = comandasAbertas.find((c) => {
+        const ref = String(c.mesaOuReferencia || '').trim();
+        const matchNum = ref.match(/(?:^|\D)0*(\d+)(?:\D|$)/);
+        return matchNum ? Number(matchNum[1]) === num : false;
+      });
       const statusMesa: 'livre' | 'ocupada' | 'fechar' | 'reservada' = comandaAtiva
         ? comandaAtiva.pedindoConta
           ? 'fechar'
@@ -328,8 +336,49 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
       p.isCustomizavel ||
         (Array.isArray(p.tamanhosFood) && p.tamanhosFood.length > 0) ||
         (Array.isArray(p.bordasFood) && p.bordasFood.length > 0) ||
-        (Array.isArray(p.adicionaisFood) && p.adicionaisFood.length > 0)
+        (Array.isArray(p.adicionaisFood) && p.adicionaisFood.length > 0) ||
+        (Array.isArray(p.gruposAdicionaisFood) && p.gruposAdicionaisFood.length > 0) ||
+        (Array.isArray(p.saboresFood) && p.saboresFood.length > 0) ||
+        (Array.isArray(p.massasFood) && p.massasFood.length > 0)
     );
+
+  const atualizarStatusComandaKds = (
+    cmd: ComandaLocal,
+    novoStatus: 'em_preparo' | 'pronto' | 'entregue'
+  ) => {
+    const itensAtualizados = (cmd.itens || []).map((it) =>
+      !it.cancelado && itemComandaVaiParaCozinha(it, estoque)
+        ? { ...it, statusCozinhaItem: novoStatus }
+        : it
+    );
+    onAtualizarComanda({
+      ...cmd,
+      statusCozinha: novoStatus,
+      itens: itensAtualizados,
+    });
+  };
+
+  const countNovosKdsMemo = useMemo(() => {
+    const pedidosNovos = pedidosDelivery.filter((p) => p.status === 'pendente').length;
+    const comandasNovas = comandasAbertas.filter(
+      (c) =>
+        comandaTemItensParaCozinha(c, estoque) &&
+        c.statusCozinha !== 'entregue' &&
+        (!c.statusCozinha || c.statusCozinha === 'novo')
+    ).length;
+    return pedidosNovos + comandasNovas;
+  }, [pedidosDelivery, comandasAbertas, estoque]);
+
+  useEffect(() => {
+    if (modo !== 'cozinha') {
+      prevKdsNovosRef.current = null;
+      return;
+    }
+    if (prevKdsNovosRef.current !== null && countNovosKdsMemo > prevKdsNovosRef.current && somKdsAtivo) {
+      playKitchenBell();
+    }
+    prevKdsNovosRef.current = countNovosKdsMemo;
+  }, [modo, countNovosKdsMemo, somKdsAtivo]);
 
   // =========================================================
   // MODO 02: COZINHA / KDS AO VIVO (1:1 CozinhaView.tsx)
@@ -353,10 +402,6 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
       comandasKdsAll.filter((c) => c.statusCozinha === 'pronto').length;
     const countAtivos = countNovos + countPreparo;
     void kdsTick;
-    if (prevKdsNovosRef.current !== null && countNovos > prevKdsNovosRef.current && somKdsAtivo) {
-      playKitchenBell();
-    }
-    prevKdsNovosRef.current = countNovos;
 
     const pedidosDeliveryFiltrados = pedidosDeliveryKdsAll.filter((p) => {
       if (filtroKds === 'ativos') return p.status === 'pendente' || p.status === 'em_separacao';
@@ -778,7 +823,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                       {st === 'novo' ? (
                         <button
                           type="button"
-                          onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'em_preparo' })}
+                          onClick={() => atualizarStatusComandaKds(cmd, 'em_preparo')}
                           className="flex-1 py-2.5 px-3 bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                         >
                           <Flame className="w-3.5 h-3.5 text-amber-300" />
@@ -787,7 +832,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                       ) : st === 'em_preparo' ? (
                         <button
                           type="button"
-                          onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'pronto' })}
+                          onClick={() => atualizarStatusComandaKds(cmd, 'pronto')}
                           className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5 text-white" />
@@ -796,7 +841,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
                       ) : (
                         <button
                           type="button"
-                          onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'entregue' })}
+                          onClick={() => atualizarStatusComandaKds(cmd, 'entregue')}
                           className="flex-1 py-2.5 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-bold text-center cursor-pointer transition shadow-xs"
                         >
                           ✓ Entregue ao Garçom
@@ -889,12 +934,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
           .reduce((acc, x) => acc + Number(x.subtotal || 0), 0);
         const taxaServico = cmd.aplicarTaxaServico ? Number((subtotal * 0.1).toFixed(2)) : 0;
         const desconto = Math.min(subtotal + taxaServico, Math.max(0, Number(cmd.desconto || 0)));
-        const obsCombinada =
-          temItemCozinhaNoCarrinho && obsGeralCarrinho.trim()
-            ? cmd.observacaoCozinha
-              ? `${cmd.observacaoCozinha} | ${obsGeralCarrinho.trim()}`
-              : obsGeralCarrinho.trim()
-            : cmd.observacaoCozinha;
+        const obsCombinada = obsGeralCarrinho.trim()
+          ? cmd.observacaoCozinha
+            ? `${cmd.observacaoCozinha} | ${obsGeralCarrinho.trim()}`
+            : obsGeralCarrinho.trim()
+          : cmd.observacaoCozinha;
         onAtualizarComanda({
           ...cmd,
           itens: todosItens,
@@ -923,7 +967,10 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setLancandoPedidoMesa(false)}
+                onClick={() => {
+                  limparCarrinhoGarcom();
+                  setLancandoPedidoMesa(false);
+                }}
                 className="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 flex items-center justify-center cursor-pointer"
                 title="Voltar para a comanda"
               >
@@ -1435,14 +1482,19 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   if (mesaAtivaObj && mesaAtivaObj.comandaAtiva) {
     const cmd = mesaAtivaObj.comandaAtiva;
     const itensAtivosMesa = cmd.itens.filter((i) => !i.cancelado);
-    const podeLiberarMesa = itensAtivosMesa.length === 0 || podeCancelarItem;
+    const possuiPagamentosParciais =
+      Number(cmd.valorPago || 0) > 0 || (Array.isArray(cmd.pagamentos) && cmd.pagamentos.length > 0);
+    const podeLiberarMesa = !possuiPagamentosParciais && (itensAtivosMesa.length === 0 || podeCancelarItem);
     return (
       <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
         <header className="sticky top-[48px] sm:top-[56px] z-20 w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
           <div className="max-w-[1920px] mx-auto flex items-center justify-between gap-3">
             <button
               type="button"
-              onClick={() => setMesaSelecionadaNum(null)}
+              onClick={() => {
+                limparCarrinhoGarcom();
+                setMesaSelecionadaNum(null);
+              }}
               className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1482,7 +1534,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onAtualizarComanda({ ...cmd, statusCozinha: 'entregue' })}
+                onClick={() => atualizarStatusComandaKds(cmd, 'entregue')}
                 className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
               >
                 ✓ Marcar como Servido
@@ -2105,6 +2157,11 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
+                  if (possuiPagamentosParciais) {
+                    alert('Esta mesa já possui pagamento parcial registrado. Finalize ou estorne o pagamento no Caixa antes de liberar.');
+                    setMesaCancelarModal(false);
+                    return;
+                  }
                   if (itensAtivosMesa.length > 0) {
                     const motivoFinal =
                       motivoCancelMesaPreset === 'Outro motivo'

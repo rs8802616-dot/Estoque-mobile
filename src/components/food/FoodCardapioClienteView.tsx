@@ -390,6 +390,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [avaliacaoNotaDraft, setAvaliacaoNotaDraft] = useState<number>(5);
   const [avaliacaoComentarioDraft, setAvaliacaoComentarioDraft] = useState<string>('');
   const [mostrarCampoCupom, setMostrarCampoCupom] = useState<boolean>(false);
+  const podePedirOuAgendar = statusLoja.aberta || Boolean(configDelivery?.permitirAgendamentoPedido);
+  useEffect(() => {
+    setAvaliacaoNotaDraft(5);
+    setAvaliacaoComentarioDraft('');
+  }, [pedidoRastreioAtual?.id]);
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('food_cardapio_dark') === '1';
@@ -904,9 +909,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   e.stopPropagation();
                   acionarProduto(prod, prodEfetivo);
                 }}
-                disabled={!statusLoja.aberta}
+                disabled={!podePedirOuAgendar}
                 className={`w-8 h-8 rounded-xl font-bold flex items-center justify-center transition shadow-xs active:scale-90 shrink-0 ${
-                  !statusLoja.aberta
+                  !podePedirOuAgendar
                     ? isDarkMode
                       ? 'bg-stone-700 text-stone-400 cursor-not-allowed'
                       : 'bg-stone-200 text-stone-400 cursor-not-allowed'
@@ -3228,15 +3233,23 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     <span>•</span>
                     <span
                       className={
-                        tipoPedido === 'delivery' && temTaxasPorBairro && !bairroSelecionadoId
+                        tipoPedido === 'delivery' &&
+                        temTaxasPorBairro &&
+                        !bairroSelecionadoId &&
+                        !(infoTaxaKm?.dentroDoRaio && infoTaxaKm.taxa !== null) &&
+                        !cupomFreteGratis
                           ? 'text-amber-600 font-bold'
                           : ''
                       }
                     >
                       Taxa:{' '}
                       <strong className="font-mono">
-                        {tipoPedido === 'retirada'
+                        {tipoPedido === 'retirada' || tipoPedido === 'mesa' || cupomFreteGratis
                           ? 'Grátis'
+                          : infoTaxaKm?.dentroDoRaio && infoTaxaKm.taxa !== null
+                          ? taxaEntregaCalculada <= 0
+                            ? 'Grátis'
+                            : formatBRL(taxaEntregaCalculada)
                           : temTaxasPorBairro && !bairroSelecionadoId
                           ? 'A definir'
                           : taxaEntregaCalculada <= 0
@@ -3265,22 +3278,31 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </div>
                 </div>
 
+                {(() => {
+                  const podeEnviarAgora =
+                    statusLoja.aberta ||
+                    Boolean(configDelivery?.permitirAgendamentoPedido && modoAgendamento === 'agendar');
+                  return (
                 <button
                   type="button"
-                  disabled={!statusLoja.aberta || enviandoPedido}
+                  disabled={!podeEnviarAgora || enviandoPedido}
                   onClick={onFinalizarPedido}
                   className={`w-full py-3 font-black text-sm rounded-xl shadow-md transition flex items-center justify-center gap-2 ${
-                    !statusLoja.aberta || enviandoPedido
+                    !podeEnviarAgora || enviandoPedido
                       ? 'bg-stone-400 text-white cursor-not-allowed'
                       : 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
                   }`}
                 >
                   <Send className="w-4 h-4" />
                   <span>
-                    {!statusLoja.aberta
-                      ? `LOJA FECHADA (${statusLoja.horarioFormatado})`
+                    {!statusLoja.aberta && !podeEnviarAgora
+                      ? configDelivery?.permitirAgendamentoPedido
+                        ? 'LOJA FECHADA — SELECIONE AGENDAR ACIMA'
+                        : `LOJA FECHADA (${statusLoja.horarioFormatado})`
                       : enviandoPedido
                       ? 'ENVIANDO PEDIDO...'
+                      : !statusLoja.aberta && modoAgendamento === 'agendar'
+                      ? `AGENDAR PEDIDO (${formatBRL(valorTotalFinal)})`
                       : tipoPedido === 'retirada'
                       ? `ENVIAR PEDIDO DE RETIRADA (${formatBRL(valorTotalFinal)})`
                       : tipoPedido === 'mesa'
@@ -3288,6 +3310,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       : `ENVIAR PEDIDO DE DELIVERY (${formatBRL(valorTotalFinal)})`}
                   </span>
                 </button>
+                  );
+                })()}
               </div>
             )}
           </div>

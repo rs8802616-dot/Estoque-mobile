@@ -3447,7 +3447,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                             </div>
                           )}
 
-                          {formaPgtoFechamento === 'fiado' && (
+                          {(formaPgtoFechamento === 'fiado' ||
+                            pagamentosCmd.some((p) => p.formaPagamento === 'fiado')) && (
                             <div className="p-2.5 rounded-2xl bg-rose-50 border border-rose-200 space-y-1.5">
                               <div className="flex items-center justify-between gap-2">
                                 <label className="text-[10px] font-black uppercase text-rose-800">
@@ -6684,6 +6685,12 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
 
                           {/* Grade individual Dom-Sáb */}
+                          {(() => {
+                            const temGradeSemanal = Boolean(
+                              configDelivery.horariosPorDia &&
+                                Object.keys(configDelivery.horariosPorDia).length > 0
+                            );
+                            return (
                           <div className="pt-3 border-t border-stone-100 space-y-2">
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[11px] font-black uppercase text-stone-900">
@@ -6694,17 +6701,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 onClick={() =>
                                   onSalvarConfigDelivery({
                                     ...configDelivery,
-                                    horariosPorDia: configDelivery.horariosPorDia
-                                      ? undefined
+                                    horariosPorDia: temGradeSemanal
+                                      ? {}
                                       : criarHorariosPorDiaPadrao(horarioAberturaDraft, horarioFechamentoDraft),
                                   })
                                 }
                                 className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer"
                               >
-                                {configDelivery.horariosPorDia ? 'Voltar p/ horário único' : 'Ativar grade Dom–Sáb'}
+                                {temGradeSemanal ? 'Voltar p/ horário único' : 'Ativar grade Dom–Sáb'}
                               </button>
                             </div>
-                            {configDelivery.horariosPorDia && (
+                            {temGradeSemanal && (
                               <div className="space-y-1.5">
                                 {DIAS_SEMANA_CURTO.map((diaNome, diaIdx) => {
                                   const atual: HorarioDiaSemanaDelivery = configDelivery.horariosPorDia?.[diaIdx] || {
@@ -6757,6 +6764,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                               </div>
                             )}
                           </div>
+                            );
+                          })()}
 
                           {/* SLA de Aceite + Consumo no Local + Agendamento */}
                           <div className="pt-3 border-t border-stone-100 space-y-2.5 text-xs">
@@ -7838,11 +7847,20 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 const numero = Math.max(1, Math.floor(Number(mesaModal.numero) || 1));
                 const capacidade = Math.max(1, Math.min(30, Math.floor(Number(mesaModal.capacidade) || 4)));
                 const localizacao = mesaModal.localizacao.trim() || 'Salão Principal';
+                const mesaAnterior = mesasConfigEfetivo.find(
+                  (m) => m.numero === (mesaModal.editNumero ?? numero)
+                );
                 const semAntiga =
                   mesaModal.editNumero !== null
                     ? mesasConfigEfetivo.filter((m) => m.numero !== mesaModal.editNumero && m.numero !== numero)
                     : mesasConfigEfetivo.filter((m) => m.numero !== numero);
-                const novaLista = [...semAntiga, { numero, capacidade, localizacao }].sort(
+                const novaMesa: FoodMesaConfig = {
+                  ...(mesaAnterior || {}),
+                  numero,
+                  capacidade,
+                  localizacao,
+                };
+                const novaLista = [...semAntiga, novaMesa].sort(
                   (a, b) => a.numero - b.numero
                 );
                 onSalvarConfigDelivery({

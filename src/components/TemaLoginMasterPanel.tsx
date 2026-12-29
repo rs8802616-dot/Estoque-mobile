@@ -56,7 +56,7 @@ export const TemaLoginMasterPanel: React.FC = () => {
         if (!ativo) return;
         const norm = normalizarTemaLogin(res.tema);
         setTema(norm);
-        setUrlInput(norm.imagemUrl);
+        setUrlInput(norm.imagemUrl.startsWith('data:') ? '' : norm.imagemUrl);
       })
       .finally(() => {
         if (ativo) setCarregando(false);

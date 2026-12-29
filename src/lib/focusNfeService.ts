@@ -208,6 +208,7 @@ export async function emitirNfceVenda(
       uf: cfg.uf || '',
       codigoMunicipioIbge: cfg.codigoMunicipioIbge || '',
       serieNfce: cfg.serieNfce || 1,
+      proximoNumeroNfce: cfg.proximoNumeroNfce || 1,
       idCsc: cfg.idCsc || '',
     },
     padroes: {

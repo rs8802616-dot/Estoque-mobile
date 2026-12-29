@@ -303,16 +303,29 @@ test('CRM, acerto motoboys, QR mesa e horarios por dia da semana', () => {
   assert.equal(verificarStatusFuncionamentoDelivery(cfgSemanal, new Date('2026-12-29T20:00:00')).aberta, true);
 });
 
-test('regressao estatica: backend, paineis modulares, SW v112 e ausencia de Zap', () => {
+test('regressao estatica: backend, paineis modulares, SW v113 e ausencia de Zap', () => {
   const apiCode = fs.readFileSync(path.join(repoRoot, 'api', 'cliente-delivery.js'), 'utf8');
   assert.match(apiCode, /acao === 'avaliar_pedido'/);
   assert.match(apiCode, /acao === 'chamar_garcom'/);
   assert.match(apiCode, /mesaNumero/);
   assert.match(apiCode, /cfgAtual\.cashbackConfig/);
   assert.match(apiCode, /cashbackGeradoTeto/);
+  assert.match(apiCode, /currentDocument\.exists=false/);
+  assert.match(apiCode, /baseElegivelCashback/);
+  assert.match(apiCode, /obterDataHoraBRT/);
+
+  const motoboyApiCode = fs.readFileSync(path.join(repoRoot, 'api', 'motoboy.js'), 'utf8');
+  assert.match(motoboyApiCode, /delete clone\.motoboyToken;/);
+  assert.match(motoboyApiCode, /autorizadoSessao && typeof pedidoCompleto\?\.pagamentoConfirmado === 'boolean'/);
+
+  const nfceApiCode = fs.readFileSync(path.join(repoRoot, 'api', 'nfce.js'), 'utf8');
+  assert.match(nfceApiCode, /usandoTokenFirestore/);
+
+  const focusCode = fs.readFileSync(path.join(srcRoot, 'lib', 'focusNfeService.ts'), 'utf8');
+  assert.match(focusCode, /proximoNumeroNfce:\s*cfg\.proximoNumeroNfce \|\| 1/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v112/);
+  assert.match(swCode, /estoque-mobile-pwa-v113/);
 
   const shellCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodWorkspaceShell.tsx'),
@@ -335,12 +348,20 @@ test('regressao estatica: backend, paineis modulares, SW v112 e ausencia de Zap'
   assert.match(shellCode, /function escapeHtml/);
   assert.match(shellCode, /escapeHtml\(loja\?\.nome/);
 
+  const biCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodGraficosBiPanel.tsx'),
+    'utf8'
+  );
+  assert.match(biCode, /v\.valorTotal \?\? v\.total \?\? 0/);
+
   const kdsCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodKdsMesasSection.tsx'),
     'utf8'
   );
   assert.match(kdsCode, /ehMesaQr/);
   assert.match(kdsCode, /Servido na Mesa/);
+  assert.match(kdsCode, /statusCozinhaItem:\s*novoStatus/);
+  assert.match(kdsCode, /possuiPagamentosParciais/);
 
   const ticketCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodTicketPrintModal.tsx'),
@@ -348,6 +369,36 @@ test('regressao estatica: backend, paineis modulares, SW v112 e ausencia de Zap'
   );
   assert.match(ticketCode, /ehMesaQr/);
   assert.match(ticketCode, /CONSUMO NO LOCAL — MESA/);
+  assert.match(ticketCode, /gerarPayloadPix/);
+  assert.match(ticketCode, /descontoPedido/);
+
+  const ingCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodIngredientesPanel.tsx'),
+    'utf8'
+  );
+  assert.match(ingCode, /parseNumeroBr/);
+  assert.doesNotMatch(ingCode, /Math\.max\(Number\(ing\.estoqueMinimo \|\| 0\),\s*9\)/);
+
+  const cupomCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'food', 'FoodCuponsFidelidadePanel.tsx'),
+    'utf8'
+  );
+  assert.match(cupomCode, /configDelivery\.cashbackConfig\?\.ativo/);
+
+  const loginCode = fs.readFileSync(path.join(srcRoot, 'components', 'TelaLogin.tsx'), 'utf8');
+  assert.match(loginCode, /res\?\.ok && res\?\.tema/);
+
+  const temaPanelCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'TemaLoginMasterPanel.tsx'),
+    'utf8'
+  );
+  assert.match(temaPanelCode, /norm\.imagemUrl\.startsWith\('data:'\)/);
+
+  const gestoresCode = fs.readFileSync(
+    path.join(srcRoot, 'components', 'GestoresRedePanel.tsx'),
+    'utf8'
+  );
+  assert.match(gestoresCode, /case 'mercado_mercearia':/);
 
   const entregadoresCode = fs.readFileSync(
     path.join(srcRoot, 'components', 'food', 'FoodEntregadoresPanel.tsx'),

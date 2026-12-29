@@ -2,6 +2,7 @@ import type { TemaLoginCampanha } from '../types';
 import {
   obterFotoCache,
   obterTodasImagensIndexedDB,
+  removerImagemIndexedDB,
   salvarImagemIndexedDB,
 } from '../lib/imageIndexedDB';
 
@@ -398,6 +399,7 @@ export function salvarTemaLoginCacheLocal(tema: TemaLoginCampanha): void {
         JSON.stringify({ ...norm, imagemUrl: MARCADOR_IMAGEM_IDB })
       );
     } else {
+      void removerImagemIndexedDB(CHAVE_IDB_IMAGEM_TEMA_LOGIN).catch(() => {});
       window.localStorage.setItem(CHAVE_CACHE_TEMA_LOGIN, JSON.stringify(norm));
     }
   } catch {

@@ -86,7 +86,7 @@ export const FoodClientesAvaliacoesPanel: React.FC<FoodClientesAvaliacoesPanelPr
   const abrirWhatsappCliente = (nome: string, telefone: string) => {
     const digitos = telefone.replace(/\D/g, '');
     if (!digitos) return;
-    const fone55 = digitos.startsWith('55') ? digitos : `55${digitos}`;
+    const fone55 = digitos.length >= 12 && digitos.startsWith('55') ? digitos : `55${digitos}`;
     const msg = gerarMensagemWhatsappCrm(templateMsg, {
       nome,
       loja: nomeLoja,

@@ -1710,8 +1710,16 @@ export async function salvarConfigDeliveryFirestore(
   const cleanLojaId = sanitizarIdDoc(lojaId || 'loja_matriz_01');
   if (!cleanLojaId) return;
 
-  // Atualiza cache local instantâneo
-  safeLocalStorageSet(`config_delivery_${cleanLojaId}`, JSON.stringify(config));
+  // Atualiza cache local instantâneo apenas quando há payload completo ou mesclando com o cache existente
+  try {
+    const rawExistente = localStorage.getItem(`config_delivery_${cleanLojaId}`);
+    if (rawExistente) {
+      const merged = { ...JSON.parse(rawExistente), ...limparUndefined(config) };
+      safeLocalStorageSet(`config_delivery_${cleanLojaId}`, JSON.stringify(merged));
+    } else if (config && (config.taxaEntregaFixa !== undefined || config.horarioAbertura !== undefined)) {
+      safeLocalStorageSet(`config_delivery_${cleanLojaId}`, JSON.stringify(config));
+    }
+  } catch {}
 
   try {
     const docRef = doc(db, 'config_delivery', cleanLojaId);
@@ -1729,6 +1737,15 @@ export async function salvarConfigDeliveryFirestore(
   try {
     // Espelha no documento da loja em 'supermercados' e 'lojas_publico' usando updateDoc
     // para atualizar apenas documentos existentes sem jamais criar documento fantasma.
+    const temDadosEspelho =
+      config.taxaEntregaFixa !== undefined ||
+      config.tempoMinimoMinutos !== undefined ||
+      config.tempoMaximoMinutos !== undefined ||
+      Array.isArray(config.taxasBairro) ||
+      Boolean(config.enderecoLoja);
+    if (!temDadosEspelho) {
+      return;
+    }
     const enderecoObj = config.enderecoLoja;
     const enderecoFormatado =
       enderecoObj && (enderecoObj.rua || enderecoObj.bairro || enderecoObj.cidade)
@@ -1741,12 +1758,17 @@ export async function salvarConfigDeliveryFirestore(
             .join(' - ')
         : undefined;
     const dadosEspelho = limparUndefined({
-      taxa_entrega: config.taxaEntregaFixa,
-      tempo_estimado_entrega: `${config.tempoMinimoMinutos || 25}-${config.tempoMaximoMinutos || 45} min`,
+      ...(config.taxaEntregaFixa !== undefined ? { taxa_entrega: config.taxaEntregaFixa } : {}),
+      ...(config.tempoMinimoMinutos !== undefined || config.tempoMaximoMinutos !== undefined
+        ? { tempo_estimado_entrega: `${config.tempoMinimoMinutos || 25}-${config.tempoMaximoMinutos || 45} min` }
+        : {}),
       taxas_bairro: Array.isArray(config.taxasBairro) ? config.taxasBairro : undefined,
       ...(enderecoFormatado ? { endereco: enderecoFormatado } : {}),
       ...(enderecoObj?.cidade ? { cidade: enderecoObj.cidade } : {}),
     });
+    if (Object.keys(dadosEspelho).length === 0) {
+      return;
+    }
     const superRef = doc(db, 'supermercados', cleanLojaId);
     await updateDoc(superRef, dadosEspelho).catch(() => {});
     const pubRef = doc(db, 'lojas_publico', cleanLojaId);

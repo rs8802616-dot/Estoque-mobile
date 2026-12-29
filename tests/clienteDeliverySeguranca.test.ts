@@ -346,3 +346,51 @@ test('excluir_meus_dados bloqueia se houver pedido em preparo e anonimiza quando
   assert.equal(docAnon.cliente.telefone, '');
   assert.equal(docAnon.enderecoEntrega.logradouro, 'Dados excluídos pelo titular (LGPD)');
 });
+
+test('criar_pedido rejeita sobrescrita de pedido existente (409) e limita cashback por valorTotal', async () => {
+  const sobrescrita = await invocarClienteApi({
+    acao: 'criar_pedido',
+    lojaId: 'loja_a',
+    pedido: {
+      id: 'ped_loja_a_1',
+      subtotal: 50,
+      taxaEntrega: 0,
+      valorTotal: 50,
+      codigoEntregaPin: '555666',
+      cliente: { nome: 'Invasor', telefone: '11999990000' },
+      itens: [{ codigo: '1', nome: 'Item 1', quantidade: 1, preco_unitario: 50, subtotal: 50 }],
+    },
+  });
+  assert.equal(sobrescrita.statusCode, 409);
+
+  firestoreFake.set('config_delivery/loja_a', {
+    cashbackConfig: {
+      ativo: true,
+      percentual: 10,
+      valorMinimoPedido: 10,
+      percentualMaximoUsoPedido: 50,
+    },
+    saldosCashbackClientes: {},
+  });
+
+  const pedidoZero = await invocarClienteApi({
+    acao: 'criar_pedido',
+    lojaId: 'loja_a',
+    pedido: {
+      id: 'ped_cashback_zero_1',
+      subtotal: 200,
+      taxaEntrega: 0,
+      valorTotal: 0,
+      codigoEntregaPin: '444555',
+      cliente: { nome: 'Teste Zero', telefone: '11977776666' },
+      itens: [{ codigo: '1', nome: 'Item', quantidade: 1, preco_unitario: 200, subtotal: 200 }],
+    },
+    metaPromocao: {
+      cashbackUsado: 0,
+      cashbackGerado: 20,
+    },
+  });
+  assert.equal(pedidoZero.statusCode, 200);
+  const cfgDepois = firestoreFake.get('config_delivery/loja_a') as any;
+  assert.equal(cfgDepois?.saldosCashbackClientes?.['11977776666']?.saldo ?? 0, 0);
+});

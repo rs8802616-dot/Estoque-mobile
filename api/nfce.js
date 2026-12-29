@@ -529,11 +529,14 @@ export default async function handler(req, res) {
           : contoraTokenFirestore || (!serviceAccount ? String(contoraTokenBody || tokenFocusNfe || '').trim() : '');
       const empresaContora =
         String(contoraEmpresaBody || contoraEmpresaFirestore || '').trim();
-      const baseContoraRaw =
-        String(contoraUrlBody || contoraUrlFirestore || 'https://fiscal.contora.com.br')
-          .trim()
-          .replace(/\/+$/, '')
-          .replace(/\/api\/v1$/i, '');
+      const usandoTokenFirestore = Boolean(contoraTokenFirestore && tokenContora === contoraTokenFirestore);
+      const baseContoraRaw = String(
+        (usandoTokenFirestore ? contoraUrlFirestore : contoraUrlBody || contoraUrlFirestore) ||
+          'https://fiscal.contora.com.br'
+      )
+        .trim()
+        .replace(/\/+$/, '')
+        .replace(/\/api\/v1$/i, '');
       const baseContora = baseContoraRaw.startsWith('https://')
         ? baseContoraRaw
         : 'https://fiscal.contora.com.br';

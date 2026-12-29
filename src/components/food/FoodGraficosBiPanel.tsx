@@ -25,13 +25,20 @@ interface FoodGraficosBiPanelProps {
   estoque: ItemEstoque[];
 }
 
+const obterTotalVenda = (v: Venda): number => Number(v.valorTotal ?? v.total ?? 0);
+
 const parseDataVenda = (v: Venda): Date => {
   if (v.timestamp && typeof v.timestamp === 'number') return new Date(v.timestamp);
   const raw = String(v.data || '');
   if (/^\d{2}\/\d{2}\/\d{4}$/.test(raw)) {
     const [d, m, y] = raw.split('/').map(Number);
     const [hh, mm] = String(v.hora || '12:00').split(':').map(Number);
-    return new Date(y, m - 1, d, hh || 12, mm || 0);
+    return new Date(y, m - 1, d, Number.isFinite(hh) ? hh : 12, Number.isFinite(mm) ? mm : 0);
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-').map(Number);
+    const [hh, mm] = String(v.hora || '12:00').split(':').map(Number);
+    return new Date(y, m - 1, d, Number.isFinite(hh) ? hh : 12, Number.isFinite(mm) ? mm : 0);
   }
   const dt = new Date(raw);
   return Number.isNaN(dt.getTime()) ? new Date() : dt;
@@ -74,7 +81,7 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
   }, [vendas, periodo]);
 
   const kpis = useMemo(() => {
-    const faturamento = vendasFiltradas.reduce((acc, v) => acc + Number(v.total || 0), 0);
+    const faturamento = vendasFiltradas.reduce((acc, v) => acc + obterTotalVenda(v), 0);
     const qtdPedidos = vendasFiltradas.length;
     const ticketMedio = qtdPedidos > 0 ? faturamento / qtdPedidos : 0;
 
@@ -102,15 +109,21 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
       const label =
         periodo === 'hoje'
           ? `${String(dt.getHours()).padStart(2, '0')}h`
+          : periodo === 'ano'
+          ? `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}/${String(dt.getFullYear()).slice(-2)}`
           : `${String(dt.getDate()).padStart(2, '0')}/${String(dt.getMonth() + 1).padStart(2, '0')}`;
+      const bucketKey =
+        periodo === 'hoje'
+          ? label
+          : `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
       const sortKey =
         periodo === 'hoje'
           ? dt.getHours()
           : new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
-      const atual = mapa.get(label) || { label, faturamento: 0, pedidos: 0, sortKey };
-      atual.faturamento = Math.round((atual.faturamento + Number(v.total || 0)) * 100) / 100;
+      const atual = mapa.get(bucketKey) || { label, faturamento: 0, pedidos: 0, sortKey };
+      atual.faturamento = Math.round((atual.faturamento + obterTotalVenda(v)) * 100) / 100;
       atual.pedidos += 1;
-      mapa.set(label, atual);
+      mapa.set(bucketKey, atual);
     });
     return Array.from(mapa.values()).sort((a, b) => a.sortKey - b.sortKey);
   }, [vendasFiltradas, periodo]);
@@ -200,7 +213,7 @@ export const FoodGraficosBiPanel: React.FC<FoodGraficosBiPanelProps> = ({ vendas
         : fp.includes('fiado')
         ? 'Fiado'
         : 'Outros';
-      mapa.set(rotulo, Math.round(((mapa.get(rotulo) || 0) + Number(v.total || 0)) * 100) / 100);
+      mapa.set(rotulo, Math.round(((mapa.get(rotulo) || 0) + obterTotalVenda(v)) * 100) / 100);
     });
     const total = Math.max(1, kpis.faturamento);
     return Array.from(mapa.entries())

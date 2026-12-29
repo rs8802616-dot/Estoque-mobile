@@ -195,6 +195,32 @@ export async function salvarImagemIndexedDB(codigo: string, fotoBase64: string):
 }
 
 /**
+ * Remove uma imagem específica do cache em memória e do IndexedDB
+ */
+export async function removerImagemIndexedDB(codigo: string): Promise<void> {
+  if (!codigo || typeof codigo !== 'string') return;
+  const cod = codigo.trim();
+  if (!cod) return;
+  cacheImagensMemoria.delete(cod);
+  try {
+    const db = await abrirDB();
+    if (!db) {
+      notificarListeners();
+      return;
+    }
+    const tx = db.transaction(STORE_NAME, 'readwrite');
+    tx.objectStore(STORE_NAME).delete(cod);
+    return new Promise((resolve) => {
+      tx.oncomplete = () => {
+        notificarListeners();
+        resolve();
+      };
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
+/**
  * Salva em lote um lote de fotos no IndexedDB
  */
 export async function salvarLoteImagensIndexedDB(itens: { codigo: string; imagem?: string; foto?: string }[]): Promise<void> {

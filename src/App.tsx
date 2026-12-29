@@ -4371,19 +4371,26 @@ export default function App() {
       }
     }
 
-    // Sincroniza imediatamente no ConfigDelivery do Firestore (ID e slug) para bloquear/liberar PDV e Cardápio em tempo real
+    // Sincroniza imediatamente no ConfigDelivery do Firestore (ID e slug) sem sobrescrever config real com defaults
     try {
       const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
-      const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : { ...DEFAULT_CONFIG_DELIVERY };
-      const novaCfg = { ...cfgBase, extensaoContratada: novoStatusDelivery };
+      const payloadCfg: ConfiguracaoDelivery = cfgSalva
+        ? { ...JSON.parse(cfgSalva), extensaoContratada: novoStatusDelivery }
+        : ({ extensaoContratada: novoStatusDelivery } as ConfiguracaoDelivery);
       if (idLoja === supermercadoAtual) {
-        setConfigDelivery(novaCfg);
+        setConfigDelivery((prev) =>
+          cfgSalva ? payloadCfg : { ...prev, extensaoContratada: novoStatusDelivery }
+        );
       }
-      safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(novaCfg));
-      await salvarConfigDeliveryFirestore(idLoja, novaCfg);
+      if (cfgSalva) {
+        safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(payloadCfg));
+      }
+      await salvarConfigDeliveryFirestore(idLoja, payloadCfg);
       if (loja.slug && loja.slug !== idLoja) {
-        safeLocalStorageSet(`config_delivery_${loja.slug}`, JSON.stringify(novaCfg));
-        await salvarConfigDeliveryFirestore(loja.slug, novaCfg, { espelharLoja: false });
+        if (cfgSalva) {
+          safeLocalStorageSet(`config_delivery_${loja.slug}`, JSON.stringify(payloadCfg));
+        }
+        await salvarConfigDeliveryFirestore(loja.slug, payloadCfg, { espelharLoja: false });
       }
     } catch (e) {}
 
@@ -4498,6 +4505,7 @@ export default function App() {
 
     const dadosLoja: Supermercado = garantirTokensLoja(
       {
+        ...(lojaExistente || {}),
         id: idLoja,
         nome,
         slug: slugCalculado,
@@ -4510,7 +4518,7 @@ export default function App() {
         senhaHashPbkdf2: alterouSenhaLoja ? '' : lojaExistente?.senhaHashPbkdf2,
         senhaSaltPbkdf2: alterouSenhaLoja ? '' : lojaExistente?.senhaSaltPbkdf2,
         senhaPbkdf2RefSalt: alterouSenhaLoja ? '' : lojaExistente?.senhaPbkdf2RefSalt,
-        senha_revogada: false,
+        senha_revogada: alterouSenhaLoja || !lojaExistente ? false : Boolean(lojaExistente.senha_revogada),
         permissoesLoja: {
           ...PERMISSOES_LOJA_PADRAO,
           ...regLojaPermissoes,
@@ -4555,18 +4563,27 @@ export default function App() {
     localStorage.setItem('lista_supermercados_app', JSON.stringify(novaLista));
     localStorage.setItem(`config_supermercado_${idLoja}`, JSON.stringify(dadosLoja));
 
-    // Sincroniza status da Extensão Delivery no ConfigDelivery (ID e slug) para refletir no PDV e Link do Cliente imediatamente
+    // Sincroniza status da Extensão Delivery no ConfigDelivery (ID e slug) sem sobrescrever config real com defaults
     try {
       const deliveryAtivoPlano = dadosLoja.permissoesLoja?.delivery !== false;
       const cfgSalva = localStorage.getItem(`config_delivery_${idLoja}`);
-      const cfgBase = cfgSalva ? JSON.parse(cfgSalva) : { ...DEFAULT_CONFIG_DELIVERY };
-      const novaCfg = { ...cfgBase, extensaoContratada: deliveryAtivoPlano };
-      setConfigDelivery(novaCfg);
-      safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(novaCfg));
-      await salvarConfigDeliveryFirestore(idLoja, novaCfg);
-      if (slugCalculado && slugCalculado !== idLoja) {
-        safeLocalStorageSet(`config_delivery_${slugCalculado}`, JSON.stringify(novaCfg));
-        await salvarConfigDeliveryFirestore(slugCalculado, novaCfg, { espelharLoja: false });
+      if (cfgSalva) {
+        const cfgBase = JSON.parse(cfgSalva);
+        const novaCfg = { ...cfgBase, extensaoContratada: deliveryAtivoPlano };
+        setConfigDelivery(novaCfg);
+        safeLocalStorageSet(`config_delivery_${idLoja}`, JSON.stringify(novaCfg));
+        await salvarConfigDeliveryFirestore(idLoja, novaCfg);
+        if (slugCalculado && slugCalculado !== idLoja) {
+          safeLocalStorageSet(`config_delivery_${slugCalculado}`, JSON.stringify(novaCfg));
+          await salvarConfigDeliveryFirestore(slugCalculado, novaCfg, { espelharLoja: false });
+        }
+      } else {
+        const patchCfg = { extensaoContratada: deliveryAtivoPlano } as ConfiguracaoDelivery;
+        setConfigDelivery((prev) => ({ ...prev, extensaoContratada: deliveryAtivoPlano }));
+        await salvarConfigDeliveryFirestore(idLoja, patchCfg);
+        if (slugCalculado && slugCalculado !== idLoja) {
+          await salvarConfigDeliveryFirestore(slugCalculado, patchCfg, { espelharLoja: false });
+        }
       }
     } catch (e) {}
 
@@ -10827,6 +10844,10 @@ export default function App() {
         ? clientesDevedores.find((c) => c.id === opcoesFiscais.clienteFiadoId)
         : undefined;
 
+    const taxaServicoCmdValor =
+      comandaQuitada.aplicarTaxaServico && Number(comandaQuitada.taxaServico || 0) > 0
+        ? Number(comandaQuitada.taxaServico)
+        : 0;
     const vendasGeradas: Venda[] = [];
     if (pagamentosComanda && formasDistintas && formasDistintas.size > 1) {
       const totaisPorForma = new Map<'pix' | 'dinheiro' | 'cartao_credito' | 'cartao_debito' | 'fiado', number>();
@@ -10853,6 +10874,7 @@ export default function App() {
           ...(idxForma === 0 && comandaQuitada.desconto && comandaQuitada.desconto > 0
             ? { desconto: comandaQuitada.desconto }
             : {}),
+          ...(idxForma === 0 && taxaServicoCmdValor > 0 ? { acrescimo: taxaServicoCmdValor } : {}),
           formaPagamento: forma,
           ...(forma === 'fiado' && clienteFiadoCmd
             ? { clienteFiadoId: clienteFiadoCmd.id, clienteFiadoNome: clienteFiadoCmd.nome }
@@ -10877,6 +10899,7 @@ export default function App() {
         itens: itensVendaCmd,
         valorTotal: comandaQuitada.valorTotal,
         ...(comandaQuitada.desconto && comandaQuitada.desconto > 0 ? { desconto: comandaQuitada.desconto } : {}),
+        ...(taxaServicoCmdValor > 0 ? { acrescimo: taxaServicoCmdValor } : {}),
         formaPagamento: formaPrincipalMista,
         ...(formaPrincipalMista === 'fiado' && clienteFiadoCmd
           ? { clienteFiadoId: clienteFiadoCmd.id, clienteFiadoNome: clienteFiadoCmd.nome }
@@ -10959,7 +10982,15 @@ export default function App() {
     );
 
     if (opcoesFiscais?.emitirNfce) {
-      handleEmitirNfceParaVenda(novaVenda, opcoesFiscais.cpfNaNota);
+      const vendaParaNfce: Venda =
+        vendasGeradas.length > 1
+          ? {
+              ...novaVenda,
+              valorTotal: comandaQuitada.valorTotal,
+              ...(taxaServicoCmdValor > 0 ? { acrescimo: taxaServicoCmdValor } : {}),
+            }
+          : novaVenda;
+      handleEmitirNfceParaVenda(vendaParaNfce, opcoesFiscais.cpfNaNota);
     }
     return true;
   };
@@ -11485,12 +11516,13 @@ export default function App() {
       pedidoOverride ||
       pedidosDelivery.find((p) => p.id === pedidoId) ||
       (pedidoMotoboyRemoto?.id === pedidoId ? pedidoMotoboyRemoto : undefined);
-    if (!pedidoAlvo) return;
+    if (!pedidoAlvo) return false;
 
     const storeId = pedidoAlvo.lojaId || supermercadoAtual || 'loja_matriz_01';
+    let vendaRecemCriada: Venda | undefined;
 
-    // Se o pedido está sendo aceito (passando de pendente para em_separacao), valida se há estoque suficiente ANTES de aceitar e baixa em ordem FEFO
-    if (pedidoAlvo.status === 'pendente' && novoStatus === 'em_separacao') {
+    // Se o pedido está sendo aceito ou concluído direto de pendente, valida se há estoque suficiente ANTES e baixa em ordem FEFO
+    if (pedidoAlvo.status === 'pendente' && (novoStatus === 'em_separacao' || novoStatus === 'entregue')) {
       const hojeIso = obterDataLocalISO();
       const normalizarCodigoAlvo = (cod?: string) => {
         const c = String(cod || '').trim();
@@ -11545,7 +11577,7 @@ export default function App() {
           itensSemEstoque.join('\n') +
           `\n\nCancele este pedido ou faça a reposição no estoque antes de aceitar.`
         );
-        return;
+        return false;
       }
 
       let novoEstoque = [...estoque];
@@ -11646,6 +11678,16 @@ export default function App() {
       const opId = opAtivo?.id || operadorAtivoId || 'op_delivery';
       const opNome = opAtivo?.nome || 'Operador';
 
+      const descontoDelivery = Math.max(
+        0,
+        Number(
+          (
+            Number(pedidoAlvo.subtotal || 0) +
+            Number(pedidoAlvo.taxaEntrega || 0) -
+            Number(pedidoAlvo.valorTotal || 0)
+          ).toFixed(2)
+        )
+      );
       const novaVenda: Venda = {
         id: `ven_${pedidoAlvo.id}`,
         lojaId: storeId,
@@ -11669,6 +11711,7 @@ export default function App() {
           };
         }),
         valorTotal: pedidoAlvo.valorTotal,
+        ...(descontoDelivery > 0 ? { desconto: descontoDelivery } : {}),
         formaPagamento: pedidoAlvo.formaPagamento === 'cartao_credito' ? 'cartao_credito' :
                         pedidoAlvo.formaPagamento === 'cartao_debito' ? 'cartao_debito' :
                         pedidoAlvo.formaPagamento === 'dinheiro' ? 'dinheiro' : 'pix',
@@ -11677,6 +11720,7 @@ export default function App() {
         taxaEntrega: pedidoAlvo.taxaEntrega,
         pedidoDeliveryId: pedidoAlvo.id,
       };
+      vendaRecemCriada = novaVenda;
 
       const novasVendas = [novaVenda, ...vendas];
       setVendas(novasVendas);
@@ -11767,7 +11811,7 @@ export default function App() {
 
     const agoraTs = Date.now();
     if (novoStatus === 'entregue') {
-      if (opcoesFiscais?.emitirNfce === true) {
+      if (opcoesFiscais?.emitirNfce === true && !vendaRecemCriada) {
         const lojaDeliveryEntregue = listaSupermercados.find((l) => l.id === storeId) || null;
         if (lojaDeliveryEntregue?.configFiscal?.habilitado) {
           const vendaExistente = vendas.find(
@@ -11887,16 +11931,19 @@ export default function App() {
     if (novoStatus === 'entregue') {
       tocarSomEntregaFinalizadaMotoboy();
     }
+    return true;
   };
   handleAtualizarStatusPedidoDeliveryRef.current = handleAtualizarStatusPedidoDelivery;
 
   const handleAtualizarPedidoLocal = (pedidoAtualizado: PedidoDelivery) => {
     const storeId = pedidoAtualizado.lojaId || supermercadoAtual || 'loja_matriz_01';
-    const lista = pedidosDelivery.some((p) => p.id === pedidoAtualizado.id)
-      ? pedidosDelivery.map((p) => (p.id === pedidoAtualizado.id ? pedidoAtualizado : p))
-      : [pedidoAtualizado, ...pedidosDelivery];
-    setPedidosDelivery(lista);
-    safeLocalStorageSet(`pedidos_delivery_${storeId}`, JSON.stringify(lista));
+    setPedidosDelivery((prev) => {
+      const lista = prev.some((p) => p.id === pedidoAtualizado.id)
+        ? prev.map((p) => (p.id === pedidoAtualizado.id ? pedidoAtualizado : p))
+        : [pedidoAtualizado, ...prev];
+      safeLocalStorageSet(`pedidos_delivery_${storeId}`, JSON.stringify(lista));
+      return lista;
+    });
     if (pedidoMotoboyRemoto?.id === pedidoAtualizado.id) {
       setPedidoMotoboyRemoto(pedidoAtualizado);
     }
@@ -14817,31 +14864,16 @@ export default function App() {
           onAbrirCadastroDevedor={() => setModalDevedoresVisivel(true)}
           onAtualizarPedidoDelivery={handleAtualizarPedidoLocal}
           onConcluirPedidoDeliveryCaixa={(ped, opcoesFiscais) => {
-            if (ped.status === 'pendente') {
-              const emPrep: PedidoDelivery = { ...ped, pagamentoConfirmado: true };
-              handleAtualizarStatusPedidoDelivery(ped.id, 'em_separacao', undefined, emPrep, opcoesFiscais);
-              handleAtualizarStatusPedidoDelivery(
-                ped.id,
-                'entregue',
-                undefined,
-                {
-                  ...emPrep,
-                  status: 'em_separacao',
-                },
-                { emitirNfce: false }
-              );
-            } else {
-              handleAtualizarStatusPedidoDelivery(
-                ped.id,
-                'entregue',
-                undefined,
-                {
-                  ...ped,
-                  pagamentoConfirmado: true,
-                },
-                opcoesFiscais
-              );
-            }
+            handleAtualizarStatusPedidoDelivery(
+              ped.id,
+              'entregue',
+              undefined,
+              {
+                ...ped,
+                pagamentoConfirmado: true,
+              },
+              opcoesFiscais
+            );
           }}
           onTransferirMesa={(comandaId, numDest) => {
             const cmd = comandasLocais.find((c) => c.id === comandaId);
@@ -14880,10 +14912,11 @@ export default function App() {
             );
 
             if (modalidade === 'retirada') {
-              const ultimoNumero = pedidosDelivery.reduce(
-                (max, p) => Math.max(max, Number(p.numeroPedido) || 0),
-                0
+              const ultimoPedidoMaisRecente = pedidosDelivery.reduce(
+                (best, p) => (!best || Number(p.timestamp || 0) > Number(best.timestamp || 0) ? p : best),
+                null as PedidoDelivery | null
               );
+              const ultimoNumero = Number(ultimoPedidoMaisRecente?.numeroPedido || 0);
               const numeroPedido = calcularProximoNumeroPedidoCiclico(ultimoNumero);
               const formaMapeada: PedidoDelivery['formaPagamento'] =
                 formaPagamento === 'cartao_credito'
@@ -14987,8 +15020,13 @@ export default function App() {
                 adicionadoEm: agoraHora,
               };
             });
-            const itensCombinados = [...alvoCmd.itens, ...novosItensCmd];
-            const subtotalCmd = itensCombinados.reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
+            const itensCombinados: ComandaLocal['itens'] = [...alvoCmd.itens, ...novosItensCmd];
+            const subtotalCmd = itensCombinados
+              .filter((i) => !i.cancelado)
+              .reduce((acc, i) => acc + Number(i.subtotal || 0), 0);
+            const taxaServicoCmd = alvoCmd.aplicarTaxaServico
+              ? Number((subtotalCmd * 0.1).toFixed(2))
+              : 0;
             const descontoCmd = Math.min(subtotalCmd, Math.max(0, Number(alvoCmd.desconto || 0)));
             const novaObs = observacao
               ? alvoCmd.observacaoCozinha
@@ -15000,7 +15038,8 @@ export default function App() {
               ...alvoCmd,
               itens: itensCombinados,
               desconto: descontoCmd > 0 ? Number(descontoCmd.toFixed(2)) : undefined,
-              valorTotal: Number((subtotalCmd - descontoCmd).toFixed(2)),
+              taxaServico: taxaServicoCmd > 0 ? taxaServicoCmd : undefined,
+              valorTotal: Number(Math.max(0, subtotalCmd + taxaServicoCmd - descontoCmd).toFixed(2)),
               statusCozinha: 'novo',
               observacaoCozinha: novaObs,
             };
@@ -18608,7 +18647,10 @@ export default function App() {
                                 setRegLojaSegmento(op.id);
                                 setRegLojaPermissoes((prev) => ({
                                   ...prev,
-                                  cadastro_livre_sem_codigo_barras: op.id === 'utilidades_lar',
+                                  cadastro_livre_sem_codigo_barras:
+                                    op.id === 'utilidades_lar' ||
+                                    op.id === 'agropecuaria' ||
+                                    op.id === 'food_service',
                                 }));
                               }}
                               style={{

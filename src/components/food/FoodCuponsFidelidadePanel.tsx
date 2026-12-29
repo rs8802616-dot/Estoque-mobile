@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Gift,
   Plus,
@@ -101,6 +101,19 @@ export const FoodCuponsFidelidadePanel: React.FC<FoodCuponsFidelidadePanelProps>
   const [cashMin, setCashMin] = useState(String(cashCfgAtual.valorMinimoPedido ?? 20));
   const [cashMaxUso, setCashMaxUso] = useState(String(cashCfgAtual.percentualMaximoUsoPedido ?? 50));
   const [buscaSaldo, setBuscaSaldo] = useState('');
+
+  useEffect(() => {
+    const cfg = configDelivery.cashbackConfig;
+    setCashAtivo(Boolean(cfg?.ativo));
+    setCashPct(String(cfg?.percentual ?? 5));
+    setCashMin(String(cfg?.valorMinimoPedido ?? 20));
+    setCashMaxUso(String(cfg?.percentualMaximoUsoPedido ?? 50));
+  }, [
+    configDelivery.cashbackConfig?.ativo,
+    configDelivery.cashbackConfig?.percentual,
+    configDelivery.cashbackConfig?.valorMinimoPedido,
+    configDelivery.cashbackConfig?.percentualMaximoUsoPedido,
+  ]);
 
   const saldosLista = useMemo(() => {
     const mapa = configDelivery.saldosCashbackClientes || {};
