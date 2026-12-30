@@ -941,7 +941,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
   const caixaAberto = sessaoCaixa?.status === 'aberto';
   const mesasConfigEfetivo = useMemo<FoodMesaConfig[]>(() => {
-    if (Array.isArray(configDelivery.mesasFoodConfig) && configDelivery.mesasFoodConfig.length > 0) {
+    if (Array.isArray(configDelivery.mesasFoodConfig)) {
       return [...configDelivery.mesasFoodConfig].sort((a, b) => a.numero - b.numero);
     }
     const total = Math.max(4, Math.min(40, configDelivery.qtdMesasFood || 12));
@@ -1593,10 +1593,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     { nome: 'Borda Chocolate', preco: 10 },
     { nome: 'Borda Vulcão Catupiry', preco: 14 },
   ];
-  const massasGlobais: string[] =
-    Array.isArray(configDelivery.massasFoodPadrao) && configDelivery.massasFoodPadrao.length > 0
-      ? configDelivery.massasFoodPadrao
-      : ['Tradicional', 'Fina Crocante', 'Pan (Grossa)', 'Integral'];
+  const massasGlobais: string[] = Array.isArray(configDelivery.massasFoodPadrao)
+    ? configDelivery.massasFoodPadrao
+    : ['Tradicional', 'Fina Crocante', 'Pan (Grossa)', 'Integral'];
   const adicionaisGlobais: FoodExtraOption[] = configDelivery.adicionaisFoodPadrao || [
     { nome: 'Bacon crocante', preco: 6 },
     { nome: 'Milho verde', preco: 3.5 },
@@ -4912,36 +4911,69 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 { id: 'insumos', label: `📦 Insumos (${(configDelivery?.ingredientesFood || []).length})`, permitido: podeFood('gerenciar_insumos_food') || podeFood('cadastrar_produtos') },
                 { id: 'cupons', label: `🎟️ Cupons & Cashback (${(configDelivery?.cuponsDesconto || []).length})`, permitido: podeFood('cadastrar_produtos') },
                 { id: 'entregadores', label: `🛵 Entregadores (${(configDelivery?.entregadores || []).length})`, permitido: podeVerCaixa },
+                { id: 'taxas', label: '📍 Taxas de Entrega', permitido: podeFood('gerenciar_aparencia_food') },
                 { id: 'clientes', label: `👥 Clientes & Notas (${(configDelivery?.avaliacoesDeliveryFood || []).length})`, permitido: podeFood('ver_relatorios') },
                 { id: 'graficos', label: '📊 Gráficos', permitido: podeFood('ver_graficos') },
                 { id: 'metricas', label: '📈 Métricas', permitido: podeFood('ver_relatorios') },
                 { id: 'cancelamentos', label: `🚫 Cancelamentos (${(configDelivery?.cancelamentosAuditFood || []).length})`, permitido: podeFood('ver_relatorios') },
                 { id: 'aparencia', label: '🎨 Aparência & Config.', permitido: podeFood('gerenciar_aparencia_food') },
-              ].filter((t) => t.permitido).map((tab) => (
+              ].filter((t) => t.permitido).map((tab) => {
+                const ativo =
+                  tab.id === 'taxas'
+                    ? subAbaAdmin === 'aparencia' && abaConfigDeliveryFood === 'taxas'
+                    : tab.id === 'aparencia'
+                    ? subAbaAdmin === 'aparencia' && abaConfigDeliveryFood !== 'taxas'
+                    : subAbaAdmin === tab.id;
+                return (
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setSubAbaAdmin(tab.id as any)}
+                  onClick={() => {
+                    if (tab.id === 'taxas') {
+                      setSubAbaAdmin('aparencia');
+                      setAbaConfigDeliveryFood('taxas');
+                    } else if (tab.id === 'aparencia') {
+                      setSubAbaAdmin('aparencia');
+                      if (abaConfigDeliveryFood === 'taxas') {
+                        setAbaConfigDeliveryFood('aparencia');
+                      }
+                    } else {
+                      setSubAbaAdmin(tab.id as any);
+                    }
+                  }}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition cursor-pointer ${
-                    subAbaAdmin === tab.id
+                    ativo
                       ? 'bg-red-700 text-white shadow-xs'
                       : 'bg-stone-800/80 text-stone-300 hover:text-white hover:bg-stone-800'
                   }`}
                 >
                   {tab.label}
                 </button>
-              ))}
+                );
+              })}
             </div>
 
             {/* Mobile Tab Selector agrupado por contexto */}
             <div className="md:hidden pt-2.5 w-full">
               <select
-                value={subAbaAdmin}
+                value={
+                  subAbaAdmin === 'aparencia' && abaConfigDeliveryFood === 'taxas'
+                    ? 'taxas'
+                    : subAbaAdmin
+                }
                 onChange={(e) => {
                   const val = e.target.value;
                   if (val === '_equipe') {
                     onAbrirEquipe();
                     return;
+                  }
+                  if (val === 'taxas') {
+                    setSubAbaAdmin('aparencia');
+                    setAbaConfigDeliveryFood('taxas');
+                    return;
+                  }
+                  if (val === 'aparencia' && abaConfigDeliveryFood === 'taxas') {
+                    setAbaConfigDeliveryFood('aparencia');
                   }
                   setSubAbaAdmin(val as any);
                 }}
@@ -4956,6 +4988,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 <optgroup label="Vendas &amp; Delivery">
                   {podeFood('cadastrar_produtos') && <option value="cupons">🎟️ Cupons &amp; Cashback</option>}
                   {podeVerCaixa && <option value="entregadores">🛵 Entregadores &amp; Acerto</option>}
+                  {podeFood('gerenciar_aparencia_food') && <option value="taxas">📍 Taxas de Entrega</option>}
                   {podeFood('ver_relatorios') && <option value="clientes">👥 Clientes &amp; Avaliações</option>}
                 </optgroup>
                 <optgroup label="Gestão &amp; Configurações">
@@ -5710,6 +5743,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           + Tipo de Massa
                         </button>
                       </div>
+                      {massasGlobais.length === 0 ? (
+                        <p className="text-xs text-stone-500 m-0 py-2">
+                          Nenhum tipo de massa cadastrado. Clique em <strong>+ Tipo de Massa</strong> se desejar adicionar.
+                        </p>
+                      ) : (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
                         {massasGlobais.map((m, idx) => (
                           <div
@@ -5753,6 +5791,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </div>
                         ))}
                       </div>
+                      )}
                     </div>
 
                     {/* Adicionais */}
@@ -7442,10 +7481,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
+                        disabled={mesasConfigEfetivo.length === 0}
                         onClick={() =>
                           handleImprimirQrCodesMesas(mesasConfigEfetivo.map((m) => m.numero))
                         }
-                        className="px-3.5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        className="px-3.5 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 disabled:opacity-40 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
                       >
                         <QrCode className="w-4 h-4" />
                         <span>Imprimir Todos QR</span>
@@ -7469,6 +7509,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     </div>
                   </div>
 
+                  {mesasConfigEfetivo.length === 0 ? (
+                    <div className="bg-white rounded-2xl border border-dashed border-stone-300 p-8 text-center text-xs text-stone-500">
+                      Nenhuma mesa cadastrada. Clique em <strong>+ Adicionar Mesa</strong> caso trabalhe com atendimento no salão.
+                    </div>
+                  ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-5 gap-3">
                     {mesasConfigEfetivo.map((m) => (
                       <div
@@ -7517,7 +7562,6 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                           </button>
                           <button
                             type="button"
-                            disabled={mesasConfigEfetivo.length <= 1}
                             onClick={() => {
                               const novaLista = mesasConfigEfetivo.filter((x) => x.numero !== m.numero);
                               onSalvarConfigDelivery({
@@ -7526,7 +7570,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                                 qtdMesasFood: novaLista.length,
                               });
                             }}
-                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 disabled:opacity-40 cursor-pointer"
+                            className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 cursor-pointer"
                             title="Excluir mesa"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -7535,6 +7579,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       </div>
                     ))}
                   </div>
+                  )}
                 </div>
               )}
             </main>

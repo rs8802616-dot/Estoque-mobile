@@ -751,7 +751,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
       }
     }
     if (!temTaxasPorBairro) {
-      return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 5.0) || 0;
+      return Number(configDelivery?.taxaEntregaFixa ?? loja?.taxa_entrega ?? 0) || 0;
     }
     const porId = bairroSelecionadoId
       ? listaBairros.find((b) => b.id === bairroSelecionadoId)

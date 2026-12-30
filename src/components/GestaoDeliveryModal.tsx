@@ -2960,7 +2960,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                                   handleAdicionarRegiaoEntrega();
                                 }
                               }}
-                              placeholder={String(formConfig.taxaEntregaFixa ?? 5)}
+                              placeholder={String(formConfig.taxaEntregaFixa ?? 0)}
                               className="w-16 bg-transparent text-xs sm:text-sm font-bold text-slate-900 focus:outline-none"
                             />
                           </div>
