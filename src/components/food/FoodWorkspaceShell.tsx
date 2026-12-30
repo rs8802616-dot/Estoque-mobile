@@ -1731,7 +1731,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <div className="text-sm sm:text-lg font-extrabold tracking-tight leading-none text-white uppercase truncate">
                 {loja?.marca || loja?.nome || 'ALPHA HUB'}
               </div>
-              <div className="text-[9px] sm:text-[10px] uppercase tracking-wider text-amber-400 mt-0.5 font-bold truncate">
+              <div className="hidden sm:block text-[9px] sm:text-[10px] uppercase tracking-wider text-amber-400 mt-0.5 font-bold truncate">
                 {perfilAtivo === 'dona_app'
                   ? '👑 Dono da Plataforma (SaaS)'
                   : `Operador: ${nomeOperador}`}
@@ -2085,28 +2085,37 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
       {moduloAtivo === 'caixa' && (
         <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
           {/* Barra 1: Painel do Caixa & Pagamentos — Edge-to-Edge */}
-          <header className="w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-4 sm:px-6 py-2.5">
-            <div className="max-w-[1920px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-emerald-600 text-white rounded-xl shadow-xs flex items-center justify-center shrink-0">
-                  <Banknote className="w-5 h-5" />
+          <header className="w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-3 sm:px-6 py-2 sm:py-2.5">
+            <div className="max-w-[1920px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3">
+                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                  <div className="p-1.5 sm:p-2 bg-emerald-600 text-white rounded-xl shadow-xs flex items-center justify-center shrink-0">
+                    <Banknote className="w-4 h-4 sm:w-5 sm:h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate m-0">
+                      Painel do Caixa &amp; Pagamentos
+                    </h1>
+                    <p className="hidden sm:block text-xs text-stone-400 m-0">
+                      Operador: <strong className="text-emerald-400">{nomeOperador}</strong> • Status do Caixa:{' '}
+                      <span className={`font-bold uppercase ${caixaAberto ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {caixaAberto ? 'ABERTO' : 'FECHADO'}
+                      </span>
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight m-0">
-                    Painel do Caixa &amp; Pagamentos
-                  </h1>
-                  <p className="text-xs text-stone-400 m-0">
-                    Operador: <strong className="text-emerald-400">{nomeOperador}</strong> • Status do Caixa:{' '}
-                    <span className={`font-bold uppercase ${caixaAberto ? 'text-emerald-400' : 'text-rose-400'}`}>
-                      {caixaAberto ? 'ABERTO' : 'FECHADO'}
-                    </span>
-                  </p>
-                </div>
+                <span className={`sm:hidden px-2 py-0.5 rounded-full text-[10px] font-black uppercase border shrink-0 ${
+                  caixaAberto
+                    ? 'bg-emerald-950 text-emerald-300 border-emerald-600/50'
+                    : 'bg-rose-950 text-rose-300 border-rose-600/50'
+                }`}>
+                  {caixaAberto ? 'Aberto' : 'Fechado'}
+                </span>
               </div>
 
               {renderKpiStrip()}
 
-              <div className="flex items-center gap-2 flex-wrap text-xs">
+              <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap text-xs">
                 <span className="hidden sm:flex px-2.5 py-1 bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold rounded-full items-center gap-1.5 shadow-2xs mr-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   <span>Sistema Online</span>
@@ -4561,10 +4570,10 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
           {/* SUB-ABA 3: GESTÃO DE PEDIDOS & PRODUÇÃO — 3 COLUNAS FULL-WIDTH */}
           {subAbaCaixa === 'producao' && (
-            <main className="max-w-[1920px] mx-auto w-full p-3 sm:p-4 space-y-4 flex-1">
-              <div className="bg-white border border-stone-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                  <span className="text-stone-500 uppercase text-[10px] mr-1">CANAL:</span>
+            <main className="max-w-[1920px] mx-auto w-full p-2.5 sm:p-4 space-y-3 sm:space-y-4 flex-1">
+              <div className="bg-white border border-stone-200 rounded-2xl p-2.5 sm:p-3.5 space-y-2 sm:space-y-3 shadow-xs">
+                <div className="flex flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap items-center gap-1.5 sm:gap-2 text-xs font-bold pb-0.5 md:pb-0">
+                  <span className="hidden sm:inline text-stone-500 uppercase text-[10px] mr-1 shrink-0">CANAL:</span>
                   {([
                     { id: 'todos', label: `Todos (${prodDeliveryFiltrados.length + prodRetiradaFiltrados.length + prodMesasFiltradas.length})` },
                     { id: 'delivery', label: `🛵 Delivery (${prodDeliveryFiltrados.length})` },
@@ -4575,7 +4584,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                       key={c.id}
                       type="button"
                       onClick={() => setCanalProducao(c.id)}
-                      className={`px-3 py-1.5 rounded-lg border cursor-pointer transition ${
+                      className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg border cursor-pointer transition ${
                         canalProducao === c.id
                           ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
                           : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
@@ -4586,8 +4595,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   ))}
                 </div>
 
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 sm:gap-3">
+                  <div className="flex flex-nowrap overflow-x-auto no-scrollbar md:flex-wrap items-center gap-1.5 text-xs font-bold pb-0.5 md:pb-0">
                     {([
                       { id: 'todos', label: 'TODOS' },
                       { id: 'novos', label: `● NOVOS (${totalNovos})` },
@@ -4600,7 +4609,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         key={st.id}
                         type="button"
                         onClick={() => setStatusProducao(st.id)}
-                        className={`px-3 py-1.5 rounded-lg border cursor-pointer transition ${
+                        className={`shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg border cursor-pointer transition ${
                           statusProducao === st.id
                             ? st.id === 'novos'
                               ? 'bg-red-700 text-white border-red-800'
@@ -4643,7 +4652,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         <h3 className="text-xs font-bold text-stone-900 uppercase m-0">
                           🛵 Delivery ({prodDeliveryFiltrados.length})
                         </h3>
-                        <p className="text-[10px] text-emerald-950/80 m-0">Entregas motoboy com histórico</p>
+                        <p className="hidden md:block text-[10px] text-emerald-950/80 m-0">Entregas motoboy com histórico</p>
                       </div>
                     </div>
                     <div className="space-y-3 flex-1">
@@ -4748,7 +4757,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         <h3 className="text-xs font-bold text-stone-900 uppercase m-0">
                           🛍️ Retirada / Buscar ({prodRetiradaFiltrados.length})
                         </h3>
-                        <p className="text-[10px] text-amber-950/80 m-0">Retiradas no balcão com histórico</p>
+                        <p className="hidden md:block text-[10px] text-amber-950/80 m-0">Retiradas no balcão com histórico</p>
                       </div>
                     </div>
                     <div className="space-y-3 flex-1">
@@ -4821,7 +4830,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                         <h3 className="text-xs font-bold text-stone-900 uppercase m-0">
                           🍽️ Mesas &amp; Salão ({prodMesasFiltradas.length})
                         </h3>
-                        <p className="text-[10px] text-sky-950/80 m-0">Consumo em mesas com histórico</p>
+                        <p className="hidden md:block text-[10px] text-sky-950/80 m-0">Consumo em mesas com histórico</p>
                       </div>
                     </div>
                     <div className="space-y-3 flex-1">
@@ -4896,7 +4905,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate m-0">
                     Painel do Administrador &amp; Gestão
                   </h1>
-                  <p className="text-[11px] text-stone-400 font-medium truncate m-0">
+                  <p className="hidden sm:block text-[11px] text-stone-400 font-medium truncate m-0">
                     📍 Loja: {loja?.nome || 'Matriz'} • BI • Cardápio • Insumos • Mesas
                   </p>
                 </div>

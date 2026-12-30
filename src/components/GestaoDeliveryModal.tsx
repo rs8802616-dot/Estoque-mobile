@@ -68,6 +68,8 @@ import {
   Plus,
   Eye,
   EyeOff,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 
 interface GestaoDeliveryModalProps {
@@ -225,6 +227,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
   // Filtros e visualização
   const [pedidosFilterStatus, setPedidosFilterStatus] = useState<string>('todos');
   const [pedidosSearch, setPedidosSearch] = useState<string>('');
+  const [pedidosExpandidosMobile, setPedidosExpandidosMobile] = useState<Record<string, boolean>>({});
   const [apenasHoje, setApenasHoje] = useState<boolean>(false);
   const [modoVisualizacao, setModoVisualizacao] = useState<'cards' | 'lista'>(() => {
     try {
@@ -871,6 +874,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
     const isRetiradaOuMesa = order.tipo_pedido === 'retirada' || order.tipo_pedido === 'mesa';
     const mostrarLinkMotoboy = !isRetiradaOuMesa && !isNovo && !isEntregue && !isCancelado;
     const temAcaoPrincipal = isNovo || isPreparo || isPronto || isACaminho;
+    const cardExpandidoMobile = Boolean(pedidosExpandidosMobile[order.id]);
+    const qtdTotalItens = Array.isArray(order.itens)
+      ? order.itens.reduce((acc, it) => acc + Math.max(1, Number(it.quantidade) || 1), 0)
+      : 0;
 
     return (
       <div
@@ -910,7 +917,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             </span>
           </div>
 
-          {/* Cliente + Fone inline | Endereço 1 linha | Meta compacta */}
+          {/* Cliente + Resumo Mobile (Total & Botão Detalhes) | Fone (Desktop) */}
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1 min-w-0 flex-1">
@@ -920,11 +927,30 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                 </span>
               </div>
 
+              <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+                <span className="font-mono font-black text-xs text-slate-900 tabular-nums">
+                  {formatCurrency(order.valorTotal)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPedidosExpandidosMobile((prev) => ({
+                      ...prev,
+                      [order.id]: !prev[order.id],
+                    }))
+                  }
+                  className="inline-flex items-center gap-0.5 px-2 py-1 rounded-lg bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-700 cursor-pointer"
+                >
+                  <span>{cardExpandidoMobile ? 'Ocultar' : `${qtdTotalItens} ${qtdTotalItens === 1 ? 'item' : 'itens'}`}</span>
+                  {cardExpandidoMobile ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                </button>
+              </div>
+
               {order.cliente?.telefone && (
                 <button
                   type="button"
                   onClick={() => abrirContatoCliente(order)}
-                  className="inline-flex items-center gap-0.5 text-[10px] font-mono font-bold text-sky-700 hover:underline transition cursor-pointer shrink-0"
+                  className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-mono font-bold text-sky-700 hover:underline transition cursor-pointer shrink-0"
                   title="Ligar ou enviar WhatsApp para o cliente"
                 >
                   <Phone className="w-2.5 h-2.5 shrink-0" />
@@ -943,7 +969,28 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               </div>
             )}
 
-            <div className="flex items-center flex-wrap gap-1 pt-0.5 text-[10px] text-slate-500">
+            {/* Linha compacta mobile de pagamento (quando recolhido) */}
+            {!cardExpandidoMobile && (
+              <div className="flex sm:hidden items-center justify-between gap-1.5 pt-0.5 text-[10px] text-slate-600">
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold border border-slate-200 truncate">
+                  <CreditCard className="w-2.5 h-2.5 text-slate-500 shrink-0" />
+                  <span className="truncate">{formatarFormaPagamento(order.formaPagamento)}</span>
+                </span>
+                <span className="font-mono text-[10px] text-slate-400 shrink-0">{order.hora}</span>
+              </div>
+            )}
+
+            <div className={`${cardExpandidoMobile ? 'flex' : 'hidden sm:flex'} items-center flex-wrap gap-1 pt-0.5 text-[10px] text-slate-500`}>
+              {order.cliente?.telefone && (
+                <button
+                  type="button"
+                  onClick={() => abrirContatoCliente(order)}
+                  className="inline-flex sm:hidden items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 font-mono font-bold text-sky-700 cursor-pointer"
+                >
+                  <Phone className="w-2.5 h-2.5 shrink-0" />
+                  <span>{order.cliente.telefone}</span>
+                </button>
+              )}
               <span className="inline-flex items-center gap-0.5 font-mono text-slate-500">
                 <Clock className="w-2.5 h-2.5 text-slate-400 shrink-0" />
                 <span>
@@ -1037,8 +1084,8 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             </div>
           )}
 
-          {/* Caixa de itens compacta (sem mt-auto para não criar vão vazio) */}
-          <div className="bg-slate-50 border border-slate-100 rounded-lg px-2 py-1.5 max-h-24 overflow-y-auto space-y-0.5 text-[11px]">
+          {/* Caixa de itens compacta (no mobile só aparece quando expandido) */}
+          <div className={`${cardExpandidoMobile ? 'block' : 'hidden sm:block'} bg-slate-50 border border-slate-100 rounded-lg px-2 py-1.5 max-h-24 overflow-y-auto space-y-0.5 text-[11px]`}>
             {order.itens.map((it, idx) => (
               <div key={idx} className="flex justify-between items-start gap-1.5 leading-snug">
                 <span className="text-slate-700 flex-1 min-w-0 truncate" title={`${it.quantidade}x ${it.nome}`}>
@@ -1079,9 +1126,10 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
         </div>
 
         {/* Rodapé compacto */}
+        {(temAcaoPrincipal || cardExpandidoMobile) ? (
         <div className="px-2.5 py-2 bg-slate-50/70 border-t border-slate-100 mt-auto flex flex-col gap-1.5">
-          {/* Linha 1: Valor total direto + Utilitários compactos */}
-          <div className="flex items-center justify-between gap-1.5">
+          {/* Linha 1: Valor total direto + Utilitários compactos (no mobile só aparece se expandido) */}
+          <div className={`${cardExpandidoMobile ? 'flex' : 'hidden sm:flex'} items-center justify-between gap-1.5`}>
             <span className="text-sm font-black text-slate-900 font-mono tabular-nums">
               {formatCurrency(order.valorTotal)}
             </span>
@@ -1209,6 +1257,32 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
             </div>
           )}
         </div>
+        ) : (
+        <div className="hidden sm:flex px-2.5 py-2 bg-slate-50/70 border-t border-slate-100 mt-auto items-center justify-between gap-1.5">
+          <span className="text-sm font-black text-slate-900 font-mono tabular-nums">
+            {formatCurrency(order.valorTotal)}
+          </span>
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setComandaImpressao(order)}
+              className="w-7 h-7 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 flex items-center justify-center transition cursor-pointer active:scale-95"
+              title="Imprimir comanda térmica"
+            >
+              <Printer className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDispararNfce(order)}
+              className="h-7 px-2 rounded-lg border border-cyan-200 bg-cyan-50 hover:bg-cyan-100 text-cyan-800 font-bold text-[10px] flex items-center gap-1 transition cursor-pointer active:scale-95"
+              title="Emitir ou verificar NFC-e"
+            >
+              <FileCheck className="w-3 h-3 shrink-0" />
+              <span>NFC-e</span>
+            </button>
+          </div>
+        </div>
+        )}
       </div>
     );
   };
@@ -1487,7 +1561,7 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
               <span>Só Hoje ({countHoje})</span>
             </button>
 
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
+            <div className="hidden lg:inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200">
               <button
                 type="button"
                 onClick={() => alternarModoVisualizacao('cards')}
@@ -1577,13 +1651,13 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                       Novos p/ Confirmar
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="hidden sm:block text-[10px] text-slate-500 truncate">
                       {countNovos > 0 ? 'Aguardando aceite' : 'Nenhum aguardando'}
                     </div>
                   </div>
                 </div>
                 <div
-                  className={`text-lg font-black font-mono tabular-nums shrink-0 ${
+                  className={`text-base sm:text-lg font-black font-mono tabular-nums shrink-0 ${
                     countNovos > 0 ? 'text-red-600' : 'text-slate-900'
                   }`}
                 >
@@ -1615,12 +1689,12 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                       Preparo &amp; Prontos
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="hidden sm:block text-[10px] text-slate-500 truncate">
                       {countPreparo} preparo • {countProntos} pronto(s)
                     </div>
                   </div>
                 </div>
-                <div className="text-lg font-black text-amber-600 font-mono tabular-nums shrink-0">
+                <div className="text-base sm:text-lg font-black text-amber-600 font-mono tabular-nums shrink-0">
                   {countPreparo + countProntos}
                 </div>
               </button>
@@ -1645,12 +1719,12 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                       A Caminho
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="hidden sm:block text-[10px] text-slate-500 truncate">
                       {countACaminho > 0 ? 'Em rota c/ motoboy' : 'Nenhuma em rota'}
                     </div>
                   </div>
                 </div>
-                <div className="text-lg font-black text-sky-600 font-mono tabular-nums shrink-0">
+                <div className="text-base sm:text-lg font-black text-sky-600 font-mono tabular-nums shrink-0">
                   {countACaminho}
                 </div>
               </button>
@@ -1675,12 +1749,12 @@ export const GestaoDeliveryModal: React.FC<GestaoDeliveryModalProps> = ({
                     <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
                       Entregues ({apenasHoje ? 'Hoje' : 'Total'})
                     </div>
-                    <div className="text-[10px] text-slate-500 truncate">
+                    <div className="hidden sm:block text-[10px] text-slate-500 truncate">
                       {countEntregues} pedido(s) concluído(s)
                     </div>
                   </div>
                 </div>
-                <div className="text-lg font-black text-emerald-700 font-mono tabular-nums shrink-0">
+                <div className="text-base sm:text-lg font-black text-emerald-700 font-mono tabular-nums shrink-0">
                   {formatCurrency(faturamentoEntregues)}
                 </div>
               </button>
