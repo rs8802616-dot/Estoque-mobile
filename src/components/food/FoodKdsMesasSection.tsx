@@ -138,14 +138,18 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
 }) => {
   const [filtroMesas, setFiltroMesas] = useState<'todas' | 'livre' | 'ocupada' | 'fechar' | 'reservada'>('todas');
   const [filtroArea, setFiltroArea] = useState<string>('todas');
-  const [viewModeMesas, setViewModeMesas] = useState<'detalhado' | 'compacto'>('detalhado');
+  const [viewModeMesas, setViewModeMesas] = useState<'detalhado' | 'compacto'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'compacto' : 'detalhado'
+  );
   const [colsDensity, setColsDensity] = useState<'auto' | '3' | '4'>('auto');
   const [buscaMesa, setBuscaMesa] = useState('');
   const [mesaSelecionadaNum, setMesaSelecionadaNum] = useState<number | null>(null);
   const [lancandoPedidoMesa, setLancandoPedidoMesa] = useState(false);
   const [buscaCardapioMesa, setBuscaCardapioMesa] = useState('');
   const [catCardapioMesa, setCatCardapioMesa] = useState('Todas');
-  const [visaoCardapioMesa, setVisaoCardapioMesa] = useState<'cards' | 'lista'>('cards');
+  const [visaoCardapioMesa, setVisaoCardapioMesa] = useState<'cards' | 'lista'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 640 ? 'lista' : 'cards'
+  );
   const [filtroKds, setFiltroKds] = useState<'ativos' | 'novos' | 'preparo' | 'prontos'>('ativos');
   const [kdsTick, setKdsTick] = useState(0);
   const prevKdsNovosRef = useRef<number | null>(null);
@@ -237,10 +241,9 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
   );
 
   const mesasLista = useMemo(() => {
-    const baseConfigs: FoodMesaConfig[] =
-      Array.isArray(mesasConfig) && mesasConfig.length > 0
-        ? [...mesasConfig].sort((a, b) => a.numero - b.numero)
-        : Array.from({ length: Math.max(4, Math.min(40, qtdMesas || 12)) }, (_, idx) => ({
+    const baseConfigs: FoodMesaConfig[] = Array.isArray(mesasConfig)
+      ? [...mesasConfig].sort((a, b) => a.numero - b.numero)
+      : Array.from({ length: Math.max(4, Math.min(40, qtdMesas || 12)) }, (_, idx) => ({
             numero: idx + 1,
             capacidade: 4,
             localizacao: 'Salão Principal',
@@ -1250,7 +1253,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
 
         {/* Barra flutuante inferior do Carrinho do Garçom */}
         {totalItensCarrinho > 0 && (
-          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-[100040] w-[92%] max-w-lg bg-stone-950 text-white rounded-2xl shadow-2xl border border-stone-800 px-4 py-3 flex items-center justify-between gap-3">
+          <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] sm:bottom-4 left-1/2 -translate-x-1/2 z-[100040] w-[92%] max-w-lg bg-stone-950 text-white rounded-2xl shadow-2xl border border-stone-800 px-4 py-3 flex items-center justify-between gap-3">
             <div>
               <div className="text-[10px] uppercase font-bold text-stone-400">TOTAL DO PEDIDO</div>
               <div className="text-base font-black font-mono text-amber-400">
@@ -1707,7 +1710,7 @@ export const FoodKdsMesasSection: React.FC<FoodKdsMesasSectionProps> = ({
           <button
             type="button"
             onClick={() => setLancandoPedidoMesa(true)}
-            className="sm:hidden fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-[100040] px-4 py-3.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow-2xl flex items-center gap-1.5 cursor-pointer"
+            className="sm:hidden fixed bottom-[calc(4.35rem+env(safe-area-inset-bottom))] right-4 z-[100040] px-4 py-3.5 rounded-full bg-red-600 hover:bg-red-700 text-white text-xs font-black shadow-2xl flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>NOVO PEDIDO</span>

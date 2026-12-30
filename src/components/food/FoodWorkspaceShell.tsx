@@ -811,6 +811,24 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   const [selecionadoCaixa, setSelecionadoCaixa] = useState<
     { tipo: 'comanda'; id: string } | { tipo: 'delivery'; id: string } | null
   >(null);
+  const [abaComandasMobile, setAbaComandasMobile] = useState<
+    'delivery' | 'retirada' | 'mesas' | 'pagar'
+  >('delivery');
+  const [abaComandasOrigemMobile, setAbaComandasOrigemMobile] = useState<
+    'delivery' | 'retirada' | 'mesas'
+  >('delivery');
+  const [abaBalcaoMobile, setAbaBalcaoMobile] = useState<'produtos' | 'carrinho'>('produtos');
+
+  useEffect(() => {
+    if (selecionadoCaixa) {
+      if (selecionadoCaixa.tipo === 'comanda') {
+        setAbaComandasOrigemMobile('mesas');
+      }
+      setAbaComandasMobile('pagar');
+    } else {
+      setAbaComandasMobile((prev) => (prev === 'pagar' ? abaComandasOrigemMobile : prev));
+    }
+  }, [selecionadoCaixa, abaComandasOrigemMobile]);
   const [filtroComandasCol, setFiltroComandasCol] = useState<'todas' | 'fechar'>('todas');
   const [buscaComandaCol, setBuscaComandaCol] = useState('');
   const [filtroDeliveryCol, setFiltroDeliveryCol] = useState<'ativos' | 'novos' | 'preparo' | 'caminho'>('ativos');
@@ -1697,14 +1715,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
   );
 
   return (
-    <div className="food-workspace-root min-h-dvh w-full bg-[#FAF7F2] text-stone-900 flex flex-col overflow-x-clip">
+    <div
+      className={`food-workspace-root min-h-dvh w-full bg-[#FAF7F2] text-stone-900 flex flex-col overflow-x-clip ${
+        totalModulosPermitidos <= 1 ? '' : 'pb-16 sm:pb-0'
+      }`}
+    >
       {/* NAVBAR SUPERIOR PRINCIPAL — EDGE-TO-EDGE (1:1 Navbar.tsx) */}
       <header className="sticky top-0 z-40 w-full bg-stone-900 text-stone-100 border-b border-stone-800 shadow-sm min-h-[48px] sm:min-h-[56px]">
-        <div
-          className={`w-full max-w-[1920px] mx-auto px-2.5 sm:px-6 py-1.5 sm:py-2 flex ${
-            totalModulosPermitidos <= 1 ? 'flex-nowrap' : 'flex-wrap sm:flex-nowrap'
-          } items-center justify-between gap-1.5 sm:gap-3`}
-        >
+        <div className="w-full max-w-[1920px] mx-auto px-2.5 sm:px-6 py-1.5 sm:py-2 flex flex-nowrap items-center justify-between gap-1.5 sm:gap-3">
           {/* Esquerda: Botão Menu Completo (☰) + Marca */}
           <div className="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 sm:flex-initial">
             {onAbrirMenuLateral && (
@@ -1724,7 +1742,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </button>
             )}
 
-            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-gradient-to-tr from-amber-500 to-yellow-600 flex items-center justify-center shadow-sm text-stone-950 font-bold text-sm sm:text-base shrink-0">
+            <div className="hidden sm:flex w-8 h-8 sm:w-9 sm:h-9 rounded-lg bg-gradient-to-tr from-amber-500 to-yellow-600 items-center justify-center shadow-sm text-stone-950 font-bold text-sm sm:text-base shrink-0">
               {perfilAtivo === 'dona_app' ? '👑' : '🍕'}
             </div>
             <div className="min-w-0">
@@ -1739,12 +1757,8 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             </div>
           </div>
 
-          {/* Centro: Módulos 01 a 04 */}
-          <nav
-            className={`${
-              totalModulosPermitidos <= 1 ? 'hidden sm:flex' : 'flex'
-            } items-center gap-1 sm:gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full py-0.5`}
-          >
+          {/* Centro: Módulos 01 a 04 (no celular ficam na barra inferior fixa) */}
+          <nav className="hidden sm:flex items-center gap-1 sm:gap-1.5 flex-nowrap overflow-x-auto no-scrollbar max-w-full py-0.5">
             {podeVerMesas && (
             <button
               type="button"
@@ -1835,9 +1849,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   setLinkCardapioCopiadoTop(true);
                   setTimeout(() => setLinkCardapioCopiadoTop(false), 2500);
                 }}
-                className={`px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-semibold items-center gap-1.5 cursor-pointer transition ${
-                  isModoGarcomSimples ? 'hidden sm:inline-flex' : 'inline-flex'
-                } ${
+                className={`hidden sm:inline-flex px-2 sm:px-2.5 py-1.5 rounded-lg border text-xs font-semibold items-center gap-1.5 cursor-pointer transition ${
                   linkCardapioCopiadoTop
                     ? 'bg-emerald-700 border-emerald-500 text-white'
                     : 'bg-stone-800 hover:bg-stone-700 border-stone-700 text-stone-200'
@@ -1977,7 +1989,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     ? `Portal Multi-Lojas: ${gestorRedeNome}`
                     : 'Alternar loja'
                 }
-                className={`px-2.5 py-1.5 rounded-lg bg-stone-950 border border-amber-500/40 text-xs font-bold text-amber-300 max-w-[180px] cursor-pointer ${
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg bg-stone-950 border border-amber-500/40 text-xs font-bold text-amber-300 max-w-[104px] sm:max-w-[180px] cursor-pointer ${
                   trocandoLoja ? 'opacity-60 cursor-wait' : ''
                 }`}
               >
@@ -1993,10 +2005,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <button
                 type="button"
                 onClick={onAbrirPainelMaster}
-                className="px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                className="px-2 sm:px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-stone-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                title="Gerenciar Lojas no Painel Master"
               >
                 <Crown className="w-3.5 h-3.5" />
-                <span>+ Lojas</span>
+                <span className="hidden sm:inline">+ Lojas</span>
               </button>
             )}
 
@@ -2084,38 +2097,37 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
          ========================================================= */}
       {moduloAtivo === 'caixa' && (
         <div className="flex flex-col flex-1 w-full bg-[#FAF7F2]">
-          {/* Barra 1: Painel do Caixa & Pagamentos — Edge-to-Edge */}
-          <header className="w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-3 sm:px-6 py-2 sm:py-2.5">
-            <div className="max-w-[1920px] mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
-              <div className="flex items-center justify-between sm:justify-start gap-2.5 sm:gap-3">
-                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                  <div className="p-1.5 sm:p-2 bg-emerald-600 text-white rounded-xl shadow-xs flex items-center justify-center shrink-0">
-                    <Banknote className="w-4 h-4 sm:w-5 sm:h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate m-0">
-                      Painel do Caixa &amp; Pagamentos
-                    </h1>
-                    <p className="hidden sm:block text-xs text-stone-400 m-0">
-                      Operador: <strong className="text-emerald-400">{nomeOperador}</strong> • Status do Caixa:{' '}
-                      <span className={`font-bold uppercase ${caixaAberto ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {caixaAberto ? 'ABERTO' : 'FECHADO'}
-                      </span>
-                    </p>
-                  </div>
+          {/* Barra 1: Painel do Caixa & Pagamentos — Edge-to-Edge (compacto em 1 linha no celular) */}
+          <header className="w-full bg-stone-900 text-white border-b border-stone-800 shadow-md px-2.5 sm:px-6 py-1.5 sm:py-2.5">
+            <div className="max-w-[1920px] mx-auto flex flex-row items-center justify-between gap-2 sm:gap-3">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+                <div className="hidden sm:flex p-2 bg-emerald-600 text-white rounded-xl shadow-xs items-center justify-center shrink-0">
+                  <Banknote className="w-5 h-5" />
                 </div>
-                <span className={`sm:hidden px-2 py-0.5 rounded-full text-[10px] font-black uppercase border shrink-0 ${
+                <div className="hidden sm:block min-w-0">
+                  <h1 className="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate m-0">
+                    Painel do Caixa &amp; Pagamentos
+                  </h1>
+                  <p className="text-xs text-stone-400 m-0">
+                    Operador: <strong className="text-emerald-400">{nomeOperador}</strong> • Status do Caixa:{' '}
+                    <span className={`font-bold uppercase ${caixaAberto ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      {caixaAberto ? 'ABERTO' : 'FECHADO'}
+                    </span>
+                  </p>
+                </div>
+                <span className={`sm:hidden inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase border shrink-0 ${
                   caixaAberto
                     ? 'bg-emerald-950 text-emerald-300 border-emerald-600/50'
                     : 'bg-rose-950 text-rose-300 border-rose-600/50'
                 }`}>
-                  {caixaAberto ? 'Aberto' : 'Fechado'}
+                  <span className={`w-1.5 h-1.5 rounded-full ${caixaAberto ? 'bg-emerald-400' : 'bg-rose-400'}`} />
+                  <span>{caixaAberto ? 'Caixa Aberto' : 'Caixa Fechado'}</span>
                 </span>
               </div>
 
               {renderKpiStrip()}
 
-              <div className="flex items-center gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap text-xs">
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap text-xs">
                 <span className="hidden sm:flex px-2.5 py-1 bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-[10px] font-bold rounded-full items-center gap-1.5 shadow-2xs mr-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   <span>Sistema Online</span>
@@ -2126,9 +2138,9 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   <button
                     type="button"
                     onClick={onAbrirModalCaixa}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+                    className="shrink-0 whitespace-nowrap px-3 sm:px-4 py-1.5 sm:py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
                   >
-                    <Unlock className="w-4 h-4" />
+                    <Unlock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                     <span>Abrir Caixa</span>
                   </button>
                 ) : (
@@ -2136,7 +2148,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     <button
                       type="button"
                       onClick={onAbrirModalCaixa}
-                      className="px-3 py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 rounded-xl font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                      className="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 sm:py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 rounded-xl font-semibold flex items-center gap-1 sm:gap-1.5 transition cursor-pointer"
                     >
                       <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
                       <span>Suprimento</span>
@@ -2144,7 +2156,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     <button
                       type="button"
                       onClick={onAbrirModalCaixa}
-                      className="px-3 py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 rounded-xl font-semibold flex items-center gap-1.5 transition cursor-pointer"
+                      className="shrink-0 whitespace-nowrap px-2.5 sm:px-3 py-1.5 sm:py-2 bg-stone-800 hover:bg-stone-700 text-stone-200 border border-stone-700 rounded-xl font-semibold flex items-center gap-1 sm:gap-1.5 transition cursor-pointer"
                     >
                       <MinusCircle className="w-3.5 h-3.5 text-amber-400" />
                       <span>Sangria</span>
@@ -2152,10 +2164,11 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                     <button
                       type="button"
                       onClick={onAbrirModalCaixa}
-                      className="px-3.5 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
+                      className="shrink-0 whitespace-nowrap px-2.5 sm:px-3.5 py-1.5 sm:py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold flex items-center gap-1 sm:gap-1.5 transition cursor-pointer shadow-xs"
                     >
-                      <Lock className="w-4 h-4" />
-                      <span>Fechar Caixa</span>
+                      <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                      <span className="sm:hidden">Fechar</span>
+                      <span className="hidden sm:inline">Fechar Caixa</span>
                     </button>
                   </>
                 )
@@ -2165,34 +2178,36 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
           </header>
 
           {/* Barra 2: Sub-abas do Caixa — Edge-to-Edge */}
-          <div className="w-full bg-stone-900 text-white border-b border-stone-800 px-4 sm:px-6 py-2 shadow-xs">
-            <div className="max-w-[1920px] mx-auto flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <div className="w-full bg-stone-900 text-white border-b border-stone-800 px-2.5 sm:px-6 py-1.5 sm:py-2 shadow-xs">
+            <div className="max-w-[1920px] mx-auto grid grid-cols-3 sm:flex items-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setSubAbaCaixa('comandas')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
                   subAbaCaixa === 'comandas'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-stone-400 hover:text-white hover:bg-stone-800'
                 }`}
               >
-                <Receipt className="w-4 h-4" />
-                <span>Comandas &amp; Mesas ({comandasAbertas.length})</span>
+                <Receipt className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="sm:hidden truncate">Comandas ({comandasAbertas.length})</span>
+                <span className="hidden sm:inline">Comandas &amp; Mesas ({comandasAbertas.length})</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSubAbaCaixa('balcao')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
                   subAbaCaixa === 'balcao'
                     ? 'bg-amber-600 text-white shadow-xs'
                     : 'text-stone-400 hover:text-white hover:bg-stone-800'
                 }`}
               >
-                <ShoppingBag className={`w-4 h-4 ${subAbaCaixa === 'balcao' ? 'text-white' : 'text-amber-400'}`} />
-                <span>Pedido no Balcão</span>
+                <ShoppingBag className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${subAbaCaixa === 'balcao' ? 'text-white' : 'text-amber-400'}`} />
+                <span className="sm:hidden truncate">Balcão</span>
+                <span className="hidden sm:inline">Pedido no Balcão</span>
                 {qtdItensBalcao > 0 && (
-                  <span className="px-1.5 py-0.2 text-[10px] font-black bg-white text-stone-950 rounded-full">
+                  <span className="px-1.5 py-0.5 text-[10px] font-black bg-white text-stone-950 rounded-full">
                     {qtdItensBalcao}
                   </span>
                 )}
@@ -2201,17 +2216,18 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               <button
                 type="button"
                 onClick={() => setSubAbaCaixa('producao')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-2 cursor-pointer whitespace-nowrap ${
+                className={`px-2 sm:px-4 py-2 rounded-xl text-[11px] sm:text-xs font-bold transition flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer whitespace-nowrap ${
                   subAbaCaixa === 'producao'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-stone-400 hover:text-white hover:bg-stone-800'
                 }`}
               >
-                <ChefHat className="w-4 h-4" />
-                <span>Gestão de Pedidos &amp; Produção</span>
+                <ChefHat className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <span className="sm:hidden truncate">Pedidos</span>
+                <span className="hidden sm:inline">Gestão de Pedidos &amp; Produção</span>
                 {totalNovos > 0 && (
-                  <span className="px-2 py-0.5 text-[10px] font-black bg-red-600 text-white rounded-full animate-pulse">
-                    {totalNovos} {totalNovos === 1 ? 'novo' : 'novos'}
+                  <span className="px-1.5 sm:px-2 py-0.5 text-[10px] font-black bg-red-600 text-white rounded-full animate-pulse">
+                    {totalNovos}
                   </span>
                 )}
               </button>
@@ -2221,8 +2237,79 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
           {/* SUB-ABA 1: COMANDAS & MESAS — 4 COLUNAS FULL-WIDTH & FULL-HEIGHT */}
           {subAbaCaixa === 'comandas' && (
             <main className="max-w-[1920px] mx-auto w-full p-2.5 sm:p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-3 sm:gap-3.5 flex-1 items-stretch xl:min-h-[calc(100dvh-176px)]">
+              {/* Seletor de canal exclusivo no celular (evita empilhar 4 blocos gigantes) */}
+              <div className="md:hidden grid grid-cols-4 gap-1 bg-white border border-stone-200 p-1 rounded-xl shadow-2xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAbaComandasOrigemMobile('delivery');
+                    setAbaComandasMobile('delivery');
+                  }}
+                  className={`relative py-2 px-1 rounded-lg text-[11px] font-black transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                    abaComandasMobile === 'delivery'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>🛵 Delivery</span>
+                  <span className="text-[10px] font-mono opacity-85">({pedidosDeliveryAtivos.length})</span>
+                  {countNovosDelivery > 0 && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAbaComandasOrigemMobile('retirada');
+                    setAbaComandasMobile('retirada');
+                  }}
+                  className={`relative py-2 px-1 rounded-lg text-[11px] font-black transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                    abaComandasMobile === 'retirada'
+                      ? 'bg-amber-500 text-stone-950 shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>🛍️ Retirada</span>
+                  <span className="text-[10px] font-mono opacity-85">({pedidosRetiradaAtivos.length})</span>
+                  {countNovosRetirada > 0 && (
+                    <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAbaComandasOrigemMobile('mesas');
+                    setAbaComandasMobile('mesas');
+                  }}
+                  className={`py-2 px-1 rounded-lg text-[11px] font-black transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                    abaComandasMobile === 'mesas'
+                      ? 'bg-sky-600 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>🍽️ Mesas</span>
+                  <span className="text-[10px] font-mono opacity-85">({comandasAbertas.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAbaComandasMobile('pagar')}
+                  className={`relative py-2 px-1 rounded-lg text-[11px] font-black transition flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                    abaComandasMobile === 'pagar'
+                      ? 'bg-stone-900 text-white shadow-xs'
+                      : selecionadoCaixa
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-300'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>💳 Pagar</span>
+                  <span className="text-[10px] font-mono opacity-85">
+                    {selecionadoCaixa ? '● Aberto' : 'Conta'}
+                  </span>
+                </button>
+              </div>
+
               {/* Coluna 1: DELIVERY */}
-              <div className="col-span-1 xl:col-span-3 flex flex-col min-w-0">
+              <div className={`col-span-1 xl:col-span-3 flex-col min-w-0 ${abaComandasMobile === 'delivery' ? 'flex' : 'hidden md:flex'}`}>
                 <div className="bg-emerald-50/60 border border-emerald-200/90 rounded-2xl shadow-xs p-3 sm:p-3.5 space-y-3 flex-1 flex flex-col xl:min-h-[540px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-emerald-200/70">
                     <div className="flex items-center gap-2 min-w-0">
@@ -2550,7 +2637,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </div>
 
               {/* Coluna 2: RETIRADA & BALCÃO */}
-              <div className="col-span-1 xl:col-span-3 flex flex-col min-w-0">
+              <div className={`col-span-1 xl:col-span-3 flex-col min-w-0 ${abaComandasMobile === 'retirada' ? 'flex' : 'hidden md:flex'}`}>
                 <div className="bg-amber-50/60 border border-amber-200/90 rounded-2xl shadow-xs p-3 sm:p-3.5 space-y-3 flex-1 flex flex-col xl:min-h-[540px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-amber-200/70">
                     <div className="flex items-center gap-2 min-w-0">
@@ -2837,7 +2924,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </div>
 
               {/* Coluna 3: MESAS & COMANDAS + RESUMO DO CAIXA */}
-              <div className="col-span-1 xl:col-span-3 flex flex-col min-w-0">
+              <div className={`col-span-1 xl:col-span-3 flex-col min-w-0 ${abaComandasMobile === 'mesas' ? 'flex' : 'hidden md:flex'}`}>
                 <div className="bg-sky-50/60 border border-sky-200/90 rounded-2xl shadow-xs p-3 sm:p-3.5 space-y-3 flex-1 flex flex-col xl:min-h-[540px]">
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-sky-200/70">
                     <div className="flex items-center gap-2 min-w-0">
@@ -3029,7 +3116,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
               </div>
 
               {/* Coluna 4: CONFERÊNCIA & PAGAMENTO */}
-              <div className="col-span-1 xl:col-span-3 flex flex-col min-w-0">
+              <div className={`col-span-1 xl:col-span-3 flex-col min-w-0 ${abaComandasMobile === 'pagar' ? 'flex' : 'hidden md:flex'}`}>
+                {selecionadoCaixa && (
+                  <button
+                    type="button"
+                    onClick={() => setAbaComandasMobile(abaComandasOrigemMobile)}
+                    className="md:hidden mb-2 px-3 py-2 rounded-xl bg-white border border-stone-200 text-stone-700 text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                    <span>Voltar para lista de pedidos</span>
+                  </button>
+                )}
                 <div className="bg-stone-100/80 border border-stone-300/80 rounded-2xl shadow-sm p-3 sm:p-3.5 flex flex-col justify-between gap-3">
                   {comandaSelecionadaObj ? (() => {
                     const itensAtivosCmd = comandaSelecionadaObj.itens.filter((it) => !it.cancelado);
@@ -4013,10 +4110,39 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
 
           {/* SUB-ABA 2: PEDIDO NO BALCÃO (1:1 CaixaView.tsx) */}
           {subAbaCaixa === 'balcao' && (
-            <main className="max-w-[1920px] mx-auto w-full p-3 sm:p-4 flex-1">
+            <main className="max-w-[1920px] mx-auto w-full p-2.5 sm:p-4 pb-24 lg:pb-4 flex-1">
+              {/* Alternador Mobile: Produtos vs Sacola */}
+              <div className="lg:hidden grid grid-cols-2 gap-1.5 bg-white border border-stone-200 p-1 rounded-xl shadow-2xs mb-3">
+                <button
+                  type="button"
+                  onClick={() => setAbaBalcaoMobile('produtos')}
+                  className={`py-2 px-3 rounded-lg text-xs font-black transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    abaBalcaoMobile === 'produtos'
+                      ? 'bg-[#FF8A00] text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>🍔 Cardápio ({produtosAtivosBalcao.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAbaBalcaoMobile('carrinho')}
+                  className={`py-2 px-3 rounded-lg text-xs font-black transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    abaBalcaoMobile === 'carrinho'
+                      ? 'bg-emerald-600 text-white shadow-xs'
+                      : 'text-stone-600 hover:bg-stone-100'
+                  }`}
+                >
+                  <span>🧾 Sacola ({qtdItensBalcao})</span>
+                  {totalBalcao > 0 && (
+                    <span className="font-mono text-[11px]">• {formatarBRL(totalBalcao)}</span>
+                  )}
+                </button>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                 {/* Catálogo à esquerda */}
-                <div className="lg:col-span-7 xl:col-span-8 space-y-3.5">
+                <div className={`lg:col-span-7 xl:col-span-8 space-y-3.5 ${abaBalcaoMobile === 'produtos' ? 'block' : 'hidden lg:block'}`}>
                   <div className="bg-white border border-stone-200 rounded-2xl p-3.5 space-y-3 shadow-xs">
                     <div className="relative">
                       <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -4206,7 +4332,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 </div>
 
                 {/* Resumo do Pedido no Balcão (Direita — Fixo ao rolar) */}
-                <div className="lg:col-span-5 xl:col-span-4 lg:self-start lg:sticky lg:top-[76px]">
+                <div className={`lg:col-span-5 xl:col-span-4 lg:self-start lg:sticky lg:top-[76px] ${abaBalcaoMobile === 'carrinho' ? 'block' : 'hidden lg:block'}`}>
                   <div className="bg-white border border-stone-200 rounded-2xl shadow-xs p-4 space-y-4 lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto">
                     <div className="flex items-center justify-between pb-3 border-b border-stone-100">
                       <div className="flex items-center gap-2">
@@ -4565,6 +4691,31 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Barra flutuante mobile quando há itens na sacola do Balcão */}
+              {abaBalcaoMobile === 'produtos' && qtdItensBalcao > 0 && (
+                <div
+                  className={`lg:hidden fixed left-3 right-3 z-30 ${
+                    totalModulosPermitidos > 1
+                      ? 'bottom-[calc(4.1rem+env(safe-area-inset-bottom))]'
+                      : 'bottom-[max(0.75rem,env(safe-area-inset-bottom))]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setAbaBalcaoMobile('carrinho')}
+                    className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xl flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <span className="px-2 py-0.5 rounded-full bg-white text-emerald-800 font-mono text-[11px]">
+                        {qtdItensBalcao}
+                      </span>
+                      <span>Ver Sacola &amp; Lançar Pedido</span>
+                    </span>
+                    <span className="font-mono text-sm">{formatarBRL(totalBalcao)} ➔</span>
+                  </button>
+                </div>
+              )}
             </main>
           )}
 
@@ -4641,9 +4792,17 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch min-h-[calc(100vh-290px)]">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-stretch md:min-h-[calc(100vh-290px)]">
                 {(canalProducao === 'todos' || canalProducao === 'delivery') && (
-                  <div className="bg-emerald-50/60 border border-emerald-200/90 rounded-2xl p-3.5 space-y-3 flex flex-col">
+                  <div
+                    className={`bg-emerald-50/60 border border-emerald-200/90 rounded-2xl p-3.5 space-y-3 flex-col ${
+                      canalProducao === 'todos' &&
+                      prodDeliveryFiltrados.length === 0 &&
+                      prodRetiradaFiltrados.length + prodMesasFiltradas.length > 0
+                        ? 'hidden md:flex'
+                        : 'flex'
+                    }`}
+                  >
                     <div className="flex items-center gap-2 pb-2 border-b border-emerald-200/70">
                       <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300/80">
                         <Bike className="w-4 h-4" />
@@ -4748,7 +4907,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 )}
 
                 {(canalProducao === 'todos' || canalProducao === 'retirada') && (
-                  <div className="bg-amber-50/60 border border-amber-200/90 rounded-2xl p-3.5 space-y-3 flex flex-col">
+                  <div
+                    className={`bg-amber-50/60 border border-amber-200/90 rounded-2xl p-3.5 space-y-3 flex-col ${
+                      canalProducao === 'todos' &&
+                      prodRetiradaFiltrados.length === 0 &&
+                      prodDeliveryFiltrados.length + prodMesasFiltradas.length > 0
+                        ? 'hidden md:flex'
+                        : 'flex'
+                    }`}
+                  >
                     <div className="flex items-center gap-2 pb-2 border-b border-amber-200/70">
                       <span className="p-1.5 rounded-lg bg-amber-100 text-amber-900 border border-amber-300/80">
                         <ShoppingBag className="w-4 h-4" />
@@ -4821,7 +4988,15 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
                 )}
 
                 {(canalProducao === 'todos' || canalProducao === 'mesas') && (
-                  <div className="bg-sky-50/60 border border-sky-200/90 rounded-2xl p-3.5 space-y-3 flex flex-col">
+                  <div
+                    className={`bg-sky-50/60 border border-sky-200/90 rounded-2xl p-3.5 space-y-3 flex-col ${
+                      canalProducao === 'todos' &&
+                      prodMesasFiltradas.length === 0 &&
+                      prodDeliveryFiltrados.length + prodRetiradaFiltrados.length > 0
+                        ? 'hidden md:flex'
+                        : 'flex'
+                    }`}
+                  >
                     <div className="flex items-center gap-2 pb-2 border-b border-sky-200/70">
                       <span className="p-1.5 rounded-lg bg-sky-100 text-sky-800 border border-sky-300/80">
                         <UtensilsCrossed className="w-4 h-4" />
@@ -8235,7 +8410,7 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
         const cmdAlvo = comandasAbertas.find((c) => c.id === alertaMesaProntaToast.comandaId);
         const numMesa = extrairNumeroMesa(alertaMesaProntaToast.rotuloMesa);
         return (
-          <div className="fixed bottom-3 sm:bottom-auto sm:top-[64px] left-2 right-2 sm:left-auto sm:right-4 sm:max-w-md z-[100080] bg-emerald-700 text-white border-2 border-emerald-300 rounded-2xl shadow-2xl p-3 flex flex-col gap-2">
+          <div className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom))] sm:bottom-auto sm:top-[64px] left-2 right-2 sm:left-auto sm:right-4 sm:max-w-md z-[100080] bg-emerald-700 text-white border-2 border-emerald-300 rounded-2xl shadow-2xl p-3 flex flex-col gap-2">
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-amber-400 text-stone-950 flex items-center justify-center shrink-0 animate-bounce">
@@ -8467,6 +8642,89 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* BARRA DE NAVEGAÇÃO INFERIOR NATIVA NO CELULAR (01 Mesas | 02 Cozinha | 03 Caixa | 04 Admin) */}
+      {totalModulosPermitidos > 1 && (
+        <nav
+          aria-label="Navegação principal mobile"
+          className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-stone-950/95 backdrop-blur-md border-t border-stone-800 px-1.5 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 shadow-[0_-4px_16px_rgba(0,0,0,0.35)]"
+        >
+          {podeVerMesas && (
+            <button
+              type="button"
+              onClick={() => setModuloAtivo('mesas')}
+              className={`relative flex-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition cursor-pointer ${
+                moduloAtivo === 'mesas'
+                  ? 'bg-red-600/25 text-white'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <UtensilsCrossed className={`w-4 h-4 ${moduloAtivo === 'mesas' ? 'text-red-400' : ''}`} />
+              <span>Mesas</span>
+              {chamadosGarcomPendentes.length > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[15px] h-3.5 px-1 rounded-full bg-amber-400 text-stone-950 text-[9px] font-black flex items-center justify-center">
+                  {chamadosGarcomPendentes.length}
+                </span>
+              )}
+            </button>
+          )}
+
+          {podeVerCozinha && (
+            <button
+              type="button"
+              onClick={() => setModuloAtivo('cozinha')}
+              className={`relative flex-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition cursor-pointer ${
+                moduloAtivo === 'cozinha'
+                  ? 'bg-amber-500/25 text-white'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <ChefHat className={`w-4 h-4 ${moduloAtivo === 'cozinha' ? 'text-amber-400' : ''}`} />
+              <span>Cozinha</span>
+              {filaCozinhaCount > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[15px] h-3.5 px-1 rounded-full bg-amber-500 text-stone-950 text-[9px] font-black flex items-center justify-center">
+                  {filaCozinhaCount}
+                </span>
+              )}
+            </button>
+          )}
+
+          {podeVerCaixa && (
+            <button
+              type="button"
+              onClick={() => setModuloAtivo('caixa')}
+              className={`relative flex-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition cursor-pointer ${
+                moduloAtivo === 'caixa'
+                  ? 'bg-emerald-600/25 text-white'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <Receipt className={`w-4 h-4 ${moduloAtivo === 'caixa' ? 'text-emerald-400' : ''}`} />
+              <span>Caixa</span>
+              {totalNovos > 0 && (
+                <span className="absolute top-0.5 right-2 min-w-[15px] h-3.5 px-1 rounded-full bg-red-600 text-white text-[9px] font-black flex items-center justify-center animate-pulse">
+                  {totalNovos}
+                </span>
+              )}
+            </button>
+          )}
+
+          {podeVerAdmin && (
+            <button
+              type="button"
+              onClick={() => setModuloAtivo('admin')}
+              className={`relative flex-1 py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition cursor-pointer ${
+                moduloAtivo === 'admin'
+                  ? 'bg-purple-600/25 text-white'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              <BarChart3 className={`w-4 h-4 ${moduloAtivo === 'admin' ? 'text-purple-400' : ''}`} />
+              <span>Admin</span>
+            </button>
+          )}
+        </nav>
       )}
     </div>
   );
