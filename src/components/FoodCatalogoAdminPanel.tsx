@@ -503,6 +503,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setEditandoItem(null);
     setProdNome('');
     setProdCategoria('Pizzas');
+    setCriandoCategoria(false);
+    setNovaCategoriaNome('');
     setProdPreco('');
     setProdDesc('');
     setProdImagem('');
@@ -562,6 +564,8 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
     setEditandoItem(item);
     setProdNome(item.nome || '');
     setProdCategoria(item.categoria || 'Pizzas');
+    setCriandoCategoria(false);
+    setNovaCategoriaNome('');
     setProdPreco(String(item.preco_venda ?? '').replace('.', ','));
     setProdDesc(item.descricaoFood || item.descricao || '');
     setProdImagem(item.foto || '');
@@ -965,15 +969,61 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       return;
     }
 
-    const prefixo = ehCategoriaAcai
+    const eNovaCatDigitada = criandoCategoria ? novaCategoriaNome.replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const categoriaAnterior = prodCategoria;
+    let categoriaEfetiva = prodCategoria;
+    if (eNovaCatDigitada) {
+      const existente = listaCategoriasFormulario.find(
+        (c) => c.toLocaleLowerCase('pt-BR') === eNovaCatDigitada.toLocaleLowerCase('pt-BR')
+      );
+      categoriaEfetiva = existente || eNovaCatDigitada;
+      if (!existente) {
+        setCategoriasCriadasSessao((prev) => [...prev, categoriaEfetiva]);
+        if (onAtualizarConfigCatalogoFood) {
+          const atuais = Array.isArray(categoriasPersonalizadasFood) ? categoriasPersonalizadasFood : [];
+          onAtualizarConfigCatalogoFood({ categoriasPersonalizadasFood: [...atuais, categoriaEfetiva] });
+        }
+      }
+      setProdCategoria(categoriaEfetiva);
+      setCriandoCategoria(false);
+      setNovaCategoriaNome('');
+    }
+
+    const catEfetivaLower = categoriaEfetiva.toLowerCase();
+    const catEfetivaAcai = catEfetivaLower.includes('aça') || catEfetivaLower.includes('acai');
+    const catEfetivaBurger = catEfetivaLower.includes('hamb') || catEfetivaLower.includes('lanche');
+    const catEfetivaBebida = catEfetivaLower.includes('bebid') || catEfetivaLower.includes('caf');
+    const ignorarPadraoPizzaNaoTocado =
+      Boolean(eNovaCatDigitada) &&
+      !editandoItem &&
+      categoriaAnterior === 'Pizzas' &&
+      !catEfetivaLower.includes('pizza') &&
+      !catEfetivaAcai &&
+      !catEfetivaBurger;
+    const permitirMeioAMeioEfetivo = ignorarPadraoPizzaNaoTocado ? false : permitirMeioAMeio;
+    const permitirTamanhosEfetivo = ignorarPadraoPizzaNaoTocado ? false : permitirTamanhos;
+    const permitirBordasEfetivo = ignorarPadraoPizzaNaoTocado ? false : permitirBordas;
+    const permitirMassasEfetivo = ignorarPadraoPizzaNaoTocado ? false : permitirMassas;
+    const prefixoLimpoCustom = categoriaEfetiva
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9]/g, '')
+      .toUpperCase()
+      .slice(0, 3);
+
+    const prefixo = catEfetivaAcai
       ? 'ACA'
-      : ehCategoriaBurger
+      : catEfetivaBurger
       ? 'LAN'
-      : ehCategoriaBebida
+      : catEfetivaBebida
       ? 'BEB'
-      : prodCategoria.toLowerCase().includes('porç')
+      : catEfetivaLower.includes('porç') || catEfetivaLower.includes('porc')
       ? 'POR'
-      : 'PIZ';
+      : catEfetivaLower.includes('pizza')
+      ? 'PIZ'
+      : prefixoLimpoCustom.length >= 2
+      ? prefixoLimpoCustom
+      : 'PRD';
 
     const codigosExistentes = new Set(
       estoque.map((p) => String(p.codigo || '').trim().toUpperCase()).filter(Boolean)
@@ -993,28 +1043,28 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       !codigosExistentes.has(eanLimpoSubmit);
     const codigoFinal = editandoItem?.codigo || (usarEanComoCodigo ? eanLimpoSubmit : codigoSugerido);
 
-    const tipoFood: TipoFoodProduto = ehCategoriaAcai
+    const tipoFood: TipoFoodProduto = catEfetivaAcai
       ? 'acai'
-      : ehCategoriaBurger
+      : catEfetivaBurger
       ? 'burger'
-      : prodCategoria.toLowerCase().includes('pizza') || permitirMeioAMeio
+      : catEfetivaLower.includes('pizza') || permitirMeioAMeioEfetivo
       ? 'pizza'
       : 'simples';
 
-    const tamanhosSelecionados = permitirTamanhos
+    const tamanhosSelecionados = permitirTamanhosEfetivo
       ? listaTamanhosBase
           .filter((t) => tamanhosSel.includes(t.id))
           .map((t) => ({
             ...t,
-            maxSabores: permitirMeioAMeio ? Math.max(1, Number(t.maxSabores) || 1) : 1,
+            maxSabores: permitirMeioAMeioEfetivo ? Math.max(1, Number(t.maxSabores) || 1) : 1,
           }))
       : [];
 
-    const bordasSelecionadas = permitirBordas
+    const bordasSelecionadas = permitirBordasEfetivo
       ? listaBordasBase.filter((b) => bordasSel.includes(b.nome))
       : [];
 
-    const massasSelecionadas = permitirMassas
+    const massasSelecionadas = permitirMassasEfetivo
       ? listaMassasBase.filter((m) => massasSel.includes(m))
       : [];
 
@@ -1036,7 +1086,7 @@ export const FoodCatalogoAdminPanel: React.FC<FoodCatalogoAdminPanelProps> = ({
       ...(editandoItem || {}),
       codigo: codigoFinal,
       nome: nomeLimpo,
-      categoria: prodCategoria,
+      categoria: categoriaEfetiva,
       descricaoFood: prodDesc.trim() || undefined,
       descricao: prodDesc.trim() || undefined,
       preco_venda: Number(precoNum.toFixed(2)),
