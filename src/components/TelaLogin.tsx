@@ -604,16 +604,24 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
     for (const loja of lojasParaChecar) {
       const lojaNomeLower = (loja.nome || '').trim().toLowerCase();
       const lojaSlugLower = (loja.slug || '').trim().toLowerCase();
+      const cnpjTrimLower = (loja.cnpj || '').trim().toLowerCase();
       const cnpjNumeros = (loja.cnpj || '').replace(/\D/g, '');
       const userNumeros = userDigitado.replace(/\D/g, '');
+      const ehIdentificadorCnpj =
+        (cnpjTrimLower !== '' && userDigitadoLower === cnpjTrimLower) ||
+        (cnpjNumeros.length >= 2 &&
+          userNumeros === cnpjNumeros &&
+          userDigitado.replace(/[\d./\-\s]/g, '') === '');
 
       const isStoreAdminUser =
-        userDigitadoLower === lojaNomeLower ||
-        (lojaSlugLower && userDigitadoLower === lojaSlugLower) ||
-        userDigitadoLower === loja.id.toLowerCase() ||
-        userDigitadoLower === 'admin' ||
-        userDigitadoLower === 'gerente' ||
-        (cnpjNumeros.length >= 8 && userNumeros === cnpjNumeros);
+        loja.segmentoLoja === 'food_service'
+          ? ehIdentificadorCnpj
+          : userDigitadoLower === lojaNomeLower ||
+            (lojaSlugLower && userDigitadoLower === lojaSlugLower) ||
+            userDigitadoLower === loja.id.toLowerCase() ||
+            userDigitadoLower === 'admin' ||
+            userDigitadoLower === 'gerente' ||
+            ehIdentificadorCnpj;
 
       if (isStoreAdminUser) {
         if (isPainelRestritoEquipe) {
@@ -1323,7 +1331,13 @@ export const TelaLogin: React.FC<TelaLoginProps> = ({
                     type="text"
                     name="username_login_input"
                     autoComplete="off"
-                    placeholder={isMasterMode ? 'Digite o usuário Master' : 'Digite seu login, CPF ou usuário'}
+                    placeholder={
+                      isMasterMode
+                        ? 'Digite o usuário Master'
+                        : lojaAlvo?.segmentoLoja === 'food_service'
+                        ? 'CNPJ / Identificador da loja ou login do operador'
+                        : 'Digite seu login, CPF ou usuário'
+                    }
                     value={usuarioOuCpf}
                     onChange={(e) => {
                       setUsuarioOuCpf(e.target.value);

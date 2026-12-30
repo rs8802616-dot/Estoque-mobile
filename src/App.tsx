@@ -18847,20 +18847,21 @@ export default function App() {
 
                       <div className="grupo-input" style={{ marginBottom: 0 }}>
                         <label className="rotulo-campo" style={{ fontWeight: 700, color: '#334155', fontSize: '0.78rem', marginBottom: '4px', display: 'block' }}>
-                          CNPJ ou Identificador
+                          CNPJ ou Identificador (Login da Loja)
                         </label>
                         <input
                           type="text"
-                          inputMode="numeric"
                           id="reg-loja-cnpj"
                           autoComplete="off"
                           className="input-modal"
-                          style={{ borderRadius: '8px', padding: '9px 11px', background: lojaEditandoId ? '#f1f5f9' : '#f8fafc', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
-                          placeholder="00.000.000/0001-00"
+                          style={{ borderRadius: '8px', padding: '9px 11px', background: '#f8fafc', border: '1px solid #cbd5e1', fontSize: '0.84rem' }}
+                          placeholder="00.000.000/0001-00 ou identificador"
                           value={regLojaCnpj}
-                          onChange={(e) => setRegLojaCnpj(mascaraCnpj(e.target.value))}
-                          maxLength={18}
-                          disabled={!!lojaEditandoId}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setRegLojaCnpj(/[a-zA-Z]/.test(v) ? v.slice(0, 40) : mascaraCnpj(v));
+                          }}
+                          maxLength={40}
                           required
                         />
                       </div>
