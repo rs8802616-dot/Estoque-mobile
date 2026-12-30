@@ -2177,9 +2177,15 @@ export default function App() {
   // Controla IDs de pedidos pendentes já conhecidos para tocar o alarme sonoro automaticamente quando chegar pedido novo
   const pedidosPendentesConhecidosRef = useRef<Set<string>>(new Set());
   const configDeliveryRef = useRef<ConfiguracaoDelivery>(configDelivery);
+  const configDeliveryLojaIdRef = useRef<string>('');
+  const supermercadoAtualRef = useRef<string>(supermercadoAtual);
   const handleAtualizarStatusPedidoDeliveryRef = useRef<
     (pedidoId: string, novoStatus: StatusPedidoDelivery, motivo?: string, pedidoOverride?: PedidoDelivery) => void
   >(() => {});
+
+  useEffect(() => {
+    supermercadoAtualRef.current = supermercadoAtual;
+  }, [supermercadoAtual]);
 
   useEffect(() => {
     configDeliveryRef.current = configDelivery;
@@ -2190,7 +2196,8 @@ export default function App() {
     if (
       isModoCliente ||
       !supermercadoAtual ||
-      (perfilAtivo !== 'dona_app' && perfilAtivo !== 'admin_loja')
+      (perfilAtivo !== 'dona_app' && perfilAtivo !== 'admin_loja') ||
+      configDeliveryLojaIdRef.current !== supermercadoAtual
     ) {
       return;
     }
@@ -2204,16 +2211,27 @@ export default function App() {
     }
     const assinatura = `${supermercadoAtual}:${JSON.stringify(rankingReal)}`;
     if (rankingMaisPedidosSyncRef.current === assinatura) return;
+    const storeIdSnapshot = supermercadoAtual;
     const timer = window.setTimeout(() => {
+      if (
+        supermercadoAtualRef.current !== storeIdSnapshot ||
+        configDeliveryLojaIdRef.current !== storeIdSnapshot
+      ) {
+        return;
+      }
       rankingMaisPedidosSyncRef.current = assinatura;
-      const storeId = supermercadoAtual;
       const novaCfg: ConfiguracaoDelivery = {
         ...configDeliveryRef.current,
         rankingMaisPedidos: rankingReal,
       };
       setConfigDelivery(novaCfg);
-      safeLocalStorageSet(`config_delivery_${storeId}`, JSON.stringify(novaCfg));
-      void salvarConfigDeliveryFirestore(storeId, novaCfg);
+      safeLocalStorageSet(`config_delivery_${storeIdSnapshot}`, JSON.stringify(novaCfg));
+      // Envia apenas rankingMaisPedidos para o Firestore para nunca sobrescrever logo, cor ou taxas
+      void salvarConfigDeliveryFirestore(
+        storeIdSnapshot,
+        { rankingMaisPedidos: rankingReal } as ConfiguracaoDelivery,
+        { espelharLoja: false }
+      );
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [isModoCliente, perfilAtivo, supermercadoAtual, vendas, pedidosDelivery]);
@@ -2758,20 +2776,25 @@ export default function App() {
     });
     setPedidosDelivery(pedSalvoImediato);
 
-    const cfgSalvoImediato = localStorage.getItem(`config_delivery_${supermercadoAtual}`);
+    const lojaAtualUseEffect = supermercadoAtual;
+    const cfgSalvoImediato = localStorage.getItem(`config_delivery_${lojaAtualUseEffect}`);
     if (cfgSalvoImediato) {
       try {
+        configDeliveryLojaIdRef.current = lojaAtualUseEffect;
         setConfigDelivery({ ...DEFAULT_CONFIG_DELIVERY, ...JSON.parse(cfgSalvoImediato) });
       } catch {
+        configDeliveryLojaIdRef.current = lojaAtualUseEffect;
         setConfigDelivery(DEFAULT_CONFIG_DELIVERY);
       }
     } else {
+      configDeliveryLojaIdRef.current = lojaAtualUseEffect;
       setConfigDelivery(DEFAULT_CONFIG_DELIVERY);
     }
 
     // Subscribe em tempo real às Configurações de Delivery da loja (horários, status aberto/fechado, taxas)
-    const unsubConfigDelivery = subscribeConfigDelivery(supermercadoAtual, (cfgRemota) => {
-      if (cfgRemota) {
+    const unsubConfigDelivery = subscribeConfigDelivery(lojaAtualUseEffect, (cfgRemota) => {
+      if (cfgRemota && supermercadoAtualRef.current === lojaAtualUseEffect) {
+        configDeliveryLojaIdRef.current = lojaAtualUseEffect;
         setConfigDelivery(cfgRemota);
       }
     });
@@ -4577,7 +4600,12 @@ export default function App() {
         }
       } else {
         const patchCfg = { extensaoContratada: deliveryAtivoPlano } as ConfiguracaoDelivery;
-        setConfigDelivery((prev) => ({ ...prev, extensaoContratada: deliveryAtivoPlano }));
+        configDeliveryLojaIdRef.current = idLoja;
+        setConfigDelivery((prev) =>
+          idLoja === supermercadoAtual
+            ? { ...prev, extensaoContratada: deliveryAtivoPlano }
+            : { ...DEFAULT_CONFIG_DELIVERY, extensaoContratada: deliveryAtivoPlano }
+        );
         await salvarConfigDeliveryFirestore(idLoja, patchCfg);
         if (slugCalculado && slugCalculado !== idLoja) {
           await salvarConfigDeliveryFirestore(slugCalculado, patchCfg, { espelharLoja: false });
@@ -6320,6 +6348,19 @@ export default function App() {
     setNomeSupermercadoAtivo(loja.nome);
     localStorage.setItem('supermercadoAtualId', loja.id);
     localStorage.setItem('supermercadoNome', loja.nome);
+
+    // Reseta vendas/pedidos e carrega configDelivery da loja selecionada imediatamente para evitar vazamento entre lojas
+    setVendas([]);
+    setPedidosDelivery([]);
+    configDeliveryLojaIdRef.current = loja.id;
+    try {
+      const cfgLoja = localStorage.getItem(`config_delivery_${loja.id}`);
+      setConfigDelivery(
+        cfgLoja ? { ...DEFAULT_CONFIG_DELIVERY, ...JSON.parse(cfgLoja) } : DEFAULT_CONFIG_DELIVERY
+      );
+    } catch {
+      setConfigDelivery(DEFAULT_CONFIG_DELIVERY);
+    }
 
     const estSalvo = localStorage.getItem(`estoque_${loja.id}`);
     if (estSalvo) {

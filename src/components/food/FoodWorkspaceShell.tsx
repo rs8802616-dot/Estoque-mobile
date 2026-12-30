@@ -634,6 +634,14 @@ export const FoodWorkspaceShell: React.FC<FoodWorkspaceShellProps> = ({
     if (lojaIdAnteriorDraftRef.current !== loja?.id) {
       lojaIdAnteriorDraftRef.current = loja?.id;
       configDraftDirtyRef.current = false;
+      if (corCapaSaveTimerRef.current !== null) {
+        window.clearTimeout(corCapaSaveTimerRef.current);
+        corCapaSaveTimerRef.current = null;
+      }
+      if (corBannerSaveTimerRef.current !== null) {
+        window.clearTimeout(corBannerSaveTimerRef.current);
+        corBannerSaveTimerRef.current = null;
+      }
     } else if (configDraftDirtyRef.current) {
       return;
     }
