@@ -1374,9 +1374,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             </span>
           ) : null}
 
-          {qtdNaSacola > 0 && !esgotado && ehMontavel && (
-            <span className="absolute top-1.5 left-1.5 bg-[#D9231B] text-white font-black text-[10px] px-1.5 py-0.5 rounded-full shadow-xs tabular-nums">
-              {qtdNaSacola}x
+          {qtdNaSacola > 0 && !esgotado && (
+            <span className="absolute top-1.5 left-1.5 px-1.5 h-5 min-w-[20px] rounded-full bg-[#D9231B] text-white font-black text-[10px] flex items-center justify-center gap-0.5 shadow-sm tabular-nums">
+              <Check className="w-3 h-3 stroke-[3]" />
+              {qtdNaSacola > 1 ? <span>{qtdNaSacola}</span> : null}
             </span>
           )}
         </div>
@@ -1552,6 +1553,50 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       </span>
                     )}
                   </button>
+
+                  {pedidoAtivoVitrine &&
+                    pedidoAtivoVitrine.status !== 'entregue' &&
+                    pedidoAtivoVitrine.status !== 'cancelado' &&
+                    (() => {
+                      const stAtivo = pedidoAtivoVitrine.status;
+                      const ehEmPreparo = stAtivo === 'em_separacao';
+                      const ehACaminho = stAtivo === 'pronto' || stAtivo === 'saiu_para_entrega';
+                      const corPing = ehACaminho
+                        ? 'bg-emerald-400'
+                        : ehEmPreparo
+                        ? 'bg-amber-400'
+                        : 'bg-red-400';
+                      const corPonto = ehACaminho
+                        ? 'bg-emerald-500'
+                        : ehEmPreparo
+                        ? 'bg-amber-500'
+                        : 'bg-red-600';
+                      const labelStatus = ehACaminho
+                        ? stAtivo === 'pronto'
+                          ? 'Pronto / Saindo'
+                          : 'A caminho'
+                        : ehEmPreparo
+                        ? 'Em preparo'
+                        : 'Recebido';
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onAbrirRastreio(pedidoAtivoVitrine)}
+                          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-full flex items-center justify-center transition cursor-pointer relative ${iconHover}`}
+                          title={`Pedido #${formatarNumeroPedido(pedidoAtivoVitrine.numeroPedido)} (${labelStatus}) — Toque para acompanhar`}
+                          aria-label={`Acompanhar pedido #${formatarNumeroPedido(pedidoAtivoVitrine.numeroPedido)} - ${labelStatus}`}
+                        >
+                          <span className="relative flex h-3.5 w-3.5">
+                            <span
+                              className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${corPing}`}
+                            />
+                            <span
+                              className={`relative inline-flex rounded-full h-3.5 w-3.5 shadow-sm ring-2 ring-white/80 ${corPonto}`}
+                            />
+                          </span>
+                        </button>
+                      );
+                    })()}
                 </div>
 
                 <div className="absolute top-2.5 right-1.5 sm:right-5 flex items-center gap-0 sm:gap-1.5">
@@ -1820,38 +1865,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             </div>
           )}
 
-          {/* Banner Pedido Ativo em Andamento */}
-          {pedidoAtivoVitrine && !busca.trim() && (
-            <div className="mx-3 sm:mx-0 p-3.5 sm:p-4 rounded-2xl bg-[#FF8A00]/10 border border-[#FF8A00]/30 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#FF8A00] animate-ping shrink-0" />
-                <div className="min-w-0">
-                  <p className={`text-xs font-black truncate m-0 ${textTitle}`}>
-                    Pedido #{formatarNumeroPedido(pedidoAtivoVitrine.numeroPedido)} em andamento
-                  </p>
-                  <p className={`text-[11px] truncate m-0 ${textSub}`}>
-                    Status:{' '}
-                    {pedidoAtivoVitrine.status === 'em_separacao'
-                      ? 'Em Preparo'
-                      : pedidoAtivoVitrine.status === 'pronto'
-                      ? 'Pronto'
-                      : pedidoAtivoVitrine.status === 'saiu_para_entrega'
-                      ? 'A Caminho'
-                      : 'Recebido'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onAbrirRastreio(pedidoAtivoVitrine)}
-                className="py-1.5 px-3 bg-[#FF8A00] hover:bg-[#E07A00] text-stone-950 font-black text-xs rounded-xl shadow-xs cursor-pointer flex items-center gap-1.5 shrink-0 transition"
-              >
-                <Bike className="w-3.5 h-3.5" />
-                <span>Acompanhar ao Vivo</span>
-              </button>
-            </div>
-          )}
-
           {/* ======================================================== */}
           {/* ABA: INÍCIO (1:1 CustomerDeliveryView)                   */}
           {/* ======================================================== */}
@@ -1889,7 +1902,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <div
                     onMouseEnter={() => setIsBannerHovered(true)}
                     onMouseLeave={() => setIsBannerHovered(false)}
-                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch min-h-[152px] sm:min-h-[196px]"
+                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch h-[168px] sm:h-[200px]"
                     style={{
                       background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corBannerPromoEfetiva} 165%)`,
                       border: `1px solid ${corBannerPromoEfetiva}55`,
@@ -1916,42 +1929,40 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       </button>
                     )}
 
-                    <div className="relative z-10 flex-1 min-w-0 p-4 sm:p-6 flex flex-col justify-between gap-2">
-                      <div className="space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-xs text-white font-black text-[9px] sm:text-[10px] uppercase tracking-wider shrink-0">
+                    <div className="relative z-10 flex-1 min-w-0 px-3.5 pt-3.5 pb-6 sm:p-6 flex flex-col justify-between overflow-hidden">
+                      <div className="space-y-1 sm:space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-xs text-white font-black text-[9px] sm:text-[10px] uppercase tracking-wider shrink-0 whitespace-nowrap">
                             {ofertaHeroAtual.selo || (substantivoLoja === 'hamburgueria' ? 'Oferta do Dia' : 'Oferta Especial')}
                           </span>
                           {descontoPct > 0 && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 font-black text-[9px] sm:text-[10px] uppercase shrink-0">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 font-black text-[9px] sm:text-[10px] uppercase shrink-0 whitespace-nowrap">
                               -{descontoPct}% OFF
                             </span>
                           )}
                           {tempoRest && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/35 text-amber-200 font-bold text-[9px] sm:text-[10px] shrink-0">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/35 text-amber-200 font-bold text-[9px] sm:text-[10px] shrink-0 whitespace-nowrap">
                               ⏱️ {tempoRest}
                             </span>
                           )}
                         </div>
 
-                        <h2 className="text-base sm:text-2xl font-black tracking-tight leading-tight text-white line-clamp-1 sm:line-clamp-2 m-0">
+                        <h2 className="text-[15px] sm:text-2xl font-black tracking-tight leading-tight text-white truncate sm:whitespace-normal sm:line-clamp-2 m-0">
                           {ofertaHeroAtual.titulo}
                         </h2>
 
-                        {(ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood) && (
-                          <p className="text-[11px] sm:text-xs text-stone-300 font-medium line-clamp-1 sm:line-clamp-2 m-0 leading-snug">
-                            {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood}
-                          </p>
-                        )}
+                        <p className="text-[11px] sm:text-xs text-stone-300 font-medium truncate m-0 leading-snug min-h-[16px]">
+                          {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood || '\u00A0'}
+                        </p>
                       </div>
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div className="flex items-baseline gap-2">
-                          <span className="text-lg sm:text-2xl md:text-3xl font-black font-mono text-white leading-none">
+                      <div className="flex items-center justify-between gap-2 flex-nowrap">
+                        <div className="flex items-baseline gap-1.5 min-w-0">
+                          <span className="text-lg sm:text-2xl md:text-3xl font-black font-mono text-white leading-none whitespace-nowrap">
                             {formatBRL(precoPromo)}
                           </span>
                           {precoOrig > precoPromo && (
-                            <span className="text-[11px] sm:text-xs line-through text-white/55 font-mono">
+                            <span className="text-[10px] sm:text-xs line-through text-white/55 font-mono whitespace-nowrap hidden sm:inline">
                               {formatBRL(precoOrig)}
                             </span>
                           )}
@@ -1990,7 +2001,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                               setBusca(ofertaHeroAtual.titulo);
                             }
                           }}
-                          className="px-3.5 sm:px-5 py-1.5 sm:py-2.5 rounded-xl text-white font-black text-[11px] sm:text-xs tracking-wide transition shadow-md hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-1 border-0"
+                          className="px-3 sm:px-5 py-1.5 sm:py-2 rounded-xl text-white font-black text-[11px] sm:text-xs tracking-wide transition shadow-md hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-1 border-0 shrink-0 whitespace-nowrap"
                           style={{ backgroundColor: corBannerPromoEfetiva }}
                         >
                           <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'Esgotado' : 'Pedir agora'}</span>
@@ -2000,7 +2011,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </div>
 
                     {fotoBanner && (
-                      <div className="relative w-24 sm:w-52 md:w-64 shrink-0 overflow-hidden bg-stone-900">
+                      <div className="relative w-24 sm:w-52 md:w-64 h-full shrink-0 overflow-hidden bg-stone-900">
                         <img
                           src={fotoBanner}
                           alt={ofertaHeroAtual.titulo}
@@ -2032,7 +2043,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 );
               })()}
 
-              {/* 2. Seção "Mais pedidos" (Top 3 100% Real em faixa única compacta) */}
+              {/* 2. Seção "Mais pedidos" (2 cards grandes sem moldura branca no celular; carrossel para o 3º) */}
               {topSellingProducts.length > 0 && (
                 <div className="space-y-2 pt-0.5">
                   <div className="flex items-center justify-between px-3.5 sm:px-0">
@@ -2058,33 +2069,35 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </button>
                   </div>
 
-                  <div
-                    className={`grid divide-x overflow-hidden rounded-none border-x-0 border-y sm:rounded-2xl sm:border ${
-                      topSellingProducts.length === 1
-                        ? 'grid-cols-1'
-                        : topSellingProducts.length === 2
-                        ? 'grid-cols-2'
-                        : 'grid-cols-3'
-                    } ${
-                      isDarkMode
-                        ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
-                        : 'bg-white border-stone-200/80 divide-stone-200/80'
-                    }`}
-                  >
+                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 px-3 pb-1 no-scrollbar sm:grid sm:grid-cols-3 sm:gap-3.5 sm:px-0 sm:overflow-visible">
                     {topSellingProducts.map(({ produto: prod, totalPedidos }, idx) => {
                       const { prodEfetivo, isPromo } = resolverProdutoEfetivo(prod);
                       const srcFoto = obterSrcFoto(prod);
                       const ehPizza = prod.tipoFood === 'pizza' || String(prod.categoria || '').toLowerCase().includes('pizza');
+                      const codTop = String(prod.codigo || '').trim();
+                      const qtdNaSacolaTop = codTop
+                        ? Object.values(carrinho).reduce(
+                            (acc, c) =>
+                              String(c.item.codigo || '').trim() === codTop ? acc + (Number(c.qtd) || 0) : acc,
+                            0
+                          )
+                        : carrinho[obterChaveItemCarrinho(prodEfetivo)]?.qtd || 0;
+                      const selecionadoTop = qtdNaSacolaTop > 0;
                       return (
                         <div
                           key={`top_${prod.codigo}_${idx}`}
                           onClick={() => acionarProduto(prod, prodEfetivo)}
-                          className={`p-2 sm:p-3 transition-colors cursor-pointer group flex flex-col min-w-0 ${
-                            isDarkMode ? 'hover:bg-[#23232F]' : 'hover:bg-stone-50/80'
-                          }`}
+                          className={`relative w-[calc(50%-4px)] min-w-[calc(50%-4px)] shrink-0 snap-start sm:w-auto sm:min-w-0 rounded-2xl overflow-hidden transition-all cursor-pointer group flex flex-col shadow-xs hover:shadow-md ${
+                            selecionadoTop
+                              ? 'ring-2 ring-[#D9231B]'
+                              : isDarkMode
+                              ? 'ring-1 ring-stone-800'
+                              : 'ring-1 ring-stone-200/80'
+                          } ${isDarkMode ? 'bg-[#1E1E28]' : 'bg-white'}`}
                         >
+                          {/* Imagem ocupando 100% da largura do card sem borda branca */}
                           <div
-                            className={`relative w-full h-20 sm:h-28 rounded-xl overflow-hidden flex items-center justify-center shrink-0 ${
+                            className={`relative w-full aspect-[4/3] sm:aspect-[16/11] overflow-hidden flex items-center justify-center shrink-0 ${
                               isDarkMode ? 'bg-stone-800' : 'bg-stone-100'
                             }`}
                           >
@@ -2098,35 +2111,57 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                 onError={() => registrarErroFoto(prod)}
                               />
                             ) : (
-                              <span className="text-2xl sm:text-3xl">{ehPizza ? '🍕' : emojiLoja}</span>
+                              <span className="text-4xl">{ehPizza ? '🍕' : emojiLoja}</span>
                             )}
                             <span
-                              className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow-xs leading-none ${
+                              className={`absolute top-2 left-2 px-1.5 py-0.5 rounded-md text-[10px] font-black shadow-sm leading-none ${
                                 idx === 0
                                   ? 'bg-amber-400 text-stone-950'
                                   : idx === 1
-                                  ? 'bg-stone-200 text-stone-800'
+                                  ? 'bg-white/95 text-stone-900'
                                   : 'bg-amber-700 text-white'
                               }`}
                             >
                               {idx === 0 ? '1º' : idx === 1 ? '2º' : '3º'}
                             </span>
-                            {isPromo && (
-                              <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-red-600 text-white font-black text-[8px] uppercase leading-none shadow-xs">
+
+                            {selecionadoTop ? (
+                              <span
+                                className="absolute top-2 right-2 px-1.5 h-5 min-w-[20px] rounded-full bg-[#D9231B] text-white font-black text-[10px] flex items-center justify-center gap-0.5 shadow-sm tabular-nums"
+                                title="Selecionado na sacola"
+                              >
+                                <Check className="w-3 h-3 stroke-[3]" />
+                                {qtdNaSacolaTop > 1 ? <span>{qtdNaSacolaTop}</span> : null}
+                              </span>
+                            ) : isPromo ? (
+                              <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-md bg-red-600 text-white font-black text-[9px] uppercase leading-none shadow-sm">
                                 Promo
+                              </span>
+                            ) : null}
+
+                            {ehPizza && produtoTemMontagemFood(prod) && (
+                              <span className="absolute bottom-2 left-2 bg-stone-900/80 text-white font-bold text-[9px] px-1.5 py-0.5 rounded-md backdrop-blur-xs leading-none">
+                                Meio a meio
                               </span>
                             )}
                           </div>
 
-                          <div className="mt-1.5 text-left min-w-0 flex-1 flex flex-col justify-between">
-                            <h4 className={`font-extrabold text-[11px] sm:text-xs leading-tight truncate m-0 ${textTitle}`}>
+                          <div className="px-2.5 py-2 text-left min-w-0 flex flex-col justify-between gap-1">
+                            <h4 className={`font-extrabold text-xs sm:text-sm leading-tight truncate m-0 ${textTitle}`}>
                               {prod.nome}
                             </h4>
-                            <div className="mt-1 flex items-baseline justify-between gap-1 flex-wrap">
-                              <span className={`font-extrabold text-xs sm:text-sm tabular-nums leading-none ${textTitle}`}>
-                                {formatBRL(prodEfetivo.preco_venda)}
-                              </span>
-                              <span className={`text-[9px] sm:text-[10px] font-semibold leading-none ${textSub}`}>
+                            <div className="flex items-baseline justify-between gap-1">
+                              <div className="flex items-baseline gap-1.5 min-w-0">
+                                <span className={`font-extrabold text-sm sm:text-base tabular-nums leading-none ${textTitle}`}>
+                                  {formatBRL(prodEfetivo.preco_venda)}
+                                </span>
+                                {isPromo && (
+                                  <span className="text-[10px] line-through text-stone-400 tabular-nums hidden sm:inline">
+                                    {formatBRL(prod.preco_venda)}
+                                  </span>
+                                )}
+                              </div>
+                              <span className={`text-[10px] font-semibold leading-none shrink-0 ${textSub}`}>
                                 {totalPedidos} ped.
                               </span>
                             </div>
