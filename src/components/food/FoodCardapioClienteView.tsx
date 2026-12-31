@@ -1223,12 +1223,14 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
       <div
         key={`${variante}_${cod}_${prod.lote || ''}`}
         onClick={() => acionarProduto(prod, prodEfetivo)}
-        className={`transition-all flex items-center justify-between gap-4 cursor-pointer group ${
+        className={`transition-all flex items-center justify-between gap-3.5 cursor-pointer group ${
           emListaEditorial
             ? isDarkMode
-              ? 'px-4 py-4 bg-[#1E1E28] hover:bg-[#23232F] sm:rounded-2xl sm:border sm:border-stone-800 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
-              : 'px-4 py-4 bg-white hover:bg-stone-50/70 sm:rounded-2xl sm:border sm:border-stone-200/80 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
-            : `rounded-2xl p-4 border shadow-xs hover:shadow-md ${bgCard}`
+              ? 'px-3.5 py-3.5 bg-[#1E1E28] hover:bg-[#23232F] sm:rounded-2xl sm:border sm:border-stone-800 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
+              : 'px-3.5 py-3.5 bg-white hover:bg-stone-50/70 sm:rounded-2xl sm:border sm:border-stone-200/80 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
+            : isDarkMode
+            ? 'px-3.5 py-3.5 bg-[#1E1E28] hover:bg-[#23232F] sm:rounded-2xl sm:border sm:border-stone-800 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
+            : 'px-3.5 py-3.5 bg-white hover:bg-stone-50/70 sm:rounded-2xl sm:border sm:border-stone-200/80 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
         } ${esgotado ? 'opacity-70' : ''}`}
       >
         {/* Coluna Esquerda: Título, Descrição e Preço (limpo igual à referência) */}
@@ -1782,10 +1784,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           </div>
         )}
 
-        <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 space-y-5">
+        <main className="max-w-7xl mx-auto px-0 sm:px-6 lg:px-8 pt-3 space-y-5">
           {/* Barra de Pesquisa Pill (exibida ao clicar na lupa, na aba Cardápio, ou quando há texto) */}
           {(buscaAbertaTopo || abaAtiva === 'cardapio' || Boolean(busca.trim())) && (
-            <div className="relative">
+            <div className="relative mx-3 sm:mx-0">
               <Search className="w-5 h-5 text-stone-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={buscaInputRef}
@@ -1820,7 +1822,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
           {/* Banner Pedido Ativo em Andamento */}
           {pedidoAtivoVitrine && !busca.trim() && (
-            <div className="p-3.5 sm:p-4 rounded-2xl bg-[#FF8A00]/10 border border-[#FF8A00]/30 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+            <div className="mx-3 sm:mx-0 p-3.5 sm:p-4 rounded-2xl bg-[#FF8A00]/10 border border-[#FF8A00]/30 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#FF8A00] animate-ping shrink-0" />
                 <div className="min-w-0">
@@ -1887,7 +1889,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <div
                     onMouseEnter={() => setIsBannerHovered(true)}
                     onMouseLeave={() => setIsBannerHovered(false)}
-                    className="relative max-w-4xl mx-auto rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch min-h-[152px] sm:min-h-[196px]"
+                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch min-h-[152px] sm:min-h-[196px]"
                     style={{
                       background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corBannerPromoEfetiva} 165%)`,
                       border: `1px solid ${corBannerPromoEfetiva}55`,
@@ -2032,7 +2034,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
               {/* 2. Seção "Mais pedidos" (Top 3 100% Real) */}
               {topSellingProducts.length > 0 && (
-                <div className="space-y-3 pt-1">
+                <div className="space-y-3 pt-1 px-3 sm:px-0">
                   <div className="flex items-center justify-between pb-1">
                     <div className="flex items-center gap-2">
                       <h3 className={`text-base sm:text-lg font-black tracking-tight m-0 ${textTitle}`}>
@@ -2134,7 +2136,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
               {/* Banner de Mesa via QR Code (Chamar Garçom / Pedir a Conta) */}
               {mesaQrNumero && (
-                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
+                <div className="mx-3 sm:mx-0 p-3 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 shadow-2xs">
                   <div className="flex items-center gap-2 text-xs font-black">
                     <UtensilsCrossed className="w-4 h-4 text-amber-700" />
                     <span>Você está na Mesa {String(mesaQrNumero).padStart(2, '0')}</span>
@@ -2175,7 +2177,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     <p className={`text-sm font-bold m-0 ${textTitle}`}>Carregando cardápio...</p>
                   </div>
                 ) : secoesPorCategoria.length === 0 ? (
-                  <div className={`py-14 text-center rounded-3xl border border-dashed space-y-1 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
+                  <div className={`mx-3 sm:mx-0 py-14 text-center rounded-3xl border border-dashed space-y-1 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
                     <p className="text-sm font-bold m-0">Nenhum produto encontrado nesta categoria.</p>
                     <p className="text-xs m-0">Selecione outra categoria ou limpe a busca.</p>
                   </div>
@@ -2190,9 +2192,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           categorySectionRefs.current[secao.chave] = el as HTMLDivElement | null;
                         }}
                         data-categoria-chave={secao.chave}
-                        className="space-y-2.5 scroll-mt-16"
+                        className="space-y-2 scroll-mt-16"
                       >
-                        <div className="flex items-center justify-between gap-2 px-0.5">
+                        <div className="flex items-center justify-between gap-2 px-3.5 sm:px-0">
                           <h3 className={`text-base sm:text-lg font-extrabold tracking-tight m-0 flex items-center gap-1.5 ${textTitle}`}>
                             <span className="text-base leading-none">{secao.icon}</span>
                             <span>{secao.label}</span>
@@ -2203,7 +2205,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         </div>
 
                         {promoCatAtiva && promoCatAtiva.ativo && (
-                          <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
+                          <div className="mx-3 sm:mx-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
                             <span>{promoCatAtiva.textoFaixa || `Promoção especial em ${secao.label}!`}</span>
                             {promoCatAtiva.descontoPercentual ? (
                               <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
@@ -2214,7 +2216,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         )}
 
                         <div
-                          className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                          className={`rounded-none border-x-0 border-y divide-y sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
                             isDarkMode
                               ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
                               : 'bg-white border-stone-200/80 divide-stone-200/80'
@@ -2227,7 +2229,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   })
                 ) : (
                   <>
-                    <div className="flex items-center justify-between pb-1">
+                    <div className="flex items-center justify-between pb-1 px-3.5 sm:px-0">
                       <h3 className={`text-base sm:text-lg font-black tracking-tight m-0 ${textTitle}`}>
                         {tituloCatalogo}
                       </h3>
@@ -2237,7 +2239,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </div>
 
                     <div
-                      className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                      className={`rounded-none border-x-0 border-y divide-y sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
                         isDarkMode
                           ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
                           : 'bg-white border-stone-200/80 divide-stone-200/80'
@@ -2293,9 +2295,9 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         categorySectionRefs.current[secao.chave] = el as HTMLDivElement | null;
                       }}
                       data-categoria-chave={secao.chave}
-                      className="space-y-2.5 scroll-mt-16"
+                      className="space-y-2 scroll-mt-16"
                     >
-                      <div className="flex items-center justify-between gap-2 px-0.5">
+                      <div className="flex items-center justify-between gap-2 px-3.5 sm:px-0">
                         <h2 className={`text-base sm:text-lg font-extrabold tracking-tight m-0 flex items-center gap-1.5 ${textTitle}`}>
                           <span className="text-base leading-none">{secao.icon}</span>
                           <span>{secao.label}</span>
@@ -2306,7 +2308,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       </div>
 
                       {promoCatAtiva && promoCatAtiva.ativo && (
-                        <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
+                        <div className="mx-3 sm:mx-0 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
                           <span>{promoCatAtiva.textoFaixa || `Promoção especial em ${secao.label}!`}</span>
                           {promoCatAtiva.descontoPercentual ? (
                             <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
@@ -2317,7 +2319,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       )}
 
                       <div
-                        className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                        className={`rounded-none border-x-0 border-y divide-y sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
                           isDarkMode
                             ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
                             : 'bg-white border-stone-200/80 divide-stone-200/80'
@@ -2330,7 +2332,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 })
               ) : (
                 <>
-                  <div className="flex items-center justify-between pb-1">
+                  <div className="flex items-center justify-between pb-1 px-3.5 sm:px-0">
                     <h2 className={`text-lg sm:text-xl font-black tracking-tight m-0 ${textTitle}`}>
                       {tituloCatalogo}
                     </h2>
@@ -2340,13 +2342,13 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   </div>
 
                   {produtosExibicao.length === 0 ? (
-                    <div className={`py-16 text-center rounded-3xl border border-dashed space-y-2 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
+                    <div className={`mx-3 sm:mx-0 py-16 text-center rounded-3xl border border-dashed space-y-2 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
                       <p className="text-sm font-bold m-0">Nenhum produto encontrado.</p>
                       <p className="text-xs m-0">Tente buscar por outro termo ou selecione outra categoria.</p>
                     </div>
                   ) : (
                     <div
-                      className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                      className={`rounded-none border-x-0 border-y divide-y sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
                         isDarkMode
                           ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
                           : 'bg-white border-stone-200/80 divide-stone-200/80'
@@ -2383,7 +2385,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           {/* ABA: MEUS PEDIDOS                                        */}
           {/* ======================================================== */}
           {abaAtiva === 'pedidos' && !busca.trim() && (
-            <div className="space-y-4">
+            <div className="space-y-4 px-3 sm:px-0">
               <div className="flex items-center justify-between">
                 <h2 className={`text-lg sm:text-xl font-black m-0 ${textTitle}`}>Meus Pedidos</h2>
                 <div className="flex items-center gap-2">
@@ -2527,20 +2529,26 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           {/* ABA: FAVORITOS                                           */}
           {/* ======================================================== */}
           {abaAtiva === 'favoritos' && !busca.trim() && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between px-3.5 sm:px-0">
                 <h2 className={`text-lg sm:text-xl font-black m-0 ${textTitle}`}>Meus Favoritos</h2>
                 <span className={`text-xs font-bold ${textSub}`}>{produtosFavoritos.length} salvos</span>
               </div>
 
               {produtosFavoritos.length === 0 ? (
-                <div className={`py-16 text-center rounded-3xl border border-dashed space-y-3 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
+                <div className={`mx-3 sm:mx-0 py-16 text-center rounded-3xl border border-dashed space-y-3 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
                   <Heart className="w-12 h-12 text-stone-300 mx-auto" />
                   <h4 className={`text-sm font-bold m-0 ${textTitle}`}>Nenhum favorito salvo ainda</h4>
                   <p className="text-xs m-0">Toque no coração de qualquer produto para salvar na sua lista.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+                <div
+                  className={`rounded-none border-x-0 border-y divide-y sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                    isDarkMode
+                      ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
+                      : 'bg-white border-stone-200/80 divide-stone-200/80'
+                  }`}
+                >
                   {produtosFavoritos.map((p) => renderCardProduto(p, 'favorito'))}
                 </div>
               )}
@@ -2551,7 +2559,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           {/* ABA: PERFIL                                              */}
           {/* ======================================================== */}
           {abaAtiva === 'perfil' && !busca.trim() && (
-            <div className="space-y-4 max-w-2xl mx-auto">
+            <div className="space-y-4 max-w-2xl mx-auto px-3 sm:px-0">
               <h2 className={`text-lg sm:text-xl font-black m-0 ${textTitle}`}>Meu Perfil de Entrega</h2>
               <div className={`p-5 sm:p-6 rounded-3xl border shadow-xs space-y-4 ${bgCard}`}>
                 <div className={`flex items-center gap-3 pb-3 border-b ${isDarkMode ? 'border-stone-800' : 'border-stone-200'}`}>
