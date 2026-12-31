@@ -49,22 +49,56 @@ if (typeof window !== 'undefined') {
       localStorage.setItem(RESET_FLAG, '1');
     }
   } catch {}
-  if ('caches' in window) {
-    caches.keys().then((names) => {
-      names.forEach((name) => {
-        if (name !== 'estoque-mobile-pwa-v287') {
-          caches.delete(name).catch(() => {});
-        }
-      });
-    }).catch(() => {});
-  }
+  // Auto-recuperação segura caso o celular tenha HTML antigo apontando para chunk removido em deploy recente
+  const recuperarChunkDesatualizado = () => {
+    try {
+      const CHAVE_RELOAD_CHUNK = 'chunk_recovery_reload_ts';
+      const ultimo = Number(sessionStorage.getItem(CHAVE_RELOAD_CHUNK) || '0');
+      if (Date.now() - ultimo < 15000) return;
+      sessionStorage.setItem(CHAVE_RELOAD_CHUNK, String(Date.now()));
+      if ('caches' in window) {
+        window.caches.keys().then((names) => {
+          return Promise.all(names.map((name) => window.caches.delete(name).catch(() => false)));
+        }).finally(() => {
+          window.location.reload();
+        });
+        return;
+      }
+      globalThis.location?.reload();
+    } catch {}
+  };
+
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    recuperarChunkDesatualizado();
+  });
+
+  window.addEventListener(
+    'error',
+    (event) => {
+      const alvo = event.target as HTMLElement | null;
+      if (!alvo) return;
+      const src =
+        alvo.tagName === 'SCRIPT'
+          ? (alvo as HTMLScriptElement).src
+          : alvo.tagName === 'LINK'
+          ? (alvo as HTMLLinkElement).href
+          : '';
+      if (src && src.includes('/assets/')) {
+        recuperarChunkDesatualizado();
+      }
+    },
+    true,
+  );
+
   if ('serviceWorker' in navigator) {
     let recarregandoSw = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
       if (recarregandoSw) return;
-      if (sessionStorage.getItem('sw_auto_reload_v287') === '1') return;
+      const ultimoReloadSw = Number(sessionStorage.getItem('sw_auto_reload_ts') || '0');
+      if (Date.now() - ultimoReloadSw < 15000) return;
       recarregandoSw = true;
-      sessionStorage.setItem('sw_auto_reload_v287', '1');
+      sessionStorage.setItem('sw_auto_reload_ts', String(Date.now()));
       window.location.reload();
     });
     const checarAtualizacaoSw = () => {

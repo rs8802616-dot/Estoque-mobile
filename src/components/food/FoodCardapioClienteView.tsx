@@ -892,9 +892,19 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     if (!bar || !pill) return;
     const barRect = bar.getBoundingClientRect();
     const pillRect = pill.getBoundingClientRect();
-    const targetLeft =
-      pillRect.left - barRect.left + bar.scrollLeft - (barRect.width - pillRect.width) / 2;
-    bar.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    const targetLeft = Math.max(
+      0,
+      pillRect.left - barRect.left + bar.scrollLeft - (barRect.width - pillRect.width) / 2
+    );
+    try {
+      if (typeof bar.scrollTo === 'function') {
+        bar.scrollTo({ left: targetLeft, behavior: 'smooth' });
+      } else {
+        bar.scrollLeft = targetLeft;
+      }
+    } catch {
+      bar.scrollLeft = targetLeft;
+    }
   };
 
   // Scrollspy: atualiza a categoria ativa no topo enquanto o cliente rola pelo cardápio
@@ -968,7 +978,15 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     const topDestino = Math.max(0, secaoRect.top - containerRect.top + container.scrollTop - 60);
     suppressScrollSpyUntilRef.current = Date.now() + 800;
     setCategoriaScrollAtiva(chave);
-    container.scrollTo({ top: topDestino, behavior: 'smooth' });
+    try {
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({ top: topDestino, behavior: 'smooth' });
+      } else {
+        container.scrollTop = topDestino;
+      }
+    } catch {
+      container.scrollTop = topDestino;
+    }
     return true;
   };
 

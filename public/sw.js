@@ -1,7 +1,7 @@
 // Service Worker para Estoque Mobile Multi-Supermercado
 // Permite funcionamento 100% offline mesmo ao recarregar a página (F5 ou abrir app sem conexão)
 
-const CACHE_NAME = 'estoque-mobile-pwa-v125';
+const CACHE_NAME = 'estoque-mobile-pwa-v126';
 
 const ASSETS_PARA_CACHE_INICIAL = [
   '/',
@@ -75,14 +75,24 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/assets/')
   ) {
     const ehDocumento = request.mode === 'navigate' || request.destination === 'document';
+    const ehAssetVersionado = url.pathname.startsWith('/assets/');
     event.respondWith(
-      fetch(ehDocumento ? new Request(request, { cache: 'no-store' }) : request)
+      fetch(
+        ehDocumento
+          ? new Request(url.href, { cache: 'no-store', credentials: 'same-origin' })
+          : request
+      )
         .then((response) => {
           if (response && response.status === 200) {
-            const responseClone = response.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseClone);
-            });
+            const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+            // Nunca armazena HTML retornado por engano para um bundle JS/CSS
+            const respostaValidaParaAsset = !ehAssetVersionado || !contentType.includes('text/html');
+            if (respostaValidaParaAsset) {
+              const responseClone = response.clone();
+              caches.open(CACHE_NAME).then((cache) => {
+                cache.put(request, responseClone).catch(() => {});
+              });
+            }
           }
           return response;
         })
@@ -91,14 +101,14 @@ self.addEventListener('fetch', (event) => {
           if (cachedResponse) {
             return cachedResponse;
           }
-          if (request.mode === 'navigate' || request.destination === 'document') {
+          if (ehDocumento) {
             const indexResponse = (await caches.match('/index.html')) || (await caches.match('/'));
             if (indexResponse) {
               return indexResponse;
             }
             return new Response(
-              '<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Estoque Mobile</title></head><body><div id="root"></div></body></html>',
-              { headers: { 'Content-Type': 'text/html' } }
+              '<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Atualizando...</title></head><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:system-ui,-apple-system,sans-serif;background:#f5f6f8;color:#1c1917;padding:24px;text-align:center"><div style="max-width:340px;background:#fff;border-radius:20px;padding:24px;box-shadow:0 10px 30px rgba(0,0,0,.08)"><h2 style="margin:0 0 8px;font-size:18px">Reconectando...</h2><p style="margin:0 0 16px;font-size:13px;color:#57534e;line-height:1.45">Não foi possível carregar a versão mais recente agora. Toque abaixo para recarregar.</p><button onclick="location.reload()" style="width:100%;padding:12px 16px;border:0;border-radius:12px;background:#D9231B;color:#fff;font-weight:700;font-size:14px;cursor:pointer">Recarregar</button></div></body></html>',
+              { headers: { 'Content-Type': 'text/html; charset=utf-8' } }
             );
           }
           return new Response('', { status: 503, statusText: 'Offline' });
