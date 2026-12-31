@@ -58,6 +58,7 @@ import {
 } from '../../utils/foodPromocoesAvancadasUtils';
 import { ehProdutoEstoqueIlimitado } from '../../utils/relatoriosFinanceiros';
 import { ehUrlImagemExternaTerceiro } from '../../lib/imageCompressor';
+import { categoriaCorresponde } from '../../utils/buscaUtils';
 import { mascaraTelefone } from '../../lib/mascaras';
 import {
   calcularCombosDisponiveis,
@@ -721,6 +722,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const catalogSectionRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
+  const categoryBarScrollRef = useRef<HTMLDivElement | null>(null);
+  const categoryPillRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const categorySectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const suppressScrollSpyUntilRef = useRef<number>(0);
+  const [categoriaScrollAtiva, setCategoriaScrollAtiva] = useState<string>('todos');
 
   const handleCompartilharCardapio = async () => {
     const slug = obterSlugCanonicoLoja(loja, lojaScopeId);
@@ -834,6 +840,173 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         return 0;
       });
   }, [categoriasDisponiveis, configDelivery?.ordemCategoriasFood]);
+
+  // Agrupamento ordenado por categoria para exibição contínua com scrollspy (estilo iFood / Anota Aí)
+  const secoesPorCategoria = useMemo(() => {
+    const ordenarItens = (lista: ItemEstoque[]) =>
+      [...lista].sort((a, b) => {
+        const oa = typeof a.ordemFood === 'number' ? a.ordemFood : 999999;
+        const ob = typeof b.ordemFood === 'number' ? b.ordemFood : 999999;
+        if (oa !== ob) return oa - ob;
+        return 0;
+      });
+
+    const usados = new Set<number>();
+    const grupos: Array<{ chave: string; label: string; icon: string; itens: ItemEstoque[] }> = [];
+
+    categoriasComIcone.forEach((cat) => {
+      const itens: ItemEstoque[] = [];
+      estoqueAgrupado.forEach((prod, idx) => {
+        if (usados.has(idx)) return;
+        if (categoriaCorresponde(prod.categoria, cat.chave)) {
+          itens.push(prod);
+          usados.add(idx);
+        }
+      });
+      if (itens.length > 0) {
+        grupos.push({ chave: cat.chave, label: cat.label, icon: cat.icon, itens: ordenarItens(itens) });
+      }
+    });
+
+    const restantes: ItemEstoque[] = [];
+    estoqueAgrupado.forEach((prod, idx) => {
+      if (!usados.has(idx)) restantes.push(prod);
+    });
+    if (restantes.length > 0) {
+      grupos.push({ chave: 'outros', label: 'Outros', icon: '🍽️', itens: ordenarItens(restantes) });
+    }
+
+    return grupos;
+  }, [categoriasComIcone, estoqueAgrupado]);
+
+  const exibirAgrupadoPorCategoria =
+    !busca.trim() &&
+    secoesPorCategoria.length > 0 &&
+    (abaAtiva === 'inicio' ||
+      (abaAtiva === 'cardapio' &&
+        (!categoriaSelecionada || categoriaSelecionada === 'todos' || categoriaSelecionada === 'todas')));
+
+  const centralizarPillCategoria = (chave: string) => {
+    const bar = categoryBarScrollRef.current;
+    const pill = categoryPillRefs.current[chave];
+    if (!bar || !pill) return;
+    const barRect = bar.getBoundingClientRect();
+    const pillRect = pill.getBoundingClientRect();
+    const targetLeft =
+      pillRect.left - barRect.left + bar.scrollLeft - (barRect.width - pillRect.width) / 2;
+    bar.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  };
+
+  // Scrollspy: atualiza a categoria ativa no topo enquanto o cliente rola pelo cardápio
+  useEffect(() => {
+    if (!exibirAgrupadoPorCategoria) return;
+    const container = scrollContainerRef.current;
+    if (!container) return;
+
+    let rafId = 0;
+    const atualizarAtivaNoScroll = () => {
+      if (Date.now() < suppressScrollSpyUntilRef.current) return;
+      const containerRect = container.getBoundingClientRect();
+      const thresholdTop = containerRect.top + 96;
+      const maxScroll = container.scrollHeight - container.clientHeight;
+      const noFinal = maxScroll > 40 && container.scrollTop >= maxScroll - 32;
+
+      if (container.scrollTop < 80) {
+        setCategoriaScrollAtiva((prev) => (prev === 'todos' ? prev : 'todos'));
+        return;
+      }
+
+      let proxima = 'todos';
+      if (noFinal) {
+        proxima = secoesPorCategoria[secoesPorCategoria.length - 1]?.chave || 'todos';
+      } else {
+        for (const secao of secoesPorCategoria) {
+          const el = categorySectionRefs.current[secao.chave];
+          if (!el) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= thresholdTop) {
+            proxima = secao.chave;
+          } else {
+            break;
+          }
+        }
+      }
+
+      setCategoriaScrollAtiva((prev) => (prev === proxima ? prev : proxima));
+    };
+
+    const onScroll = () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(atualizarAtivaNoScroll);
+    };
+
+    container.addEventListener('scroll', onScroll, { passive: true });
+    atualizarAtivaNoScroll();
+    return () => {
+      container.removeEventListener('scroll', onScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [exibirAgrupadoPorCategoria, secoesPorCategoria]);
+
+  // Mantém a pílula da categoria ativa visível horizontalmente na barra sticky
+  useEffect(() => {
+    const chave =
+      exibirAgrupadoPorCategoria
+        ? categoriaScrollAtiva
+        : abaAtiva === 'cardapio'
+        ? categoriaSelecionada || 'todos'
+        : 'todos';
+    centralizarPillCategoria(chave);
+  }, [categoriaScrollAtiva, categoriaSelecionada, abaAtiva, exibirAgrupadoPorCategoria]);
+
+  const rolarParaSecaoCategoria = (chave: string) => {
+    const container = scrollContainerRef.current;
+    const secaoEl = categorySectionRefs.current[chave];
+    if (!container || !secaoEl) return false;
+    const containerRect = container.getBoundingClientRect();
+    const secaoRect = secaoEl.getBoundingClientRect();
+    const topDestino = Math.max(0, secaoRect.top - containerRect.top + container.scrollTop - 60);
+    suppressScrollSpyUntilRef.current = Date.now() + 800;
+    setCategoriaScrollAtiva(chave);
+    container.scrollTo({ top: topDestino, behavior: 'smooth' });
+    return true;
+  };
+
+  const handleClicarCategoriaBarra = (chave: string) => {
+    setBusca('');
+    setBuscaAbertaTopo(false);
+
+    if (chave === 'todos') {
+      suppressScrollSpyUntilRef.current = Date.now() + 700;
+      setCategoriaSelecionada('todos');
+      setCategoriaScrollAtiva('todos');
+      setAbaAtiva('inicio');
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    if (chave === 'promocoes') {
+      setCategoriaSelecionada('promocoes');
+      setCategoriaScrollAtiva('promocoes');
+      setAbaAtiva('cardapio');
+      scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    // Já está na visualização contínua agrupada: rola direto para a seção
+    if (exibirAgrupadoPorCategoria && rolarParaSecaoCategoria(chave)) {
+      return;
+    }
+
+    // Saindo de Promoções/Favoritos/Pedidos/Perfil: volta para a vitrine agrupada e rola até a categoria
+    setCategoriaSelecionada('todos');
+    setCategoriaScrollAtiva(chave);
+    setAbaAtiva('inicio');
+    suppressScrollSpyUntilRef.current = Date.now() + 900;
+    window.setTimeout(() => {
+      rolarParaSecaoCategoria(chave);
+    }, 80);
+  };
 
   // Top 3 Mais pedidos 100% reais (vendas + delivery sincronizados em configDelivery.rankingMaisPedidos)
   const topSellingProducts = useMemo(() => {
@@ -1044,95 +1217,48 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
     const srcFoto = obterSrcFoto(prod);
     const ehMontavel = produtoTemMontagemFood(prod);
     const ehPizza = prod.tipoFood === 'pizza' || String(prod.categoria || '').toLowerCase().includes('pizza');
-
-    const imgSize =
-      variante === 'inicio'
-        ? 'w-20 h-20 sm:w-22 sm:h-22 rounded-xl'
-        : 'w-20 h-20 sm:w-28 sm:h-28 rounded-2xl';
+    const emListaEditorial = variante === 'inicio' || variante === 'cardapio';
 
     return (
       <div
         key={`${variante}_${cod}_${prod.lote || ''}`}
         onClick={() => acionarProduto(prod, prodEfetivo)}
-        className={`rounded-2xl ${variante === 'inicio' ? 'p-3' : 'p-3 sm:p-3.5'} border shadow-xs hover:shadow-md transition-all flex gap-3 cursor-pointer group ${
-          esgotado ? 'opacity-75' : ''
-        } ${bgCard}`}
+        className={`transition-all flex items-center justify-between gap-4 cursor-pointer group ${
+          emListaEditorial
+            ? isDarkMode
+              ? 'px-4 py-4 bg-[#1E1E28] hover:bg-[#23232F] sm:rounded-2xl sm:border sm:border-stone-800 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
+              : 'px-4 py-4 bg-white hover:bg-stone-50/70 sm:rounded-2xl sm:border sm:border-stone-200/80 sm:p-4 sm:shadow-xs sm:hover:shadow-md'
+            : `rounded-2xl p-4 border shadow-xs hover:shadow-md ${bgCard}`
+        } ${esgotado ? 'opacity-70' : ''}`}
       >
-        <div
-          className={`relative ${imgSize} overflow-hidden shrink-0 flex items-center justify-center ${
-            isDarkMode ? 'bg-stone-800' : 'bg-stone-100'
-          } ${esgotado ? 'grayscale' : ''}`}
-        >
-          {srcFoto ? (
-            <img
-              src={srcFoto}
-              alt={prod.nome}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-              onError={() => registrarErroFoto(prod)}
-            />
-          ) : (
-            <span className="text-2xl">{ehPizza ? '🍕' : emojiLoja}</span>
-          )}
-          {esgotado ? (
-            <span className="absolute top-1 left-1 bg-red-600 text-white font-black text-[8px] sm:text-[9px] px-1.5 py-0.5 rounded shadow-xs uppercase tracking-wider">
-              Esgotado
-            </span>
-          ) : ehPizza && ehMontavel ? (
-            <span className="absolute bottom-1 left-1 bg-[#FF8A00] text-white font-black text-[8px] px-1.5 py-0.5 rounded uppercase">
-              {variante === 'inicio' ? '🍕 1/2' : '🍕 Meio a Meio'}
-            </span>
-          ) : null}
-          {qtdNaSacola > 0 && !esgotado && (
-            <span className="absolute top-1 right-1 bg-emerald-600 text-white font-black text-[9px] px-1.5 py-0.5 rounded-full shadow-xs">
-              {qtdNaSacola}x
-            </span>
-          )}
-        </div>
-
-        <div className="flex-1 min-w-0 flex flex-col justify-between">
-          <div>
-            <div className="flex items-start justify-between gap-1">
-              <h4
-                className={`font-black ${variante === 'inicio' ? 'text-xs sm:text-sm' : 'text-sm'} leading-tight flex items-center gap-1 min-w-0 m-0 ${textTitle}`}
-              >
-                <span className="truncate">{prod.nome}</span>
-                {isPromo && !esgotado ? (
-                  <span className="shrink-0 px-1.5 py-0.5 rounded bg-red-500 text-white font-black text-[8px] uppercase">
-                    PROMO
-                  </span>
-                ) : prod.destaqueFood && !esgotado ? (
-                  <span className="shrink-0">🔥</span>
-                ) : null}
-              </h4>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleFavorito(cod);
-                }}
-                className="p-1 text-stone-400 hover:text-red-500 transition shrink-0 cursor-pointer"
-                title={isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
-              >
-                <Heart className={`w-4 h-4 ${isFav ? 'fill-red-500 text-red-500' : ''}`} />
-              </button>
-            </div>
+        {/* Coluna Esquerda: Título, Descrição e Preço (limpo igual à referência) */}
+        <div className="flex-1 min-w-0 flex flex-col justify-between self-stretch py-0.5">
+          <div className="space-y-1">
+            <h4
+              className={`font-extrabold text-[15px] sm:text-base leading-snug tracking-tight line-clamp-2 m-0 ${textTitle}`}
+            >
+              {prod.nome}
+              {isPromo && !esgotado && (
+                <span className="ml-1.5 inline-block align-middle px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[9px] uppercase tracking-wide">
+                  Promo
+                </span>
+              )}
+            </h4>
 
             {esgotado ? (
-              <span className="inline-block mt-1 text-[10px] font-bold text-red-500">
+              <span className="inline-block text-xs font-semibold text-red-500">
                 {!disponivelHorario
                   ? motivoHorario || 'Indisponível neste horário'
-                  : '⚠️ Produto esgotado no momento'}
+                  : 'Produto esgotado no momento'}
               </span>
             ) : (
-              <p className={`text-[11px] sm:text-xs line-clamp-2 mt-0.5 mb-0 leading-snug ${textSub}`}>
+              <p className={`text-[13px] line-clamp-2 m-0 leading-snug ${isDarkMode ? 'text-stone-400' : 'text-stone-600'}`}>
                 {prod.descricaoFood || prod.descricao || 'Preparado artesanalmente com ingredientes selecionados.'}
               </p>
             )}
 
             {Array.isArray(prod.tagsAlimentaresFood) && prod.tagsAlimentaresFood.length > 0 && (
-              <div className="flex flex-wrap gap-1 mt-1">
+              <div className="flex flex-wrap gap-1 pt-0.5">
                 {prod.tagsAlimentaresFood.slice(0, 3).map((tagId) => {
                   const meta = TAGS_ALIMENTARES_CATALOGO.find((t) => t.id === tagId);
                   if (!meta) return null;
@@ -1149,74 +1275,108 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             )}
 
             {isPromo && !esgotado && tempoRestante && (
-              <span className="inline-block mt-0.5 text-[9px] sm:text-[10px] font-bold text-amber-500 font-mono">
-                ⏱️ {tempoRestante} restantes
+              <span className="inline-block text-[10px] font-semibold text-amber-600 tabular-nums">
+                Termina em {tempoRestante}
               </span>
             )}
           </div>
 
-          <div className="flex items-center justify-between flex-wrap pt-1.5 gap-2">
+          <div className="flex items-center justify-between gap-2 pt-2.5">
             {isPromo && !esgotado ? (
-              <div className="flex items-baseline gap-1.5 min-w-0 flex-wrap">
-                <span className="text-[#FF8A00] font-black text-sm sm:text-base font-mono">
+              <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
+                <span className={`font-extrabold text-[15px] sm:text-base tabular-nums ${textTitle}`}>
                   {formatBRL(prodEfetivo.preco_venda)}
                 </span>
-                <span className="text-[10px] sm:text-xs line-through text-stone-400 font-mono">
+                <span className="text-xs line-through text-stone-400 tabular-nums">
                   {formatBRL(prod.preco_venda)}
                 </span>
               </div>
             ) : (
-              <span className="text-[#FF8A00] font-black text-sm sm:text-base font-mono">
+              <span className={`font-extrabold text-[15px] sm:text-base tabular-nums ${textTitle}`}>
                 {formatBRL(prodEfetivo.preco_venda)}
               </span>
             )}
 
             {esgotado ? (
-              <span className={`px-2 py-1 rounded-md font-bold text-[10px] uppercase border select-none ${bgMutedBox}`}>
+              <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] uppercase border select-none ${bgMutedBox}`}>
                 Esgotado
               </span>
             ) : qtdNaSacola > 0 && !ehMontavel ? (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1 bg-[#FF8A00]/15 border border-[#FF8A00]/40 rounded-xl p-0.5 shrink-0"
+                className={`flex items-center gap-0.5 rounded-full border px-1 py-0.5 shrink-0 ${
+                  isDarkMode ? 'bg-stone-900 border-stone-700' : 'bg-stone-50 border-stone-200'
+                }`}
               >
                 <button
                   type="button"
                   onClick={() => onRemoverDoCarrinho(obterChaveItemCarrinho(prodEfetivo))}
-                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-white text-stone-900 flex items-center justify-center cursor-pointer shadow-2xs"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-[#D9231B] hover:bg-red-500/10 cursor-pointer"
+                  aria-label="Diminuir quantidade"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
-                <span className={`text-xs font-black font-mono px-1 ${textTitle}`}>{qtdNaSacola}</span>
+                <span className={`text-xs font-extrabold tabular-nums w-5 text-center ${textTitle}`}>{qtdNaSacola}</span>
                 <button
                   type="button"
                   onClick={() => onAdicionarAoCarrinho(prodEfetivo)}
-                  className="w-8 h-8 sm:w-7 sm:h-7 rounded-lg bg-[#FF8A00] hover:bg-[#E07A00] text-white flex items-center justify-center cursor-pointer"
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-[#D9231B] hover:bg-red-500/10 cursor-pointer"
+                  aria-label="Aumentar quantidade"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  acionarProduto(prod, prodEfetivo);
-                }}
-                disabled={!podePedirOuAgendar}
-                className={`w-10 h-10 sm:w-8 sm:h-8 rounded-xl font-bold flex items-center justify-center transition shadow-xs active:scale-90 shrink-0 ${
-                  !podePedirOuAgendar
-                    ? isDarkMode
-                      ? 'bg-stone-700 text-stone-400 cursor-not-allowed'
-                      : 'bg-stone-200 text-stone-400 cursor-not-allowed'
-                    : 'bg-[#FF8A00] hover:bg-[#E07A00] text-white cursor-pointer'
-                }`}
-                title={ehMontavel ? 'Montar / personalizar item' : 'Adicionar ao pedido'}
-              >
-                <Plus className="w-5 h-5" />
-              </button>
-            )}
+            ) : null}
           </div>
+        </div>
+
+        {/* Coluna Direita: Foto Quadrada Grande com Cantos Arredondados */}
+        <div
+          className={`relative w-[116px] h-[116px] sm:w-[132px] sm:h-[132px] rounded-2xl overflow-hidden shrink-0 flex items-center justify-center ${
+            isDarkMode ? 'bg-stone-800' : 'bg-stone-100'
+          } ${esgotado ? 'grayscale' : ''}`}
+        >
+          {srcFoto ? (
+            <img
+              src={srcFoto}
+              alt={prod.nome}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+              onError={() => registrarErroFoto(prod)}
+            />
+          ) : (
+            <span className="text-4xl">{ehPizza ? '🍕' : emojiLoja}</span>
+          )}
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleFavorito(cod);
+            }}
+            className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/30 hover:bg-black/50 backdrop-blur-xs text-white flex items-center justify-center transition cursor-pointer"
+            title={isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+            aria-label={isFav ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+          >
+            <Heart className={`w-3.5 h-3.5 ${isFav ? 'fill-red-500 text-red-500' : 'text-white'}`} />
+          </button>
+
+          {esgotado ? (
+            <span className="absolute bottom-1.5 left-1.5 bg-red-600 text-white font-black text-[9px] px-1.5 py-0.5 rounded-md shadow-xs uppercase tracking-wider">
+              Esgotado
+            </span>
+          ) : ehPizza && ehMontavel ? (
+            <span className="absolute bottom-1.5 left-1.5 bg-stone-900/80 text-white font-bold text-[9px] px-1.5 py-0.5 rounded-md backdrop-blur-xs">
+              Meio a meio
+            </span>
+          ) : null}
+
+          {qtdNaSacola > 0 && !esgotado && ehMontavel && (
+            <span className="absolute top-1.5 left-1.5 bg-[#D9231B] text-white font-black text-[10px] px-1.5 py-0.5 rounded-full shadow-xs tabular-nums">
+              {qtdNaSacola}x
+            </span>
+          )}
         </div>
       </div>
     );
@@ -1497,20 +1657,24 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
 
-              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5">
+              <div
+                ref={categoryBarScrollRef}
+                className="flex items-center gap-2 overflow-x-auto no-scrollbar flex-1 min-w-0 py-0.5 scroll-smooth"
+              >
                 <button
-                  type="button"
-                  onClick={() => {
-                    setBusca('');
-                    setBuscaAbertaTopo(false);
-                    setCategoriaSelecionada('todos');
-                    setAbaAtiva('inicio');
-                    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                  ref={(el) => {
+                    categoryPillRefs.current.todos = el;
                   }}
+                  type="button"
+                  onClick={() => handleClicarCategoriaBarra('todos')}
                   className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
-                    abaAtiva === 'inicio' ||
-                    (abaAtiva === 'cardapio' &&
-                      (categoriaSelecionada === 'todos' || categoriaSelecionada === 'todas'))
+                    exibirAgrupadoPorCategoria
+                      ? categoriaScrollAtiva === 'todos'
+                        ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
+                        : isDarkMode
+                        ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
+                        : 'bg-white text-stone-700 border-stone-200 hover:border-stone-300 shadow-2xs'
+                      : abaAtiva === 'inicio'
                       ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
                       : isDarkMode
                       ? 'bg-[#1E1E28] text-stone-300 border-stone-800 hover:border-stone-700'
@@ -1522,12 +1686,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
 
                 {(promocoesCarrosselVigentes.length > 0 || promocoesBannerVigentes.length > 0) && (
                   <button
-                    type="button"
-                    onClick={() => {
-                      setBusca('');
-                      setCategoriaSelecionada('promocoes');
-                      setAbaAtiva('cardapio');
+                    ref={(el) => {
+                      categoryPillRefs.current.promocoes = el;
                     }}
+                    type="button"
+                    onClick={() => handleClicarCategoriaBarra('promocoes')}
                     className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border ${
                       abaAtiva === 'cardapio' && categoriaSelecionada === 'promocoes'
                         ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
@@ -1541,16 +1704,17 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 )}
 
                 {categoriasComIcone.map((cat) => {
-                  const ativo = abaAtiva === 'cardapio' && categoriaSelecionada === cat.chave;
+                  const ativo = exibirAgrupadoPorCategoria
+                    ? categoriaScrollAtiva === cat.chave
+                    : abaAtiva === 'cardapio' && categoriaSelecionada === cat.chave;
                   return (
                     <button
+                      ref={(el) => {
+                        categoryPillRefs.current[cat.chave] = el;
+                      }}
                       key={cat.chave}
                       type="button"
-                      onClick={() => {
-                        setBusca('');
-                        setCategoriaSelecionada(cat.chave);
-                        setAbaAtiva('cardapio');
-                      }}
+                      onClick={() => handleClicarCategoriaBarra(cat.chave)}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all shrink-0 cursor-pointer border flex items-center gap-1.5 ${
                         ativo
                           ? 'bg-[#FF8A00] border-[#FF8A00] text-white shadow-xs'
@@ -2003,120 +2167,214 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 </div>
               )}
 
-              {/* 4. Todos os Lanches / Produtos */}
-              <div ref={catalogSectionRef} className="space-y-3 pt-2 scroll-mt-20">
-                <div className="flex items-center justify-between pb-1">
-                  <h3 className={`text-base sm:text-lg font-black tracking-tight m-0 ${textTitle}`}>
-                    {tituloCatalogo}
-                  </h3>
-                  <span className={`text-xs font-bold ${textSub}`}>
-                    {totalItensCliente} {totalItensCliente === 1 ? 'item' : 'itens'}
-                  </span>
-                </div>
-
-                {(() => {
-                  const promoCatAtiva =
-                    tituloCatalogo && configDelivery?.promocoesCategoriaFood?.[tituloCatalogo];
-                  if (!promoCatAtiva || !promoCatAtiva.ativo) return null;
-                  return (
-                    <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
-                      <span>{promoCatAtiva.textoFaixa || `Promoção especial em ${tituloCatalogo}!`}</span>
-                      {promoCatAtiva.descontoPercentual ? (
-                        <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
-                          {promoCatAtiva.descontoPercentual}% OFF
-                        </span>
-                      ) : null}
-                    </div>
-                  );
-                })()}
-
+              {/* 4. Cardápio agrupado por categoria (com scrollspy sincronizado no topo) */}
+              <div ref={catalogSectionRef} className="space-y-6 pt-2 scroll-mt-16">
                 {carregando && produtosDisponiveis.length === 0 ? (
                   <div className="py-16 text-center space-y-3">
                     <div className="w-10 h-10 border-4 border-stone-200 border-t-[#FF8A00] rounded-full animate-spin mx-auto" />
                     <p className={`text-sm font-bold m-0 ${textTitle}`}>Carregando cardápio...</p>
                   </div>
-                ) : produtosExibicao.length === 0 ? (
+                ) : secoesPorCategoria.length === 0 ? (
                   <div className={`py-14 text-center rounded-3xl border border-dashed space-y-1 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
                     <p className="text-sm font-bold m-0">Nenhum produto encontrado nesta categoria.</p>
                     <p className="text-xs m-0">Selecione outra categoria ou limpe a busca.</p>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
-                    {[...produtosExibicao]
-                      .sort((a, b) => {
-                        const oa = typeof a.ordemFood === 'number' ? a.ordemFood : 999999;
-                        const ob = typeof b.ordemFood === 'number' ? b.ordemFood : 999999;
-                        if (oa !== ob) return oa - ob;
-                        return 0;
-                      })
-                      .map((p) => renderCardProduto(p, 'inicio'))}
-                  </div>
-                )}
+                ) : exibirAgrupadoPorCategoria ? (
+                  secoesPorCategoria.map((secao) => {
+                    const promoCatAtiva =
+                      secao.label && configDelivery?.promocoesCategoriaFood?.[secao.label];
+                    return (
+                      <section
+                        key={secao.chave}
+                        ref={(el) => {
+                          categorySectionRefs.current[secao.chave] = el as HTMLDivElement | null;
+                        }}
+                        data-categoria-chave={secao.chave}
+                        className="space-y-2.5 scroll-mt-16"
+                      >
+                        <div className="flex items-center justify-between gap-2 px-0.5">
+                          <h3 className={`text-base sm:text-lg font-extrabold tracking-tight m-0 flex items-center gap-1.5 ${textTitle}`}>
+                            <span className="text-base leading-none">{secao.icon}</span>
+                            <span>{secao.label}</span>
+                          </h3>
+                          <span className={`text-xs font-semibold ${textSub}`}>
+                            {secao.itens.length} {secao.itens.length === 1 ? 'item' : 'itens'}
+                          </span>
+                        </div>
 
-                {limiteVisivelCliente < totalItensCliente && (
-                  <div ref={sentinelaScrollRef} className="py-4 flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={onCarregarMais}
-                      className="px-4 py-2 rounded-xl bg-[#FF8A00] hover:bg-[#E07A00] text-white font-bold text-xs shadow-xs cursor-pointer"
+                        {promoCatAtiva && promoCatAtiva.ativo && (
+                          <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
+                            <span>{promoCatAtiva.textoFaixa || `Promoção especial em ${secao.label}!`}</span>
+                            {promoCatAtiva.descontoPercentual ? (
+                              <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
+                                {promoCatAtiva.descontoPercentual}% OFF
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
+
+                        <div
+                          className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                            isDarkMode
+                              ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
+                              : 'bg-white border-stone-200/80 divide-stone-200/80'
+                          }`}
+                        >
+                          {secao.itens.map((p) => renderCardProduto(p, 'inicio'))}
+                        </div>
+                      </section>
+                    );
+                  })
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between pb-1">
+                      <h3 className={`text-base sm:text-lg font-black tracking-tight m-0 ${textTitle}`}>
+                        {tituloCatalogo}
+                      </h3>
+                      <span className={`text-xs font-bold ${textSub}`}>
+                        {totalItensCliente} {totalItensCliente === 1 ? 'item' : 'itens'}
+                      </span>
+                    </div>
+
+                    <div
+                      className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                        isDarkMode
+                          ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
+                          : 'bg-white border-stone-200/80 divide-stone-200/80'
+                      }`}
                     >
-                      Carregar mais ({Math.min(limiteVisivelCliente, totalItensCliente)} de {totalItensCliente})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onMostrarTodos}
-                      className={`px-3.5 py-2 rounded-xl border font-bold text-xs cursor-pointer ${bgCard}`}
-                    >
-                      Mostrar todos ({totalItensCliente})
-                    </button>
-                  </div>
+                      {[...produtosExibicao]
+                        .sort((a, b) => {
+                          const oa = typeof a.ordemFood === 'number' ? a.ordemFood : 999999;
+                          const ob = typeof b.ordemFood === 'number' ? b.ordemFood : 999999;
+                          if (oa !== ob) return oa - ob;
+                          return 0;
+                        })
+                        .map((p) => renderCardProduto(p, 'inicio'))}
+                    </div>
+
+                    {limiteVisivelCliente < totalItensCliente && (
+                      <div ref={sentinelaScrollRef} className="py-4 flex flex-wrap items-center justify-center gap-2">
+                        <button
+                          type="button"
+                          onClick={onCarregarMais}
+                          className="px-4 py-2 rounded-xl bg-[#FF8A00] hover:bg-[#E07A00] text-white font-bold text-xs shadow-xs cursor-pointer"
+                        >
+                          Carregar mais ({Math.min(limiteVisivelCliente, totalItensCliente)} de {totalItensCliente})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={onMostrarTodos}
+                          className={`px-3.5 py-2 rounded-xl border font-bold text-xs cursor-pointer ${bgCard}`}
+                        >
+                          Mostrar todos ({totalItensCliente})
+                        </button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
           )}
 
           {/* ======================================================== */}
-          {/* ABA: CARDÁPIO / BUSCA (3 colunas no PC)                  */}
+          {/* ABA: CARDÁPIO / BUSCA                                    */}
           {/* ======================================================== */}
           {(abaAtiva === 'cardapio' || Boolean(busca.trim())) && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-1">
-                <h2 className={`text-lg sm:text-xl font-black tracking-tight m-0 ${textTitle}`}>
-                  {tituloCatalogo}
-                </h2>
-                <span className={`text-xs font-bold px-3 py-1 rounded-full ${isDarkMode ? 'bg-stone-800 text-stone-300' : 'bg-stone-200 text-stone-700'}`}>
-                  {totalItensCliente} {totalItensCliente === 1 ? 'item' : 'itens'}
-                </span>
-              </div>
+            <div className="space-y-5">
+              {exibirAgrupadoPorCategoria ? (
+                secoesPorCategoria.map((secao) => {
+                  const promoCatAtiva =
+                    secao.label && configDelivery?.promocoesCategoriaFood?.[secao.label];
+                  return (
+                    <section
+                      key={secao.chave}
+                      ref={(el) => {
+                        categorySectionRefs.current[secao.chave] = el as HTMLDivElement | null;
+                      }}
+                      data-categoria-chave={secao.chave}
+                      className="space-y-2.5 scroll-mt-16"
+                    >
+                      <div className="flex items-center justify-between gap-2 px-0.5">
+                        <h2 className={`text-base sm:text-lg font-extrabold tracking-tight m-0 flex items-center gap-1.5 ${textTitle}`}>
+                          <span className="text-base leading-none">{secao.icon}</span>
+                          <span>{secao.label}</span>
+                        </h2>
+                        <span className={`text-xs font-semibold ${textSub}`}>
+                          {secao.itens.length} {secao.itens.length === 1 ? 'item' : 'itens'}
+                        </span>
+                      </div>
 
-              {produtosExibicao.length === 0 ? (
-                <div className={`py-16 text-center rounded-3xl border border-dashed space-y-2 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
-                  <p className="text-sm font-bold m-0">Nenhum produto encontrado.</p>
-                  <p className="text-xs m-0">Tente buscar por outro termo ou selecione outra categoria.</p>
-                </div>
+                      {promoCatAtiva && promoCatAtiva.ativo && (
+                        <div className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black flex items-center justify-between gap-2 shadow-xs">
+                          <span>{promoCatAtiva.textoFaixa || `Promoção especial em ${secao.label}!`}</span>
+                          {promoCatAtiva.descontoPercentual ? (
+                            <span className="px-2 py-0.5 rounded-full bg-white/20 text-[10px]">
+                              {promoCatAtiva.descontoPercentual}% OFF
+                            </span>
+                          ) : null}
+                        </div>
+                      )}
+
+                      <div
+                        className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                          isDarkMode
+                            ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
+                            : 'bg-white border-stone-200/80 divide-stone-200/80'
+                        }`}
+                      >
+                        {secao.itens.map((p) => renderCardProduto(p, 'cardapio'))}
+                      </div>
+                    </section>
+                  );
+                })
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {produtosExibicao.map((p) => renderCardProduto(p, 'cardapio'))}
-                </div>
-              )}
+                <>
+                  <div className="flex items-center justify-between pb-1">
+                    <h2 className={`text-lg sm:text-xl font-black tracking-tight m-0 ${textTitle}`}>
+                      {tituloCatalogo}
+                    </h2>
+                    <span className={`text-xs font-bold px-3 py-1 rounded-full ${isDarkMode ? 'bg-stone-800 text-stone-300' : 'bg-stone-200 text-stone-700'}`}>
+                      {totalItensCliente} {totalItensCliente === 1 ? 'item' : 'itens'}
+                    </span>
+                  </div>
 
-              {limiteVisivelCliente < totalItensCliente && (
-                <div ref={sentinelaScrollRef} className="py-4 flex flex-wrap items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={onCarregarMais}
-                    className="px-4 py-2 rounded-xl bg-[#FF8A00] hover:bg-[#E07A00] text-white font-bold text-xs cursor-pointer"
-                  >
-                    Carregar mais ({Math.min(limiteVisivelCliente, totalItensCliente)} de {totalItensCliente})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onMostrarTodos}
-                    className={`px-3.5 py-2 rounded-xl border font-bold text-xs cursor-pointer ${bgCard}`}
-                  >
-                    Mostrar todos ({totalItensCliente})
-                  </button>
-                </div>
+                  {produtosExibicao.length === 0 ? (
+                    <div className={`py-16 text-center rounded-3xl border border-dashed space-y-2 p-6 ${isDarkMode ? 'border-stone-800 text-stone-400' : 'border-stone-300 text-stone-500'}`}>
+                      <p className="text-sm font-bold m-0">Nenhum produto encontrado.</p>
+                      <p className="text-xs m-0">Tente buscar por outro termo ou selecione outra categoria.</p>
+                    </div>
+                  ) : (
+                    <div
+                      className={`rounded-2xl overflow-hidden border divide-y sm:rounded-none sm:overflow-visible sm:border-0 sm:divide-y-0 sm:bg-transparent sm:grid sm:grid-cols-2 xl:grid-cols-3 sm:gap-4 ${
+                        isDarkMode
+                          ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
+                          : 'bg-white border-stone-200/80 divide-stone-200/80'
+                      }`}
+                    >
+                      {produtosExibicao.map((p) => renderCardProduto(p, 'cardapio'))}
+                    </div>
+                  )}
+
+                  {limiteVisivelCliente < totalItensCliente && (
+                    <div ref={sentinelaScrollRef} className="py-4 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={onCarregarMais}
+                        className="px-4 py-2 rounded-xl bg-[#FF8A00] hover:bg-[#E07A00] text-white font-bold text-xs cursor-pointer"
+                      >
+                        Carregar mais ({Math.min(limiteVisivelCliente, totalItensCliente)} de {totalItensCliente})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onMostrarTodos}
+                        className={`px-3.5 py-2 rounded-xl border font-bold text-xs cursor-pointer ${bgCard}`}
+                      >
+                        Mostrar todos ({totalItensCliente})
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -2282,7 +2540,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <p className="text-xs m-0">Toque no coração de qualquer produto para salvar na sua lista.</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
                   {produtosFavoritos.map((p) => renderCardProduto(p, 'favorito'))}
                 </div>
               )}
