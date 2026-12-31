@@ -2032,12 +2032,12 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 );
               })()}
 
-              {/* 2. Seção "Mais pedidos" (Top 3 100% Real) */}
+              {/* 2. Seção "Mais pedidos" (Top 3 100% Real em faixa única compacta) */}
               {topSellingProducts.length > 0 && (
-                <div className="space-y-3 pt-1 px-3 sm:px-0">
-                  <div className="flex items-center justify-between pb-1">
+                <div className="space-y-2 pt-0.5">
+                  <div className="flex items-center justify-between px-3.5 sm:px-0">
                     <div className="flex items-center gap-2">
-                      <h3 className={`text-base sm:text-lg font-black tracking-tight m-0 ${textTitle}`}>
+                      <h3 className={`text-base sm:text-lg font-extrabold tracking-tight m-0 ${textTitle}`}>
                         Mais pedidos
                       </h3>
                       <span className="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 border border-amber-500/25">
@@ -2058,7 +2058,19 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </button>
                   </div>
 
-                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 no-scrollbar sm:grid sm:grid-cols-3 sm:gap-4 max-w-full sm:max-w-3xl">
+                  <div
+                    className={`grid divide-x overflow-hidden rounded-none border-x-0 border-y sm:rounded-2xl sm:border ${
+                      topSellingProducts.length === 1
+                        ? 'grid-cols-1'
+                        : topSellingProducts.length === 2
+                        ? 'grid-cols-2'
+                        : 'grid-cols-3'
+                    } ${
+                      isDarkMode
+                        ? 'bg-[#1E1E28] border-stone-800 divide-stone-800'
+                        : 'bg-white border-stone-200/80 divide-stone-200/80'
+                    }`}
+                  >
                     {topSellingProducts.map(({ produto: prod, totalPedidos }, idx) => {
                       const { prodEfetivo, isPromo } = resolverProdutoEfetivo(prod);
                       const srcFoto = obterSrcFoto(prod);
@@ -2067,9 +2079,15 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         <div
                           key={`top_${prod.codigo}_${idx}`}
                           onClick={() => acionarProduto(prod, prodEfetivo)}
-                          className={`w-[44vw] min-w-[140px] shrink-0 snap-start sm:w-auto sm:min-w-0 rounded-2xl p-2 sm:p-3 border shadow-xs hover:shadow-md transition-all cursor-pointer group flex flex-col justify-between ${bgCard}`}
+                          className={`p-2 sm:p-3 transition-colors cursor-pointer group flex flex-col min-w-0 ${
+                            isDarkMode ? 'hover:bg-[#23232F]' : 'hover:bg-stone-50/80'
+                          }`}
                         >
-                          <div className={`relative w-full aspect-square rounded-xl overflow-hidden flex items-center justify-center ${isDarkMode ? 'bg-stone-800' : 'bg-stone-100'}`}>
+                          <div
+                            className={`relative w-full h-20 sm:h-28 rounded-xl overflow-hidden flex items-center justify-center shrink-0 ${
+                              isDarkMode ? 'bg-stone-800' : 'bg-stone-100'
+                            }`}
+                          >
                             {srcFoto ? (
                               <img
                                 src={srcFoto}
@@ -2080,10 +2098,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                 onError={() => registrarErroFoto(prod)}
                               />
                             ) : (
-                              <span className="text-3xl">{ehPizza ? '🍕' : emojiLoja}</span>
+                              <span className="text-2xl sm:text-3xl">{ehPizza ? '🍕' : emojiLoja}</span>
                             )}
                             <span
-                              className={`absolute top-1 left-1 sm:top-1.5 sm:left-1.5 px-1.5 py-0.5 rounded-md text-[9px] sm:text-[10px] font-black shadow-xs ${
+                              className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black shadow-xs leading-none ${
                                 idx === 0
                                   ? 'bg-amber-400 text-stone-950'
                                   : idx === 1
@@ -2093,37 +2111,23 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                             >
                               {idx === 0 ? '1º' : idx === 1 ? '2º' : '3º'}
                             </span>
-                            {ehPizza && produtoTemMontagemFood(prod) && (
-                              <span className="absolute bottom-1 left-1 bg-[#FF8A00] text-white font-black text-[7px] sm:text-[8px] px-1 py-0.5 rounded uppercase">
-                                🍕 Meio a Meio
+                            {isPromo && (
+                              <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-red-600 text-white font-black text-[8px] uppercase leading-none shadow-xs">
+                                Promo
                               </span>
                             )}
                           </div>
 
-                          <div className="mt-2 text-left min-w-0">
-                            <h4 className={`font-bold text-xs sm:text-sm leading-tight truncate flex items-center gap-1 m-0 ${textTitle}`}>
-                              <span className="truncate">{prod.nome}</span>
-                              {isPromo ? (
-                                <span className="shrink-0 px-1 rounded bg-red-500 text-white font-black text-[7px] sm:text-[8px] uppercase">
-                                  PROMO
-                                </span>
-                              ) : prod.destaqueFood || idx === 0 ? (
-                                <span className="shrink-0 text-xs">🔥</span>
-                              ) : null}
+                          <div className="mt-1.5 text-left min-w-0 flex-1 flex flex-col justify-between">
+                            <h4 className={`font-extrabold text-[11px] sm:text-xs leading-tight truncate m-0 ${textTitle}`}>
+                              {prod.nome}
                             </h4>
-                            <div className="mt-0.5 flex items-center justify-between gap-1 flex-wrap">
-                              <div className="flex items-baseline gap-1">
-                                <span className="text-[#FF8A00] font-black text-xs sm:text-sm font-mono">
-                                  {formatBRL(prodEfetivo.preco_venda)}
-                                </span>
-                                {isPromo && (
-                                  <span className="text-[9px] line-through text-stone-400 font-mono hidden sm:inline">
-                                    {formatBRL(prod.preco_venda)}
-                                  </span>
-                                )}
-                              </div>
-                              <span className={`text-[9px] font-semibold ${textSub}`}>
-                                {totalPedidos} {totalPedidos === 1 ? 'pedido' : 'pedidos'}
+                            <div className="mt-1 flex items-baseline justify-between gap-1 flex-wrap">
+                              <span className={`font-extrabold text-xs sm:text-sm tabular-nums leading-none ${textTitle}`}>
+                                {formatBRL(prodEfetivo.preco_venda)}
+                              </span>
+                              <span className={`text-[9px] sm:text-[10px] font-semibold leading-none ${textSub}`}>
+                                {totalPedidos} ped.
                               </span>
                             </div>
                           </div>
