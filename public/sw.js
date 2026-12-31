@@ -1,7 +1,7 @@
 // Service Worker para Estoque Mobile Multi-Supermercado
 // Permite funcionamento 100% offline mesmo ao recarregar a página (F5 ou abrir app sem conexão)
 
-const CACHE_NAME = 'estoque-mobile-pwa-v127';
+const CACHE_NAME = 'estoque-mobile-pwa-v128';
 
 const ASSETS_PARA_CACHE_INICIAL = [
   '/',
@@ -21,7 +21,9 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(async (cache) => {
       await Promise.allSettled(
-        ASSETS_PARA_CACHE_INICIAL.map((asset) => cache.add(asset))
+        ASSETS_PARA_CACHE_INICIAL.map((asset) =>
+          cache.add(new Request(asset, { cache: 'reload' }))
+        )
       );
     })
   );

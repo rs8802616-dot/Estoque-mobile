@@ -19,12 +19,25 @@
           try {
             var chave = 'asset_recovery_reload_ts';
             var ultimo = Number(sessionStorage.getItem(chave) || '0');
-            if (Date.now() - ultimo < 15000) return;
+            if (Date.now() - ultimo < 10000) return;
             sessionStorage.setItem(chave, String(Date.now()));
+            var tarefas = [];
+            if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+              tarefas.push(
+                navigator.serviceWorker.getRegistrations().then(function (regs) {
+                  return Promise.all(regs.map(function (r) { return r.unregister().catch(function () {}); }));
+                }).catch(function () {})
+              );
+            }
             if ('caches' in window) {
-              window.caches.keys().then(function (names) {
-                return Promise.all(names.map(function (n) { return window.caches.delete(n).catch(function () {}); }));
-              }).finally(function () {
+              tarefas.push(
+                window.caches.keys().then(function (names) {
+                  return Promise.all(names.map(function (n) { return window.caches.delete(n).catch(function () {}); }));
+                }).catch(function () {})
+              );
+            }
+            if (tarefas.length > 0) {
+              Promise.all(tarefas).finally(function () {
                 window.location.reload();
               });
               return;

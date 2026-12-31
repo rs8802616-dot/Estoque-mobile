@@ -128,5 +128,5 @@ test('TelaLogin usa card pill-gradient com campanha mensal e App conecta TemaLog
   assert.match(panelCode, /LIMITE_DATAURL_TEMA_SEM_COMPRESSAO/);
 
   assert.match(swCode, /\/login-campanha-padrao\.jpg/);
-  assert.match(swCode, /estoque-mobile-pwa-v127/);
+  assert.match(swCode, /estoque-mobile-pwa-v128/);
 });
