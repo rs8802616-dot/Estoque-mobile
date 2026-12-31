@@ -2069,7 +2069,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </button>
                   </div>
 
-                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-2 px-3 pb-1 no-scrollbar sm:grid sm:grid-cols-3 sm:gap-3.5 sm:px-0 sm:overflow-visible">
+                  <div className="flex justify-start overflow-x-auto snap-x snap-mandatory scroll-px-3 gap-2 px-3 py-1 no-scrollbar sm:grid sm:grid-cols-3 sm:gap-3.5 sm:px-0 sm:overflow-visible">
                     {topSellingProducts.map(({ produto: prod, totalPedidos }, idx) => {
                       const { prodEfetivo, isPromo } = resolverProdutoEfetivo(prod);
                       const srcFoto = obterSrcFoto(prod);
@@ -2087,12 +2087,12 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         <div
                           key={`top_${prod.codigo}_${idx}`}
                           onClick={() => acionarProduto(prod, prodEfetivo)}
-                          className={`relative w-[calc(50%-4px)] min-w-[calc(50%-4px)] shrink-0 snap-start sm:w-auto sm:min-w-0 rounded-2xl overflow-hidden transition-all cursor-pointer group flex flex-col shadow-xs hover:shadow-md ${
+                          className={`relative w-[calc((100%-8px)/2)] shrink-0 snap-start sm:w-auto sm:min-w-0 rounded-2xl overflow-hidden transition-all cursor-pointer group flex flex-col shadow-xs hover:shadow-md ${
                             selecionadoTop
-                              ? 'ring-2 ring-[#D9231B]'
+                              ? 'border-2 border-[#D9231B]'
                               : isDarkMode
-                              ? 'ring-1 ring-stone-800'
-                              : 'ring-1 ring-stone-200/80'
+                              ? 'border border-stone-800'
+                              : 'border border-stone-200/80'
                           } ${isDarkMode ? 'bg-[#1E1E28]' : 'bg-white'}`}
                         >
                           {/* Imagem ocupando 100% da largura do card sem borda branca */}
