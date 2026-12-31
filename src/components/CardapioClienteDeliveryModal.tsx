@@ -1935,6 +1935,7 @@ export const CardapioClienteDeliveryModal: React.FC<CardapioClienteDeliveryModal
           chaveNomeCliente,
           chaveTelefoneCliente,
           chaveEnderecoCliente,
+          `delivery_enderecos_salvos_${lojaScopeId}`,
           chaveBairroCliente,
           chaveUltimoPedidoId,
           'delivery_cliente_nome',
