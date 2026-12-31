@@ -1,7 +1,7 @@
 // Service Worker para Estoque Mobile Multi-Supermercado
 // Permite funcionamento 100% offline mesmo ao recarregar a página (F5 ou abrir app sem conexão)
 
-const CACHE_NAME = 'estoque-mobile-pwa-v126';
+const CACHE_NAME = 'estoque-mobile-pwa-v127';
 
 const ASSETS_PARA_CACHE_INICIAL = [
   '/',
@@ -66,16 +66,38 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. Requisições de Navegação (HTML) e Bundles JS/CSS (/assets/) -> SEMPRE Network-First
+  // 1a. Bundles JS/CSS com hash em /assets/ -> Cache-First (imutáveis) com validação de content-type
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
+        }
+        return fetch(request).then((response) => {
+          if (response && response.status === 200) {
+            const contentType = String(response.headers.get('content-type') || '').toLowerCase();
+            if (!contentType.includes('text/html')) {
+              const responseClone = response.clone();
+              caches.open(CACHE_NAME).then((cache) => {
+                cache.put(request, responseClone).catch(() => {});
+              });
+            }
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
+
+  // 1b. Requisições de Navegação (HTML) -> SEMPRE Network-First (nunca prende HTML antigo)
   if (
     request.mode === 'navigate' ||
     request.destination === 'document' ||
     request.destination === 'script' ||
-    request.destination === 'style' ||
-    url.pathname.startsWith('/assets/')
+    request.destination === 'style'
   ) {
     const ehDocumento = request.mode === 'navigate' || request.destination === 'document';
-    const ehAssetVersionado = url.pathname.startsWith('/assets/');
     event.respondWith(
       fetch(
         ehDocumento
@@ -84,15 +106,10 @@ self.addEventListener('fetch', (event) => {
       )
         .then((response) => {
           if (response && response.status === 200) {
-            const contentType = String(response.headers.get('content-type') || '').toLowerCase();
-            // Nunca armazena HTML retornado por engano para um bundle JS/CSS
-            const respostaValidaParaAsset = !ehAssetVersionado || !contentType.includes('text/html');
-            if (respostaValidaParaAsset) {
-              const responseClone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => {
-                cache.put(request, responseClone).catch(() => {});
-              });
-            }
+            const responseClone = response.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(request, responseClone).catch(() => {});
+            });
           }
           return response;
         })

@@ -13,6 +13,36 @@
     <link rel="apple-touch-icon" href="/icons/icon-maskable-512.png?v=236" />
     <title>Estoque Mobile - Multi-Supermercado</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+      (function () {
+        function recuperarAsset() {
+          try {
+            var chave = 'asset_recovery_reload_ts';
+            var ultimo = Number(sessionStorage.getItem(chave) || '0');
+            if (Date.now() - ultimo < 15000) return;
+            sessionStorage.setItem(chave, String(Date.now()));
+            if ('caches' in window) {
+              window.caches.keys().then(function (names) {
+                return Promise.all(names.map(function (n) { return window.caches.delete(n).catch(function () {}); }));
+              }).finally(function () {
+                window.location.reload();
+              });
+              return;
+            }
+            window.location.reload();
+          } catch (e) {}
+        }
+        window.__recuperarAssetEstoque = recuperarAsset;
+        window.addEventListener('error', function (ev) {
+          var alvo = ev && ev.target;
+          if (!alvo || !alvo.tagName) return;
+          var url = alvo.tagName === 'SCRIPT' ? alvo.src : alvo.tagName === 'LINK' ? alvo.href : '';
+          if (url && url.indexOf('/assets/') !== -1) {
+            recuperarAsset();
+          }
+        }, true);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

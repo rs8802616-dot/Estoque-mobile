@@ -49,10 +49,15 @@ if (typeof window !== 'undefined') {
       localStorage.setItem(RESET_FLAG, '1');
     }
   } catch {}
-  // Auto-recuperação segura caso o celular tenha HTML antigo apontando para chunk removido em deploy recente
+  // Auto-recuperação segura caso o celular tenha HTML antigo apontando para chunk/CSS removido em deploy recente
   const recuperarChunkDesatualizado = () => {
+    const helperGlobal = (window as unknown as { __recuperarAssetEstoque?: () => void }).__recuperarAssetEstoque;
+    if (typeof helperGlobal === 'function') {
+      helperGlobal();
+      return;
+    }
     try {
-      const CHAVE_RELOAD_CHUNK = 'chunk_recovery_reload_ts';
+      const CHAVE_RELOAD_CHUNK = 'asset_recovery_reload_ts';
       const ultimo = Number(sessionStorage.getItem(CHAVE_RELOAD_CHUNK) || '0');
       if (Date.now() - ultimo < 15000) return;
       sessionStorage.setItem(CHAVE_RELOAD_CHUNK, String(Date.now()));
@@ -73,23 +78,18 @@ if (typeof window !== 'undefined') {
     recuperarChunkDesatualizado();
   });
 
-  window.addEventListener(
-    'error',
-    (event) => {
-      const alvo = event.target as HTMLElement | null;
-      if (!alvo) return;
-      const src =
-        alvo.tagName === 'SCRIPT'
-          ? (alvo as HTMLScriptElement).src
-          : alvo.tagName === 'LINK'
-          ? (alvo as HTMLLinkElement).href
-          : '';
-      if (src && src.includes('/assets/')) {
+  // Garante que o CSS principal (/assets/*.css) realmente carregou mesmo se o erro ocorreu antes do bundle JS
+  window.addEventListener('load', () => {
+    try {
+      const linksCss = Array.from(
+        document.querySelectorAll('link[rel="stylesheet"][href*="/assets/"]')
+      ) as HTMLLinkElement[];
+      const algumFalhou = linksCss.some((lnk) => !lnk.sheet);
+      if (algumFalhou) {
         recuperarChunkDesatualizado();
       }
-    },
-    true,
-  );
+    } catch {}
+  });
 
   if ('serviceWorker' in navigator) {
     let recarregandoSw = false;
