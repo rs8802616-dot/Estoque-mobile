@@ -429,7 +429,6 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [mostrarItensCheckout, setMostrarItensCheckout] = useState(true);
   const [passoSacola, setPassoSacola] = useState<'sacola' | 'entrega' | 'pagamento'>('sacola');
   const [mostrarPreviaItensFinal, setMostrarPreviaItensFinal] = useState(false);
-  const [mostrarObsFinal, setMostrarObsFinal] = useState(false);
   const [erroPassoEntrega, setErroPassoEntrega] = useState<string | null>(null);
 
   const chaveEnderecosSalvos = `delivery_enderecos_salvos_${lojaScopeId}`;
@@ -2833,7 +2832,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   {passoSacola === 'sacola'
                     ? 'Sua sacola'
                     : passoSacola === 'entrega'
-                    ? 'Entrega e identificação'
+                    ? tipoPedido === 'retirada'
+                      ? 'Retirada e identificação'
+                      : tipoPedido === 'mesa'
+                      ? 'Mesa e identificação'
+                      : 'Entrega e identificação'
                     : 'Revisar e pagar'}
                 </h3>
 
@@ -2854,7 +2857,16 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   {(
                     [
                       { id: 'sacola', label: 'Sacola', onClick: () => setPassoSacola('sacola') },
-                      { id: 'entrega', label: 'Endereço', onClick: () => setPassoSacola('entrega') },
+                      {
+                        id: 'entrega',
+                        label:
+                          tipoPedido === 'retirada'
+                            ? 'Retirada'
+                            : tipoPedido === 'mesa'
+                            ? 'Mesa'
+                            : 'Endereço',
+                        onClick: () => setPassoSacola('entrega'),
+                      },
                       { id: 'pagamento', label: 'Pagamento', onClick: avancarDaEntregaParaPagamento },
                     ] as const
                   ).map((step) => {
@@ -3085,7 +3097,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   {/* Identificação limpa sem caixa pesada */}
                   <div className="space-y-2.5">
                     <div className={`text-[11px] font-extrabold uppercase tracking-wider ${textSub}`}>
-                      Quem vai receber
+                      {tipoPedido === 'retirada'
+                        ? 'Quem vai retirar'
+                        : tipoPedido === 'mesa'
+                        ? 'Identificação na mesa'
+                        : 'Quem vai receber'}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <input
@@ -3549,16 +3565,22 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   >
                     <div className="p-3.5 flex items-center justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0">
-                        <MapPin className="w-4 h-4 text-[#D9231B] shrink-0 mt-0.5" />
+                        {tipoPedido === 'delivery' ? (
+                          <MapPin className="w-4 h-4 text-[#D9231B] shrink-0 mt-0.5" />
+                        ) : tipoPedido === 'mesa' ? (
+                          <UtensilsCrossed className="w-4 h-4 text-[#D9231B] shrink-0 mt-0.5" />
+                        ) : (
+                          <Store className="w-4 h-4 text-[#D9231B] shrink-0 mt-0.5" />
+                        )}
                         <div className="min-w-0">
                           <div className={`text-sm font-bold leading-snug break-words ${textTitle}`}>
                             {tipoPedido === 'delivery'
                               ? `${endereco.logradouro}, ${endereco.numero}`
                               : tipoPedido === 'mesa'
-                              ? `Mesa ${mesaNumeroInput || ''}`
-                              : `Retirar em ${loja?.nome || 'Balcão'}`}
+                              ? `Consumo no local · Mesa ${mesaNumeroInput || ''}`
+                              : `Retirar em ${loja?.nome || 'Balcão da loja'}`}
                           </div>
-                          <div className={`text-xs mt-0.5 truncate ${textSub}`}>
+                          <div className={`text-xs mt-0.5 leading-snug break-words ${textSub}`}>
                             {tipoPedido === 'delivery'
                               ? [
                                   temTaxasPorBairro
@@ -3569,8 +3591,15 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                 ]
                                   .filter(Boolean)
                                   .join(' · ')
-                              : [nomeCliente, telefoneCliente].filter(Boolean).join(' · ')}
+                              : tipoPedido === 'mesa'
+                              ? [nomeCliente, telefoneCliente].filter(Boolean).join(' · ')
+                              : enderecoLojaTexto}
                           </div>
+                          {tipoPedido === 'retirada' && (nomeCliente || telefoneCliente) && (
+                            <div className={`text-[11px] mt-0.5 truncate ${textSub}`}>
+                              Retirada por: {[nomeCliente, telefoneCliente].filter(Boolean).join(' · ')}
+                            </div>
+                          )}
                         </div>
                       </div>
                       <button
@@ -3578,7 +3607,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         onClick={() => setPassoSacola('entrega')}
                         className="text-xs font-bold text-[#D9231B] hover:underline shrink-0 cursor-pointer"
                       >
-                        Trocar
+                        {tipoPedido === 'delivery' ? 'Trocar' : 'Alterar'}
                       </button>
                     </div>
 
@@ -3912,32 +3941,37 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     </div>
                   )}
 
-                  {mostrarObsFinal || observacaoGeral.trim() ? (
-                    <input
-                      type="text"
-                      value={observacaoGeral}
-                      onChange={(e) => setObservacaoGeral(e.target.value)}
-                      placeholder="Observação para a loja (opcional)"
-                      className={`w-full px-3.5 py-2.5 rounded-xl text-sm focus:outline-none focus:border-[#D9231B] ${bgInput}`}
-                    />
-                  ) : (
-                    <div className="flex items-center justify-between gap-2 text-xs pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setMostrarObsFinal(true)}
-                        className={`font-semibold hover:underline cursor-pointer ${textSub}`}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="food-obs-pedido-final"
+                        className={`text-[11px] font-extrabold uppercase tracking-wider ${textSub}`}
                       >
-                        + Alguma observação?
-                      </button>
+                        Observação do pedido (opcional)
+                      </label>
                       <button
                         type="button"
                         onClick={onAbrirPrivacidadeLgpd}
-                        className={`hover:underline cursor-pointer ${textSub}`}
+                        className={`text-[11px] hover:underline cursor-pointer ${textSub}`}
                       >
                         Privacidade / LGPD
                       </button>
                     </div>
-                  )}
+                    <textarea
+                      id="food-obs-pedido-final"
+                      rows={2}
+                      value={observacaoGeral}
+                      onChange={(e) => setObservacaoGeral(e.target.value)}
+                      placeholder={
+                        tipoPedido === 'retirada'
+                          ? 'Ex: chego em 15 min, separar talheres, sem cebola...'
+                          : tipoPedido === 'mesa'
+                          ? 'Ex: sem cebola, ponto da carne, trazer ketchup...'
+                          : 'Ex: tocar campainha, portão azul, sem cebola...'
+                      }
+                      className={`w-full px-3.5 py-2.5 rounded-xl text-sm resize-none focus:outline-none focus:border-[#D9231B] ${bgInput}`}
+                    />
+                  </div>
                 </div>
               )}
             </div>
