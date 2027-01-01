@@ -31,10 +31,12 @@ import {
   Share2,
   ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   Star,
   Store,
   Sun,
   Tag,
+  Timer,
   Trash2,
   User,
   UtensilsCrossed,
@@ -1916,21 +1918,74 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     : 0;
                 const tempoRest = formatarTempoRestantePromo(ofertaHeroAtual.dataFim);
 
+                const precoPromoFormatado = Number(precoPromo || 0).toFixed(2).replace('.', ',');
+
                 return (
                   <div
                     onMouseEnter={() => setIsBannerHovered(true)}
                     onMouseLeave={() => setIsBannerHovered(false)}
-                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-2xl sm:rounded-3xl overflow-hidden shadow-lg text-white flex items-stretch h-[168px] sm:h-[200px]"
+                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-3xl overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.28)] text-white h-[214px] sm:h-[250px] select-none"
                     style={{
-                      background: `linear-gradient(125deg, #14141A 0%, #1D1A21 56%, ${corBannerPromoEfetiva} 165%)`,
-                      border: `1px solid ${corBannerPromoEfetiva}55`,
+                      background: `radial-gradient(circle at 66% 52%, ${corBannerPromoEfetiva}66 0%, #1B0909 42%, #0B0506 82%)`,
                     }}
                   >
+                    {/* Traços gráficos diagonais sutis nos cantos (cor da loja) */}
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -left-8 -top-6 w-28 h-12 -rotate-[32deg] opacity-90"
+                      style={{
+                        background: `linear-gradient(90deg, ${corBannerPromoEfetiva}, transparent)`,
+                      }}
+                    />
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-8 -bottom-6 w-32 h-10 -rotate-[22deg] opacity-90"
+                      style={{
+                        background: `linear-gradient(270deg, ${corBannerPromoEfetiva}, transparent)`,
+                      }}
+                    />
+
+                    {/* Foto grande do produto integrada com fusão suave ao fundo escuro */}
+                    {fotoBanner && (
+                      <div className="pointer-events-none absolute inset-y-0 right-0 w-[56%] sm:w-[54%] overflow-hidden">
+                        <img
+                          src={fotoBanner}
+                          alt={ofertaHeroAtual.titulo}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover object-center"
+                        />
+                        <div
+                          className="absolute inset-0"
+                          style={{
+                            background:
+                              'linear-gradient(90deg, #0B0506 0%, rgba(11,5,6,0.78) 22%, rgba(11,5,6,0.16) 58%, rgba(11,5,6,0.08) 100%)',
+                          }}
+                        />
+                        <div
+                          className="absolute inset-x-0 bottom-0 h-14"
+                          style={{
+                            background: 'linear-gradient(0deg, rgba(11,5,6,0.75) 0%, transparent 100%)',
+                          }}
+                        />
+                      </div>
+                    )}
+
+                    {/* 3 traços de destaque no canto superior direito (igual à referência) */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 36 32"
+                      className="pointer-events-none absolute top-3.5 right-3.5 w-7 h-6 sm:w-9 sm:h-8 z-10"
+                    >
+                      <path d="M6 14 L12 3" stroke={corBannerPromoEfetiva} strokeWidth="3.2" strokeLinecap="round" />
+                      <path d="M13 18 L24 9" stroke={corBannerPromoEfetiva} strokeWidth="3.2" strokeLinecap="round" />
+                      <path d="M17 26 L30 22" stroke={corBannerPromoEfetiva} strokeWidth="3.2" strokeLinecap="round" />
+                    </svg>
+
                     {heroOffers.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : heroOffers.length - 1))}
-                        className="absolute left-2 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/55 hover:bg-black/85 text-white flex items-center justify-center font-bold text-xs sm:text-sm z-20 cursor-pointer shadow"
+                        className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-20 cursor-pointer backdrop-blur-xs"
                         title="Oferta anterior"
                       >
                         ‹
@@ -1940,123 +1995,135 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev + 1) % heroOffers.length)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/55 hover:bg-black/85 text-white flex items-center justify-center font-bold text-xs sm:text-sm z-20 cursor-pointer shadow"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-20 cursor-pointer backdrop-blur-xs"
                         title="Próxima oferta"
                       >
                         ›
                       </button>
                     )}
 
-                    <div className="relative z-10 flex-1 min-w-0 px-3.5 pt-3.5 pb-6 sm:p-6 flex flex-col justify-between overflow-hidden">
-                      <div className="space-y-1 sm:space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-xs text-white font-black text-[9px] sm:text-[10px] uppercase tracking-wider shrink-0 whitespace-nowrap">
+                    {/* Conteúdo Editorial Esquerdo */}
+                    <div className="relative z-10 h-full w-full px-4 py-3.5 sm:px-6 sm:py-5 flex flex-col justify-between">
+                      {/* Topo: Selos */}
+                      <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden pr-6">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 border border-white/15 backdrop-blur-xs text-white font-extrabold text-[9.5px] sm:text-[11px] uppercase tracking-wide shrink-0 whitespace-nowrap leading-none">
+                          <Timer className="w-3 h-3 shrink-0" />
+                          <span>
                             {ofertaHeroAtual.selo || (substantivoLoja === 'hamburgueria' ? 'Oferta do Dia' : 'Oferta Especial')}
                           </span>
-                          {descontoPct > 0 && (
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-amber-400 text-stone-950 font-black text-[9px] sm:text-[10px] uppercase shrink-0 whitespace-nowrap">
-                              -{descontoPct}% OFF
-                            </span>
-                          )}
-                          {tempoRest && (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/35 text-amber-200 font-bold text-[9px] sm:text-[10px] shrink-0 whitespace-nowrap">
-                              ⏱️ {tempoRest}
-                            </span>
-                          )}
-                        </div>
+                        </span>
+                        {descontoPct > 0 && (
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#FFB800] text-stone-950 font-black text-[9.5px] sm:text-[11px] uppercase shrink-0 whitespace-nowrap leading-none shadow-xs">
+                            -{descontoPct}% OFF
+                          </span>
+                        )}
+                        {tempoRest && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 border border-white/15 text-[#FFD54F] font-extrabold text-[9.5px] sm:text-[11px] shrink-0 whitespace-nowrap leading-none tabular-nums">
+                            <Clock className="w-3 h-3 shrink-0 text-white" />
+                            <span>{tempoRest}</span>
+                          </span>
+                        )}
+                      </div>
 
-                        <h2 className="text-[15px] sm:text-2xl font-black tracking-tight leading-tight text-white truncate sm:whitespace-normal sm:line-clamp-2 m-0">
+                      {/* Meio: Título e Descrição */}
+                      <div className="max-w-[60%] sm:max-w-[54%] space-y-1 my-auto py-1">
+                        <h2 className="text-[19px] sm:text-[28px] font-black tracking-tight leading-[1.08] text-white line-clamp-1 m-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
                           {ofertaHeroAtual.titulo}
                         </h2>
-
-                        <p className="text-[11px] sm:text-xs text-stone-300 font-medium truncate m-0 leading-snug min-h-[16px]">
+                        <p className="text-[11px] sm:text-[13px] text-stone-200/90 font-medium line-clamp-2 m-0 leading-snug min-h-[30px] sm:min-h-[36px]">
                           {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood || '\u00A0'}
                         </p>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 flex-nowrap">
-                        <div className="flex items-baseline gap-1.5 min-w-0">
-                          <span className="text-lg sm:text-2xl md:text-3xl font-black font-mono text-white leading-none whitespace-nowrap">
-                            {formatBRL(precoPromo)}
-                          </span>
-                          {precoOrig > precoPromo && (
-                            <span className="text-[10px] sm:text-xs line-through text-white/55 font-mono whitespace-nowrap hidden sm:inline">
-                              {formatBRL(precoOrig)}
+                      {/* Base: Preço Antigo riscado em cima do Preço Novo + Botão Pill */}
+                      <div className="flex flex-col items-start gap-2">
+                        <div className="leading-none space-y-0.5">
+                          <div className="min-h-[14px]">
+                            {precoOrig > precoPromo && (
+                              <span className="relative inline-block text-xs sm:text-sm font-semibold text-white/65 tabular-nums">
+                                {formatBRL(precoOrig)}
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute -left-0.5 -right-0.5 top-1/2 h-[2px] -rotate-[7deg] rounded-full"
+                                  style={{ backgroundColor: corBannerPromoEfetiva }}
+                                />
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-baseline gap-1 font-black text-white leading-none tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)]">
+                            <span className="text-base sm:text-xl font-extrabold">R$</span>
+                            <span className="text-[28px] sm:text-[36px] tracking-tight leading-[0.95]">
+                              {precoPromoFormatado}
                             </span>
-                          )}
+                          </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (temCombo) {
-                              if ((combosDisp ?? 0) <= 0) {
-                                alert('⚠️ Este combo está esgotado no momento.');
-                                return;
+                        <div className="w-full flex items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (temCombo) {
+                                if ((combosDisp ?? 0) <= 0) {
+                                  alert('⚠️ Este combo está esgotado no momento.');
+                                  return;
+                                }
+                                const comboItem: ItemEstoque & { itensCombo?: any[]; promoId?: string } = {
+                                  codigo: `COMBO_${ofertaHeroAtual.id}`,
+                                  nome: ofertaHeroAtual.titulo,
+                                  categoria: 'Combos & Promoções',
+                                  preco_custo: 0,
+                                  preco_venda: precoPromo,
+                                  quantidade: combosDisp ?? 1,
+                                  validade: '',
+                                  lote: 'COMBO',
+                                  foto: fotoBanner,
+                                  itensCombo: ofertaHeroAtual.itensCombo,
+                                  promoId: ofertaHeroAtual.id,
+                                };
+                                onAdicionarAoCarrinho(comboItem);
+                              } else if (prodVinc) {
+                                const itemPromo: ItemEstoque = {
+                                  ...prodVinc,
+                                  preco_venda: precoPromo > 0 ? precoPromo : prodVinc.preco_venda,
+                                  promoId: ofertaHeroAtual.id,
+                                } as ItemEstoque;
+                                acionarProduto(prodVinc, itemPromo);
+                              } else {
+                                setBusca(ofertaHeroAtual.titulo);
                               }
-                              const comboItem: ItemEstoque & { itensCombo?: any[]; promoId?: string } = {
-                                codigo: `COMBO_${ofertaHeroAtual.id}`,
-                                nome: ofertaHeroAtual.titulo,
-                                categoria: 'Combos & Promoções',
-                                preco_custo: 0,
-                                preco_venda: precoPromo,
-                                quantidade: combosDisp ?? 1,
-                                validade: '',
-                                lote: 'COMBO',
-                                foto: fotoBanner,
-                                itensCombo: ofertaHeroAtual.itensCombo,
-                                promoId: ofertaHeroAtual.id,
-                              };
-                              onAdicionarAoCarrinho(comboItem);
-                            } else if (prodVinc) {
-                              const itemPromo: ItemEstoque = {
-                                ...prodVinc,
-                                preco_venda: precoPromo > 0 ? precoPromo : prodVinc.preco_venda,
-                                promoId: ofertaHeroAtual.id,
-                              } as ItemEstoque;
-                              acionarProduto(prodVinc, itemPromo);
-                            } else {
-                              setBusca(ofertaHeroAtual.titulo);
-                            }
-                          }}
-                          className="px-3 sm:px-5 py-1.5 sm:py-2 rounded-xl text-white font-black text-[11px] sm:text-xs tracking-wide transition shadow-md hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-1 border-0 shrink-0 whitespace-nowrap"
-                          style={{ backgroundColor: corBannerPromoEfetiva }}
-                        >
-                          <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'Esgotado' : 'Pedir agora'}</span>
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
+                            }}
+                            className="px-4 sm:px-6 py-2 sm:py-2.5 rounded-full text-white font-extrabold text-xs sm:text-sm tracking-wide transition hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-2 shrink-0 whitespace-nowrap"
+                            style={{
+                              background: `linear-gradient(180deg, ${corBannerPromoEfetiva} 0%, ${corBannerPromoEfetiva}DD 100%)`,
+                              border: '1px solid rgba(255,255,255,0.28)',
+                              boxShadow: `0 6px 20px ${corBannerPromoEfetiva}88, inset 0 1px 0 rgba(255,255,255,0.38)`,
+                            }}
+                          >
+                            <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.3]" />
+                            <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'Esgotado' : 'Pedir agora'}</span>
+                            <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.6] -ml-1" />
+                          </button>
+
+                          {heroOffers.length > 1 && (
+                            <div className="flex items-center gap-1.5 z-20 pr-1">
+                              {heroOffers.map((of, idx) => (
+                                <button
+                                  key={of.id}
+                                  type="button"
+                                  onClick={() => setBannerIndex(idx)}
+                                  className={`transition-all rounded-full cursor-pointer ${
+                                    idx === bannerIndex % heroOffers.length
+                                      ? 'w-5 h-1.5 bg-[#FFB800]'
+                                      : 'w-1.5 h-1.5 bg-white/45 hover:bg-white/80'
+                                  }`}
+                                  title={`Ver oferta ${idx + 1}`}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
-
-                    {fotoBanner && (
-                      <div className="relative w-24 sm:w-52 md:w-64 h-full shrink-0 overflow-hidden bg-stone-900">
-                        <img
-                          src={fotoBanner}
-                          alt={ofertaHeroAtual.titulo}
-                          referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-r from-[#17161E] via-[#17161E]/25 to-transparent pointer-events-none" />
-                      </div>
-                    )}
-
-                    {heroOffers.length > 1 && (
-                      <div className="absolute bottom-2 left-4 sm:left-6 flex items-center gap-1.5 z-20">
-                        {heroOffers.map((of, idx) => (
-                          <button
-                            key={of.id}
-                            type="button"
-                            onClick={() => setBannerIndex(idx)}
-                            className={`transition-all rounded-full cursor-pointer ${
-                              idx === bannerIndex % heroOffers.length
-                                ? 'w-5 h-1.5 bg-amber-400'
-                                : 'w-1.5 h-1.5 bg-white/40 hover:bg-white/75'
-                            }`}
-                            title={`Ver oferta ${idx + 1}`}
-                          />
-                        ))}
-                      </div>
-                    )}
                   </div>
                 );
               })()}
