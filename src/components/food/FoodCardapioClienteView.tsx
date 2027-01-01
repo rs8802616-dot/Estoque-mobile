@@ -4564,391 +4564,510 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         </div>
       )}
 
-      {/* 7. MODAL ACOMPANHAR PEDIDO AO VIVO */}
+      {/* 7. TELA DE ACOMPANHAMENTO AO VIVO (Tela cheia no celular, limpa e modo claro) */}
       {etapa === 'rastreio' && pedidoRastreioAtual && (() => {
         const ehRetirada = pedidoRastreioAtual.tipo_pedido === 'retirada';
+        const ehMesa = pedidoRastreioAtual.tipo_pedido === 'mesa';
         const st = pedidoRastreioAtual.status;
         const step2 = ['em_separacao', 'pronto', 'saiu_para_entrega', 'entregue'].includes(st);
-        const step3 = ehRetirada
+        const step3 = ehRetirada || ehMesa
           ? ['pronto', 'saiu_para_entrega', 'entregue'].includes(st)
           : ['saiu_para_entrega', 'entregue'].includes(st);
         const step4 = st === 'entregue';
+        const progressoPct = step4 ? 100 : step3 ? 66 : step2 ? 33 : 0;
+
+        const metaStatus =
+          st === 'cancelado'
+            ? {
+                titulo: 'Pedido cancelado',
+                sub: pedidoRastreioAtual.motivoCancelamento || 'Cancelado pelo estabelecimento.',
+                corPill: isDarkMode ? 'bg-red-950/60 text-red-300 border-red-800/60' : 'bg-red-50 text-red-700 border-red-200',
+                corDot: 'bg-red-500',
+              }
+            : st === 'entregue'
+            ? {
+                titulo: ehRetirada ? 'Pedido retirado!' : 'Pedido entregue!',
+                sub: 'Obrigado pela preferência. Bom apetite!',
+                corPill: isDarkMode ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                corDot: 'bg-emerald-500',
+              }
+            : st === 'saiu_para_entrega'
+            ? {
+                titulo: 'Saiu para entrega!',
+                sub: 'O entregador está a caminho do seu endereço.',
+                corPill: isDarkMode ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                corDot: 'bg-emerald-500',
+              }
+            : st === 'pronto'
+            ? {
+                titulo: ehRetirada ? 'Pronto para retirada!' : 'Pedido pronto!',
+                sub: ehRetirada
+                  ? 'Pode retirar no balcão apresentando o PIN.'
+                  : 'Embalado e aguardando saída do entregador.',
+                corPill: isDarkMode ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800/60' : 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                corDot: 'bg-emerald-500',
+              }
+            : st === 'em_separacao'
+            ? {
+                titulo: 'Em preparação',
+                sub:
+                  substantivoLoja === 'hamburgueria'
+                    ? 'Seu lanche já está na chapa.'
+                    : substantivoLoja === 'pizzaria'
+                    ? 'Sua pizza já está sendo preparada.'
+                    : 'A loja já está preparando seu pedido.',
+                corPill: isDarkMode ? 'bg-amber-950/60 text-amber-300 border-amber-800/60' : 'bg-amber-50 text-amber-800 border-amber-200',
+                corDot: 'bg-amber-500',
+              }
+            : {
+                titulo: 'Pedido recebido!',
+                sub: 'A loja já foi notificada e está confirmando.',
+                corPill: isDarkMode ? 'bg-red-950/60 text-red-300 border-red-800/60' : 'bg-red-50 text-red-700 border-red-200',
+                corDot: 'bg-red-500',
+              };
+
+        const cardRastreio = isDarkMode
+          ? 'bg-[#1D1D25] border border-stone-800'
+          : 'bg-white border border-stone-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]';
+
+        const passosHorizontais = [
+          { label: 'Recebido', ativo: true, concluido: step2 || step3 || step4 },
+          { label: 'Preparo', ativo: step2, concluido: step3 || step4 },
+          { label: ehRetirada ? 'Pronto' : 'A caminho', ativo: step3, concluido: step4 },
+          { label: ehRetirada ? 'Retirado' : 'Entregue', ativo: step4, concluido: step4 },
+        ];
+
+        const qtdTotalItensRastreio = (pedidoRastreioAtual.itens || []).reduce(
+          (acc, i) => acc + Number(i.quantidade || 0),
+          0
+        );
 
         return (
-          <div className="absolute inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-            <div className="bg-[#121216] border border-stone-800 text-white rounded-3xl p-4 sm:p-6 max-w-md w-full shadow-2xl my-auto max-h-[94dvh] overflow-y-auto space-y-4">
-              {/* Header */}
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+          <div className="fixed inset-0 z-[100110] flex items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-xs">
+            <div
+              className={`h-full w-full rounded-none border-0 sm:h-auto sm:max-h-[92dvh] sm:max-w-md sm:rounded-3xl sm:border flex flex-col overflow-hidden ${
+                isDarkMode
+                  ? 'bg-[#14141A] border-stone-800 text-white'
+                  : 'bg-[#F6F7F9] border-stone-200 text-stone-900'
+              }`}
+            >
+              {/* Cabeçalho limpo fixo */}
+              <div
+                className={`shrink-0 pt-[max(0.6rem,env(safe-area-inset-top))] sm:pt-3 pb-2.5 px-3.5 border-b flex items-center justify-between gap-2 ${
+                  isDarkMode ? 'bg-[#1A1A22] border-stone-800' : 'bg-white border-stone-200/80'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
                     onClick={() => setEtapa('vitrine')}
-                    className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 hover:text-white cursor-pointer shrink-0"
-                    title="Voltar"
+                    className={`w-9 h-9 rounded-full flex items-center justify-center transition cursor-pointer shrink-0 ${
+                      isDarkMode ? 'hover:bg-stone-800 text-stone-200' : 'hover:bg-stone-100 text-stone-700'
+                    }`}
+                    title="Voltar ao cardápio"
+                    aria-label="Voltar ao cardápio"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
-                  <h2 className="text-base sm:text-lg font-black text-white m-0 font-mono truncate">
-                    Pedido #{formatarNumeroPedido(pedidoRastreioAtual.numeroPedido)}
-                  </h2>
+                  <div className="min-w-0">
+                    <h2 className={`text-[15px] font-extrabold tracking-tight m-0 leading-tight truncate ${textTitle}`}>
+                      Pedido #{formatarNumeroPedido(pedidoRastreioAtual.numeroPedido)}
+                    </h2>
+                    {ultimaAtualizacaoRastreio && (
+                      <span className={`text-[10px] font-medium block leading-tight ${textSub}`}>
+                        Atualizado às{' '}
+                        {new Date(ultimaAtualizacaoRastreio).toLocaleTimeString('pt-BR', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    )}
+                  </div>
                 </div>
+
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={onSincronizarPedidos}
                     disabled={sincronizandoPedidos}
-                    className="p-1.5 rounded-xl bg-stone-800 hover:bg-stone-700 text-stone-300 cursor-pointer disabled:opacity-60"
+                    className={`w-8 h-8 rounded-full flex items-center justify-center border cursor-pointer disabled:opacity-60 transition ${
+                      isDarkMode
+                        ? 'border-stone-700 bg-stone-800 text-stone-200 hover:bg-stone-700'
+                        : 'border-stone-200 bg-stone-50 text-stone-600 hover:bg-stone-100'
+                    }`}
                     title="Atualizar status"
+                    aria-label="Atualizar status"
                   >
-                    <RefreshCw className={`w-4 h-4 ${sincronizandoPedidos ? 'animate-spin' : ''}`} />
+                    <RefreshCw className={`w-3.5 h-3.5 ${sincronizandoPedidos ? 'animate-spin' : ''}`} />
                   </button>
-                  <div className="border border-[#FF8A00]/70 bg-[#FF8A00]/10 text-[#FF8A00] text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#FF8A00] animate-pulse" />
-                    <span>AO VIVO</span>
-                  </div>
-                </div>
-              </div>
-
-              {st === 'pendente' && (
-                <div className="p-3 rounded-2xl bg-emerald-950/60 border border-emerald-700/60 flex items-center justify-between gap-2">
-                  <div className="text-xs text-emerald-200">
-                    <strong className="block text-emerald-400">✅ Pedido Recebido com Sucesso!</strong>
-                    <span>A loja já foi notificada e está confirmando seu pedido.</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setEtapa('vitrine')}
-                    className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer shrink-0"
-                  >
-                    Novo Pedido
-                  </button>
-                </div>
-              )}
-
-              {/* Tempo Estimado */}
-              <div className="bg-[#1A1A22] border border-stone-800 rounded-2xl p-4 flex items-center gap-4">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/20 text-[#FF8A00] flex items-center justify-center shrink-0">
-                  <Clock className="w-6 h-6" />
-                </div>
-                <div>
-                  <span className="text-xs text-stone-400 block">
-                    {ehRetirada ? 'Tempo estimado para retirada' : 'Tempo estimado de entrega'}
-                  </span>
-                  <span className="text-2xl font-black text-white">
-                    {loja?.tempo_estimado_entrega || `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}
-                  </span>
-                </div>
-              </div>
-
-              {/* Timeline 4 Etapas */}
-              <div className="bg-[#1A1A22] border border-stone-800 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-black font-mono tracking-wider text-white uppercase m-0">
-                    STATUS DO PEDIDO
-                  </h3>
-                  {ultimaAtualizacaoRastreio && (
-                    <span className="text-[10px] text-stone-500 font-mono">
-                      {new Date(ultimaAtualizacaoRastreio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  {st !== 'entregue' && st !== 'cancelado' && (
+                    <span
+                      className={`border text-[10px] font-extrabold uppercase tracking-wide px-2.5 py-1 rounded-full inline-flex items-center gap-1.5 ${metaStatus.corPill}`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${metaStatus.corDot}`} />
+                      <span>Ao vivo</span>
                     </span>
                   )}
                 </div>
+              </div>
 
-                {st === 'cancelado' ? (
-                  <div className="p-3 bg-red-500/20 border border-red-500/40 rounded-xl text-red-300 text-xs font-bold">
-                    ❌ Pedido cancelado: {pedidoRastreioAtual.motivoCancelamento || 'Cancelado pelo estabelecimento.'}
+              {/* Corpo compacto que cabe em uma tela no celular */}
+              <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-2.5">
+                {/* 1. Resumo principal: Status + Tempo estimado lado a lado */}
+                <div className={`rounded-2xl p-3.5 ${cardRastreio}`}>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <h3 className={`text-base font-extrabold tracking-tight leading-tight m-0 ${textTitle}`}>
+                        {metaStatus.titulo}
+                      </h3>
+                      <p className={`text-xs leading-snug m-0 ${textSub}`}>{metaStatus.sub}</p>
+                    </div>
+
+                    {st !== 'cancelado' && st !== 'entregue' && (
+                      <div
+                        className={`shrink-0 text-right px-3 py-2 rounded-xl border ${
+                          isDarkMode
+                            ? 'bg-amber-500/10 border-amber-500/25'
+                            : 'bg-amber-50 border-amber-200/80'
+                        }`}
+                      >
+                        <span className={`text-[9.5px] font-bold uppercase tracking-wide block leading-none ${isDarkMode ? 'text-amber-300' : 'text-amber-800'}`}>
+                          {ehRetirada ? 'Previsão' : 'Entrega'}
+                        </span>
+                        <span className={`text-sm font-black tabular-nums leading-tight block mt-0.5 ${isDarkMode ? 'text-amber-200' : 'text-stone-900'}`}>
+                          {loja?.tempo_estimado_entrega ||
+                            `${configDelivery.tempoMinimoMinutos || 25}-${configDelivery.tempoMaximoMinutos || 45} min`}
+                        </span>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-0">
-                    {[
-                      { num: 1, ativo: true, concluido: true, titulo: 'Pedido recebido', desc: `Recebido pela ${substantivoLoja}` },
-                      {
-                        num: 2,
-                        ativo: step2,
-                        concluido: step2 && st !== 'em_separacao',
-                        titulo: 'Em preparação',
-                        desc:
-                          substantivoLoja === 'hamburgueria'
-                            ? 'Lanche na chapa sendo montado'
-                            : substantivoLoja === 'pizzaria'
-                            ? 'No forno sendo preparado'
-                            : 'Pedido sendo preparado',
-                      },
-                      {
-                        num: 3,
-                        ativo: step3,
-                        concluido: step4,
-                        titulo: ehRetirada ? 'Pronto para retirada' : 'A caminho / Pronto',
-                        desc: ehRetirada ? 'Pode retirar no balcão' : 'Entregador em rota até você',
-                      },
-                      {
-                        num: 4,
-                        ativo: step4,
-                        concluido: step4,
-                        titulo: ehRetirada ? 'Retirado com sucesso' : 'Entregue',
-                        desc: 'Pedido finalizado. Bom apetite!',
-                      },
-                    ].map((s, idx) => (
-                      <div key={s.num} className="flex items-start gap-3">
-                        <div className="flex flex-col items-center">
-                          <div
-                            className={`w-6 h-6 rounded-full flex items-center justify-center font-bold text-xs shrink-0 ${
-                              s.concluido
-                                ? 'bg-[#FF8A00] text-stone-950'
-                                : s.ativo
-                                ? 'border-2 border-[#FF8A00] bg-[#FF8A00]/20 text-[#FF8A00]'
-                                : 'border border-stone-700 bg-stone-900 text-stone-500'
-                            }`}
-                          >
-                            {s.concluido ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : s.num}
+
+                  {/* Stepper horizontal compacto */}
+                  {st !== 'cancelado' && (
+                    <div className="relative mt-4 pt-1">
+                      <div
+                        className={`absolute top-[14px] left-[12.5%] right-[12.5%] h-1 rounded-full ${
+                          isDarkMode ? 'bg-stone-800' : 'bg-stone-200'
+                        }`}
+                      >
+                        <div
+                          className="h-full rounded-full bg-[#FF7A00] transition-all duration-500"
+                          style={{ width: `${progressoPct}%` }}
+                        />
+                      </div>
+
+                      <div className="relative grid grid-cols-4 gap-1">
+                        {passosHorizontais.map((p, idx) => (
+                          <div key={p.label} className="flex flex-col items-center text-center gap-1.5">
+                            <span
+                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-black transition ${
+                                p.concluido
+                                  ? 'bg-[#FF7A00] text-white shadow-xs'
+                                  : p.ativo
+                                  ? 'bg-[#FF7A00] text-white ring-4 ring-[#FF7A00]/20'
+                                  : isDarkMode
+                                  ? 'bg-stone-800 text-stone-500 border border-stone-700'
+                                  : 'bg-white text-stone-400 border-2 border-stone-200'
+                              }`}
+                            >
+                              {p.concluido ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : idx + 1}
+                            </span>
+                            <span
+                              className={`text-[10px] leading-tight ${
+                                p.ativo ? `font-extrabold ${textTitle}` : `font-medium ${textSub}`
+                              }`}
+                            >
+                              {p.label}
+                            </span>
                           </div>
-                          {idx < 3 && (
-                            <div className={`w-0.5 h-7 my-1 ${s.concluido ? 'bg-[#FF8A00]' : 'bg-stone-800'}`} />
-                          )}
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. Código PIN compacto (visível logo na primeira tela!) */}
+                {st !== 'cancelado' && (
+                  <div
+                    className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-3 border ${
+                      isDarkMode
+                        ? 'bg-emerald-950/50 border-emerald-700/60'
+                        : 'bg-emerald-50 border-emerald-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                        <KeyRound className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className={`text-xs font-extrabold leading-tight ${isDarkMode ? 'text-emerald-300' : 'text-emerald-900'}`}>
+                          Código de entrega (PIN)
                         </div>
-                        <div className="pb-2">
-                          <h4 className={`text-xs sm:text-sm font-bold m-0 ${s.ativo ? 'text-white' : 'text-stone-400'}`}>
-                            {s.titulo}
-                          </h4>
-                          <p className="text-[11px] text-stone-400 m-0 mt-0.5">{s.desc}</p>
+                        <div className={`text-[10.5px] leading-tight ${isDarkMode ? 'text-emerald-200/80' : 'text-emerald-800/80'}`}>
+                          Informe só ao receber o pedido.
                         </div>
+                      </div>
+                    </div>
+                    <span className={`font-mono font-black text-2xl tracking-[0.14em] shrink-0 ${isDarkMode ? 'text-white' : 'text-emerald-800'}`}>
+                      {pedidoRastreioAtual.codigoEntregaPin}
+                    </span>
+                  </div>
+                )}
+
+                {/* 3. PIX Automático / Chave PIX (compacto) */}
+                {pedidoRastreioAtual.formaPagamento === 'pix' && st !== 'cancelado' && (
+                  pedidoRastreioAtual.pagamentoConfirmado ? (
+                    <div
+                      className={`rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 border text-xs ${
+                        isDarkMode
+                          ? 'bg-emerald-950/40 border-emerald-800 text-emerald-200'
+                          : 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <div>
+                        <strong className="font-extrabold">PIX confirmado!</strong> Não precisa pagar na entrega.
+                      </div>
+                    </div>
+                  ) : pixOnlineDelivery.ativo ? (
+                    <div className={`rounded-2xl p-3 text-center space-y-2 ${cardRastreio}`}>
+                      <div className="text-xs font-extrabold text-emerald-700 uppercase tracking-wide">
+                        Pague via PIX Automático
+                      </div>
+                      {carregandoCobrancaDeliveryPix && !cobrancaDeliveryPix && (
+                        <div className={`text-xs flex items-center justify-center gap-2 py-2 ${textSub}`}>
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#FF7A00]" />
+                          <span>Gerando QR Code PIX...</span>
+                        </div>
+                      )}
+                      {qrSvgDeliveryUrl && cobrancaDeliveryPix && (
+                        <div className="flex items-center gap-3 text-left">
+                          <div className="p-1.5 bg-white border border-stone-200 rounded-xl shrink-0">
+                            <img src={qrSvgDeliveryUrl} alt="QR Code PIX" className="w-24 h-24" />
+                          </div>
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className={`text-base font-black font-mono ${textTitle}`}>
+                              {formatBRL(cobrancaDeliveryPix.valor || pedidoRastreioAtual.valorTotal)}
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => onCopiarPixCopiaCola(cobrancaDeliveryPix.qrCode)}
+                                className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                {pixCopiaColaCopiado ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                                <span>{pixCopiaColaCopiado ? 'Copiado!' : 'Copiar PIX'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={onVerificarPagamentoPix}
+                                className={`px-3 py-1.5 rounded-full border text-[11px] font-bold cursor-pointer ${
+                                  isDarkMode
+                                    ? 'border-stone-700 bg-stone-800 text-white'
+                                    : 'border-stone-300 bg-stone-50 text-stone-800'
+                                }`}
+                              >
+                                Já paguei
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                      {erroCobrancaDeliveryPix && (
+                        <p className="text-[11px] text-amber-600 m-0">{erroCobrancaDeliveryPix}</p>
+                      )}
+                    </div>
+                  ) : configDelivery.chavePix ? (
+                    <div className={`rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 ${cardRastreio}`}>
+                      <div className="min-w-0 text-left">
+                        <span className="text-[10px] font-extrabold text-emerald-600 uppercase block leading-none">
+                          Chave PIX da loja
+                        </span>
+                        <span className={`text-xs font-mono font-bold truncate block mt-0.5 ${textTitle}`}>
+                          {configDelivery.chavePix}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onCopiarPix(configDelivery.chavePix || '')}
+                        className="px-3 py-1.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        {pixCopiado ? 'Copiado!' : 'Copiar'}
+                      </button>
+                    </div>
+                  ) : null
+                )}
+
+                {/* 4. Resumo enxuto dos itens */}
+                <div className={`rounded-2xl p-3.5 space-y-2 ${cardRastreio}`}>
+                  <div className="flex items-center justify-between">
+                    <h3 className={`text-[11px] font-extrabold uppercase tracking-wider m-0 ${textSub}`}>
+                      Itens do pedido ({qtdTotalItensRastreio})
+                    </h3>
+                    <span className={`text-[10.5px] font-semibold ${textSub}`}>
+                      {ehRetirada ? 'Retirada' : ehMesa ? `Mesa ${pedidoRastreioAtual.mesaNumero || ''}` : 'Entrega'}
+                    </span>
+                  </div>
+                  <div className={`divide-y ${isDarkMode ? 'divide-stone-800' : 'divide-stone-100'}`}>
+                    {(pedidoRastreioAtual.itens || []).map((it, idx) => (
+                      <div key={idx} className="py-1.5 first:pt-0 last:pb-0 flex justify-between text-xs gap-2">
+                        <span className={`font-semibold min-w-0 ${textTitle}`}>
+                          <span className="text-[#FF7A00] font-extrabold mr-1">{it.quantidade}x</span>
+                          {it.nome}
+                        </span>
+                        <span className={`font-mono font-bold shrink-0 ${textTitle}`}>
+                          {formatBRL(it.subtotal || it.preco_unitario * it.quantidade)}
+                        </span>
                       </div>
                     ))}
                   </div>
-                )}
-              </div>
-
-              {/* PIX Automático / Chave PIX */}
-              {pedidoRastreioAtual.formaPagamento === 'pix' && st !== 'cancelado' && (
-                pedidoRastreioAtual.pagamentoConfirmado ? (
-                  <div className="bg-emerald-950/60 border border-emerald-500/40 p-4 rounded-2xl flex items-center gap-3">
-                    <CheckCircle2 className="w-6 h-6 text-emerald-400 shrink-0" />
-                    <div className="text-xs">
-                      <div className="font-black text-emerald-300 uppercase">Pagamento PIX Confirmado!</div>
-                      <p className="text-emerald-200/80 m-0 mt-0.5">
-                        Não é necessário pagar novamente na entrega.
-                      </p>
-                    </div>
+                  <div
+                    className={`border-t pt-2 flex justify-between items-center text-xs ${
+                      isDarkMode ? 'border-stone-800' : 'border-stone-200/80'
+                    }`}
+                  >
+                    <span className={`font-semibold ${textSub}`}>Total</span>
+                    <span className={`font-mono font-black text-base ${textTitle}`}>
+                      {formatBRL(pedidoRastreioAtual.valorTotal)}
+                    </span>
                   </div>
-                ) : pixOnlineDelivery.ativo ? (
-                  <div className="bg-[#1A1A22] border border-emerald-500/40 p-4 rounded-2xl text-center space-y-3">
-                    <div className="text-xs font-black text-emerald-400 uppercase">
-                      Pague via PIX Automático
-                    </div>
-                    {carregandoCobrancaDeliveryPix && !cobrancaDeliveryPix && (
-                      <div className="text-xs text-stone-400 flex items-center justify-center gap-2 py-3">
-                        <RefreshCw className="w-4 h-4 animate-spin text-[#FF8A00]" />
-                        <span>Gerando QR Code PIX...</span>
-                      </div>
-                    )}
-                    {qrSvgDeliveryUrl && cobrancaDeliveryPix && (
-                      <>
-                        <div className="inline-block p-2 bg-white rounded-xl">
-                          <img src={qrSvgDeliveryUrl} alt="QR Code PIX" className="w-40 h-40 mx-auto" />
-                        </div>
-                        <div className="text-sm font-black font-mono text-[#FF8A00]">
-                          {formatBRL(cobrancaDeliveryPix.valor || pedidoRastreioAtual.valorTotal)}
-                        </div>
-                        <div className="flex flex-wrap justify-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => onCopiarPixCopiaCola(cobrancaDeliveryPix.qrCode)}
-                            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {pixCopiaColaCopiado ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                            <span>{pixCopiaColaCopiado ? 'Copiado!' : 'Copiar PIX'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={onVerificarPagamentoPix}
-                            className="px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-white text-xs font-bold cursor-pointer"
-                          >
-                            Já paguei
-                          </button>
-                        </div>
-                      </>
-                    )}
-                    {erroCobrancaDeliveryPix && (
-                      <p className="text-xs text-amber-300 m-0">⚠️ {erroCobrancaDeliveryPix}</p>
-                    )}
-                  </div>
-                ) : configDelivery.chavePix ? (
-                  <div className="bg-[#1A1A22] border border-emerald-500/40 p-3.5 rounded-2xl flex items-center justify-between gap-2">
-                    <div className="min-w-0 text-left">
-                      <span className="text-[10px] font-black text-emerald-400 uppercase block">Chave PIX da Loja</span>
-                      <span className="text-xs font-mono font-bold truncate block">{configDelivery.chavePix}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onCopiarPix(configDelivery.chavePix || '')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer shrink-0"
-                    >
-                      {pixCopiado ? 'Copiado!' : 'Copiar'}
-                    </button>
-                  </div>
-                ) : null
-              )}
-
-              {/* Código PIN de Segurança */}
-              {st !== 'cancelado' && (
-                <div className="bg-gradient-to-br from-emerald-600 to-teal-700 p-4 rounded-2xl text-center space-y-1">
-                  <div className="flex items-center justify-center gap-1.5 text-[11px] font-black uppercase text-emerald-100">
-                    <KeyRound className="w-4 h-4" />
-                    <span>Código de Segurança (PIN)</span>
-                  </div>
-                  <div className="text-3xl font-mono font-black tracking-widest text-white">
-                    {pedidoRastreioAtual.codigoEntregaPin}
-                  </div>
-                  <p className="text-[11px] text-emerald-100 m-0">
-                    Informe este PIN somente ao receber o pedido.
-                  </p>
                 </div>
-              )}
 
-              {/* Itens do Pedido */}
-              <div className="bg-[#1A1A22] border border-stone-800 rounded-2xl p-4 space-y-2.5">
-                <h3 className="text-xs font-black font-mono uppercase text-white m-0">
-                  ITENS DO PEDIDO ({(pedidoRastreioAtual.itens || []).reduce((acc, i) => acc + Number(i.quantidade || 0), 0)})
-                </h3>
-                <div className="space-y-2">
-                  {(pedidoRastreioAtual.itens || []).map((it, idx) => (
-                    <div key={idx} className="flex justify-between text-xs gap-2">
-                      <span className="font-bold text-white">
-                        <span className="text-[#FF8A00] mr-1.5">{it.quantidade}x</span>
-                        {it.nome}
-                      </span>
-                      <span className="font-mono font-bold text-white shrink-0">
-                        {formatBRL(it.subtotal || it.preco_unitario * it.quantidade)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <div className="border-t border-stone-800 pt-2.5 flex justify-between items-center text-xs">
-                  <span className="text-stone-400">Total</span>
-                  <span className="font-mono font-black text-base text-[#FF8A00]">
-                    {formatBRL(pedidoRastreioAtual.valorTotal)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Avaliação pós-entrega (1 a 5 estrelas) */}
-              {st === 'entregue' && onEnviarAvaliacaoPedido && (() => {
-                const notaAvaliacaoSalva =
-                  avaliacoesEnviadasLocal[pedidoRastreioAtual.id] ??
-                  configDelivery?.avaliacoesDeliveryFood?.find(
-                    (a) => a.pedidoId === pedidoRastreioAtual.id
-                  )?.nota;
-                return (
-                <div className="bg-[#1A1A22] border border-amber-500/40 rounded-2xl p-4 space-y-2.5">
-                  <h3 className="text-xs font-black uppercase text-amber-400 m-0 text-center">
-                    Avalie seu Pedido
-                  </h3>
-                  {notaAvaliacaoSalva ? (
-                    <div className="text-center text-xs text-emerald-300 font-bold py-2">
-                      Obrigado pela sua avaliação ({notaAvaliacaoSalva} estrela(s))!
-                    </div>
-                  ) : (
-                    <>
-                      <div className="flex items-center justify-center gap-2">
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => setAvaliacaoNotaDraft(n)}
-                            className="p-1 cursor-pointer"
-                            aria-label={`${n} estrela(s)`}
-                          >
-                            <Star
-                              className={`w-7 h-7 ${
-                                n <= avaliacaoNotaDraft
-                                  ? 'fill-amber-400 text-amber-400'
-                                  : 'text-stone-600'
-                              }`}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        {['Comida excelente', 'Chegou quentinho', 'Entrega rápida', 'Bem embalado'].map(
-                          (chip) => {
-                            const ativo = avaliacaoComentarioDraft
-                              .toLowerCase()
-                              .includes(chip.toLowerCase());
-                            return (
+                {/* 5. Avaliação pós-entrega (1 a 5 estrelas) */}
+                {st === 'entregue' && onEnviarAvaliacaoPedido && (() => {
+                  const notaAvaliacaoSalva =
+                    avaliacoesEnviadasLocal[pedidoRastreioAtual.id] ??
+                    configDelivery?.avaliacoesDeliveryFood?.find(
+                      (a) => a.pedidoId === pedidoRastreioAtual.id
+                    )?.nota;
+                  return (
+                    <div className={`rounded-2xl p-3.5 space-y-2 ${cardRastreio}`}>
+                      <h3 className={`text-xs font-extrabold uppercase tracking-wide m-0 text-center ${isDarkMode ? 'text-amber-400' : 'text-amber-700'}`}>
+                        Avalie seu pedido
+                      </h3>
+                      {notaAvaliacaoSalva ? (
+                        <div className="text-center text-xs text-emerald-600 font-bold py-1">
+                          Obrigado pela sua avaliação ({notaAvaliacaoSalva} estrela(s))!
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex items-center justify-center gap-1.5">
+                            {[1, 2, 3, 4, 5].map((n) => (
                               <button
-                                key={chip}
+                                key={n}
                                 type="button"
-                                onClick={() =>
-                                  setAvaliacaoComentarioDraft((prev) => {
-                                    const cur = prev.trim();
-                                    if (!cur) return chip;
-                                    if (cur.toLowerCase().includes(chip.toLowerCase())) return cur;
-                                    return `${cur}, ${chip}`;
-                                  })
-                                }
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer transition ${
-                                  ativo
-                                    ? 'bg-amber-500 text-stone-950 border-amber-500'
-                                    : 'bg-stone-800 text-stone-200 border-stone-700 hover:bg-stone-700'
-                                }`}
+                                onClick={() => setAvaliacaoNotaDraft(n)}
+                                className="p-0.5 cursor-pointer"
+                                aria-label={`${n} estrela(s)`}
                               >
-                                + {chip}
+                                <Star
+                                  className={`w-7 h-7 ${
+                                    n <= avaliacaoNotaDraft
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : isDarkMode
+                                      ? 'text-stone-600'
+                                      : 'text-stone-300'
+                                  }`}
+                                />
                               </button>
-                            );
-                          }
-                        )}
-                      </div>
-                      <textarea
-                        rows={2}
-                        value={avaliacaoComentarioDraft}
-                        onChange={(e) => setAvaliacaoComentarioDraft(e.target.value)}
-                        placeholder="Conte o que achou (opcional)..."
-                        className="w-full px-3 py-2 rounded-xl bg-stone-900 border border-stone-700 text-xs text-white"
-                      />
-                      <button
-                        type="button"
-                        disabled={enviandoAvaliacao}
-                        onClick={() =>
-                          onEnviarAvaliacaoPedido(
-                            pedidoRastreioAtual,
-                            avaliacaoNotaDraft,
-                            avaliacaoComentarioDraft
-                          )
-                        }
-                        className="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-stone-950 font-black text-xs cursor-pointer"
-                      >
-                        {enviandoAvaliacao ? 'Enviando...' : 'Enviar Avaliação'}
-                      </button>
-                    </>
-                  )}
-                </div>
-                );
-              })()}
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center justify-center gap-1.5">
+                            {['Comida excelente', 'Chegou quentinho', 'Entrega rápida', 'Bem embalado'].map(
+                              (chip) => {
+                                const ativo = avaliacaoComentarioDraft
+                                  .toLowerCase()
+                                  .includes(chip.toLowerCase());
+                                return (
+                                  <button
+                                    key={chip}
+                                    type="button"
+                                    onClick={() =>
+                                      setAvaliacaoComentarioDraft((prev) => {
+                                        const cur = prev.trim();
+                                        if (!cur) return chip;
+                                        if (cur.toLowerCase().includes(chip.toLowerCase())) return cur;
+                                        return `${cur}, ${chip}`;
+                                      })
+                                    }
+                                    className={`px-2.5 py-1 rounded-full text-[10px] font-bold border cursor-pointer transition ${
+                                      ativo
+                                        ? 'bg-amber-500 text-white border-amber-500'
+                                        : isDarkMode
+                                        ? 'bg-stone-800 text-stone-200 border-stone-700'
+                                        : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100'
+                                    }`}
+                                  >
+                                    + {chip}
+                                  </button>
+                                );
+                              }
+                            )}
+                          </div>
+                          <textarea
+                            rows={2}
+                            value={avaliacaoComentarioDraft}
+                            onChange={(e) => setAvaliacaoComentarioDraft(e.target.value)}
+                            placeholder="Conte o que achou (opcional)..."
+                            className={`w-full px-3 py-2 rounded-xl text-xs resize-none ${bgInput}`}
+                          />
+                          <button
+                            type="button"
+                            disabled={enviandoAvaliacao}
+                            onClick={() =>
+                              onEnviarAvaliacaoPedido(
+                                pedidoRastreioAtual,
+                                avaliacaoNotaDraft,
+                                avaliacaoComentarioDraft
+                              )
+                            }
+                            className="w-full py-2.5 rounded-full bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs cursor-pointer"
+                          >
+                            {enviandoAvaliacao ? 'Enviando...' : 'Enviar Avaliação'}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
 
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={() => onEnviarWhatsAppLoja(pedidoRastreioAtual)}
-                  className="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-2xl flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Send className="w-4 h-4" />
-                  <span>Enviar Confirmação no WhatsApp</span>
-                </button>
+              {/* Rodapé fixo enxuto */}
+              <div
+                className={`shrink-0 border-t px-3.5 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] space-y-1.5 ${
+                  isDarkMode ? 'bg-[#1A1A22] border-stone-800' : 'bg-white border-stone-200/80'
+                }`}
+              >
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onEnviarWhatsAppLoja(pedidoRastreioAtual)}
+                    className="py-2.5 px-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">WhatsApp</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEtapa('vitrine')}
+                    className={`py-2.5 px-3 rounded-full border font-bold text-xs flex items-center justify-center cursor-pointer transition ${
+                      isDarkMode
+                        ? 'border-stone-700 bg-stone-800 text-stone-100 hover:bg-stone-700'
+                        : 'border-stone-300 bg-white text-stone-800 hover:bg-stone-50'
+                    }`}
+                  >
+                    Voltar ao cardápio
+                  </button>
+                </div>
                 {st === 'pendente' && (
                   <button
                     type="button"
                     onClick={() => onAbrirCancelarPedido(pedidoRastreioAtual)}
-                    className="w-full py-2.5 bg-red-950/60 hover:bg-red-900/60 border border-red-700/50 text-red-300 font-bold text-xs rounded-2xl cursor-pointer"
+                    className="w-full py-1 text-center text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
                   >
-                    Cancelar Pedido
+                    Cancelar pedido
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setEtapa('vitrine')}
-                  className="w-full py-2.5 bg-stone-800 hover:bg-stone-700 text-stone-200 font-bold text-xs rounded-2xl cursor-pointer"
-                >
-                  Voltar ao Cardápio
-                </button>
               </div>
             </div>
           </div>
