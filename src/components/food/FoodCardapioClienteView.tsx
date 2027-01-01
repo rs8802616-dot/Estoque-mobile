@@ -1924,30 +1924,14 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <div
                     onMouseEnter={() => setIsBannerHovered(true)}
                     onMouseLeave={() => setIsBannerHovered(false)}
-                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-3xl overflow-hidden shadow-[0_14px_34px_rgba(0,0,0,0.28)] text-white h-[214px] sm:h-[250px] select-none"
+                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-[0_16px_38px_rgba(0,0,0,0.32)] text-white h-[234px] sm:h-[296px] select-none"
                     style={{
-                      background: `radial-gradient(circle at 66% 52%, ${corBannerPromoEfetiva}66 0%, #1B0909 42%, #0B0506 82%)`,
+                      background: `radial-gradient(circle at 58% 58%, ${corBannerPromoEfetiva}88 0%, #3A0808 32%, #110405 62%, #070203 100%)`,
                     }}
                   >
-                    {/* Traços gráficos diagonais sutis nos cantos (cor da loja) */}
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -left-8 -top-6 w-28 h-12 -rotate-[32deg] opacity-90"
-                      style={{
-                        background: `linear-gradient(90deg, ${corBannerPromoEfetiva}, transparent)`,
-                      }}
-                    />
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -right-8 -bottom-6 w-32 h-10 -rotate-[22deg] opacity-90"
-                      style={{
-                        background: `linear-gradient(270deg, ${corBannerPromoEfetiva}, transparent)`,
-                      }}
-                    />
-
-                    {/* Foto grande do produto integrada com fusão suave ao fundo escuro */}
+                    {/* Foto grande e nítida do produto na direita, com fusão apenas na borda esquerda */}
                     {fotoBanner && (
-                      <div className="pointer-events-none absolute inset-y-0 right-0 w-[56%] sm:w-[54%] overflow-hidden">
+                      <div className="pointer-events-none absolute inset-y-0 right-0 w-[58%] sm:w-[56%] overflow-hidden">
                         <img
                           src={fotoBanner}
                           alt={ofertaHeroAtual.titulo}
@@ -1958,34 +1942,55 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           className="absolute inset-0"
                           style={{
                             background:
-                              'linear-gradient(90deg, #0B0506 0%, rgba(11,5,6,0.78) 22%, rgba(11,5,6,0.16) 58%, rgba(11,5,6,0.08) 100%)',
+                              'linear-gradient(90deg, #0D0304 0%, rgba(13,3,4,0.85) 10%, rgba(13,3,4,0.28) 28%, rgba(13,3,4,0) 48%)',
                           }}
                         />
                         <div
-                          className="absolute inset-x-0 bottom-0 h-14"
+                          className="absolute inset-x-0 top-0 h-16"
                           style={{
-                            background: 'linear-gradient(0deg, rgba(11,5,6,0.75) 0%, transparent 100%)',
+                            background: 'linear-gradient(180deg, rgba(7,2,3,0.72) 0%, transparent 100%)',
                           }}
                         />
                       </div>
                     )}
 
-                    {/* 3 traços de destaque no canto superior direito (igual à referência) */}
+                    {/* Riscos gráficos vermelhos nos cantos (superior esquerdo e inferior direito) */}
                     <svg
                       aria-hidden="true"
-                      viewBox="0 0 36 32"
-                      className="pointer-events-none absolute top-3.5 right-3.5 w-7 h-6 sm:w-9 sm:h-8 z-10"
+                      viewBox="0 0 120 80"
+                      className="pointer-events-none absolute top-0 left-0 w-24 h-16 sm:w-28 sm:h-20 z-10"
+                      preserveAspectRatio="none"
                     >
-                      <path d="M6 14 L12 3" stroke={corBannerPromoEfetiva} strokeWidth="3.2" strokeLinecap="round" />
-                      <path d="M13 18 L24 9" stroke={corBannerPromoEfetiva} strokeWidth="3.2" strokeLinecap="round" />
-                      <path d="M17 26 L30 22" stroke={corBannerPromoEfetiva} strokeWidth="3.2" strokeLinecap="round" />
+                      <polygon points="0,0 52,0 0,68" fill={corBannerPromoEfetiva} opacity="0.9" />
+                      <polygon points="0,0 24,0 0,42" fill="#070203" opacity="0.35" />
+                      <path d="M0,58 L38,0" stroke={corBannerPromoEfetiva} strokeWidth="3" opacity="0.7" />
+                    </svg>
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 120 50"
+                      className="pointer-events-none absolute bottom-0 right-0 w-28 h-12 sm:w-36 sm:h-14 z-10"
+                      preserveAspectRatio="none"
+                    >
+                      <polygon points="120,50 32,50 120,16" fill={corBannerPromoEfetiva} opacity="0.95" />
+                      <path d="M56,50 L120,26" stroke="#ffffff" strokeWidth="1" opacity="0.2" />
+                    </svg>
+
+                    {/* 3 traços de energia no canto superior direito */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 40 36"
+                      className="pointer-events-none absolute top-5 right-3 sm:top-7 sm:right-6 w-8 h-7 sm:w-11 sm:h-10 z-10"
+                    >
+                      <path d="M5 17 L13 3" stroke={corBannerPromoEfetiva} strokeWidth="3.8" strokeLinecap="round" />
+                      <path d="M14 21 L27 9" stroke={corBannerPromoEfetiva} strokeWidth="3.8" strokeLinecap="round" />
+                      <path d="M19 30 L35 25" stroke={corBannerPromoEfetiva} strokeWidth="3.8" strokeLinecap="round" />
                     </svg>
 
                     {heroOffers.length > 1 && (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : heroOffers.length - 1))}
-                        className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-20 cursor-pointer backdrop-blur-xs"
+                        className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-30 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
                         title="Oferta anterior"
                       >
                         ‹
@@ -1995,7 +2000,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev + 1) % heroOffers.length)}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-20 cursor-pointer backdrop-blur-xs"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-30 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
                         title="Próxima oferta"
                       >
                         ›
@@ -2003,56 +2008,56 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                     )}
 
                     {/* Conteúdo Editorial Esquerdo */}
-                    <div className="relative z-10 h-full w-full px-4 py-3.5 sm:px-6 sm:py-5 flex flex-col justify-between">
-                      {/* Topo: Selos */}
-                      <div className="flex items-center gap-1.5 flex-nowrap overflow-hidden pr-6">
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/15 border border-white/15 backdrop-blur-xs text-white font-extrabold text-[9.5px] sm:text-[11px] uppercase tracking-wide shrink-0 whitespace-nowrap leading-none">
-                          <Timer className="w-3 h-3 shrink-0" />
+                    <div className="relative z-10 h-full w-full px-4 py-4 sm:px-7 sm:py-6 flex flex-col justify-between">
+                      {/* Topo: 3 Selos */}
+                      <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap overflow-hidden pr-6">
+                        <span className="inline-flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-[#242426]/90 border border-white/15 backdrop-blur-xs text-white font-extrabold text-[9px] sm:text-[11px] uppercase tracking-wide shrink-0 whitespace-nowrap leading-none">
+                          <Timer className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                           <span>
                             {ofertaHeroAtual.selo || (substantivoLoja === 'hamburgueria' ? 'Oferta do Dia' : 'Oferta Especial')}
                           </span>
                         </span>
                         {descontoPct > 0 && (
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-[#FFB800] text-stone-950 font-black text-[9.5px] sm:text-[11px] uppercase shrink-0 whitespace-nowrap leading-none shadow-xs">
+                          <span className="inline-flex items-center px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-[#FFB800] text-stone-950 font-black text-[9.5px] sm:text-[12px] uppercase shrink-0 whitespace-nowrap leading-none shadow-sm">
                             -{descontoPct}% OFF
                           </span>
                         )}
                         {tempoRest && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 border border-white/15 text-[#FFD54F] font-extrabold text-[9.5px] sm:text-[11px] shrink-0 whitespace-nowrap leading-none tabular-nums">
-                            <Clock className="w-3 h-3 shrink-0 text-white" />
+                          <span className="inline-flex items-center gap-1 px-2 py-1 sm:px-3 sm:py-1.5 rounded-full bg-black/65 border border-white/25 text-[#FFD54F] font-extrabold text-[9px] sm:text-[11px] shrink-0 whitespace-nowrap leading-none tabular-nums">
+                            <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-white" />
                             <span>{tempoRest}</span>
                           </span>
                         )}
                       </div>
 
-                      {/* Meio: Título e Descrição */}
-                      <div className="max-w-[60%] sm:max-w-[54%] space-y-1 my-auto py-1">
-                        <h2 className="text-[19px] sm:text-[28px] font-black tracking-tight leading-[1.08] text-white line-clamp-1 m-0 drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
+                      {/* Meio: Título grande + descrição */}
+                      <div className="space-y-1 sm:space-y-1.5 my-auto py-1">
+                        <h2 className="max-w-[68%] sm:max-w-[62%] text-[21px] sm:text-[32px] font-black tracking-tight leading-[1.06] text-white line-clamp-1 m-0 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
                           {ofertaHeroAtual.titulo}
                         </h2>
-                        <p className="text-[11px] sm:text-[13px] text-stone-200/90 font-medium line-clamp-2 m-0 leading-snug min-h-[30px] sm:min-h-[36px]">
+                        <p className="max-w-[54%] sm:max-w-[46%] text-[11px] sm:text-[14px] text-white/85 font-medium line-clamp-2 sm:line-clamp-3 m-0 leading-[1.28] min-h-[28px] sm:min-h-[36px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
                           {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood || '\u00A0'}
                         </p>
                       </div>
 
-                      {/* Base: Preço Antigo riscado em cima do Preço Novo + Botão Pill */}
-                      <div className="flex flex-col items-start gap-2">
+                      {/* Base: Preços empilhados + botão pill brilhante */}
+                      <div className="flex flex-col items-start gap-2.5 sm:gap-3">
                         <div className="leading-none space-y-0.5">
-                          <div className="min-h-[14px]">
+                          <div className="min-h-[15px] sm:min-h-[18px]">
                             {precoOrig > precoPromo && (
-                              <span className="relative inline-block text-xs sm:text-sm font-semibold text-white/65 tabular-nums">
+                              <span className="relative inline-block text-[13px] sm:text-[17px] font-semibold text-white/65 tabular-nums">
                                 {formatBRL(precoOrig)}
                                 <span
                                   aria-hidden="true"
-                                  className="absolute -left-0.5 -right-0.5 top-1/2 h-[2px] -rotate-[7deg] rounded-full"
+                                  className="absolute -left-1 -right-1 top-1/2 h-[2px] -rotate-[8deg] rounded-full"
                                   style={{ backgroundColor: corBannerPromoEfetiva }}
                                 />
                               </span>
                             )}
                           </div>
-                          <div className="flex items-baseline gap-1 font-black text-white leading-none tabular-nums drop-shadow-[0_2px_8px_rgba(0,0,0,0.5)]">
-                            <span className="text-base sm:text-xl font-extrabold">R$</span>
-                            <span className="text-[28px] sm:text-[36px] tracking-tight leading-[0.95]">
+                          <div className="flex items-baseline gap-1 font-black text-white leading-none tabular-nums drop-shadow-[0_3px_10px_rgba(0,0,0,0.6)]">
+                            <span className="text-lg sm:text-2xl font-extrabold">R$</span>
+                            <span className="text-[31px] sm:text-[42px] tracking-tight leading-[0.9]">
                               {precoPromoFormatado}
                             </span>
                           </div>
@@ -2092,20 +2097,20 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                 setBusca(ofertaHeroAtual.titulo);
                               }
                             }}
-                            className="px-4 sm:px-6 py-2 sm:py-2.5 rounded-full text-white font-extrabold text-xs sm:text-sm tracking-wide transition hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-2 shrink-0 whitespace-nowrap"
+                            className="px-4 sm:px-7 py-2 sm:py-3 rounded-full text-white font-extrabold text-[12.5px] sm:text-[15px] tracking-wide transition hover:brightness-110 active:scale-95 cursor-pointer inline-flex items-center gap-2 shrink-0 whitespace-nowrap"
                             style={{
-                              background: `linear-gradient(180deg, ${corBannerPromoEfetiva} 0%, ${corBannerPromoEfetiva}DD 100%)`,
-                              border: '1px solid rgba(255,255,255,0.28)',
-                              boxShadow: `0 6px 20px ${corBannerPromoEfetiva}88, inset 0 1px 0 rgba(255,255,255,0.38)`,
+                              background: `linear-gradient(180deg, ${corBannerPromoEfetiva} 0%, ${corBannerPromoEfetiva}E6 55%, rgba(0,0,0,0.22) 100%), ${corBannerPromoEfetiva}`,
+                              border: '1px solid rgba(255,255,255,0.34)',
+                              boxShadow: `0 6px 22px ${corBannerPromoEfetiva}AA, 0 2px 6px rgba(0,0,0,0.45), inset 0 1.5px 1px rgba(255,255,255,0.42)`,
                             }}
                           >
-                            <ShoppingCart className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.3]" />
+                            <ShoppingCart className="w-4 h-4 sm:w-[18px] sm:h-[18px] stroke-[2.3]" />
                             <span>{temCombo && (combosDisp ?? 0) <= 0 ? 'Esgotado' : 'Pedir agora'}</span>
-                            <ChevronRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[2.6] -ml-1" />
+                            <ChevronRight className="w-4 h-4 sm:w-[18px] sm:h-[18px] stroke-[2.8] -ml-1" />
                           </button>
 
                           {heroOffers.length > 1 && (
-                            <div className="flex items-center gap-1.5 z-20 pr-1">
+                            <div className="flex items-center gap-1.5 z-20 pr-1.5 bg-black/30 backdrop-blur-xs px-2 py-1 rounded-full">
                               {heroOffers.map((of, idx) => (
                                 <button
                                   key={of.id}
@@ -2113,8 +2118,8 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                                   onClick={() => setBannerIndex(idx)}
                                   className={`transition-all rounded-full cursor-pointer ${
                                     idx === bannerIndex % heroOffers.length
-                                      ? 'w-5 h-1.5 bg-[#FFB800]'
-                                      : 'w-1.5 h-1.5 bg-white/45 hover:bg-white/80'
+                                      ? 'w-4 h-1.5 bg-[#FFB800]'
+                                      : 'w-1.5 h-1.5 bg-white/50 hover:bg-white/85'
                                   }`}
                                   title={`Ver oferta ${idx + 1}`}
                                 />
