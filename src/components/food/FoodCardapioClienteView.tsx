@@ -2808,16 +2808,16 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           }`}
           style={{
             background: isDarkMode
-              ? 'rgba(28, 28, 34, 0.42)'
-              : 'rgba(255, 255, 255, 0.36)',
-            backdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
-            WebkitBackdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
+              ? 'rgba(22, 22, 28, 0.22)'
+              : 'rgba(255, 255, 255, 0.16)',
+            backdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
+            WebkitBackdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
             border: isDarkMode
-              ? '0.5px solid rgba(255,255,255,0.26)'
+              ? '0.5px solid rgba(255,255,255,0.32)'
               : '0.5px solid rgba(255,255,255,0.88)',
             boxShadow: isDarkMode
-              ? '0 8px 26px rgba(0,0,0,0.42), 0 0 0 0.5px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 1px rgba(0,0,0,0.22)'
-              : '0 8px 24px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 1px rgba(15,23,42,0.05)',
+              ? '0 8px 24px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.14), inset 0 1px 0 rgba(255,255,255,0.38), inset 0 -1px 1px rgba(0,0,0,0.20)'
+              : '0 8px 22px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 1px rgba(15,23,42,0.06)',
           }}
         >
           {([
@@ -2902,16 +2902,16 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           }`}
           style={{
             background: isDarkMode
-              ? 'rgba(28, 28, 34, 0.42)'
-              : 'rgba(255, 255, 255, 0.36)',
-            backdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
-            WebkitBackdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
+              ? 'rgba(22, 22, 28, 0.22)'
+              : 'rgba(255, 255, 255, 0.16)',
+            backdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
+            WebkitBackdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
             border: isDarkMode
-              ? '0.5px solid rgba(255,255,255,0.26)'
+              ? '0.5px solid rgba(255,255,255,0.32)'
               : '0.5px solid rgba(255,255,255,0.88)',
             boxShadow: isDarkMode
-              ? '0 8px 26px rgba(0,0,0,0.42), 0 0 0 0.5px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 1px rgba(0,0,0,0.22)'
-              : '0 8px 24px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 1px rgba(15,23,42,0.05)',
+              ? '0 8px 24px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.14), inset 0 1px 0 rgba(255,255,255,0.38), inset 0 -1px 1px rgba(0,0,0,0.20)'
+              : '0 8px 22px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 1px rgba(15,23,42,0.06)',
           }}
         >
           <Search className="w-5 h-5 stroke-[2.2]" />
