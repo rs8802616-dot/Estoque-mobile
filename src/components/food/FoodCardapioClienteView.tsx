@@ -2800,33 +2800,44 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         </>
       )}
 
-      {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Apple Liquid Glass) */}
-      <div className="md:hidden pointer-events-none absolute inset-x-0 bottom-[max(0.6rem,env(safe-area-inset-bottom))] px-3 z-40 flex justify-center">
+      {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Apple Liquid Glass real) */}
+      <div className="md:hidden pointer-events-none absolute inset-x-0 bottom-[max(0.65rem,env(safe-area-inset-bottom))] px-3 z-40 flex justify-center">
         <nav
-          className={`pointer-events-auto relative w-full max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 overflow-hidden border transition-all ${
-            isDarkMode
-              ? 'border-white/20 text-white'
-              : 'border-white/80 text-stone-900'
+          className={`pointer-events-auto relative w-full max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 overflow-hidden transition-all ${
+            isDarkMode ? 'text-white' : 'text-stone-900'
           }`}
           style={{
             background: isDarkMode
-              ? 'linear-gradient(180deg, rgba(40,40,50,0.62) 0%, rgba(22,22,28,0.52) 100%)'
-              : 'linear-gradient(180deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.48) 100%)',
-            backdropFilter: 'blur(26px) saturate(190%)',
-            WebkitBackdropFilter: 'blur(26px) saturate(190%)',
+              ? 'linear-gradient(155deg, rgba(255,255,255,0.14) 0%, rgba(30,30,38,0.28) 48%, rgba(255,255,255,0.08) 100%)'
+              : 'linear-gradient(155deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.14) 48%, rgba(240,244,250,0.26) 100%)',
+            backdropFilter: 'blur(12px) saturate(210%) contrast(105%) brightness(1.04)',
+            WebkitBackdropFilter: 'blur(12px) saturate(210%) contrast(105%) brightness(1.04)',
+            border: isDarkMode
+              ? '1px solid rgba(255,255,255,0.28)'
+              : '1px solid rgba(255,255,255,0.75)',
             boxShadow: isDarkMode
-              ? '0 14px 36px rgba(0,0,0,0.48), 0 2px 8px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.08)'
-              : '0 14px 36px rgba(15,23,42,0.16), 0 2px 8px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(255,255,255,0.45)',
+              ? '0 14px 34px rgba(0,0,0,0.42), 0 0 0 0.5px rgba(255,255,255,0.18), inset 0 1.5px 1px rgba(255,255,255,0.45), inset 0 -1.5px 2px rgba(255,255,255,0.12), inset 1.5px 0 2px rgba(255,255,255,0.14), inset -1.5px 0 2px rgba(180,220,255,0.12)'
+              : '0 12px 32px rgba(15,23,42,0.18), 0 2px 8px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.10), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -1.5px 3px rgba(255,255,255,0.65), inset 2px 0 4px rgba(255,255,255,0.55), inset -2px 0 4px rgba(190,220,255,0.30)',
           }}
         >
-          {/* Reflexo especular superior (efeito lente de vidro líquido) */}
+          {/* Reflexo convexo superior de vidro líquido */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-x-4 top-0 h-[1px] rounded-full"
+            className="pointer-events-none absolute inset-x-3 top-[1px] h-[46%] rounded-t-full"
             style={{
               background: isDarkMode
-                ? 'linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent)'
-                : 'linear-gradient(90deg, transparent, rgba(255,255,255,1), transparent)',
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.02) 100%)'
+                : 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.04) 100%)',
+            }}
+          />
+          {/* Brilho refrativo inferior */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-5 bottom-[1px] h-[1px] rounded-full"
+            style={{
+              background: isDarkMode
+                ? 'linear-gradient(90deg, transparent, rgba(180,220,255,0.35), rgba(255,255,255,0.25), transparent)'
+                : 'linear-gradient(90deg, transparent, rgba(255,255,255,0.95), rgba(180,220,255,0.55), transparent)',
             }}
           />
 
@@ -2851,33 +2862,33 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   setAbaAtiva(item.id);
                   scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-all duration-200 cursor-pointer active:scale-95 ${
+                className={`relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-all duration-200 cursor-pointer active:scale-95 ${
                   ativo
-                    ? 'text-[#FF8A00]'
+                    ? 'text-[#FF7A00]'
                     : isDarkMode
-                    ? 'text-stone-300/80 hover:text-white'
-                    : 'text-stone-600 hover:text-stone-900'
+                    ? 'text-white/85 hover:text-white'
+                    : 'text-stone-800/85 hover:text-stone-950'
                 }`}
                 style={
                   ativo
                     ? {
                         background: isDarkMode
-                          ? 'linear-gradient(180deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.09) 100%)'
-                          : 'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.62) 100%)',
+                          ? 'linear-gradient(160deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 100%)'
+                          : 'linear-gradient(160deg, rgba(255,255,255,0.56) 0%, rgba(255,255,255,0.22) 100%)',
                         boxShadow: isDarkMode
-                          ? '0 2px 10px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.32), inset 0 -1px 0 rgba(255,255,255,0.08)'
-                          : '0 3px 12px rgba(15,23,42,0.10), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(255,255,255,0.5)',
+                          ? '0 4px 14px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.28), inset 0 1px 1px rgba(255,255,255,0.52), inset 0 -1px 1px rgba(255,255,255,0.10)'
+                          : '0 4px 14px rgba(15,23,42,0.12), 0 0 0 0.5px rgba(15,23,42,0.07), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -1px 2px rgba(255,255,255,0.55)',
                       }
                     : undefined
                 }
               >
                 <div className="relative">
                   <Icon
-                    className={`w-5 h-5 transition-transform duration-200 ${
+                    className={`w-5 h-5 transition-transform duration-200 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)] ${
                       ativo
-                        ? 'scale-105 stroke-[2.25]'
-                        : 'stroke-[1.9]'
-                    } ${ativo && item.id === 'favoritos' ? 'fill-[#FF8A00]' : ''}`}
+                        ? 'scale-105 stroke-[2.3]'
+                        : 'stroke-[1.95]'
+                    } ${ativo && item.id === 'favoritos' ? 'fill-[#FF7A00]' : ''}`}
                   />
                   {'alertDot' in item && item.alertDot && (
                     <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse ring-2 ring-white/90" />
