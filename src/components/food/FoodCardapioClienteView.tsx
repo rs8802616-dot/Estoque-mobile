@@ -2800,47 +2800,26 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         </>
       )}
 
-      {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Apple Liquid Glass real) */}
-      <div className="md:hidden pointer-events-none absolute inset-x-0 bottom-[max(0.65rem,env(safe-area-inset-bottom))] px-3 z-40 flex justify-center">
+      {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Estilo Apple iOS 26 Liquid Glass) */}
+      <div className="md:hidden pointer-events-none absolute inset-x-0 bottom-[max(0.65rem,env(safe-area-inset-bottom))] px-2.5 z-40 flex items-center justify-center gap-2">
         <nav
-          className={`pointer-events-auto relative w-full max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 overflow-hidden transition-all ${
+          className={`pointer-events-auto relative flex-1 min-w-0 max-w-sm rounded-full p-1 flex items-center justify-between gap-0.5 overflow-hidden transition-all ${
             isDarkMode ? 'text-white' : 'text-stone-900'
           }`}
           style={{
             background: isDarkMode
-              ? 'linear-gradient(155deg, rgba(255,255,255,0.14) 0%, rgba(30,30,38,0.28) 48%, rgba(255,255,255,0.08) 100%)'
-              : 'linear-gradient(155deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.14) 48%, rgba(240,244,250,0.26) 100%)',
-            backdropFilter: 'blur(12px) saturate(210%) contrast(105%) brightness(1.04)',
-            WebkitBackdropFilter: 'blur(12px) saturate(210%) contrast(105%) brightness(1.04)',
+              ? 'rgba(28, 28, 34, 0.42)'
+              : 'rgba(255, 255, 255, 0.36)',
+            backdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
+            WebkitBackdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
             border: isDarkMode
-              ? '1px solid rgba(255,255,255,0.28)'
-              : '1px solid rgba(255,255,255,0.75)',
+              ? '0.5px solid rgba(255,255,255,0.26)'
+              : '0.5px solid rgba(255,255,255,0.88)',
             boxShadow: isDarkMode
-              ? '0 14px 34px rgba(0,0,0,0.42), 0 0 0 0.5px rgba(255,255,255,0.18), inset 0 1.5px 1px rgba(255,255,255,0.45), inset 0 -1.5px 2px rgba(255,255,255,0.12), inset 1.5px 0 2px rgba(255,255,255,0.14), inset -1.5px 0 2px rgba(180,220,255,0.12)'
-              : '0 12px 32px rgba(15,23,42,0.18), 0 2px 8px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.10), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -1.5px 3px rgba(255,255,255,0.65), inset 2px 0 4px rgba(255,255,255,0.55), inset -2px 0 4px rgba(190,220,255,0.30)',
+              ? '0 8px 26px rgba(0,0,0,0.42), 0 0 0 0.5px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 1px rgba(0,0,0,0.22)'
+              : '0 8px 24px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 1px rgba(15,23,42,0.05)',
           }}
         >
-          {/* Reflexo convexo superior de vidro líquido */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-3 top-[1px] h-[46%] rounded-t-full"
-            style={{
-              background: isDarkMode
-                ? 'linear-gradient(180deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.02) 100%)'
-                : 'linear-gradient(180deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.04) 100%)',
-            }}
-          />
-          {/* Brilho refrativo inferior */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-5 bottom-[1px] h-[1px] rounded-full"
-            style={{
-              background: isDarkMode
-                ? 'linear-gradient(90deg, transparent, rgba(180,220,255,0.35), rgba(255,255,255,0.25), transparent)'
-                : 'linear-gradient(90deg, transparent, rgba(255,255,255,0.95), rgba(180,220,255,0.55), transparent)',
-            }}
-          />
-
           {([
             { id: 'inicio', label: 'Início', icon: Home },
             { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
@@ -2862,41 +2841,38 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   setAbaAtiva(item.id);
                   scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-all duration-200 cursor-pointer active:scale-95 ${
+                className={`relative z-10 flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-0.5 rounded-full transition-all duration-200 cursor-pointer active:scale-95 ${
                   ativo
                     ? 'text-[#FF7A00]'
                     : isDarkMode
-                    ? 'text-white/85 hover:text-white'
-                    : 'text-stone-800/85 hover:text-stone-950'
+                    ? 'text-white/80 hover:text-white'
+                    : 'text-stone-700 hover:text-stone-950'
                 }`}
                 style={
                   ativo
                     ? {
                         background: isDarkMode
-                          ? 'linear-gradient(160deg, rgba(255,255,255,0.24) 0%, rgba(255,255,255,0.08) 100%)'
-                          : 'linear-gradient(160deg, rgba(255,255,255,0.56) 0%, rgba(255,255,255,0.22) 100%)',
-                        boxShadow: isDarkMode
-                          ? '0 4px 14px rgba(0,0,0,0.34), 0 0 0 0.5px rgba(255,255,255,0.28), inset 0 1px 1px rgba(255,255,255,0.52), inset 0 -1px 1px rgba(255,255,255,0.10)'
-                          : '0 4px 14px rgba(15,23,42,0.12), 0 0 0 0.5px rgba(15,23,42,0.07), inset 0 1.5px 1px rgba(255,255,255,0.95), inset 0 -1px 2px rgba(255,255,255,0.55)',
+                          ? 'rgba(255, 255, 255, 0.16)'
+                          : 'rgba(15, 23, 42, 0.075)',
                       }
                     : undefined
                 }
               >
                 <div className="relative">
                   <Icon
-                    className={`w-5 h-5 transition-transform duration-200 drop-shadow-[0_1px_1px_rgba(255,255,255,0.45)] ${
+                    className={`w-[19px] h-[19px] transition-transform duration-150 ${
                       ativo
-                        ? 'scale-105 stroke-[2.3]'
-                        : 'stroke-[1.95]'
-                    } ${ativo && item.id === 'favoritos' ? 'fill-[#FF7A00]' : ''}`}
+                        ? 'scale-105 stroke-[2.25]'
+                        : 'stroke-[2]'
+                    } ${ativo && (item.id === 'favoritos' || item.id === 'inicio') ? 'fill-[#FF7A00]/25' : ''}`}
                   />
                   {'alertDot' in item && item.alertDot && (
-                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse ring-2 ring-white/90" />
+                    <span className="absolute -top-0.5 -right-1 w-2 h-2 bg-red-500 rounded-full animate-pulse ring-[1.5px] ring-white/90" />
                   )}
                 </div>
                 <span
-                  className={`text-[10px] leading-tight tracking-tight mt-0.5 truncate max-w-full ${
-                    ativo ? 'font-extrabold' : 'font-semibold'
+                  className={`text-[9.5px] leading-tight tracking-tight mt-0.5 truncate max-w-full ${
+                    ativo ? 'font-bold' : 'font-medium'
                   }`}
                 >
                   {item.label}
@@ -2905,6 +2881,41 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
             );
           })}
         </nav>
+
+        {/* Botão circular separado de Busca (igual ao iOS 26 Music Liquid Glass) */}
+        <button
+          type="button"
+          onClick={() => {
+            setBuscaAbertaTopo(true);
+            setAbaAtiva('cardapio');
+            scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+            window.setTimeout(() => buscaInputRef.current?.focus(), 140);
+          }}
+          aria-label="Buscar no cardápio"
+          title="Buscar no cardápio"
+          className={`pointer-events-auto w-[50px] h-[50px] rounded-full shrink-0 flex items-center justify-center transition active:scale-95 cursor-pointer ${
+            buscaAbertaTopo
+              ? 'text-[#FF7A00]'
+              : isDarkMode
+              ? 'text-white/90'
+              : 'text-stone-700'
+          }`}
+          style={{
+            background: isDarkMode
+              ? 'rgba(28, 28, 34, 0.42)'
+              : 'rgba(255, 255, 255, 0.36)',
+            backdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
+            WebkitBackdropFilter: 'blur(7px) saturate(190%) brightness(1.06)',
+            border: isDarkMode
+              ? '0.5px solid rgba(255,255,255,0.26)'
+              : '0.5px solid rgba(255,255,255,0.88)',
+            boxShadow: isDarkMode
+              ? '0 8px 26px rgba(0,0,0,0.42), 0 0 0 0.5px rgba(255,255,255,0.12), inset 0 1px 0 rgba(255,255,255,0.34), inset 0 -1px 1px rgba(0,0,0,0.22)'
+              : '0 8px 24px rgba(15,23,42,0.10), 0 0 0 0.5px rgba(15,23,42,0.06), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 1px rgba(15,23,42,0.05)',
+          }}
+        >
+          <Search className="w-5 h-5 stroke-[2.2]" />
+        </button>
       </div>
 
       {/* 5. MODAL INFORMAÇÕES DO ESTABELECIMENTO */}

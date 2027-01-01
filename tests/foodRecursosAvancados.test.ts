@@ -325,7 +325,7 @@ test('regressao estatica: backend, paineis modulares, SW v114 e ausencia de Zap'
   assert.match(focusCode, /proximoNumeroNfce:\s*cfg\.proximoNumeroNfce \|\| 1/);
 
   const swCode = fs.readFileSync(path.join(repoRoot, 'public', 'sw.js'), 'utf8');
-  assert.match(swCode, /estoque-mobile-pwa-v131/);
+  assert.match(swCode, /estoque-mobile-pwa-v132/);
 
   const rulesCode = fs.readFileSync(path.join(repoRoot, 'firestore.rules'), 'utf8');
   assert.match(rulesCode, /'cobrancaPixOnlineId'/);
