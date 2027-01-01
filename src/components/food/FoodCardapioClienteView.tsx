@@ -1939,7 +1939,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         setBannerIndex((prev) => (prev > 0 ? prev - 1 : heroOffers.length - 1));
                       }
                     }}
-                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-[0_16px_38px_rgba(0,0,0,0.32)] text-white h-[234px] sm:h-[296px] select-none"
+                    className="relative mx-3 sm:mx-auto max-w-4xl rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-[0_16px_38px_rgba(0,0,0,0.32)] text-white h-[216px] sm:h-[268px] select-none"
                     style={{
                       background: `radial-gradient(circle at 58% 58%, ${corBannerPromoEfetiva}88 0%, #3A0808 32%, #110405 62%, #070203 100%)`,
                     }}
@@ -2044,14 +2044,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                         )}
                       </div>
 
-                      {/* Meio: Título grande + descrição */}
-                      <div className="space-y-1 sm:space-y-1.5 my-auto py-1">
-                        <h2 className="max-w-[68%] sm:max-w-[62%] text-[21px] sm:text-[32px] font-black tracking-tight leading-[1.06] text-white line-clamp-1 m-0 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
+                      {/* Meio: Título grande com quebra de linha (sem avançar sobre a foto) */}
+                      <div className="my-auto py-1">
+                        <h2 className="max-w-[52%] sm:max-w-[48%] text-[21px] sm:text-[32px] font-black tracking-tight leading-[1.08] text-white break-words line-clamp-2 m-0 drop-shadow-[0_2px_10px_rgba(0,0,0,0.65)]">
                           {ofertaHeroAtual.titulo}
                         </h2>
-                        <p className="max-w-[54%] sm:max-w-[46%] text-[11px] sm:text-[14px] text-white/85 font-medium line-clamp-2 sm:line-clamp-3 m-0 leading-[1.28] min-h-[28px] sm:min-h-[36px] drop-shadow-[0_1px_4px_rgba(0,0,0,0.6)]">
-                          {ofertaHeroAtual.subtitulo || prodVinc?.descricaoFood || '\u00A0'}
-                        </p>
                       </div>
 
                       {/* Base: Preços empilhados + botão pill brilhante */}
