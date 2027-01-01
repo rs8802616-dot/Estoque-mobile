@@ -425,6 +425,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   const [showStoreInfoDrawer, setShowStoreInfoDrawer] = useState(false);
   const [bannerIndex, setBannerIndex] = useState(0);
   const [isBannerHovered, setIsBannerHovered] = useState(false);
+  const bannerTouchStartXRef = useRef<number>(0);
   const [perfilSalvoFeedback, setPerfilSalvoFeedback] = useState(false);
   const [tentativaFoto, setTentativaFoto] = useState<Record<string, number>>({});
   const [linkCompartilhadoFeedback, setLinkCompartilhadoFeedback] = useState(false);
@@ -1924,14 +1925,36 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                   <div
                     onMouseEnter={() => setIsBannerHovered(true)}
                     onMouseLeave={() => setIsBannerHovered(false)}
+                    onTouchStart={(e) => {
+                      bannerTouchStartXRef.current = e.touches[0]?.clientX || 0;
+                    }}
+                    onTouchEnd={(e) => {
+                      if (heroOffers.length <= 1) return;
+                      const endX = e.changedTouches[0]?.clientX || 0;
+                      const diff = endX - bannerTouchStartXRef.current;
+                      if (Math.abs(diff) < 35) return;
+                      if (diff < 0) {
+                        setBannerIndex((prev) => (prev + 1) % heroOffers.length);
+                      } else {
+                        setBannerIndex((prev) => (prev > 0 ? prev - 1 : heroOffers.length - 1));
+                      }
+                    }}
                     className="relative mx-3 sm:mx-auto max-w-4xl rounded-[24px] sm:rounded-[28px] overflow-hidden shadow-[0_16px_38px_rgba(0,0,0,0.32)] text-white h-[234px] sm:h-[296px] select-none"
                     style={{
                       background: `radial-gradient(circle at 58% 58%, ${corBannerPromoEfetiva}88 0%, #3A0808 32%, #110405 62%, #070203 100%)`,
                     }}
                   >
-                    {/* Foto grande e nítida do produto na direita, com fusão apenas na borda esquerda */}
+                    {/* Foto grande e nítida dissolvida com mask-image (zero costura no fundo) */}
                     {fotoBanner && (
-                      <div className="pointer-events-none absolute inset-y-0 right-0 w-[58%] sm:w-[56%] overflow-hidden">
+                      <div
+                        className="pointer-events-none absolute inset-y-0 right-0 w-[62%] sm:w-[58%] overflow-hidden"
+                        style={{
+                          WebkitMaskImage:
+                            'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 18%, rgba(0,0,0,0.92) 34%, #000 50%)',
+                          maskImage:
+                            'linear-gradient(to right, transparent 0%, rgba(0,0,0,0.45) 18%, rgba(0,0,0,0.92) 34%, #000 50%)',
+                        }}
+                      >
                         <img
                           src={fotoBanner}
                           alt={ofertaHeroAtual.titulo}
@@ -1939,40 +1962,31 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                           className="w-full h-full object-cover object-center"
                         />
                         <div
-                          className="absolute inset-0"
+                          className="absolute inset-x-0 top-0 h-14"
                           style={{
-                            background:
-                              'linear-gradient(90deg, #0D0304 0%, rgba(13,3,4,0.85) 10%, rgba(13,3,4,0.28) 28%, rgba(13,3,4,0) 48%)',
-                          }}
-                        />
-                        <div
-                          className="absolute inset-x-0 top-0 h-16"
-                          style={{
-                            background: 'linear-gradient(180deg, rgba(7,2,3,0.72) 0%, transparent 100%)',
+                            background: 'linear-gradient(180deg, rgba(7,2,3,0.58) 0%, transparent 100%)',
                           }}
                         />
                       </div>
                     )}
 
-                    {/* Riscos gráficos vermelhos nos cantos (superior esquerdo e inferior direito) */}
+                    {/* Riscos gráficos finos nos cantos (superior esquerdo e inferior direito) */}
                     <svg
                       aria-hidden="true"
                       viewBox="0 0 120 80"
-                      className="pointer-events-none absolute top-0 left-0 w-24 h-16 sm:w-28 sm:h-20 z-10"
+                      className="pointer-events-none absolute top-0 left-0 w-20 h-14 sm:w-24 sm:h-16 z-10"
                       preserveAspectRatio="none"
                     >
-                      <polygon points="0,0 52,0 0,68" fill={corBannerPromoEfetiva} opacity="0.9" />
-                      <polygon points="0,0 24,0 0,42" fill="#070203" opacity="0.35" />
-                      <path d="M0,58 L38,0" stroke={corBannerPromoEfetiva} strokeWidth="3" opacity="0.7" />
+                      <polygon points="0,0 38,0 0,54" fill={corBannerPromoEfetiva} opacity="0.92" />
+                      <path d="M0,62 L44,0" stroke={corBannerPromoEfetiva} strokeWidth="2.5" opacity="0.65" />
                     </svg>
                     <svg
                       aria-hidden="true"
                       viewBox="0 0 120 50"
-                      className="pointer-events-none absolute bottom-0 right-0 w-28 h-12 sm:w-36 sm:h-14 z-10"
+                      className="pointer-events-none absolute bottom-0 right-0 w-24 h-10 sm:w-32 sm:h-12 z-10"
                       preserveAspectRatio="none"
                     >
-                      <polygon points="120,50 32,50 120,16" fill={corBannerPromoEfetiva} opacity="0.95" />
-                      <path d="M56,50 L120,26" stroke="#ffffff" strokeWidth="1" opacity="0.2" />
+                      <polygon points="120,50 42,50 120,20" fill={corBannerPromoEfetiva} opacity="0.95" />
                     </svg>
 
                     {/* 3 traços de energia no canto superior direito */}
@@ -1990,7 +2004,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev > 0 ? prev - 1 : heroOffers.length - 1))}
-                        className="absolute left-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-30 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
+                        className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/45 hover:bg-black/75 text-white items-center justify-center font-bold text-sm z-30 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
                         title="Oferta anterior"
                       >
                         ‹
@@ -2000,7 +2014,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                       <button
                         type="button"
                         onClick={() => setBannerIndex((prev) => (prev + 1) % heroOffers.length)}
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-black/45 hover:bg-black/75 text-white flex items-center justify-center font-bold text-sm z-30 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
+                        className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-black/45 hover:bg-black/75 text-white items-center justify-center font-bold text-sm z-30 cursor-pointer backdrop-blur-xs opacity-80 hover:opacity-100"
                         title="Próxima oferta"
                       >
                         ›
@@ -2880,10 +2894,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           }`}
           style={{
             background: isDarkMode
-              ? 'rgba(22, 22, 28, 0.22)'
-              : 'rgba(255, 255, 255, 0.16)',
-            backdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
-            WebkitBackdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
+              ? 'rgba(22, 22, 28, 0.28)'
+              : 'rgba(255, 255, 255, 0.28)',
+            backdropFilter: 'blur(3.5px) saturate(175%) brightness(1.06)',
+            WebkitBackdropFilter: 'blur(3.5px) saturate(175%) brightness(1.06)',
             border: isDarkMode
               ? '0.5px solid rgba(255,255,255,0.32)'
               : '0.5px solid rgba(255,255,255,0.88)',
@@ -2974,10 +2988,10 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
           }`}
           style={{
             background: isDarkMode
-              ? 'rgba(22, 22, 28, 0.22)'
-              : 'rgba(255, 255, 255, 0.16)',
-            backdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
-            WebkitBackdropFilter: 'blur(2.5px) saturate(165%) brightness(1.04)',
+              ? 'rgba(22, 22, 28, 0.28)'
+              : 'rgba(255, 255, 255, 0.28)',
+            backdropFilter: 'blur(3.5px) saturate(175%) brightness(1.06)',
+            WebkitBackdropFilter: 'blur(3.5px) saturate(175%) brightness(1.06)',
             border: isDarkMode
               ? '0.5px solid rgba(255,255,255,0.32)'
               : '0.5px solid rgba(255,255,255,0.88)',
