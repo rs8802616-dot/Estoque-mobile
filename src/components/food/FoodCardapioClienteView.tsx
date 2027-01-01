@@ -1459,7 +1459,7 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
   return (
     <div className={`food-cardapio-mobile-inputs relative flex-1 flex flex-col overflow-hidden font-sans transition-colors duration-200 ${bgPage}`}>
       {/* 1. CORPO ROLÁVEL PRINCIPAL */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-24">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto pb-28 md:pb-24">
         {ehVitrinePrincipal ? (
           <>
             {/* CABEÇALHO DA LOJA (Rola junto ao descer a página e harmoniza 100% com o tema claro/escuro) */}
@@ -2763,11 +2763,11 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
       {/* 3. BARRA FLUTUANTE DE SACOLA (#FF8A00) */}
       {totalItensQtd > 0 && !modalSacolaAberto && etapa !== 'rastreio' && (
         <>
-          <div className="md:hidden absolute bottom-[calc(4.25rem+env(safe-area-inset-bottom))] left-3 right-3 max-w-md mx-auto z-40">
+          <div className="md:hidden absolute bottom-[calc(5.1rem+env(safe-area-inset-bottom))] left-3 right-3 max-w-md mx-auto z-40">
             <button
               type="button"
               onClick={() => setEtapa('carrinho')}
-              className="w-full bg-[#FF8A00] hover:bg-[#E07A00] active:bg-[#C96C00] text-white p-3.5 rounded-2xl shadow-xl flex items-center justify-between font-bold text-sm transition cursor-pointer border border-amber-400"
+              className="w-full bg-[#FF8A00]/92 backdrop-blur-xl backdrop-saturate-150 hover:bg-[#E07A00] active:scale-[0.99] text-white p-3.5 rounded-full shadow-[0_10px_28px_rgba(255,138,0,0.38),inset_0_1px_0_rgba(255,255,255,0.45)] flex items-center justify-between font-bold text-sm transition cursor-pointer border border-white/35"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-7 h-7 rounded-lg bg-black/20 flex items-center justify-center font-mono font-bold text-xs text-white">
@@ -2800,59 +2800,101 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         </>
       )}
 
-      {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Fixo na base sem vazar conteúdo por baixo) */}
-      <nav
-        className={`md:hidden shrink-0 border-t py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] px-1 flex justify-around items-center z-40 shadow-[0_-4px_16px_rgba(0,0,0,0.08)] ${
-          isDarkMode
-            ? 'bg-[#1A1A22] border-stone-800'
-            : 'bg-white border-stone-200'
-        }`}
-      >
-        {([
-          { id: 'inicio', label: 'Início', emoji: '🏠' },
-          { id: 'cardapio', label: 'Cardápio', emoji: '🍽️' },
-          { id: 'pedidos', label: 'Pedidos', emoji: '🧾', alertDot: Boolean(pedidoAtivoVitrine) },
-          { id: 'favoritos', label: 'Favoritos', emoji: '❤️' },
-          { id: 'perfil', label: 'Perfil', emoji: '👤' },
-        ] as const).map((item) => {
-          const ativo = abaAtiva === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setBusca('');
-                if (item.id === 'inicio') {
-                  setCategoriaSelecionada('todos');
+      {/* 4. DOCK DE NAVEGAÇÃO INFERIOR MOBILE (Apple Liquid Glass) */}
+      <div className="md:hidden pointer-events-none absolute inset-x-0 bottom-[max(0.6rem,env(safe-area-inset-bottom))] px-3 z-40 flex justify-center">
+        <nav
+          className={`pointer-events-auto relative w-full max-w-md rounded-full p-1.5 flex items-center justify-between gap-0.5 overflow-hidden border transition-all ${
+            isDarkMode
+              ? 'border-white/20 text-white'
+              : 'border-white/80 text-stone-900'
+          }`}
+          style={{
+            background: isDarkMode
+              ? 'linear-gradient(180deg, rgba(40,40,50,0.62) 0%, rgba(22,22,28,0.52) 100%)'
+              : 'linear-gradient(180deg, rgba(255,255,255,0.68) 0%, rgba(255,255,255,0.48) 100%)',
+            backdropFilter: 'blur(26px) saturate(190%)',
+            WebkitBackdropFilter: 'blur(26px) saturate(190%)',
+            boxShadow: isDarkMode
+              ? '0 14px 36px rgba(0,0,0,0.48), 0 2px 8px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.28), inset 0 -1px 0 rgba(255,255,255,0.08)'
+              : '0 14px 36px rgba(15,23,42,0.16), 0 2px 8px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.95), inset 0 -1px 0 rgba(255,255,255,0.45)',
+          }}
+        >
+          {/* Reflexo especular superior (efeito lente de vidro líquido) */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-4 top-0 h-[1px] rounded-full"
+            style={{
+              background: isDarkMode
+                ? 'linear-gradient(90deg, transparent, rgba(255,255,255,0.42), transparent)'
+                : 'linear-gradient(90deg, transparent, rgba(255,255,255,1), transparent)',
+            }}
+          />
+
+          {([
+            { id: 'inicio', label: 'Início', icon: Home },
+            { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
+            { id: 'pedidos', label: 'Pedidos', icon: FileText, alertDot: Boolean(pedidoAtivoVitrine) },
+            { id: 'favoritos', label: 'Favoritos', icon: Heart },
+            { id: 'perfil', label: 'Perfil', icon: User },
+          ] as const).map((item) => {
+            const Icon = item.icon;
+            const ativo = abaAtiva === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setBusca('');
+                  if (item.id === 'inicio') {
+                    setCategoriaSelecionada('todos');
+                  }
+                  setAbaAtiva(item.id);
+                  scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-full transition-all duration-200 cursor-pointer active:scale-95 ${
+                  ativo
+                    ? 'text-[#FF8A00]'
+                    : isDarkMode
+                    ? 'text-stone-300/80 hover:text-white'
+                    : 'text-stone-600 hover:text-stone-900'
+                }`}
+                style={
+                  ativo
+                    ? {
+                        background: isDarkMode
+                          ? 'linear-gradient(180deg, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.09) 100%)'
+                          : 'linear-gradient(180deg, rgba(255,255,255,0.92) 0%, rgba(255,255,255,0.62) 100%)',
+                        boxShadow: isDarkMode
+                          ? '0 2px 10px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.32), inset 0 -1px 0 rgba(255,255,255,0.08)'
+                          : '0 3px 12px rgba(15,23,42,0.10), inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(255,255,255,0.5)',
+                      }
+                    : undefined
                 }
-                setAbaAtiva(item.id);
-                scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
-              className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 min-[360px]:px-2.5 rounded-2xl transition cursor-pointer relative ${
-                ativo ? 'text-[#FF8A00]' : isDarkMode ? 'text-stone-400 hover:text-stone-200' : 'text-stone-500 hover:text-stone-700'
-              }`}
-            >
-              <div className="relative flex items-center justify-center">
+              >
+                <div className="relative">
+                  <Icon
+                    className={`w-5 h-5 transition-transform duration-200 ${
+                      ativo
+                        ? 'scale-105 stroke-[2.25]'
+                        : 'stroke-[1.9]'
+                    } ${ativo && item.id === 'favoritos' ? 'fill-[#FF8A00]' : ''}`}
+                  />
+                  {'alertDot' in item && item.alertDot && (
+                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse ring-2 ring-white/90" />
+                  )}
+                </div>
                 <span
-                  aria-hidden="true"
-                  className={`text-[20px] leading-none transition-transform duration-150 ${
-                    ativo ? 'scale-110 opacity-100' : 'opacity-65 grayscale-[25%]'
+                  className={`text-[10px] leading-tight tracking-tight mt-0.5 truncate max-w-full ${
+                    ativo ? 'font-extrabold' : 'font-semibold'
                   }`}
                 >
-                  {item.emoji}
+                  {item.label}
                 </span>
-                {'alertDot' in item && item.alertDot && (
-                  <span className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse ring-2 ring-white" />
-                )}
-              </div>
-              <span className={`text-[10px] tracking-tight mt-0.5 ${ativo ? 'font-black' : 'font-medium'}`}>
-                {item.label}
-              </span>
-              {ativo && <span className="w-3.5 h-0.5 bg-[#FF8A00] rounded-full mt-0.5" />}
-            </button>
-          );
-        })}
-      </nav>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
 
       {/* 5. MODAL INFORMAÇÕES DO ESTABELECIMENTO */}
       {showStoreInfoDrawer && (
