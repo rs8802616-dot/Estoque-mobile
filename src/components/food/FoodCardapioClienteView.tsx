@@ -2809,13 +2809,12 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
         }`}
       >
         {([
-          { id: 'inicio', label: 'Início', icon: Home },
-          { id: 'cardapio', label: 'Cardápio', icon: UtensilsCrossed },
-          { id: 'pedidos', label: 'Pedidos', icon: FileText, alertDot: Boolean(pedidoAtivoVitrine) },
-          { id: 'favoritos', label: 'Favoritos', icon: Heart },
-          { id: 'perfil', label: 'Perfil', icon: User },
+          { id: 'inicio', label: 'Início', emoji: '🏠' },
+          { id: 'cardapio', label: 'Cardápio', emoji: '🍽️' },
+          { id: 'pedidos', label: 'Pedidos', emoji: '🧾', alertDot: Boolean(pedidoAtivoVitrine) },
+          { id: 'favoritos', label: 'Favoritos', emoji: '❤️' },
+          { id: 'perfil', label: 'Perfil', emoji: '👤' },
         ] as const).map((item) => {
-          const Icon = item.icon;
           const ativo = abaAtiva === item.id;
           return (
             <button
@@ -2830,13 +2829,20 @@ export const FoodCardapioClienteView: React.FC<FoodCardapioClienteViewProps> = (
                 scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
               }}
               className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1 px-1 min-[360px]:px-2.5 rounded-2xl transition cursor-pointer relative ${
-                ativo ? 'text-[#FF8A00]' : isDarkMode ? 'text-stone-500 hover:text-stone-300' : 'text-stone-400 hover:text-stone-600'
+                ativo ? 'text-[#FF8A00]' : isDarkMode ? 'text-stone-400 hover:text-stone-200' : 'text-stone-500 hover:text-stone-700'
               }`}
             >
-              <div className="relative">
-                <Icon className={`w-5 h-5 ${ativo && item.id === 'favoritos' ? 'fill-[#FF8A00]' : ''}`} />
+              <div className="relative flex items-center justify-center">
+                <span
+                  aria-hidden="true"
+                  className={`text-[20px] leading-none transition-transform duration-150 ${
+                    ativo ? 'scale-110 opacity-100' : 'opacity-65 grayscale-[25%]'
+                  }`}
+                >
+                  {item.emoji}
+                </span>
                 {'alertDot' in item && item.alertDot && (
-                  <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse" />
+                  <span className="absolute -top-0.5 -right-1.5 w-2.5 h-2.5 bg-red-500 rounded-full animate-pulse ring-2 ring-white" />
                 )}
               </div>
               <span className={`text-[10px] tracking-tight mt-0.5 ${ativo ? 'font-black' : 'font-medium'}`}>

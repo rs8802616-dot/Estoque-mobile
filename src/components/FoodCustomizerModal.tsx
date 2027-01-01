@@ -397,13 +397,12 @@ export const FoodCustomizerModal: React.FC<FoodCustomizerModalProps> = ({
       }}
     >
       <div
-        className={`bg-white w-full ${
+        className={`bg-white w-full h-full max-h-full rounded-none sm:h-auto ${
           temColunaEsquerda ? 'sm:max-w-lg lg:max-w-4xl xl:max-w-5xl' : 'sm:max-w-lg lg:max-w-2xl'
-        } max-h-[92dvh] lg:max-h-[88dvh] rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden`}
+        } sm:max-h-[92dvh] lg:max-h-[88dvh] sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden`}
       >
         {/* Header compacto estilo app de delivery */}
-        <div className="bg-stone-900 text-white px-3.5 sm:px-4 lg:px-6 py-2.5 lg:py-3.5 shrink-0 border-b border-stone-800">
-          <div className="w-9 h-1 bg-white/25 rounded-full mx-auto mb-1.5 sm:hidden" />
+        <div className="bg-stone-900 text-white px-3.5 sm:px-4 lg:px-6 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 sm:py-2.5 lg:py-3.5 shrink-0 border-b border-stone-800">
           <div className="flex items-center justify-between gap-2.5 lg:gap-4">
             <div className="flex items-center gap-2.5 lg:gap-3.5 min-w-0 flex-1">
               {produto.foto && (
